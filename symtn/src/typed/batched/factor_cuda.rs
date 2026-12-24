@@ -2,6 +2,7 @@
 //! members in one launch, then the device core on the stack's jobs.
 
 use super::super::cuda_factor::{cuda_factor, CudaFactors, FactorFault, FactorJobs};
+use super::super::cuda_polar::{cuda_polar, HermitianSide};
 use super::super::cuda_storage::CudaAdmission;
 use super::factor::{CudaStackOp, StackPayloads, StackRoutes};
 use super::routes::Read;
@@ -9,14 +10,15 @@ use super::*;
 use crate::typed::{ensure_cuda_owns, require_finite_cuda_input};
 use symtn_dense::{
     destination_outputs, CudaDenseContext, CudaQrColumns, CudaQrForm, CudaSmallFactorJob,
-    CudaSmallFactorOp, DenseError, DenseFactorization, DestinationOutput,
+    CudaSmallFactorOp, CudaSvdForm, DenseError, DenseFactorization, DestinationOutput,
 };
 use symtn_matrixalgebra::seam::MemberBlock;
 
 /// The device jobs of `kernel` on the blocks of `routes`, which must be the
 /// solver's own compact operands and factors, and whether the device's left
 /// factor is the second of the routes: the device's only LQ is the QR of the
-/// transpose, whose `Q` is the LQ's right factor.
+/// transpose, whose `Q` is the LQ's right factor. A polar's jobs are the
+/// compact SVD in its factors' places ([`cuda_polar`]).
 fn routed_jobs<R>(
     kernel: DenseFactorization,
     routes: &StackRoutes<R>,
@@ -36,6 +38,10 @@ fn routed_jobs<R>(
         DenseFactorization::Qr | DenseFactorization::Lq => qr(CudaQrColumns::Compact),
         DenseFactorization::QrFull => qr(CudaQrColumns::Full),
         DenseFactorization::QrNull => qr(CudaQrColumns::Null),
+        DenseFactorization::Svd
+        | DenseFactorization::LeftPolar
+        | DenseFactorization::RightPolar => CudaSmallFactorOp::Svd(CudaSvdForm::Compact),
+        DenseFactorization::SvdFull => CudaSmallFactorOp::Svd(CudaSvdForm::Full),
         _ => return Err(internal_layout_error("a factorization has no CUDA kernel")),
     };
     let (left, right) = match (routes.payload.as_slice(), swapped) {
@@ -43,9 +49,11 @@ fn routed_jobs<R>(
         ([left, right], false) | ([right, left], true) => (left, Some(right)),
         _ => return Err(layout()),
     };
-    if right.is_some_and(|right| !right.identities.is_empty()) {
-        return Err(layout());
-    }
+    let spectrum = match kernel {
+        DenseFactorization::LeftPolar => right,
+        DenseFactorization::RightPolar => Some(left),
+        _ => routes.real.as_ref(),
+    };
     let compact = |block: &MemberBlock, [rows, cols]: [usize; 2]| {
         block.strides
             == match transposed {
@@ -69,7 +77,10 @@ fn routed_jobs<R>(
             DestinationOutput::Factor(extents) => Some(extents),
             DestinationOutput::Spectrum(_) => None,
         });
-        let diagonal = routes.real.as_ref().map(|real| &real.blocks[index]);
+        let step = match kernel {
+            DenseFactorization::SvdFull => rows,
+            _ => rows.min(cols),
+        } + 1;
         if stored != [rows, cols]
             || !compact(source, stored)
             || !routes
@@ -77,7 +88,10 @@ fn routed_jobs<R>(
                 .iter()
                 .zip(factors)
                 .all(|(output, extents)| compact(&output.blocks[index], extents))
-            || !diagonal.is_none_or(|diagonal| diagonal.strides[0] == rows.min(cols) + 1)
+            || !routes
+                .real
+                .as_ref()
+                .is_none_or(|real| real.blocks[index].strides[0] == step)
         {
             return Err(layout());
         }
@@ -90,7 +104,7 @@ fn routed_jobs<R>(
                 cols,
                 left_offset: left.blocks[index].offset,
                 right_offset: right.map_or(0, |right| right.blocks[index].offset),
-                diagonal_offset: diagonal.map_or(0, |diagonal| diagonal.offset),
+                diagonal_offset: spectrum.map_or(0, |spectrum| spectrum.blocks[index].offset),
             },
         ));
     }
@@ -101,8 +115,9 @@ fn routed_jobs<R>(
         source_len,
         left_len: left.member_len(),
         right_len: right.map_or(0, |right| right.member_len()),
-        middle_len: routes.real.as_ref().map_or(0, |real| real.member_len()),
-        identities: left.identities.clone(),
+        middle_len: spectrum.map_or(0, |spectrum| spectrum.member_len()),
+        identities: [Some(left), right]
+            .map(|factor| factor.map_or_else(Vec::new, |factor| factor.identities.clone())),
     };
     Ok((jobs, swapped))
 }
@@ -121,11 +136,20 @@ where
     D: CudaFactorizationPayload,
 {
     let (jobs, swapped) = routed_jobs(kernel, routes, (members, source_len))?;
+    let mut factors = cuda_factor(cuda, source, &jobs)?;
+    let side = match kernel {
+        DenseFactorization::LeftPolar => Some(HermitianSide::Right),
+        DenseFactorization::RightPolar => Some(HermitianSide::Left),
+        _ => None,
+    };
+    if let Some(side) = side {
+        factors = cuda_polar(cuda, &jobs, factors, side)?;
+    }
     let CudaFactors {
         left,
         right,
         middle,
-    } = cuda_factor(cuda, source, &jobs)?;
+    } = factors;
     let mut payload: Vec<_> = std::iter::once(left).chain(right).collect();
     if swapped {
         payload.reverse();

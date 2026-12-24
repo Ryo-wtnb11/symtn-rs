@@ -332,15 +332,22 @@ fn tied_pivots_take_the_first_row_by_hand() {
         right.download::<Complex64>(&ctx).unwrap(),
         [c(0.0, 1.0), c(-1.0, 0.0)]
     );
+
+    // The right factor has one row, so the second column has no partner.
+    let mut left = upload(&ctx, vec![2, 2], vec![0.0, -1.0, -1.0, 0.0]);
+    let mut right = upload(&ctx, vec![1, 1], vec![2.0]);
+    cuda_column_gauge::<f64>(&mut ctx, &mut left, Some(&mut right)).unwrap();
+    assert_eq!(left.download::<f64>(&ctx).unwrap(), [0.0, 1.0, -1.0, 0.0]);
+    assert_eq!(right.download::<f64>(&ctx).unwrap(), [-2.0]);
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_right_factor_of_another_shape_is_refused_before_the_launch() {
+fn a_right_factor_of_other_members_is_refused_before_the_launch() {
     let mut engine = engine();
     let mut ctx = context(&mut engine);
     let mut left = upload(&ctx, vec![3, 2], vec![1.0; 6]);
-    let mut right = upload(&ctx, vec![3, 4], vec![1.0; 12]);
+    let mut right = upload(&ctx, vec![2, 3, 2], vec![1.0; 12]);
     let before = cuda_transfer_stats().gauge_ops;
     assert!(matches!(
         cuda_column_gauge::<f64>(&mut ctx, &mut left, Some(&mut right)),

@@ -4,9 +4,9 @@
 // reductions. Prepended after factor_common.cuh with
 // `concat!(include_str!(..))`.
 enum : int { HEADER = 4, JOB_WORDS = 8, THREADS = 256, WARPS = 8 };
-// Header word of a QR launch's form, transposed + 2 * columns
-// (`CudaQrForm::header_word`).
-enum : int { QR_FORM = 3, QR_COMPACT = 0, QR_FULL, QR_NULL };
+// Header word of a launch's form: a QR's transposed + 2 * columns
+// (`CudaQrForm::header_word`), an SVD's 1 for square U and Vh.
+enum : int { FORM = 3, QR_COMPACT = 0, QR_FULL, QR_NULL };
 enum : int { J_SRC = 0, J_M, J_N, J_A, J_B, J_D, J_D_STRIDE };
 // SMALL_FACTOR_SCRATCH_BYTES in cuda_small_factor_table.rs: the reduction
 // partials at 0, the broadcast scalar at 128, the matrix after.

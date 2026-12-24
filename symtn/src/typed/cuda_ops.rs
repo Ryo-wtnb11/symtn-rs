@@ -1,9 +1,9 @@
-use super::batched::{factor_routed, routes, CudaStackOp, RoutedOp};
+use super::batched::{factor_routed, routes, RoutedOp};
 use super::cuda_factor::{cuda_factor, missing_factor, CudaFactors, FactorJobs};
 use super::cuda_storage::CudaAdmission;
 use super::*;
-use crate::typed::factorize::{OneSidedExec, SpectrumMap};
-use symtn_dense::{CudaQrForm, CudaSmallFactorOp};
+use crate::typed::factorize::{RoutedExec, RoutedOutput, SpectrumMap};
+use symtn_dense::{CudaQrForm, CudaSmallFactorOp, CudaSvdForm};
 
 /// A factor-plan failure of the rule's fusion mode, as the facade reports it
 /// on the Host.
@@ -481,41 +481,46 @@ where
 
 /// The device factorizations that are nothing but their routes: the routes and
 /// the body of their stacked forms, for one member.
-impl<R, D, O> OneSidedExec<R, D, O> for CudaStorage<D>
+impl<R, D, O> RoutedExec<R, D, O> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
-    O: RoutedOp + CudaStackOp<R, D>,
+    O: RoutedOp,
 {
+    type Spectrum = CudaStorage<RealOf<D>>;
+
     fn factor(
         engines: &mut Engines<'_>,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<<O as RoutedOp>::Output<TensorMap<R, D, Self>, ()>, Error> {
+    ) -> Result<RoutedOutput<R, D, Self, O>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let source = t.cuda_factor_source(engines, <O as RoutedOp>::NAME, None)?;
+            let source = t.cuda_factor_source(engines, O::NAME, None)?;
             let routes = routes::<R, O>(t.logical_space())?;
             let mut lease =
                 crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
-            let factors =
-                require_finite_cuda_input::<D>(&mut lease, &source.0, <O as RoutedOp>::FAMILY)
-                    .and_then(|()| {
-                        let kernel = <O as RoutedOp>::KERNEL.0;
-                        let layout = (1, source.len());
-                        let factors = factor_routed(&mut lease, source, kernel, &routes, layout);
-                        Ok(factors.map_err(RegionError::from)?)
-                    })
-                    .map_err(device_error::<R>)?;
+            let factors = require_finite_cuda_input::<D>(&mut lease, &source.0, O::FAMILY)
+                .and_then(|()| {
+                    let kernel = O::KERNEL.0;
+                    let layout = (1, source.len());
+                    let factors = factor_routed(&mut lease, source, kernel, &routes, layout);
+                    Ok(factors.map_err(RegionError::from)?)
+                })
+                .map_err(device_error::<R>)?;
             drop(lease);
-            let mut factors = routes.payload.into_iter().zip(factors.payload);
+            let mut payload = routes.payload.into_iter().zip(factors.payload);
             O::output(
                 || {
-                    let (output, data) = factors.next().ok_or_else(missing_factor)?;
+                    let (output, data) = payload.next().ok_or_else(missing_factor)?;
                     Ok(TensorMap::published(output.space, data))
                 },
-                || Err(missing_factor()),
+                || {
+                    let (output, data) =
+                        routes.real.zip(factors.real).ok_or_else(missing_factor)?;
+                    Ok(TensorMap::published(output.space, data))
+                },
             )
         })
     }
@@ -578,7 +583,8 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
     middle_len: usize,
 ) -> Result<(CudaStorage<D>, CudaStorage<RealOf<D>>, CudaStorage<D>), RegionError> {
     let middle = Some((middle_regions, middle_len));
-    let jobs = FactorJobs::of_plan(CudaSmallFactorOp::Svd, plan, source.len(), middle)?;
+    let op = CudaSmallFactorOp::Svd(CudaSvdForm::Compact);
+    let jobs = FactorJobs::of_plan(op, plan, source.len(), middle)?;
     let CudaFactors {
         left,
         right,

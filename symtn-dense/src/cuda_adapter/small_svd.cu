@@ -1,7 +1,7 @@
-// symtn small compact SVD: one 256-thread CTA per job of a small-factor table
-// (symtn-dense/src/cuda_small_factor_table.rs documents the encoding), the
-// job's block on its shorter side and the right rotations in dynamic shared
-// memory.
+// symtn small SVD (compact, or with square U and Vh): one 256-thread CTA per
+// job of a small-factor table (symtn-dense/src/cuda_small_factor_table.rs
+// documents the encoding), the job's block on its shorter side and the right
+// rotations in dynamic shared memory.
 //
 // One-sided (Hestenes) Jacobi:
 // W = A (m >= n) or A^H (m < n), L x k with k = min(m, n), scaled by an exact
@@ -26,6 +26,9 @@
 // column of U gets the Host gauge (its first entry of largest widened |.|^2
 // real non-negative) and the matching row of Vh the inverse phase, and all
 // three are written in place.
+//
+// A full form appends L - k columns to W. They are null from the start, so
+// the completion above makes W square, and they keep the phase it gives them.
 //
 // Fixed-shape reductions, no atomics, --fmad=false: a replay is bitwise
 // identical whatever the grid order.
@@ -67,15 +70,17 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   }
   const bool wide = m < n;
   const int L = wide ? n : m;
+  // The columns of W: k, or with a full form L, those past k null.
+  const int wc = table[FORM] ? L : k;
   // Scratch layout: payload W (leading dimension L rounded up to odd, so the
   // wide case's transposed load is conflict-free), V, P; real sigma; i32
-  // rank, nulls. CudaSmallFactorOp::Svd.footprint is this layout.
+  // rank, nulls. CudaSmallFactorOp::Svd's footprint is this layout.
   const int ld = L | 1;
   const int kp = k + (k & 1), h = kp / 2;
   T* W = (T*)(smem + SCRATCH);
-  T* V = W + ld * k;
+  T* V = W + ld * wc;
   T* P = V + k * k;
-  R* sigma = (R*)(P + k);
+  R* sigma = (R*)(P + wc);
   int* rank = (int*)(sigma + k);
   int* nulls = rank + k;
   const T* src = a.src + w[J_SRC];
@@ -202,6 +207,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
       nulls[j] = is_null;
     }
   }
+  for (int j = k + t; j < wc; j += THREADS) nulls[j] = 1;
   __syncthreads();
   // Stable descending rank by total order (sigma >= +0).
   for (int j = t; j < k; j += THREADS) {
@@ -222,19 +228,19 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   // the last null column, free until its own completion, which reads them
   // before it writes there; each completion adds its |x_i|^2.
   int last = -1;
-  for (int j = 0; j < k; ++j)
+  for (int j = 0; j < wc; ++j)
     if (nulls[j]) last = j;
   R* rho = last >= 0 ? (R*)(W + last * ld) : nullptr;
   if (last >= 0) {
     for (int i = t; i < L; i += THREADS) {
       R weight = 0;
-      for (int acc = 0; acc < k; ++acc)
+      for (int acc = 0; acc < wc; ++acc)
         if (!nulls[acc]) weight += abs2(W[i + acc * ld]);
       rho[i] = weight;
     }
     __syncthreads();
   }
-  for (int j = 0; j < k; ++j) {
+  for (int j = 0; j < wc; ++j) {
     if (!nulls[j]) continue;
     // The row the accepted columns weigh least, the first on ties: its unit
     // vector has the largest residual, 1 - rho >= (L - r)/L.
@@ -270,7 +276,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
     // First pass: x = e_row - sum_acc conj(u_acc[row]) u_acc.
     for (int i = t; i < L; i += THREADS) {
       T xi = i == row ? one : zero;
-      for (int acc = 0; acc < k; ++acc) {
+      for (int acc = 0; acc < wc; ++acc) {
         if (nulls[acc] && acc >= j) continue;
         xi = sub(xi, mul(cj(W[row + acc * ld]), W[i + acc * ld]));
       }
@@ -280,7 +286,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
     R norm2 = 0;
     if (second) {
       // Second pass: x -= sum_acc (u_acc^H x) u_acc.
-      for (int acc = warp; acc < k; acc += WARPS) {
+      for (int acc = warp; acc < wc; acc += WARPS) {
         if (nulls[acc] && acc >= j) continue;
         T d = zero;
         for (int i = lane; i < L; i += 32) d = add(d, mul(cj(W[i + acc * ld]), x[i]));
@@ -290,7 +296,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
       __syncthreads();
       for (int i = t; i < L; i += THREADS) {
         T xi = x[i];
-        for (int acc = 0; acc < k; ++acc) {
+        for (int acc = 0; acc < wc; ++acc) {
           if (nulls[acc] && acc >= j) continue;
           xi = sub(xi, mul(P[acc], W[i + acc * ld]));
         }
@@ -311,15 +317,21 @@ __device__ void small_svd(const SmallArgs<T>& a) {
 
   // The Host gauge per column of U (W's columns when tall, V's when wide),
   // one warp per column, written to its rank; its phase kept for Vh (zero:
-  // none, as the Host's NO_PHASE).
+  // none, as the Host's NO_PHASE). Columns past k stay as completed.
   T* u_out = a.left + w[J_A];
   T* vh_out = a.right + w[J_B];
   R* d_out = a.middle + w[J_D];
   const i64 d_stride = w[J_D_STRIDE];
   const T* U = wide ? V : W;
   const int lu = wide ? k : ld;
-  for (int j = warp; j < k; j += WARPS) {
+  const int uc = wide ? k : wc, vr = wide ? wc : k;
+  for (int j = warp; j < uc; j += WARPS) {
     const T* col = U + j * lu;
+    if (j >= k) {
+      T* out = u_out + (i64)j * m;
+      for (int i = lane; i < m; i += 32) out[i] = col[i];
+      continue;
+    }
     double best = 0.0;
     int best_row = m;
     for (int i = lane; i < m; i += 32) {
@@ -353,17 +365,17 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   }
   __syncthreads();
   // Row rank_j of Vh: conj of V's column j (tall) or of W's (wide), times
-  // the phase; one warp per row, stride k as the column gauge writes it.
+  // the phase; one warp per row, leading dimension vr.
   const T* R_ = wide ? W : V;
   const int lr = wide ? ld : k;
-  for (int j = warp; j < k; j += WARPS) {
+  for (int j = warp; j < vr; j += WARPS) {
     const T* col = R_ + j * lr;
-    const T phase = P[j];
+    const T phase = j < k ? P[j] : zero;
     const bool scaled = !(re(phase) == (R)0 && im(phase) == (R)0);
-    T* out = vh_out + rank[j];
+    T* out = vh_out + (j < k ? rank[j] : j);
     for (int c = lane; c < n; c += 32) {
       const T x = cj(col[c]);
-      out[(i64)c * k] = scaled ? mul(x, phase) : x;
+      out[(i64)c * vr] = scaled ? mul(x, phase) : x;
     }
   }
   if (t == 0) *status_word = (i64)status | ((i64)sweeps << 8);

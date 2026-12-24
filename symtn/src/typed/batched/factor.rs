@@ -47,7 +47,7 @@ pub struct StackRoutes<R> {
     /// The factors of the payload's scalar, in the kernel's output order.
     pub(in crate::typed) payload: Vec<StackOutput<R>>,
     /// The spectrum factor, if the kernel has one.
-    pub(super) real: Option<StackOutput<R>>,
+    pub(in crate::typed) real: Option<StackOutput<R>>,
 }
 
 /// The member-major payloads of a finished factorization, as
@@ -55,7 +55,7 @@ pub struct StackRoutes<R> {
 #[doc(hidden)]
 pub struct StackPayloads<S, V> {
     pub(in crate::typed) payload: Vec<S>,
-    pub(super) real: Option<V>,
+    pub(in crate::typed) real: Option<V>,
 }
 
 /// The factor stacks of a finished factorization, built as they are taken.

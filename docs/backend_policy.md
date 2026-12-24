@@ -287,10 +287,10 @@ mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
 twist, contraction, trace, elementwise operations, inner/norm, materialize,
 `restrict_leg`/`embed_leg`, the factorizations `qr_compact`, `qr_full`,
-`lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact` and `eigh_full`, and
-network contraction; `planar_contract` is Host-only for them, and a stack of
-them neither contracts nor has a factorization on either backend.
-Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
+`lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`, `svd_full`,
+`left_polar`, `right_polar` and `eigh_full`, and network contraction;
+`planar_contract` is Host-only for them, and a stack of them neither contracts
+nor has a factorization on either backend. Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
@@ -321,6 +321,17 @@ kernel does not take by one Tenferro QR of its `[m, n, B]` view. The columns of
 Tenferro has no batched form: such a sector is one QR and one copy per factor
 for each member, and launches and allocations then grow with `B`. The identity
 of a sector the source lacks is written for all members by one move launch.
+
+The SVD family (`svd_compact`, `svd_full`, `left_polar`, `right_polar`) admits
+a stack the same way. Every sector the kernel does not take is one Tenferro SVD
+of its `[m, n, B]` view, compact or full, which loops over the members inside
+that call, one gauge launch and one copy per factor. The columns of `u` and rows of `vh` past `min(m, n)` are an orthonormal
+basis of the complement in no particular gauge, on either route. A polar
+decomposition is the compact SVD followed by launches over all sectors and
+members at once: three grouped GEMMs, `W = U Vh`, `T = S Vh` and `P = Vhᴴ T`
+(for the right one, `S Uᴴ` and `U T`), and two of the move kernel for
+`(P + Pᴴ)/2`, Hermitian bit for bit. No launch, transfer or allocation of the
+four grows with `B`.
 
 ## Parallel execution
 
@@ -1100,12 +1111,14 @@ per sector block, the eigenvalues ranked ascending and the Host gauge applied
 in the kernel, `v` and the diagonal of `d` written in place, one status word
 per block read back once per call; its price includes the expected Jacobi
 sweeps, and the other blocks keep cuSOLVER `syevd`. The small-block SVD does
-the same for `svd_compact`: one-sided Jacobi on the shorter side (a pair of
-columns rotates while their cosine exceeds the computed cosine's resolution
+the same for `svd_compact`, `svd_full` and the polar decompositions: one-sided
+Jacobi on the shorter side (a pair of columns rotates while their cosine exceeds the computed cosine's resolution
 and both lie above a null floor of `ε·‖A‖_F`, whose columns are completed
 orthonormally), the singular values ranked descending and the Host gauge
 applied in the kernel, `u`, `vh` and the diagonal of `s` written in place,
-one status word per block; the other blocks keep tenferro's device SVD.
+one status word per block. The full form completes `u` or `vh` in the same
+launch, priced by the completed columns' own, unfitted operation counts. The
+other blocks keep tenferro's device SVD.
 Each payload's prices come from the device's machine-profile entry when one
 matches, else from the built-in A100 table.
 

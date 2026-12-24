@@ -1,5 +1,5 @@
 use super::*;
-use crate::cuda_small_factor_table::{CudaQrColumns, CudaQrForm};
+use crate::cuda_small_factor_table::{CudaQrColumns, CudaQrForm, CudaSvdForm};
 
 /// A factorization's real spectrum (singular values or eigenvalues), still
 /// device-resident in the payload's real lane.
@@ -208,15 +208,17 @@ fn solver_error(op: &'static str, err: tenferro_tensor::Error) -> DenseError {
     }
 }
 /// cuSOLVER SVD of one packed column-major `rows x cols` region:
-/// `region = U * diag(s) * Vt` with `k = min(rows, cols)`. `U` (`rows x k`),
-/// the singular values `s` (descending) and `Vt` (`k x cols`) all stay
-/// device-resident; read `s` with [`cuda_download_spectra`].
+/// `region = U * diag(s) * Vt` with `k = min(rows, cols)`. `U` (`rows x k`,
+/// or square in a full `form`), the `k` singular values `s` (descending) and
+/// `Vt` (`k x cols`, or square) all stay device-resident; read `s` with
+/// [`cuda_download_spectra`].
 ///
 /// `members` regions, member `b` at `offset + b * member_stride`, are one
 /// backend call and one `solver_calls` count; every factor then has a trailing
 /// member axis when `members != 1`. Tenferro reads the solver status of the
 /// whole batch once and reports the first failure without its member, as
 /// [`DenseError::NumericalFailure`].
+#[allow(clippy::too_many_arguments)]
 pub fn cuda_svd_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
@@ -225,12 +227,17 @@ pub fn cuda_svd_region<D: CudaScalar>(
     cols: usize,
     members: usize,
     member_stride: usize,
+    form: CudaSvdForm,
 ) -> Result<(CudaDenseStorage, CudaSpectrum, CudaDenseStorage), DenseError> {
     ensure_cuda_device(ctx.device, "cuda_svd", &[("src", src.device)])?;
     let view = stacked_view::<D>(src, offset, [rows, cols], [1, rows], members, member_stride)?;
+    let options = SvdOptions::default().shape(match form {
+        CudaSvdForm::Compact => SvdShape::Thin,
+        CudaSvdForm::Full => SvdShape::Full,
+    });
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Svd { u, s, vh: vt } = TensorRead::from_view(view)
-        .svd(&mut *ctx.backend)
+        .svd_with(&options, &mut *ctx.backend)
         .map_err(|err| solver_error("cuda_svd", err))?;
     let vt = CudaDenseStorage::from_tensor::<D>("cuda_svd", vt, ctx)?;
     let s = CudaSpectrum {
@@ -242,6 +249,7 @@ pub fn cuda_svd_region<D: CudaScalar>(
         [u.tensor.shape(), s.tensor.shape(), vt.tensor.shape()],
         [rows, cols],
         members,
+        form,
     )?;
     Ok((u, s, vt))
 }
@@ -249,9 +257,11 @@ pub(super) fn validate_svd_factor_shapes(
     [u, s, vt]: [&[usize]; 3],
     [rows, cols]: [usize; 2],
     members: usize,
+    form: CudaSvdForm,
 ) -> Result<(), DenseError> {
-    let k = rows.min(cols);
-    let expected = [&[rows, k][..], &[k], &[k, cols]].map(|dims| stacked_shape(dims, members));
+    let [left, right] = form.bonds(rows, cols);
+    let expected = [&[rows, left][..], &[rows.min(cols)], &[right, cols]]
+        .map(|dims| stacked_shape(dims, members));
     if [u, s, vt] != expected.each_ref().map(Vec::as_slice) {
         return Err(cuda_error(
             "cuda_svd",

@@ -16,7 +16,7 @@ use std::cell::Cell;
 use num_complex::{Complex32, Complex64};
 use tenferro_gpu::cuda::raw::with_cuda_engine;
 use tenferro_gpu::cuda::{download_tensor, upload_tensor, CudaRuntime};
-use tenferro_linalg::{LinalgOps, QrGauge, QrOptions};
+use tenferro_linalg::{LinalgOps, QrGauge, QrOptions, SvdOptions, SvdShape};
 use tenferro_tensor::{
     AllocationDomainId, ContractionScalar, DotGeneralAccumulation, DotGeneralConfig, Engine,
     Tensor, TensorRead, TensorScalar as TenferroScalar, TensorView, TensorViewMut, TensorWrite,
@@ -373,7 +373,7 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   one `h2d_calls`, and EIGH's and SVD's status read
 ///   ([`cuda_small_factor_statuses`]) one `d2h_calls`.
 /// - `gauge_ops`: launches of symtn's column gauge kernel
-///   ([`cuda_column_gauge`]) on compact-SVD `U` and `Vh` and Hermitian
+///   ([`cuda_column_gauge`]) on an SVD's `U` and `Vh` and Hermitian
 ///   eigenvectors, one per gauged factor or stacked factor.
 ///
 /// The counters are per thread: they count the work this module performs on

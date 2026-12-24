@@ -1,7 +1,5 @@
 //! Stacked QR, LQ and shape-based null spaces.
 
-#[cfg(feature = "cuda")]
-use super::factor::CudaStackOp;
 use super::factor::StackFactorExec;
 use super::routes::{routed_op, FactorSpaces, ModeError, Read, RoutedOp};
 use super::*;
@@ -289,18 +287,3 @@ routed_op!(
     T,
     |next, _| next()?,
 );
-
-#[cfg(feature = "cuda")]
-macro_rules! on_cuda {
-    ($($op:ident),+) => {$(
-        impl<R, D> CudaStackOp<R, D> for $op
-        where
-            R: TypedSectorAdmission,
-            R::Mode: FusionMode<R>,
-            D: FactorScalar,
-        {
-        }
-    )+};
-}
-#[cfg(feature = "cuda")]
-on_cuda!(QrCompact, QrFull, LqCompact, LqFull, LeftNull, RightNull);

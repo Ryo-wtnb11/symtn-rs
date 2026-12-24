@@ -426,8 +426,7 @@ full.
 CUDA typed execution admits either admission mode with `f64` categorical
 coefficients, over `f32`, `f64`, `Complex32` and `Complex64` payloads. Checked
 Generic rules have the device transforms, twist, contraction, trace,
-elementwise operations, inner/norm, materialize and the compact
-factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and network
+elementwise operations, inner/norm, materialize, factorizations and network
 contraction. See
 [backend policy](backend_policy.md) for device bounds.
 

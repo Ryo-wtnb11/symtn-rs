@@ -55,8 +55,8 @@ __device__ void small_qr(const SmallArgs<T>& a) {
   const i64* w = table + HEADER + JOB_WORDS * job;
   const int m = (int)w[J_M], n = (int)w[J_N], k = min(m, n);
   // The columns q0..q1 of the m x m Q the form returns; R has qn rows.
-  const int columns = (int)table[QR_FORM] >> 1;
-  const bool transposed = table[QR_FORM] & 1;
+  const int columns = (int)table[FORM] >> 1;
+  const bool transposed = table[FORM] & 1;
   const int q0 = columns == QR_NULL ? k : 0;
   const int q1 = columns == QR_COMPACT ? k : m;
   const int qn = q1 - q0;

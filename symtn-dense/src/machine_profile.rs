@@ -428,7 +428,7 @@ mod tables {
         match op {
             CudaSmallFactorOp::Qr(_) => 0,
             CudaSmallFactorOp::Eigh => 1,
-            CudaSmallFactorOp::Svd => 2,
+            CudaSmallFactorOp::Svd(_) => 2,
         }
     }
 

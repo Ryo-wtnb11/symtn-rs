@@ -24,8 +24,8 @@ use num_complex::{Complex32, Complex64};
 use symtn_dense::{
     cuda_download_spectra, cuda_eigh_region, cuda_gemm_region_batched_into,
     cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_qr_region, cuda_svd_region,
-    cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaQrForm, CudaScalar, DenseDType,
-    DenseError, MatrixOp,
+    cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaQrForm, CudaScalar, CudaSvdForm,
+    DenseDType, DenseError, MatrixOp,
 };
 
 /// The one-region case of [`cuda_hermitian_regions`]; test support since no
@@ -670,13 +670,19 @@ fn download_spectrum<D: ProbeScalar>(
 
 /// `U diag(s) Vt == A`, `U^H U == I`, `Vt Vt^H == I`, and a spectrum that is
 /// non-negative and descending.
-fn svd_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize) {
+fn svd_case<D: ProbeScalar>(
+    ctx: &mut CudaDenseContext,
+    form: CudaSvdForm,
+    rows: usize,
+    cols: usize,
+) {
     let k = rows.min(cols);
+    let [left, right] = form.bonds(rows, cols);
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);
     let src = upload::<D>(ctx, &payload);
 
-    let (u, values, vt) = cuda_svd_region::<D>(ctx, &src, 0, rows, cols, 1, 0)
-        .unwrap_or_else(|err| panic!("{} SVD {rows}x{cols}: {err}", D::NAME));
+    let (u, values, vt) = cuda_svd_region::<D>(ctx, &src, 0, rows, cols, 1, 0, form)
+        .unwrap_or_else(|err| panic!("{} {form:?} SVD {rows}x{cols}: {err}", D::NAME));
     let values = download_spectrum::<D>(ctx, values);
     let u: Vec<Complex64> = download::<D>(ctx, &u).iter().map(|v| v.widen()).collect();
     let vt: Vec<Complex64> = download::<D>(ctx, &vt).iter().map(|v| v.widen()).collect();
@@ -696,7 +702,7 @@ fn svd_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize
         for row in 0..rows {
             let mut acc = Complex64::new(0.0, 0.0);
             for index in 0..k {
-                acc += u[row + index * rows] * values[index] * vt[index + col * k];
+                acc += u[row + index * rows] * values[index] * vt[index + col * right];
             }
             let residual = (acc - wide[row + col * rows]).norm();
             assert!(
@@ -706,8 +712,8 @@ fn svd_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize
             );
         }
     }
-    assert_orthonormal_columns::<D>(&u, rows, k, "SVD U");
-    assert_orthonormal_rows::<D>(&vt, k, cols, "SVD Vt");
+    assert_orthonormal_columns::<D>(&u, rows, left, "SVD U");
+    assert_orthonormal_rows::<D>(&vt, right, cols, "SVD Vt");
 }
 
 /// `Q R == A`, `Q^H Q == I`, and the positive-diagonal gauge: `R_jj` real and
@@ -868,10 +874,12 @@ fn region_svd_obeys_its_laws_for_every_dtype() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     for &(rows, cols) in &[(5usize, 3usize), (3, 5), (4, 4)] {
-        svd_case::<f32>(&mut ctx, rows, cols);
-        svd_case::<f64>(&mut ctx, rows, cols);
-        svd_case::<Complex32>(&mut ctx, rows, cols);
-        svd_case::<Complex64>(&mut ctx, rows, cols);
+        for form in [CudaSvdForm::Compact, CudaSvdForm::Full] {
+            svd_case::<f32>(&mut ctx, form, rows, cols);
+            svd_case::<f64>(&mut ctx, form, rows, cols);
+            svd_case::<Complex32>(&mut ctx, form, rows, cols);
+            svd_case::<Complex64>(&mut ctx, form, rows, cols);
+        }
     }
 }
 
@@ -923,7 +931,8 @@ fn spectrum_lane_case<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
         .collect();
     let src = upload::<D>(ctx, &payload);
 
-    let (_, values, _) = cuda_svd_region::<D>(ctx, &src, 0, n, n, 1, 0).expect("svd");
+    let (_, values, _) =
+        cuda_svd_region::<D>(ctx, &src, 0, n, n, 1, 0, CudaSvdForm::Compact).expect("svd");
     let values = download_spectrum::<D>(ctx, values);
     let allowed = tolerance::<D>(n, 4.0);
     for (index, value) in values.iter().enumerate() {

@@ -216,23 +216,23 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
             let (t_dagger, n_dagger) = (dagger(engine, t), dagger(engine, &f[0]));
             null(engine, what, &t_dagger, &n_dagger);
         }),
-        row!(svd_compact(), Svd { u, s, vh } => [u, s spectrum, vh], Any, [tensor], |engine, what, t, f| {
+        row!(svd_compact(), Svd { u, s, vh } => [u, s spectrum, vh], Any, [tensor stack], |engine, what, t, f| {
             singular_values(engine, what, t, f);
             isometry(engine, what, &f[0]);
             let vh_dagger = dagger(engine, &f[2]);
             isometry(engine, what, &vh_dagger);
         }),
-        row!(svd_full(), Svd { u, s, vh } => [u, s spectrum, vh], Any, [], |engine, what, t, f| {
+        row!(svd_full(), Svd { u, s, vh } => [u, s spectrum, vh], Any, [tensor stack], |engine, what, t, f| {
             singular_values(engine, what, t, f);
             unitary(engine, what, &f[0]);
             unitary(engine, what, &f[2]);
         }),
-        row!(left_polar(), LeftPolar { w, p } => [w, p], Tall, [], |engine, what, t, f| {
+        row!(left_polar(), LeftPolar { w, p } => [w, p], Tall, [tensor stack], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             isometry(engine, what, &f[0]);
             positive(engine, what, &f[1]);
         }),
-        row!(right_polar(), RightPolar { p, wh } => [p, wh], Wide, [], |engine, what, t, f| {
+        row!(right_polar(), RightPolar { p, wh } => [p, wh], Wide, [tensor stack], |engine, what, t, f| {
             product(engine, what, &f[0], &f[1], t);
             let w = dagger(engine, &f[1]);
             isometry(engine, what, &w);
@@ -602,7 +602,8 @@ fn cuda_tensor_laws() {
 
 /// Every member meets the laws; where the kernels solve, it is also the device
 /// tensor's result. The member count changes no number of transfers, launches
-/// or calls there, nor for a compact QR or LQ solved per block.
+/// or calls there, nor for a compact QR or LQ, an SVD or a polar decomposition
+/// solved per block.
 #[cfg(feature = "cuda")]
 fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -651,9 +652,19 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                     after.copy_calls - before.copy_calls,
                     after.move_launches - before.move_launches,
                     after.small_factor_launches - before.small_factor_launches,
+                    after.grouped_gemm_launches - before.grouped_gemm_launches,
+                    after.gauge_ops - before.gauge_ops,
                 ]
             });
-            if kernel || matches!(row.name, "qr_compact" | "lq_compact") {
+            let batched = [
+                "qr_compact",
+                "lq_compact",
+                "svd_compact",
+                "svd_full",
+                "left_polar",
+                "right_polar",
+            ];
+            if kernel || batched.contains(&row.name) {
                 assert_eq!(counts[0], counts[1], "{} {what}: submissions", row.name);
             }
         }
@@ -732,6 +743,34 @@ fn stacked_polar_refuses_the_other_direction() {
             "{error:?}"
         );
     }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_polar_refuses_the_other_direction_before_any_launch() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let (split_rows, split_cols) = (&[0], &[1]);
+    let mut pair = |rows, cols| {
+        let t: TensorMap<_, f64> =
+            TensorMap::rand_with_seed(engine, [&leg(rows)], [&leg(cols)], 1).unwrap();
+        let device = t.place(cuda).unwrap();
+        (t, device)
+    };
+    let ((wide, wide_device), (tall, tall_device)) = (pair(2, 3), pair(3, 2));
+    let expected = [
+        wide.left_polar(engine, split_rows, split_cols).err(),
+        tall.right_polar(engine, split_rows, split_cols).err(),
+    ];
+    let before = symtn::expert::cuda_transfer_stats();
+    let actual = [
+        wide_device.left_polar(cuda, split_rows, split_cols).err(),
+        tall_device.right_polar(cuda, split_rows, split_cols).err(),
+    ];
+    assert_eq!(symtn::expert::cuda_transfer_stats(), before);
+    assert!(expected[0].is_some());
+    assert_eq!(actual, expected);
 }
 
 #[cfg(feature = "cuda")]
