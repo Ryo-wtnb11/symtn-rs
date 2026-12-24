@@ -242,16 +242,6 @@ where
     }
 }
 
-#[cfg(feature = "cuda")]
-impl<R, D, O> super::factor::CudaStackOp<R, D> for O
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R>,
-    D: FactorScalar,
-    O: RoutedOp,
-{
-}
-
 /// One [`RoutedOp`]: its kernel and gauge, how it reads a block, its spaces,
 /// and its result, a type and an expression, from its factors.
 macro_rules! routed_op {

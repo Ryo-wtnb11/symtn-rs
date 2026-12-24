@@ -1,5 +1,3 @@
-#[cfg(feature = "cuda")]
-use super::factor::CudaStackOp;
 use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
 use super::routes::{factor_routes, Read};
 use super::*;
@@ -190,6 +188,10 @@ where
         }
     }
 
+    fn hermitian_tol(&self) -> Option<HermitianTol> {
+        Some(self.hermitian_tol)
+    }
+
     fn settle(
         &self,
         shapes: &[[usize; 2]],
@@ -211,22 +213,5 @@ where
             d: factors.real()?,
             v: factors.payload()?,
         })
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl<R, D> CudaStackOp<R, D> for EighFull
-where
-    R: TypedSectorAdmission<
-            Sector = <R as SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols
-        + CheckedFusionAlgebra
-        + SectorCodec,
-    D: FactorScalar,
-{
-    fn hermitian_tol(&self) -> Option<HermitianTol> {
-        Some(self.hermitian_tol)
     }
 }

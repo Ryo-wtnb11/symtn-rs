@@ -325,13 +325,15 @@ of a sector the source lacks is written for all members by one move launch.
 The SVD family (`svd_compact`, `svd_full`, `left_polar`, `right_polar`) admits
 a stack the same way. Every sector the kernel does not take is one Tenferro SVD
 of its `[m, n, B]` view, compact or full, which loops over the members inside
-that call, one gauge launch and one copy per factor. The columns of `u` and rows of `vh` past `min(m, n)` are an orthonormal
-basis of the complement in no particular gauge, on either route. A polar
-decomposition is the compact SVD followed by launches over all sectors and
-members at once: three grouped GEMMs, `W = U Vh`, `T = S Vh` and `P = Vhᴴ T`
-(for the right one, `S Uᴴ` and `U T`), and two of the move kernel for
-`(P + Pᴴ)/2`, Hermitian bit for bit. No launch, transfer or allocation of the
-four grows with `B`.
+that call, one gauge launch and one copy per factor. The columns of `u` and
+rows of `vh` past `min(m, n)` are an orthonormal basis of the complement in no
+particular gauge, on either route. A polar decomposition is the compact SVD
+followed by three products over all sectors and members, `W = U Vh`, `T = S Vh`
+and `P = Vhᴴ T` (for the right one, `S Uᴴ` and `U T`), and two launches of the
+move kernel for `(P + Pᴴ)/2`, Hermitian bit for bit. Each product is split as a
+contraction's core step is: one grouped launch, and one member-strided cuBLAS
+GEMM for each sector the launch would run slower. No launch, transfer or
+allocation of the four grows with `B`.
 
 ## Parallel execution
 
@@ -1089,7 +1091,9 @@ of its jobs, ordered by panels and tiles, that minimizes the sum
 (`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, fitted on an A100 and used
 for every device class until another is measured). Jobs that each lose to a
 vendor GEMM alone can thus win together. The split changes speed and a job's
-summation order, never which values are computed.
+summation order, never which values are computed. The products of a device
+polar decomposition take the same split, with a job table built and uploaded
+per call.
 The device factorizations add two more. The column gauge applies the Host
 gauge to SVD and EIGH factors in one launch per factor. The small-block QR
 solves every block of a QR, LQ or null space call that its rule sends there in one

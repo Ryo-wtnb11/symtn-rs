@@ -4,10 +4,10 @@
 use super::cuda_factor::{dense_err, missing_factor, zeroed_members, CudaFactors, FactorJobs};
 use super::*;
 use symtn_dense::{
-    CudaGemmJob, CudaGemmMembers, CudaGemmOperands, CudaGemmTable, CudaGemmTableHost, CudaMoveItem,
-    CudaMoveKind, CudaMoveOperands, CudaMoveTable, CudaMoveTableHost, CudaRegionBeta,
-    CudaSmallFactorJob, DenseGemmBatchJob, MatrixOp,
+    CudaGemmMembers, CudaMoveItem, CudaMoveKind, CudaMoveOperands, CudaMoveTable,
+    CudaMoveTableHost, CudaRegionBeta, CudaSmallFactorJob, DenseGemmBatchJob, MatrixOp,
 };
+use symtn_operations::{cuda_products_into, CudaProducts};
 
 /// The side of the polar decomposition the Hermitian factor is on.
 #[derive(Clone, Copy, PartialEq)]
@@ -24,8 +24,9 @@ pub(super) enum HermitianSide {
 ///
 /// `P` is formed as the Host forms it, from the rows of the square unitary
 /// factor scaled by `S`, and then made exactly Hermitian by `(P + Pᴴ)/2`.
-/// Whatever the blocks and members: three grouped GEMM launches, two move
-/// launches and four table uploads, and for a complex payload one cast of `S`.
+/// Each of the three products is one [`cuda_products_into`], the projection one
+/// table upload and two move launches, and a complex payload casts `S` once.
+/// Nothing grows with the members.
 pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     jobs: &FactorJobs,
@@ -113,8 +114,7 @@ pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
 }
 
 /// `job`'s product of every block and member, `ops` applied to `operands`
-/// (each with its member length), into zeroed members of `len` elements: one
-/// table upload and one launch.
+/// (each with its member length), into zeroed members of `len` elements.
 fn products<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     jobs: &FactorJobs,
@@ -124,38 +124,28 @@ fn products<D: CudaFactorizationPayload>(
     job: impl Fn(&CudaSmallFactorJob) -> DenseGemmBatchJob,
 ) -> Result<CudaStorage<D>, Error> {
     let mut output = zeroed_members::<D>(cuda, len, jobs.members)?;
-    let list: Vec<_> = jobs
-        .blocks
-        .iter()
-        .map(|(_, block)| CudaGemmJob {
-            job: job(block),
-            coefficient_bits: None,
-        })
-        .collect();
+    let list: Vec<_> = jobs.blocks.iter().map(|(_, block)| job(block)).collect();
     // The destinations are factor blocks of distinct coupled sectors, whose
     // regions are disjoint.
-    let complex = <D as symtn_dense::CudaScalar>::IS_COMPLEX;
-    let table = CudaGemmTableHost::build(ops, complex, &list)
-        .map_err(|_| internal_layout_error("the CUDA polar products have no table"))?;
-    if let Some(table) = CudaGemmTable::upload(cuda, &table).map_err(dense_err)? {
-        let operands = CudaGemmOperands {
-            lhs,
-            rhs,
-            dst: &mut output.0,
-            members: Some(CudaGemmMembers {
-                count: jobs.members,
-                strides: [lhs_len, rhs_len, len],
-            }),
-        };
-        symtn_dense::cuda_grouped_gemm_launch::<D>(
-            cuda,
-            &table,
-            operands,
-            D::ONE,
-            CudaRegionBeta::Overwrite,
-        )
-        .map_err(dense_err)?;
-    }
+    let products = CudaProducts {
+        ops,
+        jobs: &list,
+        coefficients: &vec![1.0; list.len()],
+    };
+    let members = (jobs.members != 1).then_some(CudaGemmMembers {
+        count: jobs.members,
+        strides: [lhs_len, rhs_len, len],
+    });
+    cuda_products_into::<D, f64>(
+        cuda,
+        products,
+        &mut output.0,
+        lhs,
+        rhs,
+        members,
+        <D as symtn_dense::CudaScalar>::ONE,
+        <D as symtn_dense::CudaScalar>::ZERO,
+    )?;
     Ok(output)
 }
 

@@ -148,12 +148,13 @@ eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
 `svd_full`, `svd_trunc`, `left_polar` and `right_polar`. Host stacks alone have
 `pinv`: calling it on a CUDA stack is a compile error. The products of a polar
 decomposition are part of its solver job on the Host, so they run on the
-solver's lanes; on CUDA they are grouped GEMMs after the solves. Those of
-`pinv` are one GEMM batch with the member count and strides. `svd_trunc`
-decides every member alone and cuts all of them to one bond, the union of the
-kept states: members with different bonds would not be a stack. On CUDA an
-eager factorization is the stacked one of a single member: both run one device
-core over a list of (coupled sector, member) jobs.
+solver's lanes; on CUDA they follow the solves, split between grouped and
+vendor GEMMs as a contraction's core step is. Those of `pinv` are one GEMM
+batch with the member count and strides. `svd_trunc` decides every member alone
+and cuts all of them to one bond, the union of the kept states: members with
+different bonds would not be a stack. On CUDA an eager factorization is the
+stacked one of a single member: both run one device core over a list of
+(coupled sector, member) jobs.
 
 There is no general public work graph or symtn-owned second CPU scheduler.
 

@@ -298,7 +298,7 @@ where
     /// [`BatchError::Operation`], found from the spaces. The solver job of a
     /// block also forms the products `w = u vh` and `p = vh† s vh`, on the lane
     /// that solved it; a device stack forms them after the solves, in as many
-    /// launches as the device tensor.
+    /// launches and GEMMs as the device tensor.
     pub fn left_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

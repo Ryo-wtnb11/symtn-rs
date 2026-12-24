@@ -23,7 +23,10 @@ use symtn::{
     StackedTensorMap, Svd, TensorMap, Truncation,
 };
 #[cfg(feature = "cuda")]
-use symtn_dense::{cost::CudaSmallFactorCosts, set_cuda_small_factor_costs};
+use symtn_dense::{
+    cost::{CudaGroupedGemmCosts, CudaSmallFactorCosts},
+    set_cuda_small_factor_costs,
+};
 
 trait Rule:
     TypedSectorAdmission<
@@ -594,6 +597,24 @@ fn host_stack_members() {
     for_each_group!(check_members);
 }
 
+/// Sends every block of `cuda`'s factorizations, and every product of their
+/// factors, to symtn's kernels, or each to its own provider call.
+#[cfg(feature = "cuda")]
+fn route(cuda: &mut CudaEngine, kernel: bool) {
+    let (solve, multiply) = match kernel {
+        true => (
+            CudaSmallFactorCosts::ALL_KERNEL,
+            CudaGroupedGemmCosts::ALL_GROUPED,
+        ),
+        false => (
+            CudaSmallFactorCosts::ALL_PER_BLOCK,
+            CudaGroupedGemmCosts::ALL_INDIVIDUAL,
+        ),
+    };
+    set_cuda_small_factor_costs(cuda, Some(solve));
+    symtn_operations::set_cuda_grouped_gemm_costs(cuda, Some(multiply));
+}
+
 #[cfg(feature = "cuda")]
 fn check_cuda_laws<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -603,11 +624,8 @@ fn check_cuda_laws<R: Rule, D: Scalar>(
 ) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
-    for costs in [
-        CudaSmallFactorCosts::ALL_KERNEL,
-        CudaSmallFactorCosts::ALL_PER_BLOCK,
-    ] {
-        set_cuda_small_factor_costs(cuda, Some(costs));
+    for kernel in [true, false] {
+        route(cuda, kernel);
         for row in table::<R, D>() {
             let Some(tensor) = row.cuda_tensor else {
                 continue;
@@ -637,7 +655,7 @@ fn cuda_tensor_laws() {
 /// Every member meets the laws; where the kernels solve, it is also the device
 /// tensor's result. The member count changes no number of transfers, launches
 /// or calls there, nor for a compact QR or LQ, an SVD or a polar decomposition
-/// solved per block.
+/// solved per block. The products of a polar decomposition follow the route.
 #[cfg(feature = "cuda")]
 fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -655,12 +673,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
             continue;
         }
         for (kernel, many) in [(true, members.len()), (false, 3)] {
-            let costs = if kernel {
-                CudaSmallFactorCosts::ALL_KERNEL
-            } else {
-                CudaSmallFactorCosts::ALL_PER_BLOCK
-            };
-            set_cuda_small_factor_costs(cuda, Some(costs));
+            route(cuda, kernel);
             let counts = [1, many].map(|count| {
                 let packed = StackedTensorMap::pack(&members[..count]).unwrap();
                 let before = cuda_transfer_stats();
@@ -678,6 +691,12 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                         assert!(actual.unwrap() == expected.unwrap(), "{what}: bits");
                     }
                 }
+                let grouped = after.grouped_gemm_launches - before.grouped_gemm_launches;
+                let individual = after.gemm_calls - before.gemm_calls;
+                if matches!(row.name, "left_polar" | "right_polar") {
+                    let other = if kernel { individual } else { grouped };
+                    assert_eq!(other, 0, "{} {what}: products off the route", row.name);
+                }
                 [
                     after.h2d_calls - before.h2d_calls,
                     after.d2h_calls - before.d2h_calls,
@@ -686,7 +705,8 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                     after.copy_calls - before.copy_calls,
                     after.move_launches - before.move_launches,
                     after.small_factor_launches - before.small_factor_launches,
-                    after.grouped_gemm_launches - before.grouped_gemm_launches,
+                    grouped,
+                    individual,
                     after.gauge_ops - before.gauge_ops,
                 ]
             });

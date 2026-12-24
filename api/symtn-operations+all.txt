@@ -111,7 +111,15 @@ pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut 
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::host_bytes(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> symtn_operations::cuda_core_gemm::CudaCoreGemmTables
+pub struct symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
+pub symtn_operations::cuda_core_gemm::CudaProducts::coefficients: &'a [C]
+pub symtn_operations::cuda_core_gemm::CudaProducts::jobs: &'a [symtn_operations::fusion_replay::Rank2GemmBatchJob]
+pub symtn_operations::cuda_core_gemm::CudaProducts::ops: [symtn_dense::executor::MatrixOp; 2]
+impl<'a, C: core::clone::Clone> core::clone::Clone for symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
+pub fn symtn_operations::cuda_core_gemm::CudaProducts<'a, C>::clone(&self) -> symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
+impl<'a, C: core::marker::Copy> core::marker::Copy for symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
 pub const symtn_operations::cuda_core_gemm::DEFAULT_CORE_GEMM_BUDGET_BYTES: usize
+pub fn symtn_operations::cuda_core_gemm::cuda_products_into<D, C>(&mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, symtn_operations::cuda_core_gemm::CudaProducts<'_, C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::set_cuda_grouped_gemm_costs(&mut dyn tenferro_tensor::backend::Engine, core::option::Option<symtn_dense::cost::CudaGroupedGemmCosts>)
 pub mod symtn_operations::cuda_transform
 pub enum symtn_operations::cuda_transform::CudaTreeTransformDestination<D>
@@ -1121,6 +1129,13 @@ pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut 
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::host_bytes(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> symtn_operations::cuda_core_gemm::CudaCoreGemmTables
+pub struct symtn_operations::CudaProducts<'a, C>
+pub symtn_operations::CudaProducts::coefficients: &'a [C]
+pub symtn_operations::CudaProducts::jobs: &'a [symtn_operations::fusion_replay::Rank2GemmBatchJob]
+pub symtn_operations::CudaProducts::ops: [symtn_dense::executor::MatrixOp; 2]
+impl<'a, C: core::clone::Clone> core::clone::Clone for symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
+pub fn symtn_operations::cuda_core_gemm::CudaProducts<'a, C>::clone(&self) -> symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
+impl<'a, C: core::marker::Copy> core::marker::Copy for symtn_operations::cuda_core_gemm::CudaProducts<'a, C>
 pub struct symtn_operations::CudaTransformSide<'a, D: symtn_dense::cuda_adapter::CudaScalar, C>
 pub symtn_operations::CudaTransformSide::destination_scales: &'a [(usize, C)]
 pub symtn_operations::CudaTransformSide::dst: &'a mut symtn_operations::cuda::CudaStorage<D>
@@ -1775,6 +1790,7 @@ pub fn symtn_operations::axpby_raw_strided_kernel_trusted<T>(threadteam::exec::E
 pub fn symtn_operations::bilinear_raw_strided_kernel_mapped<T, L, R>(&[T], &[T], &[usize], L, R, isize, isize, bool, bool) -> core::result::Result<T, symtn_operations::OperationError> where T: symtn_operations::DenseBlockScalar, L: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>, R: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>
 pub fn symtn_operations::block_region(&symtn_core::block_structure::structure::BlockStructure, &[symtn_core::block_structure::content::CoupledSectorRegion], usize) -> core::result::Result<core::option::Option<usize>, symtn_operations::OperationError>
 pub fn symtn_operations::check_axis_runs(&[usize], &[symtn_operations::AxisRuns<'_>]) -> core::result::Result<(), symtn_operations::OperationError>
+pub fn symtn_operations::cuda_products_into<D, C>(&mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, symtn_operations::cuda_core_gemm::CudaProducts<'_, C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::follow_data(usize, &[symtn_core::storage::Device], impl core::iter::traits::collect::IntoIterator<Item = (usize, usize, usize)>) -> alloc::boxed::Box<[symtn_core::storage::Device]>
 pub fn symtn_operations::for_each_run_piece<E>(&[usize], &[symtn_operations::AxisRuns<'_>], impl core::ops::function::FnMut(&[usize], &[usize], &[usize]) -> core::result::Result<(), E>) -> core::result::Result<(), E>
 pub fn symtn_operations::fusion_scale_block_layouts_excluding(&symtn_core::block_structure::structure::BlockStructure, &std::collections::hash::set::HashSet<usize>) -> core::result::Result<alloc::vec::Vec<symtn_operations::fusion_replay::FusionScaleBlockLayout>, symtn_operations::OperationError>
