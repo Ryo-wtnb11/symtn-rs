@@ -14,6 +14,12 @@
 //! for both `t: X ⊗ W ← W ⊗ X` and `t: X ⊗ W ⊗ X* ← W`. On the adjoint the
 //! legs lie in reversed order, so `x` passes `w` the other way:
 //! `R(w, x) = conj R(x, w)`, times the conjugated element.
+//!
+//! Not TensorKit's `UniqueFusion` value: the fast path of `braid(::FusionTree)`
+//! (0.17.5, `fusiontrees/braiding_manipulations.jl:228`) multiplies `R(b, a)`
+//! when `a` passes `b`, while `artin_braid`, which every other fusion style
+//! uses, multiplies `R(a, b)`. They agree only for `R(a, b) = R(b, a)`, as in
+//! every sector TensorKit ships. Both fusion styles follow `artin_braid` here.
 
 use crate::alternating_category::{alternating, braid_phase, sign, AlternatingRule, Charge};
 use crate::table_fixture::{assert_close, fnv1a, unit_interval};
