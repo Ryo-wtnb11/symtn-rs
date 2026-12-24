@@ -869,7 +869,7 @@ where
     eig_vals_spectra(engine, dense, &matricizations)
 }
 
-/// Reorder scratch for [`eigh_sectors_staged`] and [`eigh_sector_into`], sized
+/// Reorder scratch for [`eigh_sectors_staged`] and [`order_eigh_sector_into`], sized
 /// for the largest sector.
 #[doc(hidden)]
 pub struct EighScratch<D: FactorScalar> {
@@ -989,45 +989,112 @@ where
     )
 }
 
-/// One sector of [`eigh_sectors_staged`] for a prepared caller: the ascending values land in
-/// `values` (length `n`) and the ordered, gauge-fixed eigenvectors
-/// (column-major `n x n`) are returned in the solver's own output buffer for
-/// the caller to place. Same solver, order and gauge as eager (the gauge
-/// through [`symtn_dense::gauge_eigenvectors`], the rule eager's executor
-/// applies), and no allocation beyond the executor's outputs. The input must already be
-/// admitted (endomorphism stacking, finite, Hermitian).
+/// Hermitian eigendecompositions of a member-major stack as one executor
+/// batch of one input per sector: sector `(offset, n)` of all `members` is
+/// the strided batch input `[n, n, members]` with batch stride `member_len`,
+/// solved into the compact slabs `vectors` (`[n, n, members]`) and `values`
+/// (`[n, members]`), each packed in sector order. The eigenvectors are
+/// phase-gauged as eager's; [`order_eigh_sector_into`] validates and orders
+/// each member's block. The input must already be admitted (endomorphism
+/// stacking, finite, Hermitian).
 ///
-/// Why the owned one-input batch, not `factorize_batch_into`: both outputs
-/// may be reordered before the caller places them, so destinations would
-/// still need this scratch and a second copy.
+/// `failed` receives each failing sector's index and error, in sector order,
+/// and stops the batch by returning an error. The solver reports one status
+/// per batch input, so a failure names no member, and that sector's slab
+/// contents are unspecified.
+///
+/// Why slabs, not destinations in a member-major output: there the sectors'
+/// blocks interleave, which disjoint mutable views cannot express.
 #[doc(hidden)]
-pub fn eigh_sector_into<E, D>(
+#[allow(clippy::too_many_arguments)]
+pub fn eigh_stack_into<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
-    matrix: &[D],
-    n: usize,
-    scratch: &mut EighScratch<D>,
+    storage: &[D],
+    member_len: usize,
+    members: usize,
+    sectors: &[(usize, usize)],
+    vectors: &mut [D],
     values: &mut [D::Real],
-) -> Result<Vec<D>, OperationError>
+    mut failed: impl FnMut(usize, OperationError) -> Result<(), OperationError>,
+) -> Result<(), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
-    let (values_tensor, vectors_tensor) = compact_eigh_outputs(engine, dense, matrix, n)?;
-    let real = <D::Real as DenseIo>::dense_slice(DENSE_IO, &values_tensor)
+    // Per sector: the block shape, its source and slab strides, and the
+    // values' shape and strides.
+    let layouts = sectors
+        .iter()
+        .map(|&(_, n)| {
+            (
+                [n, n, members],
+                [1, n, member_len],
+                [1, n, n * n],
+                [n, members],
+                [1, n],
+            )
+        })
+        .collect::<Vec<_>>();
+    let inputs = sectors
+        .iter()
+        .zip(&layouts)
+        .map(|(&(offset, _), (shape, strides, ..))| {
+            DenseView::new(storage, shape, strides, offset).map(D::dense_read)
+        })
+        .collect::<Result<Vec<_>, _>>()
         .map_err(OperationError::Dense)?;
-    check_contiguous_output("eigh_into", real.len(), values_tensor.shape(), &[n])
+    let vector_ranges = packed_ranges(sectors.iter().map(|&(_, n)| n * n * members));
+    let value_ranges = packed_ranges(sectors.iter().map(|&(_, n)| n * members));
+    let mut dests = split_ranges(values, &value_ranges)?
+        .into_iter()
+        .zip(split_ranges(vectors, &vector_ranges)?)
+        .zip(&layouts)
+        .map(
+            |((values, vectors), (shape, _, strides, value_shape, value_strides))| {
+                let values = DenseViewMut::new(values, value_shape, value_strides, 0)
+                    .map(<D::Real as DenseBlockScalar>::dense_write)?;
+                let vectors = DenseViewMut::new(vectors, shape, strides, 0).map(D::dense_write)?;
+                Ok(FactorDest::new(
+                    [Some(values), Some(vectors), None],
+                    FactorPlacement::AsComputed,
+                )
+                .with_gauge(FactorGauge::LargestInLeft))
+            },
+        )
+        .collect::<Result<Vec<_>, _>>()
         .map_err(OperationError::Dense)?;
-    let mut vectors = compact_factor_output_owned::<D>(vectors_tensor, &[n, n], "eigh_into")?;
-    if order_eigh_sector(real, &mut vectors, n, scratch)? {
-        for (slot, &index) in values.iter_mut().zip(&scratch.order) {
-            *slot = real[index];
+    factorize_batch_into_staged(
+        engine,
+        dense,
+        DenseFactorization::Eigh,
+        &inputs,
+        &mut dests,
+        |sector, _, outcome| {
+            outcome.or_else(|failure| failed(sector, OperationError::Dense(failure.into_error())))
+        },
+    )
+}
+
+/// Orders one solved `n x n` block of [`eigh_stack_into`] as eager does:
+/// `vectors` in place, `solved` ascending into `sorted`. Its only error is a
+/// non-finite eigenvalue ([`EIGH_EIGENVALUE_CHECK`]).
+#[doc(hidden)]
+pub fn order_eigh_sector_into<D: FactorScalar>(
+    solved: &[D::Real],
+    vectors: &mut [D],
+    n: usize,
+    scratch: &mut EighScratch<D>,
+    sorted: &mut [D::Real],
+) -> Result<(), OperationError> {
+    if order_eigh_sector(solved, vectors, n, scratch)? {
+        for (slot, &index) in sorted.iter_mut().zip(&scratch.order) {
+            *slot = solved[index];
         }
     } else {
-        values.copy_from_slice(real);
+        sorted.copy_from_slice(solved);
     }
-    gauge_eigenvectors(&mut vectors, n)?;
-    Ok(vectors)
+    Ok(())
 }
 
 /// The finite-input admission of [`op::EighFull`](super::op::EighFull), for a prepared caller.
@@ -1224,45 +1291,6 @@ where
         },
     )?;
     Ok(eigenvalues)
-}
-
-/// An eigh entry's `(values, vectors)`, arity checked.
-fn eigh_output_pair(
-    outputs: Vec<DenseTensor>,
-) -> Result<(DenseTensor, DenseTensor), OperationError> {
-    let [values, vectors]: [DenseTensor; 2] = outputs.try_into().map_err(|outputs: Vec<_>| {
-        OperationError::Dense(arity_mismatch("eigh_into", 2, outputs.len()))
-    })?;
-    Ok((values, vectors))
-}
-
-/// The executor's `(values, vectors)` of one `order x order` Hermitian
-/// matrix, arity checked.
-fn compact_eigh_outputs<E, D>(
-    engine: &mut dyn Engine,
-    dense: &mut E,
-    input: &[D],
-    order: usize,
-) -> Result<(DenseTensor, DenseTensor), OperationError>
-where
-    E: DenseExecutor + ?Sized,
-    D: FactorScalar,
-{
-    let shape = [order, order];
-    let strides = [1usize, order];
-    let input = DenseView::new(input, &shape, &strides, 0).map_err(OperationError::Dense)?;
-    let mut outputs = None;
-    factorize_batch_staged(
-        engine,
-        dense,
-        DenseFactorization::Eigh,
-        &[D::dense_read(input)],
-        |_, outcome| {
-            outputs = Some(outcome.map_err(OperationError::Dense)?);
-            Ok(())
-        },
-    )?;
-    eigh_output_pair(outputs.expect("the staged batch delivered its one input"))
 }
 
 pub(super) fn scaled_antihermitian_difference<D: FactorScalar, R: HermitianReal>(

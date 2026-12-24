@@ -544,15 +544,6 @@ impl DenseExecutor for DefaultDenseExecutor {
         if inputs.is_empty() {
             return Ok(());
         }
-        // Why not the block kernel for a lone Hermitian block: the prepared
-        // per-sector eigh (`eigh_sector_into`) issues one single-input batch
-        // per sector, and the owned block route allocates per call its own
-        // provider workspace and fresh value and vector buffers (7 calls for
-        // a 13 x 13 f64 block), where tenferro's entry, the same provider
-        // call, takes them from the engine's buffer pool (2 calls).
-        if let (crate::DenseFactorization::Eigh, [input]) = (op, inputs) {
-            return sink(0, eigh_read(engine, *input));
-        }
         crate::block_kernel::factor::factorize(engine, op, inputs, sink)
     }
 
@@ -765,7 +756,17 @@ impl DefaultDenseExecutor {
         engine: &mut dyn Engine,
         input: DenseRead<'_>,
     ) -> Result<Vec<DenseTensor>, DenseError> {
-        eigh_read(engine, input)
+        let input = tenferro_view(input)?;
+        with_cpu_linalg(engine, "eigh_read", |exec| {
+            TensorRead::from_view(input).eigh(exec)
+        })
+        .map_err(|err| tenferro_error("eigh_read", err))
+        .and_then(|eigh| {
+            vec![eigh.values, eigh.vectors]
+                .into_iter()
+                .map(DenseTensor::from_tenferro)
+                .collect()
+        })
     }
 
     pub(crate) fn svd_vals(
@@ -1089,25 +1090,6 @@ fn host_cpu<R>(
             op,
             message: NOT_A_CPU_ENGINE.to_string(),
         })
-    })
-}
-
-/// tenferro's Hermitian eigendecomposition `[values, vectors]` of one input
-/// on the whole engine.
-fn eigh_read(
-    engine: &mut dyn Engine,
-    input: DenseRead<'_>,
-) -> Result<Vec<DenseTensor>, DenseError> {
-    let input = tenferro_view(input)?;
-    with_cpu_linalg(engine, "eigh_read", |exec| {
-        TensorRead::from_view(input).eigh(exec)
-    })
-    .map_err(|err| tenferro_error("eigh_read", err))
-    .and_then(|eigh| {
-        vec![eigh.values, eigh.vectors]
-            .into_iter()
-            .map(DenseTensor::from_tenferro)
-            .collect()
     })
 }
 
