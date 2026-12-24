@@ -1051,3 +1051,95 @@ fn grant_rows_equal_the_per_width_grants() {
     assert!(!plain.token_ref().carries_team());
     check(&plain);
 }
+
+/// A factorization that fails on the first nonzero `1 x 1` item it is given,
+/// naming its value: the provider's own failures do not tell items apart.
+struct FailsOnNonzero;
+
+fn nonzero_item(value: f64) -> DenseError {
+    DenseError::Unsupported {
+        op: "fails_on_nonzero",
+        message: value.to_string(),
+    }
+}
+
+impl Factor for FailsOnNonzero {
+    const ENTRY: &'static str = "fails_on_nonzero";
+    const OP: tlinalg::Op = tlinalg::Op::Qr;
+
+    fn estimates<T: tlinalg::FaerScalar>(_: usize, _: usize) -> [f64; 2] {
+        [1.0; 2]
+    }
+
+    fn factor<T: Scalar>(
+        _: Option<RawStridedRef<'_, T>>,
+        _: [usize; 2],
+        _: &[usize],
+        _: &mut Exec<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        unreachable!("a destination batch only")
+    }
+}
+
+impl FactorInto for FailsOnNonzero {
+    fn workspace<T: Scalar>(_: [usize; 2], _: usize, _: &Exec<'_>) -> tlinalg::Result<usize> {
+        Ok(0)
+    }
+
+    fn scratch_len<T: Scalar>(_: [usize; 2], items: usize, _: FactorPlacement) -> usize {
+        items
+    }
+
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        _: [usize; 2],
+        _: usize,
+        _: &mut [Option<DenseWrite<'_>>; 3],
+        _: FactorPlacement,
+        _: &mut [MaybeUninit<u8>],
+        scratch: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        _: &Plans,
+        _: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        compact_copy(raw, scratch);
+        match scratch.iter().find(|&&value| value != T::ZERO) {
+            Some(value) => Err(JobError::Output(nonzero_item(value.widen().re))),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Purpose: a cut input's one outcome is the failure of its lowest failing
+/// piece, whichever lane ends first, and the outcomes of the inputs beside
+/// it stay theirs. Four forced lanes cut nine items into three, two, two
+/// and two; pieces one (items 3, 4) and three (items 7, 8) fail.
+#[test]
+fn cut_input_reports_its_lowest_failure() {
+    let policy = BatchPolicy::new(tcontract_exec::BatchStrategy::Outer);
+    let mut engine =
+        CpuEngine::new(Pool::builder().threads(4).build().unwrap()).with_batch_policy(policy);
+    let data = [[0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 7.0, 8.0], [0.0; 9]];
+    let inputs = [0, 1].map(|index| {
+        DenseRead::F64(DenseView::new(&data[index], &[1, 1, 9], &[1, 1, 1], 0).unwrap())
+    });
+    let mut dests =
+        [0, 1].map(|_| FactorDest::new([None, None, None], FactorPlacement::AsComputed));
+    let mut jobs = into_jobs::<FailsOnNonzero>(&inputs, &mut dests);
+    driver::drive(
+        &mut engine,
+        &IntoBlocks::<FailsOnNonzero>(PhantomData),
+        &mut jobs,
+        &mut LaneTables::default(),
+    )
+    .unwrap();
+    let outcomes: Vec<_> = jobs.into_iter().map(|job| job.outcome).collect();
+    assert_eq!(
+        outcomes,
+        [
+            Some(Err(FactorFailure::Output(nonzero_item(5.0)))),
+            Some(Ok(()))
+        ]
+    );
+}

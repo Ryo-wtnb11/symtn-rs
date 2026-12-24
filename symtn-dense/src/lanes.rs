@@ -88,7 +88,7 @@ use crate::cost::{CostModel, Grant, Place, STAGES};
 mod placement;
 mod runner;
 
-pub(crate) use placement::{allocate, lane_allocations, searchable, slots, LaneAllocationCache};
+pub(crate) use placement::{allocate, capacity, lane_allocations, searchable, LaneAllocationCache};
 use placement::{words, PlaceScratch};
 #[doc(hidden)]
 pub use runner::recycle;

@@ -1317,6 +1317,12 @@ fn assert_polar_item(
 }
 
 /// Each delivered input's index and outcome, in delivery order.
+/// `threads` one-slot lanes, forced.
+fn outer_engine(threads: usize) -> CpuEngine {
+    let policy = tcontract_exec::BatchPolicy::new(tcontract_exec::BatchStrategy::Outer);
+    super::block_svd::engine(threads, policy)
+}
+
 type Delivered = Vec<(usize, Result<(), FactorFailure>)>;
 
 /// One destination batch of `op` over `shapes` with `data` on `engine`, each
@@ -1546,7 +1552,8 @@ fn polar_refuses_without_a_destination_and_per_input() {
 /// the same batch without the eigenbasis (one kernel, one SVD): tall,
 /// square and trailing-batch inputs, both directions, real and complex.
 fn polar_eigenbasis_laws<T: Elem>(tol: f64) {
-    let engine = &mut CpuEngine::serial();
+    // Two lanes, so the two-item input is cut and its eigenbasis with it.
+    let engine = &mut outer_engine(2);
     for op in [
         DenseFactorization::LeftPolar,
         DenseFactorization::RightPolar,
@@ -1880,4 +1887,56 @@ fn native_exp_tags_an_overflowing_eigenvalue_as_an_output_failure() {
         delivered,
         vec![(0, Err(eigenvalue_check_failure())), (1, Ok(()))]
     );
+}
+
+/// Purpose: on a pooled engine a batch input's factors are those of its
+/// items, whatever the item count against the four lanes: fewer items, one
+/// more than two per lane, and an input of two batch axes. Per item
+/// `Q R = A` (QR) and `A V = V diag(w)` with ascending `w` (eigh); the bits
+/// are a serial engine's, since every forced lane has one slot.
+#[test]
+fn cut_batch_inputs_hold_every_item() {
+    let shapes = [
+        vec![3, 3, 3],
+        vec![3, 3, 9],
+        vec![3, 3, 2, 5],
+        vec![3, 3, 5, 1],
+    ];
+    for op in [DenseFactorization::Qr, DenseFactorization::Eigh] {
+        let data: Vec<Vec<Complex64>> = shapes
+            .iter()
+            .enumerate()
+            .map(|(seed, shape)| input_data(shape, op == DenseFactorization::Eigh, seed))
+            .collect();
+        for (index, (shape, data)) in shapes.iter().zip(&data).enumerate() {
+            // Alone in its call, and with the other inputs.
+            let alone = run_batch_into(
+                &mut outer_engine(4),
+                op,
+                std::slice::from_ref(shape),
+                std::slice::from_ref(data),
+            );
+            assert_eq!(alone.0, [(0, Ok(()))]);
+            let outputs = alone.1[0].widened(op);
+            for (item, a) in data.as_chunks::<9>().0.iter().enumerate() {
+                let what = format!("{op:?} input {index} item {item}");
+                let of = |output: usize| &outputs[output][item * 9..][..9];
+                let (left, right) = if op == DenseFactorization::Qr {
+                    (matmul(of(0), of(1), [3, 3, 3]), a.to_vec())
+                } else {
+                    let w = &outputs[0][item * 3..][..3];
+                    assert!(w.windows(2).all(|pair| pair[0].re <= pair[1].re), "{what}");
+                    let scaled: Vec<_> = (0..9).map(|i| of(1)[i] * w[i / 3]).collect();
+                    (matmul(a, of(1), [3, 3, 3]), scaled)
+                };
+                assert_matrix_close(&left, &right, 1.0e-12, &what);
+            }
+        }
+        let [cut, whole] = [&mut outer_engine(4), &mut CpuEngine::serial()]
+            .map(|engine| run_batch_into(engine, op, &shapes, &data));
+        assert_eq!(cut.0, whole.0);
+        for (cut, whole) in cut.1.iter().zip(&whole.1) {
+            assert_eq!(cut.widened(op), whole.widened(op), "{op:?}");
+        }
+    }
 }

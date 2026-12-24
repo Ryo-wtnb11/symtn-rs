@@ -3,7 +3,8 @@
 //! engine entry, turns the work into times with the one cost function (a
 //! composite block summing its stages', see [`BlockOp::serial`]), allocates
 //! the lanes with [`lanes::allocate`] under the kernel's model and runs every
-//! block on [`lanes::run_native`], returning the lowest-indexed failure.
+//! block on [`lanes::run_native`], returning the lowest-indexed failure. A
+//! block of independent parts is first cut to the lane count ([`cuts`]).
 //!
 //! The model reaches the placement along one path: [`BlockOp::serial`] gives
 //! the per-block times, and [`BlockOp::grant`] (or [`BlockOp::grant_row`],
@@ -89,6 +90,29 @@ pub(crate) trait BlockOp: Sync {
     /// saturating sum of its stages' own costs.
     fn serial(&self, _: usize, _: &Self::Job, model: &WorkModel, work: f64) -> Duration {
         cost(Self::KIND, work, model)
+    }
+
+    /// Whether a block may hold independent parts, which
+    /// [`parts`](Self::parts) counts and [`run_cut`](Self::run_cut) cuts.
+    const DIVISIBLE: bool = false;
+
+    /// The independent parts of `job`, at least one: the most pieces it can
+    /// be cut into.
+    fn parts(&self, _job: &Self::Job) -> usize {
+        1
+    }
+
+    /// Runs `jobs` with block `j` cut into `pieces[j]` near-equal pieces,
+    /// each a block of its own on [`on_lanes`], and gives every block one
+    /// outcome. Called only for a [`DIVISIBLE`](Self::DIVISIBLE) kernel.
+    fn run_cut(
+        &self,
+        _exec: &mut Exec<'_>,
+        _jobs: &mut [Self::Job],
+        _pieces: &[usize],
+        _tables: &mut LaneTables,
+    ) -> tenferro_tensor::Result<lanes::Outcome<DenseError>> {
+        unreachable!("the kernel's blocks are not divisible")
     }
 
     /// Whether [`grant`](Self::grant) models block `index`'s provider
@@ -202,9 +226,9 @@ pub(crate) fn drive<B: BlockOp>(
 ) -> Result<(), DenseError> {
     let entered = match B::ENTRY {
         Entry::Contraction => {
-            cpu.with_contraction_exec(|exec, _, _| on_lanes(exec, op, jobs, tables))
+            cpu.with_contraction_exec(|exec, _, _| on_lanes(exec, op, jobs, tables, true))
         }
-        Entry::Linalg => cpu.with_linalg_pool(|exec, _| on_lanes(exec, op, jobs, tables)),
+        Entry::Linalg => cpu.with_linalg_pool(|exec, _| on_lanes(exec, op, jobs, tables, true)),
     };
     entered
         .map_err(|err| tenferro_error(B::LABEL, err))?
@@ -221,13 +245,16 @@ pub(crate) fn drive<B: BlockOp>(
 /// alone: whatever the policy, its batch decision is one lane, so the
 /// placement is one sequential lane and no time is read but the total, whose
 /// width is one; a composite block's stages are not priced there.
+///
+/// Returns the blocks' serial times, whose buffer is `tables`', and their
+/// total weighted work.
 pub(crate) fn place<B: BlockOp>(
     exec: &Exec<'_>,
     op: &B,
     jobs: &[B::Job],
     cache: &LaneAllocationCache,
     tables: &mut LaneTables,
-) {
+) -> (Vec<Duration>, f64) {
     let work_model = exec.batch_policy().model;
     let staged = exec.budget() >= 2;
     let mut total_work = 0.0;
@@ -265,7 +292,64 @@ pub(crate) fn place<B: BlockOp>(
         cache,
         tables,
     );
-    tables.keep_times(times);
+    (times, total_work)
+}
+
+/// How many pieces each block of `jobs` is cut into, or `None` where every
+/// block stays whole: the batch runs on one lane, no block holds more than
+/// one part, or the whole blocks already balance. `longest` gives the serial
+/// time of the fullest lane of the whole blocks' placement.
+///
+/// The lane count L is the one the placement would take were every part a
+/// block of its own ([`lanes::capacity`]), so it is known before the lanes
+/// are filled and one-lane batches ask nothing of their blocks. Whole blocks
+/// balance when no lane exceeds the mean load by more than one part in L,
+/// about what a cut could still leave; every piece costs a registration, so
+/// they are kept then. Otherwise every block is cut into L pieces, or its
+/// parts if fewer, which gives each lane a piece of every block.
+///
+/// Why not cut only the blocks above the mean load: the providers' estimates
+/// are far too small for small orders, so the blocks they call negligible
+/// are what unbalances the lanes.
+///
+/// A batch of one block follows the same rule, since one block is one lane.
+/// Its pieces are the split its provider would make over the same lanes, but
+/// they also spread the kernel's own passes over the block (LQ's transposes,
+/// a polar's products, the gauge) and exist under a forced policy, whose
+/// decision for one block is one lane.
+fn cuts<B: BlockOp>(
+    exec: &Exec<'_>,
+    op: &B,
+    jobs: &[B::Job],
+    times: &[Duration],
+    total_work: f64,
+    longest: impl FnOnce() -> Duration,
+) -> Option<Vec<usize>> {
+    if !B::DIVISIBLE || exec.budget() < 2 {
+        return None;
+    }
+    let query = |items: usize| BatchQuery::new(items, total_work / items as f64);
+    let mut parts = jobs.len();
+    let (_, lanes) = lanes::capacity(exec, times, || {
+        parts = jobs.iter().map(|job| op.parts(job)).sum();
+        query(parts)
+    });
+    if lanes < 2 || parts == jobs.len() {
+        return None;
+    }
+    let total = times.iter().map(Duration::as_nanos).sum::<u128>();
+    let wide = lanes as u128;
+    // `longest <= (1 + 1 / L) * total / L`; blocks without a time estimate
+    // are not known to balance.
+    if total > 0 && longest().as_nanos() * wide * wide <= total * (wide + 1) {
+        return None;
+    }
+    let pieces: Vec<usize> = jobs.iter().map(|job| op.parts(job).min(lanes)).collect();
+    let count = pieces.iter().sum::<usize>();
+    // A work model that admits lanes only for more items than there are
+    // pieces would run the pieces on one lane; the whole blocks keep their
+    // providers' own split there.
+    (lanes::capacity(exec, times, || query(count)).1 > 1).then_some(pieces)
 }
 
 /// Block `index` of a kernel, of serial time `serial`, as the placement's
@@ -324,11 +408,15 @@ fn lane<'p>(place: Place<'p>) -> Option<&'p Exec<'p>> {
     place.exec()
 }
 
-fn on_lanes<B: BlockOp>(
+/// Runs every block of `jobs` on the lanes `exec` gives them: cut as [`cuts`]
+/// decides where `divide`, each whole otherwise, as [`BlockOp::run_cut`]
+/// runs the pieces.
+pub(crate) fn on_lanes<B: BlockOp>(
     exec: &mut Exec<'_>,
     op: &B,
     jobs: &mut [B::Job],
     tables: &mut LaneTables,
+    divide: bool,
 ) -> tenferro_tensor::Result<lanes::Outcome<DenseError>> {
     // One job needs the same share without heap placement or lane staging.
     if let [job] = jobs {
@@ -339,9 +427,12 @@ fn on_lanes<B: BlockOp>(
         } else {
             cost(B::KIND, work, model)
         };
-        let share = lanes::slots(exec, &[serial], || {
-            exec.batch_decision(&BatchQuery::new(1, work))
-        });
+        let one = std::slice::from_ref(job);
+        let pieces = divide.then(|| cuts(exec, op, one, &[serial], work, || serial));
+        if let Some(pieces) = pieces.flatten() {
+            return op.run_cut(exec, jobs, &pieces, tables);
+        }
+        let (share, _) = lanes::capacity(exec, &[serial], || BatchQuery::new(1, work));
         if share > exec.budget() {
             return Err(tenferro_tensor::Error::backend_source(
                 "Exec::fork_sized",
@@ -361,7 +452,24 @@ fn on_lanes<B: BlockOp>(
             .run(0, job, &mut lane, lane_exec)
             .map_err(|error| (0, error)));
     }
-    place(exec, op, jobs, lanes::lane_allocations(), tables);
+    let (times, total_work) = place(exec, op, jobs, lanes::lane_allocations(), tables);
+    let placement = tables.placement();
+    let longest = || {
+        (0..placement.lanes())
+            .map(|lane| placement.jobs(lane).iter().map(|&j| times[j]).sum())
+            .max()
+            .unwrap_or_default()
+    };
+    // One slot whatever the blocks are cut into: nothing to divide.
+    let slots: usize = (0..placement.lanes())
+        .map(|lane| placement.share(lane))
+        .sum();
+    let divide = divide && slots > 1;
+    let pieces = divide.then(|| cuts(exec, op, jobs, &times, total_work, longest));
+    tables.keep_times(times);
+    if let Some(pieces) = pieces.flatten() {
+        return op.run_cut(exec, jobs, &pieces, tables);
+    }
     let placement = tables.placement();
     #[cfg(test)]
     crate::probe::add(crate::probe::Event::BlockLanes, placement.lanes());

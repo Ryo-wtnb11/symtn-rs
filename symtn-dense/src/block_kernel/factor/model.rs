@@ -3,6 +3,20 @@ use super::*;
 /// [`Scalar::plan`] of one scalar.
 type PlanOf = fn(Geometry) -> Result<Arc<ErasedPlan>, DenseError>;
 
+/// The matrix extents and batch product of an input of `shape` that reaches
+/// its solve; `None` for one whose rank, squareness or extents `F` refuses
+/// or that holds no element.
+pub(super) fn solvable<F: FactorInto>(shape: &[usize]) -> Option<([usize; 2], usize)> {
+    let [m, n, ref batch @ ..] = *shape else {
+        return None;
+    };
+    if F::SQUARE && m != n || F::admit([m, n]).is_err() || shape.contains(&0) {
+        return None;
+    }
+    // The view's element count fits, so its batch product does.
+    Some(([m, n], batch.iter().product()))
+}
+
 /// Resolves the product plans of every job that reaches its solve (a
 /// nonempty input of rank two or more that `F` admits) before the lanes,
 /// once per distinct scalar and geometry, from the geometry-plan cache; a
@@ -10,13 +24,10 @@ type PlanOf = fn(Geometry) -> Result<Arc<ErasedPlan>, DenseError>;
 pub(super) fn resolve_plans<F: FactorInto>(jobs: &mut [IntoJob<'_, '_, '_>]) {
     let mut resolved: HashMap<(u8, Geometry), Arc<ErasedPlan>> = HashMap::new();
     for job in jobs {
-        let [m, n, ..] = *job.input.shape() else {
+        let Some((dims, _)) = solvable::<F>(job.input.shape()) else {
             continue;
         };
-        if F::SQUARE && m != n || F::admit([m, n]).is_err() || job.input.shape().contains(&0) {
-            continue;
-        }
-        let geometries = match F::geometries([m, n]) {
+        let geometries = match F::geometries(dims) {
             Ok(geometries) => geometries,
             Err(error) => {
                 job.sizing = Some(error);

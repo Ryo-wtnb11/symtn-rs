@@ -108,6 +108,21 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
     const KIND: OpKind = OpKind::Factorization;
     const LABEL: &'static str = F::ENTRY;
     type Lane = IntoLane;
+    const DIVISIBLE: bool = true;
+
+    fn parts(&self, job: &Self::Job) -> usize {
+        cut::axis::<F>(job).map_or(1, |axis| job.input.shape()[axis])
+    }
+
+    fn run_cut(
+        &self,
+        exec: &mut Exec<'_>,
+        jobs: &mut [Self::Job],
+        pieces: &[usize],
+        tables: &mut LaneTables,
+    ) -> tenferro_tensor::Result<lanes::Outcome<DenseError>> {
+        cut::run::<F>(exec, jobs, pieces, tables)
+    }
 
     fn lane(&self, jobs: &mut LaneMembers<'_, Self::Job>, exec: &Exec<'_>) -> IntoLane {
         let mut needs = Needs::default();
@@ -363,22 +378,17 @@ fn needs_of<F: FactorInto>(
         slot: usize,
         needs: &mut Needs,
     ) -> Result<(), DenseError> {
-        let [m, n, batch @ ..] = shape else {
+        let Some((dims @ [m, n], items)) = solvable::<F>(shape) else {
             return Ok(());
         };
-        if F::SQUARE && m != n || F::admit([*m, *n]).is_err() || shape.contains(&0) {
-            return Ok(());
-        }
-        // The view's element count fits, so its batch product does.
-        let items = batch.iter().product::<usize>();
-        let bytes = F::workspace::<T>([*m, *n], items, exec)
-            .map_err(|err| F::provider_failure(err, shape))?;
+        let bytes =
+            F::workspace::<T>(dims, items, exec).map_err(|err| F::provider_failure(err, shape))?;
         needs.bytes = needs.bytes.max(bytes);
-        let gauge = gauge.map_or(0, |kind| factor_gauge::multipliers_len(kind, *m, *n));
+        let gauge = gauge.map_or(0, |kind| factor_gauge::multipliers_len(kind, m, n));
         needs.typed[slot] =
-            needs.typed[slot].max(F::scratch_len::<T>([*m, *n], items, placement) + gauge);
-        needs.spectrum[slot] = needs.spectrum[slot].max(F::spectrum_len([*m, *n], items));
-        needs.coeff[slot] = needs.coeff[slot].max(F::coeff_len([*m, *n], items));
+            needs.typed[slot].max(F::scratch_len::<T>(dims, items, placement) + gauge);
+        needs.spectrum[slot] = needs.spectrum[slot].max(F::spectrum_len(dims, items));
+        needs.coeff[slot] = needs.coeff[slot].max(F::coeff_len(dims, items));
         Ok(())
     }
     match input {

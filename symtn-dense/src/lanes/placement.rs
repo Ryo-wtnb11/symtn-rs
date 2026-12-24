@@ -7,7 +7,7 @@ use symtn_core::{
     ErasedStructureCacheControl, StructureCache, StructureCacheEquivalent, StructureCacheInfo,
     StructureCacheKind,
 };
-use tcontract_exec::{BatchDecision, WorkModel};
+use tcontract_exec::WorkModel;
 
 use crate::block_kernel::driver::OpKind;
 use crate::block_kernel::gemm::ENTRY_OVERHEAD_BYTES;
@@ -150,21 +150,35 @@ pub(crate) fn allocate<M: CostModel<Time = Duration>>(
     scratch.keys = keys;
 }
 
-/// The slots reserved by Auto's total serial time or the forced decision.
-pub(crate) fn slots(
+/// The slots a batch of serial times `times` reserves, by Auto's total
+/// serial time or the forced decision, and the most lanes it is placed on,
+/// `query` naming its items and their mean work. A batch that gets one slot
+/// whatever its items is one lane, and `query` is not called.
+pub(crate) fn capacity(
     exec: &Exec<'_>,
     times: &[Duration],
-    decision: impl FnOnce() -> BatchDecision,
-) -> usize {
-    if exec.batch_policy().strategy == BatchStrategy::Auto {
+    query: impl FnOnce() -> BatchQuery,
+) -> (usize, usize) {
+    let auto = exec.batch_policy().strategy == BatchStrategy::Auto;
+    let width = if auto {
         let total = times
             .iter()
             .fold(Duration::ZERO, |sum, &t| sum.saturating_add(t));
         exec.token_ref().width_for(total, 1).get()
     } else {
-        let decision = decision();
-        decision.lanes * decision.item_threads
+        exec.budget()
+    };
+    if width == 1 {
+        return (1, 1);
     }
+    let query = query();
+    let decision = exec.batch_decision(&query);
+    let slots = if auto {
+        width
+    } else {
+        decision.lanes * decision.item_threads
+    };
+    (slots, slots.min(query.items).min(decision.lanes).max(1))
 }
 
 fn place<M: CostModel<Time = Duration>>(
@@ -177,17 +191,10 @@ fn place<M: CostModel<Time = Duration>>(
     scratch: &mut PlaceScratch,
 ) {
     let jobs = times.len();
-    let decision = exec.batch_decision(&BatchQuery::new(jobs, mean_work));
     if jobs == 0 {
         return;
     }
-    let slots = slots(exec, times, || decision);
-    let lanes = if exec.batch_policy().strategy == BatchStrategy::Auto {
-        slots.min(jobs).min(decision.lanes)
-    } else {
-        decision.lanes.min(jobs)
-    };
-    let lanes = lanes.max(1);
+    let (slots, lanes) = capacity(exec, times, || BatchQuery::new(jobs, mean_work));
     if lanes == 1 {
         placement.sequential(slots, jobs);
         return;
