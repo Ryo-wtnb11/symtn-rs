@@ -41,7 +41,6 @@ where
 {
     fn materialize(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         _t: &TensorMap<R, D, Self>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,

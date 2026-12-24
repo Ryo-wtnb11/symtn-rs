@@ -151,7 +151,6 @@ where
         let name = if inverse { "inverse twist" } else { "twist" };
         S::scale_blocks(
             engines,
-            EXEC,
             self,
             &twist_block_factor(&theta, nout, legs, inverse),
             name,
@@ -215,7 +214,6 @@ pub trait TwistExec<R, D>: TypedStorage<R, D> {
     /// capability error.
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         operation: &'static str,
@@ -225,7 +223,6 @@ pub trait TwistExec<R, D>: TypedStorage<R, D> {
 impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         _: &'static str,
@@ -392,7 +389,7 @@ where
             nout,
             occurrences,
         )?;
-        S::scale_blocks_onto(engines, EXEC, self, space, &|key| {
+        S::scale_blocks_onto(engines, self, space, &|key| {
             super::block_layout::non_identity(match key {
                 BlockKey::FusionTree(key) => {
                     flip_block_factor(&values, key, nout, occurrences, inverse)
@@ -436,7 +433,6 @@ pub trait FlipExec<R, D>: TypedStorage<R, D> {
     /// space)`.
     fn scale_blocks_onto(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         space: BoundDynamicFusionMapSpace<R>,
         factor_of: &dyn Fn(&BlockKey) -> Option<D>,
@@ -446,7 +442,6 @@ pub trait FlipExec<R, D>: TypedStorage<R, D> {
 impl<R, D: TensorScalar> FlipExec<R, D> for Vec<D> {
     fn scale_blocks_onto(
         _: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D>,
         space: BoundDynamicFusionMapSpace<R>,
         factor_of: &dyn Fn(&BlockKey) -> Option<D>,

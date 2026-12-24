@@ -60,15 +60,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
             dst_nout,
             read,
             |structure, compact, nout| {
-                S::trace_owned(
-                    engines,
-                    EXEC,
-                    structure,
-                    nout,
-                    compact,
-                    source,
-                    D::from_real(1.0),
-                )
+                S::trace_owned(engines, structure, nout, compact, source, D::from_real(1.0))
             },
         )
     }
@@ -96,7 +88,6 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
             |structure, compact, destination| {
                 S::trace_into(
                     engines,
-                    EXEC,
                     structure,
                     compact,
                     source,
@@ -430,7 +421,6 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     /// lazy adjoint's parent).
     fn trace_owned(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         dst_nout: usize,
         compact: Option<D>,
@@ -444,7 +434,6 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     #[allow(clippy::too_many_arguments)]
     fn trace_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         compact: Option<D>,
         source: &TensorMap<R, D, Self>,
@@ -460,7 +449,6 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     #[cfg(feature = "autodiff")]
     fn record_trace(
         _engines: &mut Engines<'_>,
-        _: ExecToken,
         _source: &TensorMap<R, D, Self>,
         _axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         _dst_nout: usize,
@@ -480,7 +468,6 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
 impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
     fn trace_owned(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         dst_nout: usize,
         compact: Option<D>,
@@ -503,7 +490,6 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
 
     fn trace_into(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         compact: Option<D>,
         source: &TensorMap<R, D>,
@@ -795,7 +781,6 @@ where
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_trace(
             engines,
-            EXEC,
             self,
             source.spec(),
             source.axes.destination_codomain_rank,

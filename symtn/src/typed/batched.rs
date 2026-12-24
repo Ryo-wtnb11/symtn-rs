@@ -38,9 +38,9 @@ use symtn_tensors::{FusionOperand, OperationError};
 use super::{dense_err, CudaFactorizationPayload, CudaPayload, CudaStorage};
 use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
-    BoundDynamicFusionMapSpace, ExecToken, FactorExec, FactorizationScalar, FusionMode,
-    LegSelection, RealOf, SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission,
-    TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch, TypedTensorTransformDispatch, EXEC,
+    BoundDynamicFusionMapSpace, FactorExec, FactorizationScalar, FusionMode, LegSelection, RealOf,
+    SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission, TypedTensorBody,
+    TypedTensorRepr, TypedTensorRootDispatch, TypedTensorTransformDispatch,
 };
 use crate::tensor_product::internal_layout_error;
 use crate::Error;
@@ -455,7 +455,7 @@ impl<R, D, S: StackExec<D>> StackedTensorMap<R, D, S> {
 
     fn select_impl(&self, engines: &mut Engines<'_>, members: &[usize]) -> Result<Self, Error> {
         let len = self.selection_len(members)?;
-        S::select_members(engines, EXEC, self, members, len)
+        S::select_members(engines, self, members, len)
     }
 }
 
@@ -517,7 +517,7 @@ where
     {
         require_restriction_set(&self.space, legs)?;
         let destination = restricted_space(&self.space, legs)?;
-        S::restrict_members(engines, EXEC, self, destination, legs)
+        S::restrict_members(engines, self, destination, legs)
     }
 }
 
@@ -537,7 +537,6 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     /// length is `len`.
     fn select_members<R>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         members: &[usize],
         len: usize,
@@ -547,7 +546,6 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     /// `stack` restricted by `legs`.
     fn restrict_members<R: TypedSectorAdmission>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         destination: BoundDynamicFusionMapSpace<R>,
         legs: &[(usize, &LegSelection<R>)],
@@ -559,7 +557,6 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
 impl<D: Copy> StackExec<D> for Vec<D> {
     fn select_members<R>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D>,
         members: &[usize],
         len: usize,
@@ -575,7 +572,6 @@ impl<D: Copy> StackExec<D> for Vec<D> {
 
     fn restrict_members<R: TypedSectorAdmission>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D>,
         destination: BoundDynamicFusionMapSpace<R>,
         legs: &[(usize, &LegSelection<R>)],
@@ -744,7 +740,6 @@ pub(super) fn dense_payload<R, D, S>(
 impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
     fn select_members<R>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         members: &[usize],
         _len: usize,
@@ -760,7 +755,6 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
 
     fn restrict_members<R: TypedSectorAdmission>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         destination: BoundDynamicFusionMapSpace<R>,
         legs: &[(usize, &LegSelection<R>)],

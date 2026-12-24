@@ -92,13 +92,8 @@ where
                     )?;
                     return S::from_host(EXEC, host.with_data(data));
                 }
-                let storage = S::materialize(
-                    engines,
-                    EXEC,
-                    self,
-                    dense_payload(body.data.as_ref())?,
-                    None,
-                )?;
+                let storage =
+                    S::materialize(engines, self, dense_payload(body.data.as_ref())?, None)?;
                 Arc::new(TypedTensorBody::dense(
                     self.logical_space().clone(),
                     storage,
@@ -120,7 +115,7 @@ where
         #[cfg(test)]
         probe::hit(probe::Event::AdjointMaterialization);
         let source = dense_payload(view.parent.data.as_ref())?;
-        let storage = S::materialize(engines, EXEC, self, source, Some(&view.adjoint.block_map()))?;
+        let storage = S::materialize(engines, self, source, Some(&view.adjoint.block_map()))?;
         Ok(Arc::new(TypedTensorBody::dense(
             self.logical_space().clone(),
             storage,
@@ -147,7 +142,6 @@ pub trait MaterializeExec<R, D>: TypedStorage<R, D> {
     /// written block by block as `map` names.
     fn materialize(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
@@ -157,7 +151,6 @@ pub trait MaterializeExec<R, D>: TypedStorage<R, D> {
 impl<R, D: TensorScalar> MaterializeExec<R, D> for Vec<D> {
     fn materialize(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         _t: &TensorMap<R, D>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,

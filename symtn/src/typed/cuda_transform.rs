@@ -169,7 +169,6 @@ where
 {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         operation: &'static str,

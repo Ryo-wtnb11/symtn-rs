@@ -2,7 +2,29 @@ use super::*;
 use symtn::ExecContext;
 
 mod network_operand_sealed {
-    pub trait Sealed {}
+    use super::*;
+
+    /// The operand types and their implementation of [`Network::contract`].
+    ///
+    /// Why a restricted trait rather than a sealed public one: a method of a
+    /// public supertrait resolves through any `T: NetworkOperand`, a second
+    /// entry beside [`Network::contract`]. A method of this one is private:
+    ///
+    /// ```compile_fail,E0624
+    /// use symtn_network::{Network, NetworkOperand};
+    /// fn call<T: NetworkOperand>(engines: &mut symtn::Engines<'_>, network: &Network, t: &T) {
+    ///     let _ = T::contract_network(engines, network, &[t]);
+    /// }
+    /// ```
+    pub(super) trait Sealed: Sized {
+        fn contract_network(
+            engines: &mut symtn::Engines<'_>,
+            network: &Network,
+            tensors: &[&Self],
+        ) -> Result<Self, Self::Error>
+        where
+            Self: NetworkOperand;
+    }
 }
 
 /// A tensor type [`Network::contract`] accepts: the typed Host tensor and,
@@ -11,16 +33,10 @@ mod network_operand_sealed {
 /// `AdSession`, whose network derivative is the composition of the pairwise
 /// tracked `contract` rules. Every operand of one call has the same
 /// provider, scalar and storage, which Rust checks.
+#[allow(private_bounds)]
 pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
     /// The error [`Network::contract`] returns for this operand type.
     type Error;
-
-    #[doc(hidden)]
-    fn contract_network(
-        engines: &mut symtn::Engines<'_>,
-        network: &Network,
-        tensors: &[&Self],
-    ) -> Result<Self, Self::Error>;
 
     /// [`contract!`](crate::contract)'s operand: method auto-deref takes
     /// both a tensor and a reference to one (`(w.get(0)?)[i; j]`) to
@@ -265,6 +281,16 @@ where
     D: TensorScalar + Send + Sync + 'static,
     S: NetworkOperandStorage<R, D>,
 {
+    fn contract_network(
+        engines: &mut symtn::Engines<'_>,
+        network: &Network,
+        tensors: &[&Self],
+    ) -> Result<Self, <Self as NetworkOperand>::Error> {
+        network.validate_operand_count(tensors.len())?;
+        S::admit_operands(engines, tensors, tensors.len() > 1)?;
+        network.contract_preflight(tensors)?;
+        crate::plancache::get_or_plan_network(network, tensors)?.execute(engines, tensors)
+    }
 }
 
 impl<R, D, S> NetworkOperand for TensorMap<R, D, S>
@@ -275,15 +301,4 @@ where
     S: NetworkOperandStorage<R, D>,
 {
     type Error = Error;
-
-    fn contract_network(
-        engines: &mut symtn::Engines<'_>,
-        network: &Network,
-        tensors: &[&Self],
-    ) -> Result<Self, Self::Error> {
-        network.validate_operand_count(tensors.len())?;
-        S::admit_operands(engines, tensors, tensors.len() > 1)?;
-        network.contract_preflight(tensors)?;
-        crate::plancache::get_or_plan_network(network, tensors)?.execute(engines, tensors)
-    }
 }

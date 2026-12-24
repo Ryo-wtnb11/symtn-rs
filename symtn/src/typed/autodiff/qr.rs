@@ -34,10 +34,7 @@ pub(super) fn record_qr<R, D>(
 ) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorTransformDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
     let tol = session_tol(engines)?;
@@ -74,10 +71,7 @@ struct QrKind<R> {
 impl<R, D> FactorKind<R, D> for QrKind<R>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorTransformDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
     fn operation(&self) -> FactorOperation {
@@ -360,7 +354,7 @@ struct Ops<'a, R, D> {
 impl<'a, R, D> Ops<'a, R, D>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorContractDispatch<R, D>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
     fn new(

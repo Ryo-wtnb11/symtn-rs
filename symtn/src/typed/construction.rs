@@ -481,6 +481,6 @@ where
                     .collect(),
             ));
         }
-        S::zeros(engines, EXEC, self)
+        S::zeros(engines, self)
     }
 }

@@ -35,7 +35,7 @@ where
             )));
         }
         admit_host_engine(engines)?;
-        S::dense_scalar(engines, EXEC, self)
+        S::dense_scalar(engines, self)
     }
 }
 
@@ -256,14 +256,14 @@ where
         if let Some(spectrum) = S::as_host(EXEC, self).and_then(TensorMap::spectrum) {
             admit_host_engine(engines)?;
             let norm = compact_norm(spectrum, self.logical_space().provider(), p)?;
-            return S::host_norm(EXEC, norm);
+            return S::host_norm(norm);
         }
         // Every entrywise norm is adjoint invariant: reduce the parent's
         // payload without materializing the logical adjoint.
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            return S::dense_norm(engines, EXEC, &view.parent_tensor(), p);
+            return S::dense_norm(engines, &view.parent_tensor(), p);
         }
-        S::dense_norm(engines, EXEC, self, p)
+        S::dense_norm(engines, self, p)
     }
 
     /// Returns the quantum-dimension-weighted Frobenius inner product
@@ -331,10 +331,10 @@ where
                 admit_host_engine(engines)?;
             }
             if let Some(value) = lhs.compact_inner_arms(rhs)? {
-                return S::host_inner(EXEC, value);
+                return S::host_inner(value);
             }
         }
-        S::dense_inner(engines, EXEC, self, other)
+        S::dense_inner(engines, self, other)
     }
 }
 
@@ -381,7 +381,7 @@ where
     pub fn normalize(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         let norm = self.norm_impl(engines, 2.0)?;
-        norm.scale_by_inverse(engines, EXEC, self)
+        norm.scale_by_inverse(engines, self)
     }
 }
 
@@ -439,7 +439,6 @@ where
     fn scale_by_inverse(
         self,
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error>;
 }
@@ -455,7 +454,6 @@ where
     fn scale_by_inverse(
         self,
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error> {
         let factor = inverse_norm(self)?;
@@ -521,18 +519,17 @@ where
 
     /// A compact arm's norm as [`Self::Norm`]. Reached only after `as_host`
     /// returned `Some`, so a storage without Host tensors never builds one.
-    fn host_norm(_: ExecToken, value: <D as FactorScalar>::Real) -> Result<Self::Norm, Error>
+    fn host_norm(value: <D as FactorScalar>::Real) -> Result<Self::Norm, Error>
     where
         D: FactorScalar;
 
     /// A compact arm's inner product as [`Self::Inner`], as
     /// [`Self::host_norm`].
-    fn host_inner(_: ExecToken, value: D) -> Result<Self::Inner, Error>;
+    fn host_inner(value: D) -> Result<Self::Inner, Error>;
 
     /// `norm(t, p)` of an owned dense tensor, `p` already validated.
     fn dense_norm(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error>;
@@ -541,7 +538,6 @@ where
     /// space.
     fn dense_inner(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
     ) -> Result<Self::Inner, Error>;
@@ -556,20 +552,16 @@ where
     type Norm = <D as FactorScalar>::Real;
     type Inner = D;
 
-    fn host_norm(
-        _: ExecToken,
-        value: <D as FactorScalar>::Real,
-    ) -> Result<<D as FactorScalar>::Real, Error> {
+    fn host_norm(value: <D as FactorScalar>::Real) -> Result<<D as FactorScalar>::Real, Error> {
         Ok(value)
     }
 
-    fn host_inner(_: ExecToken, value: D) -> Result<D, Error> {
+    fn host_inner(value: D) -> Result<D, Error> {
         Ok(value)
     }
 
     fn dense_norm(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D>,
         p: f64,
     ) -> Result<<D as FactorScalar>::Real, Error> {
@@ -594,7 +586,6 @@ where
 
     fn dense_inner(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D>,
         y: &TensorMap<R, D>,
     ) -> Result<D, Error> {
@@ -938,14 +929,14 @@ where
                 // `DiagonalTensorMap`, read straight off the stored values.
                 let weight_of = run_cached_dim(self.logical_space().provider());
                 let trace = spectrum_weighted_sum(spectrum, weight_of, |value| value)?;
-                return S::host_inner(EXEC, trace);
+                return S::host_inner(trace);
             }
             if let TypedTensorRepr::Adjoint(view) = &host.repr {
                 let parent = view.parent_tensor().tr(&mut *engines)?;
-                return S::host_inner(EXEC, FactorScalar::adjoint(parent));
+                return S::host_inner(FactorScalar::adjoint(parent));
             }
         }
-        S::dense_tr(engines, EXEC, self)
+        S::dense_tr(engines, self)
     }
 }
 
@@ -962,16 +953,12 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
 {
     /// `tr(t)` of an owned dense endomorphism.
-    fn dense_tr(
-        engines: &mut Engines<'_>,
-        _: ExecToken,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Self::Inner, Error>;
+    fn dense_tr(engines: &mut Engines<'_>, t: &TensorMap<R, D, Self>)
+        -> Result<Self::Inner, Error>;
 
     /// `scalar(t)` of a rank-0 tensor, owned or lazy adjoint.
     fn dense_scalar(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Self::Inner, Error>;
 }
@@ -982,7 +969,7 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    fn dense_tr(_: &mut Engines<'_>, _: ExecToken, t: &TensorMap<R, D>) -> Result<D, Error> {
+    fn dense_tr(_: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<D, Error> {
         weighted_trace(
             t.logical_space().space().structure(),
             t.logical_space().space().nout(),
@@ -994,11 +981,7 @@ where
         )
     }
 
-    fn dense_scalar(
-        engines: &mut Engines<'_>,
-        _: ExecToken,
-        t: &TensorMap<R, D>,
-    ) -> Result<D, Error> {
+    fn dense_scalar(engines: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<D, Error> {
         Ok(rank0_value(
             t.materialized_body_uncached(engines)?
                 .materialized_dense_data()

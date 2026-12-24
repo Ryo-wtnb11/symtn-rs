@@ -29,7 +29,6 @@ where
 {
     fn trace_owned(
         _: &mut Engines<'_>,
-        _: ExecToken,
         _: &symtn_tensors::TensorTraceFusionStructure<f64>,
         _: usize,
         _: Option<D>,
@@ -41,7 +40,6 @@ where
 
     fn trace_into(
         _: &mut Engines<'_>,
-        _: ExecToken,
         _: &symtn_tensors::TensorTraceFusionStructure<f64>,
         _: Option<D>,
         _: &TensorMap<R, D, Self>,
@@ -54,7 +52,6 @@ where
 
     fn record_trace(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         source: &TensorMap<R, D, Self>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,

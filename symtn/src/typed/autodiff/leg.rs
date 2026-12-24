@@ -25,7 +25,6 @@ where
 {
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error> {
@@ -36,7 +35,6 @@ where
 
     fn embed_leg(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, Error> {

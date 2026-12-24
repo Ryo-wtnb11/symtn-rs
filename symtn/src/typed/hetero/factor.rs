@@ -295,7 +295,6 @@ where
 
     fn with_factor_view<T>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
@@ -320,7 +319,6 @@ where
 
     fn qr_compact(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "qr_compact", None)?;
@@ -370,7 +368,6 @@ where
 
     fn svd_trunc(
         _: &mut Engines<'_>,
-        _: ExecToken,
         _: &TensorMap<R, D, Self>,
         _: &[usize],
         _: &[usize],
@@ -390,7 +387,6 @@ where
 
     fn svd_compact(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "svd_compact", None)?;
@@ -454,7 +450,6 @@ where
 
     fn eigh_full(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
@@ -518,7 +513,6 @@ where
 
     fn eigh_full_stack(
         _: &mut Engines<'_>,
-        _: ExecToken,
         _: &EighFullPlan<R, D, Self>,
         _: &StackedTensorMap<R, D, Self>,
         _: &mut Option<super::super::batched::StackPair<R, D, Self>>,

@@ -827,7 +827,6 @@ where
     fn scale_by_inverse(
         self,
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Tracked>,
     ) -> Result<TensorMap<R, D, Tracked>, Error> {
         super::reduction_ops::inverse_norm(self.read()?)?;
@@ -848,7 +847,6 @@ where
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Tracked>,
     ) -> Result<TensorMap<R, D, Tracked>, Error> {
         scaled_by(engines, t, self)
@@ -959,7 +957,6 @@ impl<R, D: 'static> TypedStorage<R, D> for Tracked {
 impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
     fn zeros(
         _: &mut Engines<'_>,
-        _: ExecToken,
         _: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         Err(unsupported("zeros_like"))
@@ -967,7 +964,6 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
 
     fn combine(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         alpha: D,
         y: Option<(&TensorMap<R, D, Self>, D)>,
@@ -988,7 +984,6 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
 
     fn axpby_into(
         _: &mut Engines<'_>,
-        _: ExecToken,
         _: &TensorMap<R, D, Self>,
         _: &mut TensorMap<R, D, Self>,
         _: D,
@@ -1020,7 +1015,6 @@ where
 
     fn convert(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, To, Self>, Error> {
         let value = cast(
@@ -1044,17 +1038,16 @@ where
     type Norm = AdScalar<<D as FactorScalar>::Real>;
     type Inner = AdScalar<D>;
 
-    fn host_norm(_: ExecToken, _: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
+    fn host_norm(_: <D as FactorScalar>::Real) -> Result<Self::Norm, Error> {
         Err(Error::Internal("a tracked tensor has no compact arm"))
     }
 
-    fn host_inner(_: ExecToken, _: D) -> Result<AdScalar<D>, Error> {
+    fn host_inner(_: D) -> Result<AdScalar<D>, Error> {
         Err(Error::Internal("a tracked tensor has no compact arm"))
     }
 
     fn dense_norm(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error> {
@@ -1069,7 +1062,6 @@ where
 
     fn dense_inner(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
     ) -> Result<AdScalar<D>, Error> {
@@ -1087,7 +1079,6 @@ where
 {
     fn dense_tr(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<AdScalar<D>, Error> {
         // `tr` reads `dim(c)` for unique fusion too, as the untracked one.
@@ -1098,7 +1089,6 @@ where
 
     fn dense_scalar(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<AdScalar<D>, Error> {
         let value = record(engines, Arc::new(ScalarOp), &[payload(t)?])?;
@@ -1185,7 +1175,6 @@ where
 impl<R, D: TensorScalar> TwistExec<R, D> for Tracked {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         _: &'static str,
@@ -1199,7 +1188,6 @@ impl<R, D: TensorScalar> TwistExec<R, D> for Tracked {
 impl<R, D: TensorScalar> FlipExec<R, D> for Tracked {
     fn scale_blocks_onto(
         engines: &mut Engines<'_>,
-        _: ExecToken,
         t: &TensorMap<R, D, Self>,
         space: BoundDynamicFusionMapSpace<R>,
         factor_of: &dyn Fn(&BlockKey) -> Option<D>,

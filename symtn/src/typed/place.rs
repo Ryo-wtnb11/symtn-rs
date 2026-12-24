@@ -25,14 +25,12 @@ pub trait PlaceExec<D, E>: TensorStorage<D> + sealed::Sealed + Sized {
     /// [`TensorMap::place`] for this storage and engine.
     fn place_tensor<R>(
         engine: &mut E,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self::Dest>, Error>;
 
     /// [`StackedTensorMap::place`] for this storage and engine.
     fn place_stack<R>(
         engine: &mut E,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self::Dest>, Error>;
 }
@@ -87,7 +85,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     where
         S: PlaceExec<D, E>,
     {
-        S::place_tensor(engine, EXEC, self)
+        S::place_tensor(engine, self)
     }
 }
 
@@ -106,7 +104,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
     where
         S: PlaceExec<D, E>,
     {
-        S::place_stack(engine, EXEC, self)
+        S::place_stack(engine, self)
     }
 }
 
@@ -115,7 +113,6 @@ impl<D: Clone + 'static> PlaceExec<D, CpuEngine> for Vec<D> {
 
     fn place_tensor<R>(
         engine: &mut CpuEngine,
-        _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
@@ -124,7 +121,6 @@ impl<D: Clone + 'static> PlaceExec<D, CpuEngine> for Vec<D> {
 
     fn place_stack<R>(
         engine: &mut CpuEngine,
-        _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;

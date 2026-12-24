@@ -34,11 +34,16 @@
 //!   storage's `norm` returns, which scales its tensor for `normalize`.
 //!
 //! Neither axis has a public path; the exceptions are the traits
-//! `symtn-network` names through `__network`. A method is still reachable
-//! without a path, through a bound a caller can name (`R::Mode` of a
-//! [`TensorRule`]), so each kernel and each `Typed*Dispatch` method takes an
-//! `ExecToken` (`storage.rs`), a value only this crate can construct: no
-//! caller skips the admission the typed body performs.
+//! `symtn-network` names through `__network`. A method of a trait without a
+//! path is still reachable through a bound a caller can name, when the trait
+//! is a supertrait of it or bounds one of its associated types: `R::Mode` of a
+//! [`TensorRule`] reaches every `Typed*Dispatch` trait, and `ContractExec` and
+//! `TransformExec` reach `TypedStorage`. The methods of those traits, and of
+//! the ones `__network` names, therefore take an `ExecToken` (`storage.rs`), a
+//! value only this crate can construct: no caller skips the admission the
+//! typed body performs. The other family traits are reached by no such bound,
+//! so their kernels take none; a kernel trait that becomes nameable, or a
+//! supertrait of a nameable one, needs the token.
 //!
 //! **CUDA bounds** are stated per impl, not once: each rule-generic `CudaStorage`
 //! impl of a family trait (and each inherent CUDA
