@@ -974,6 +974,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         ..
     } = scratch;
     order.clear();
+    order.reserve(jobs.len());
     order.extend((0..jobs.len()).filter(|&j| jobs[j].rows * jobs[j].cols != 0));
     order.sort_unstable_by_key(|&j| (jobs[j].dst_offset, j));
     for pair in order.windows(2) {
@@ -1028,6 +1029,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         });
         // One member's weight up to each block, a multiply-add count.
         weights.clear();
+        weights.reserve(order.len() + 1);
         weights.push(0);
         for &j in &*order {
             let DenseGemmBatchJob {
