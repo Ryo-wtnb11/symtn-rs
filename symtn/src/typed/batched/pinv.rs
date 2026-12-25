@@ -260,8 +260,8 @@ where
     /// # CUDA storage
     ///
     /// Each member is the device tensor's pseudo-inverse, by one body with it:
-    /// see [`TensorMap::pinv`]. The member count changes no launch, transfer or
-    /// solver call.
+    /// see [`TensorMap::pinv`]. Its SVD is routed as [`Self::svd_compact`]'s; on
+    /// given routes the member count changes no launch, transfer or solver call.
     pub fn pinv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

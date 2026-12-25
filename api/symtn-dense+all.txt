@@ -93,7 +93,7 @@ pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_EIGH: [Self; 4]
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_QR: [Self; 4]
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_SVD: [Self; 4]
-pub fn symtn_dense::cost::CudaSmallFactorCosts::kernel_jobs(&self, symtn_dense::CudaSmallFactorOp, &[[usize; 2]], usize, usize, symtn_dense::cost::CudaSmallFactorDevice) -> alloc::vec::Vec<bool>
+pub fn symtn_dense::cost::CudaSmallFactorCosts::kernel_jobs(&self, symtn_dense::CudaSmallFactorOp, &[[usize; 2]], usize, usize, usize, symtn_dense::cost::CudaSmallFactorDevice) -> alloc::vec::Vec<bool>
 pub fn symtn_dense::cost::CudaSmallFactorCosts::sm80_for(symtn_dense::CudaSmallFactorOp, usize) -> Self
 impl core::clone::Clone for symtn_dense::cost::CudaSmallFactorCosts
 pub fn symtn_dense::cost::CudaSmallFactorCosts::clone(&self) -> symtn_dense::cost::CudaSmallFactorCosts

@@ -653,13 +653,17 @@ impl CudaGroupedGemmCosts {
 /// and `ctas_per_sm` are fitted. The fitting jobs (footprint within the
 /// opt-in limit) are ordered by `(footprint, cta)`, and
 /// the call takes the prefix `G` that minimizes
-/// `kernel(G) + Σ_{j∉G} per_block(j)`. The launch runs the largest
-/// footprints first, so wave `t` of a `g`-job prefix starts at job
+/// `kernel(G) + Σ_{j∉G} per_block(j)`. A stack of `B` members has `B` jobs of
+/// each block in `|G|` and in the waves; a QR or SVD the kernel does not take
+/// costs `B` per-block solves, one per member, on either provider call. A
+/// block goes to one route with all its members. An EIGH stack is routed as
+/// one member: the provider solves it in one batched call. The launch runs
+/// the largest footprints first, so wave `t` of a `g`-job prefix starts at job
 /// `g-1-t·C` of that order and is priced by it, which is exact when `cta`
-/// grows with the footprint. Every prefix is evaluated in `O(J)` after the
-/// `O(J log J)` sort and `O(Σ k)` counting (one residue sum per distinct
-/// wave width, at most `ctas_per_sm` of them). A job over the limit always
-/// takes the per-block path.
+/// grows with the footprint. After the `O(J log J)` sort and `O(Σ k)`
+/// counting of `J` blocks, a prefix of `g` places at most `g·min(B, C)/C + 1`
+/// waves, so the choice is `O(J²)` at worst and does not grow with `B`. A job
+/// over the limit always takes the per-block path.
 ///
 /// The decision changes only speed and rounding-level values (factor
 /// columns past a block's rank are rounding-determined on either route),
@@ -1049,25 +1053,35 @@ impl CudaSmallFactorCosts {
         }
     }
 
-    /// For the `[m, n]` blocks of one call of `op`, whether each goes to the
-    /// kernel (`true`) or takes the per-block path. A block fits when its
-    /// footprint at `payload_bytes` per element (real lane `real_bytes`) is
-    /// at most the device's `shared_limit`.
+    /// For the `[m, n]` blocks of one call of `op` on a stack of `members`,
+    /// whether each goes to the kernel (`true`), every member of it, or takes
+    /// the per-block path. A block fits when its footprint at `payload_bytes`
+    /// per element (real lane `real_bytes`) is at most the device's
+    /// `shared_limit`. The work does not grow with `members`.
     pub fn kernel_jobs(
         &self,
         op: crate::CudaSmallFactorOp,
         shapes: &[[usize; 2]],
+        members: usize,
         payload_bytes: usize,
         real_bytes: usize,
         device: CudaSmallFactorDevice,
     ) -> Vec<bool> {
-        // (footprint, cta, job) of every fitting job.
+        let members = match op {
+            // Why not the stack's jobs: the provider takes a stack in one
+            // batched call too, whose price per member has no fit, and on an
+            // A100 the faster route of one member stays the faster one.
+            crate::CudaSmallFactorOp::Eigh => 1,
+            _ => members,
+        };
+        // (footprint, cta, block) of every fitting block.
         let mut fitting: Vec<(usize, f64, usize)> = shapes
             .iter()
             .enumerate()
-            .filter_map(|(job, &[m, n])| {
+            .filter_map(|(block, &[m, n])| {
                 let footprint = op.footprint(m, n, payload_bytes, real_bytes)?;
-                (footprint <= device.shared_limit).then(|| (footprint, self.cta_ns(op, m, n), job))
+                (footprint <= device.shared_limit)
+                    .then(|| (footprint, self.cta_ns(op, m, n), block))
             })
             .collect();
         fitting.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -1076,34 +1090,39 @@ impl CudaSmallFactorCosts {
         let mut suffix = vec![0.0; fitting.len() + 1];
         for i in (0..fitting.len()).rev() {
             let [m, n] = shapes[fitting[i].2];
-            suffix[i] = suffix[i + 1] + self.per_block_ns(op, m, n);
+            suffix[i] = suffix[i + 1] + members as f64 * self.per_block_ns(op, m, n);
         }
-        // heads[r][i]: Σ cta[i], cta[i - C], ... for the wave width C of r
-        // CTAs per SM.
-        // `resident` is at most `ctas_per_sm` and at most `shared_per_sm`
-        // (a footprint is at least one byte).
-        let residents = self.ctas_per_sm.clamp(1, device.shared_per_sm.max(1));
-        let mut heads: Vec<Option<Vec<f64>>> = vec![None; residents + 1];
         let (mut best, mut kernel) = (suffix[0], 0);
+        // The CTAs of fitting[..g], one member of each.
+        let mut ctas = 0.0;
         for g in 1..=fitting.len() {
-            let resident = self.resident(device, fitting[g - 1].0);
-            let wave = device.sms.max(1).saturating_mul(resident);
-            let heads = heads[resident].get_or_insert_with(|| {
-                let mut sums: Vec<f64> = fitting.iter().map(|job| job.1).collect();
-                for i in wave..sums.len() {
-                    sums[i] += sums[i - wave];
-                }
-                sums
-            });
-            let cost = self.launch_ns + self.job_ns * g as f64 + heads[g - 1] + suffix[g];
+            let (footprint, cta, _) = fitting[g - 1];
+            ctas += cta;
+            let wave = device
+                .sms
+                .max(1)
+                .saturating_mul(self.resident(device, footprint));
+            // The first jobs of the waves of `C` CTAs. `C` consecutive members
+            // of a block hold one of them wherever they start, so each block
+            // counts once per `C` members, and only the members left over
+            // are placed: job `i` of theirs is block `i / rest`.
+            let (whole, rest) = (members / wave, members % wave);
+            let placed: f64 = (0..(g * rest).div_ceil(wave))
+                .rev()
+                .map(|t| fitting[(g * rest - 1 - t * wave) / rest].1)
+                .sum();
+            let cost = self.launch_ns
+                + self.job_ns * (g * members) as f64
+                + (whole as f64 * ctas + placed)
+                + suffix[g];
             // On a tie the larger launch wins: fewer submissions.
             if cost <= best {
                 (best, kernel) = (cost, g);
             }
         }
         let mut routed = vec![false; shapes.len()];
-        for &(_, _, job) in &fitting[..kernel] {
-            routed[job] = true;
+        for &(_, _, block) in &fitting[..kernel] {
+            routed[block] = true;
         }
         routed
     }
@@ -1178,7 +1197,7 @@ mod small_factor_tests {
         };
         for count in 0..9 {
             let shapes: Vec<[usize; 2]> = (0..count).map(|i| [1 + (i * 5) % 9; 2]).collect();
-            let routed = costs.kernel_jobs(QR, &shapes, 8, 8, device);
+            let routed = costs.kernel_jobs(QR, &shapes, 1, 8, 8, device);
             // Every prefix of the (footprint, cta) order, by direct placement.
             let mut order: Vec<usize> = (0..count).collect();
             order.sort_by_key(|&job| (shapes[job][0], job));
@@ -1195,6 +1214,83 @@ mod small_factor_tests {
                 "{shapes:?}: {routed:?}"
             );
         }
+    }
+
+    /// The cheapest prefix of blocks with every member's job placed, for member
+    /// counts below, at and above the wave widths (3 and 6 CTAs).
+    #[test]
+    fn a_stack_prices_every_members_job_in_the_waves() {
+        let device = CudaSmallFactorDevice {
+            shared_limit: usize::MAX,
+            sms: 3,
+            shared_per_sm: 2 * (256 + 8 * 72),
+        };
+        let shapes = [[9, 9], [2, 2], [7, 7], [4, 4]];
+        let mut order: Vec<usize> = (0..shapes.len()).collect();
+        order.sort_by_key(|&block| shapes[block][0]);
+        for members in [1, 2, 3, 5, 6, 7, 12, 13] {
+            let all: Vec<[usize; 2]> = shapes
+                .iter()
+                .flat_map(|&shape| std::iter::repeat_n(shape, members))
+                .collect();
+            for block_ns in [1.0, 4.0, 8.0, 12.0, 16.0, 24.0, 40.0] {
+                let costs = CudaSmallFactorCosts {
+                    block_ns,
+                    ..priced()
+                };
+                let total = |routed: &[bool]| {
+                    let all_routed: Vec<bool> = routed
+                        .iter()
+                        .flat_map(|&kernel| std::iter::repeat_n(kernel, members))
+                        .collect();
+                    naive_total(&costs, device, &all, &all_routed)
+                };
+                let best = (0..=shapes.len())
+                    .map(|g| {
+                        let mut prefix = [false; 4];
+                        order[..g].iter().for_each(|&block| prefix[block] = true);
+                        total(&prefix)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                let routed = costs.kernel_jobs(QR, &shapes, members, 8, 8, device);
+                assert!(
+                    (total(&routed) - best).abs() <= 1e-9 * best,
+                    "{members} members at {block_ns}: {routed:?}"
+                );
+            }
+        }
+    }
+
+    /// What the A100 sweep of stacks measured: from two orders on, a block
+    /// whose lone solve is faster on the provider is faster in the kernel
+    /// for a stack of QRs or SVDs, which the provider solves one after the
+    /// other; an EIGH, which it solves in one batched call, is not.
+    #[test]
+    fn a_stack_moves_qr_and_svd_blocks_to_the_kernel_and_no_eigh() {
+        use crate::CudaSmallFactorOp as Op;
+        use CudaSmallFactorCosts as Costs;
+        let svd = Op::Svd(crate::CudaSvdForm::Compact);
+        for (slot, (bytes, real)) in [(4, 4), (8, 8), (8, 4), (16, 8)].into_iter().enumerate() {
+            let route = |costs: &[Costs; 4], op, n, members| {
+                costs[slot].kernel_jobs(op, &[[n, n]], members, bytes, real, A100)[0]
+            };
+            for members in [16, 128, 1024] {
+                for (costs, op, n) in [(Costs::SM80_QR, QR, 96), (Costs::SM80_SVD, svd, 64)] {
+                    assert!(!route(&costs, op, n, 1), "{op:?} {slot}");
+                    assert!(route(&costs, op, n, members), "{op:?} {slot} {members}");
+                }
+                for (n, kernel) in [(16, true), (32, false), (64, false)] {
+                    assert_eq!(
+                        route(&Costs::SM80_EIGH, Op::Eigh, n, members),
+                        kernel,
+                        "{n} {slot} {members}"
+                    );
+                }
+            }
+        }
+        // No member count makes a block fit: 144 is over the limit for f64.
+        let largest = |n| Costs::SM80_QR[1].kernel_jobs(QR, &[[n, n]], 1024, 8, 8, A100);
+        assert_eq!((largest(143), largest(144)), (vec![true], vec![false]));
     }
 
     #[test]
@@ -1217,15 +1313,15 @@ mod small_factor_tests {
         for (slot, costs) in CudaSmallFactorCosts::SM80_QR.iter().enumerate() {
             let bytes = [4, 8, 8, 16][slot];
             assert!(costs
-                .kernel_jobs(QR, &[[8, 8]; 64], bytes, bytes, limit)
+                .kernel_jobs(QR, &[[8, 8]; 64], 1, bytes, bytes, limit)
                 .iter()
                 .all(|&kernel| kernel));
             assert_eq!(
-                costs.kernel_jobs(QR, &[[16, 16]], bytes, bytes, limit),
+                costs.kernel_jobs(QR, &[[16, 16]], 1, bytes, bytes, limit),
                 [true]
             );
             assert_eq!(
-                costs.kernel_jobs(QR, &[[48, 192]], bytes, bytes, limit),
+                costs.kernel_jobs(QR, &[[48, 192]], 1, bytes, bytes, limit),
                 [false],
                 "{slot}"
             );
@@ -1293,7 +1389,8 @@ mod small_factor_tests {
         let svd = crate::CudaSmallFactorOp::Svd(crate::CudaSvdForm::Compact);
         for (slot, costs) in CudaSmallFactorCosts::SM80_SVD.iter().enumerate() {
             let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
-            let route = |shapes: &[[usize; 2]]| costs.kernel_jobs(svd, shapes, bytes, real, A100);
+            let route =
+                |shapes: &[[usize; 2]]| costs.kernel_jobs(svd, shapes, 1, bytes, real, A100);
             assert_eq!(route(&[[16, 16]]), [true], "{slot}");
             assert_eq!(route(&[[96, 96]]), [false], "{slot}");
             assert!(
@@ -1311,7 +1408,8 @@ mod small_factor_tests {
         let eigh = crate::CudaSmallFactorOp::Eigh;
         for (slot, costs) in CudaSmallFactorCosts::SM80_EIGH.iter().enumerate() {
             let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
-            let route = |shapes: &[[usize; 2]]| costs.kernel_jobs(eigh, shapes, bytes, real, A100);
+            let route =
+                |shapes: &[[usize; 2]]| costs.kernel_jobs(eigh, shapes, 1, bytes, real, A100);
             assert_eq!(route(&[[8, 8]]), [true], "{slot}");
             assert_eq!(route(&[[48, 48]]), [false], "{slot}");
             assert!(
@@ -1341,15 +1439,15 @@ mod small_factor_tests {
             ..A100
         };
         assert!(costs
-            .kernel_jobs(QR, &shapes, 8, 8, wide)
+            .kernel_jobs(QR, &shapes, 1, 8, 8, wide)
             .iter()
             .all(|&k| k));
         assert!(costs
-            .kernel_jobs(QR, &shapes, 8, 8, narrow)
+            .kernel_jobs(QR, &shapes, 1, 8, 8, narrow)
             .iter()
             .all(|&k| !k));
         assert!(costs
-            .kernel_jobs(QR, &shapes, 8, 8, tight)
+            .kernel_jobs(QR, &shapes, 1, 8, 8, tight)
             .iter()
             .all(|&k| !k));
     }
@@ -1362,15 +1460,15 @@ mod small_factor_tests {
             ..A100
         };
         assert_eq!(
-            CudaSmallFactorCosts::ALL_KERNEL.kernel_jobs(QR, &shapes, 8, 8, limit),
+            CudaSmallFactorCosts::ALL_KERNEL.kernel_jobs(QR, &shapes, 1, 8, 8, limit),
             [true, false, true, true]
         );
         assert_eq!(
-            CudaSmallFactorCosts::ALL_PER_BLOCK.kernel_jobs(QR, &shapes, 8, 8, limit),
+            CudaSmallFactorCosts::ALL_PER_BLOCK.kernel_jobs(QR, &shapes, 1, 8, 8, limit),
             [false; 4]
         );
         assert!(CudaSmallFactorCosts::ALL_KERNEL
-            .kernel_jobs(QR, &[], 8, 8, limit)
+            .kernel_jobs(QR, &[], 1, 8, 8, limit)
             .is_empty());
     }
 }
