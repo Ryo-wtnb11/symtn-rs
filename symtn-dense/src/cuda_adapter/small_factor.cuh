@@ -68,6 +68,14 @@ __device__ inline float  shfl(float v, int m)  { return __shfl_xor_sync(0xffffff
 __device__ inline double shfl(double v, int m) { return __shfl_xor_sync(0xffffffffu, v, m); }
 template <typename R> __device__ inline Cx<R> shfl(Cx<R> v, int m) { return {shfl(v.re, m), shfl(v.im, m)}; }
 
+// 1/z (zladiv(1, z) without its range guard: the callers prescale).
+__device__ inline float  recip(float z)  { return 1.0f / z; }
+__device__ inline double recip(double z) { return 1.0 / z; }
+template <typename R> __device__ inline Cx<R> recip(Cx<R> z) {
+  R d = z.re * z.re + z.im * z.im;
+  return {z.re / d, -z.im / d};
+}
+
 // Every lane ends with the same bits: a + b and b + a are equal in IEEE.
 template <typename T> __device__ inline T warp_sum(T v) {
   for (int m = 16; m > 0; m >>= 1) v = add(v, shfl(v, m));

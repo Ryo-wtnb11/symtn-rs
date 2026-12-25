@@ -298,14 +298,16 @@ On the device, a stacked factorization runs the device core of the eager ones,
 for which one tensor is a stack of one member: the small-factor rule splits the
 coupled sectors, and the blocks it takes are solved for all members in one
 kernel launch, one thread block and one status word per sector and member. For
-a QR or SVD the rule prices the member count: cuSOLVER solves the members one
-after the other, the kernel side by side, so a sector that one tensor leaves to
-cuSOLVER may go to the kernel for a stack, and a member's factors then agree
-with the eager ones to rounding, not bit for bit. The device's shared memory
-bounds the kernel whatever `B`: on an A100, square blocks from order 204 (`f32`),
-144 (`f64`, `Complex32`) and 102 (`Complex64`) for a QR, and 144, 102 and 72 for
-an SVD, are solved one member at a time. An EIGH sector routes as it does for
-one tensor, because cuSOLVER 11.7.1 or newer solves its members in one launch.
+an SVD the rule prices the member count: cuSOLVER solves the members one after
+the other, the kernel side by side. A QR is priced alike, although the sectors
+the kernel leaves run in batched calls, because no price is fitted for these.
+So a sector that one tensor leaves to the vendor may go to the kernel for a
+stack, and a member's factors then agree with the eager ones to rounding, not
+bit for bit. The device's shared memory bounds the kernel whatever `B`: on an
+A100, square blocks from order 204 (`f32`), 144 (`f64`, `Complex32`) and 102
+(`Complex64`) for a QR, and 144, 102 and 72 for an SVD, are too large for it.
+An EIGH sector routes as it does for one tensor, because cuSOLVER 11.7.1 or
+newer solves its members in one launch.
 
 For `eigh_full`, every other sector is one Tenferro `eigh` call on its
 `[n, n, B]` view. Tenferro launches cuSOLVER `XsyevBatched` for `B > 1` only
@@ -321,12 +323,18 @@ download.
 The QR family (`qr_compact`, `qr_full`, `lq_compact`, `lq_full`, `left_null`,
 `right_null`) admits a stack by one finite-input scan and one download. An LQ
 or `right_null` is the QR of each sector's transpose, read in place, with
-factors that land transposed. A compact factorization solves every sector the
-kernel does not take by one Tenferro QR of its `[m, n, B]` view. The columns of
-`q` past the compact factor come from Householder reflectors, for which
-Tenferro has no batched form: such a sector is one QR and one copy per factor
-for each member, and launches and allocations then grow with `B`. The identity
-of a sector the source lacks is written for all members by one move launch.
+factors that land transposed. For `B > 1` every sector the kernel does not take
+goes to cuBLAS's `geqrfBatched`, one call per distinct shape over all sectors
+and members. cuBLAS has no batched routine that forms `q`, so symtn forms the
+wanted columns, those of a compact, full or null factor alike, from the
+reflectors: `E - V X` with `T⁻¹ X = Vᴴ E`, where `E` holds columns of the
+identity and `T⁻¹ + T⁻ᴴ = Vᴴ V`. That is two `gemmBatched`, one `trsmBatched`
+and three launches of a symtn kernel per shape, straight into the zeroed
+outputs. Calls, launches and allocations do not grow with `B`; the scratch
+does, by `mn + k + n + k² + kc` elements per sector of the largest shape and
+member (`k = min(m, n)`, `c` columns formed). For `B = 1` such a sector is one
+Tenferro QR, with cuSOLVER's `geqrf` and `orgqr`. The identity of a sector the
+source lacks is written for all members by one move launch.
 
 The SVD family (`svd_compact`, `svd_full`, `left_polar`, `right_polar`) admits
 a stack the same way. Every sector the kernel does not take is one Tenferro SVD

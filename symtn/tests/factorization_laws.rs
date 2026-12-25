@@ -1635,9 +1635,10 @@ fn cuda_tensor_laws() {
 /// both routes, which promises no equal bits for different batches: they are the
 /// tensor's to rounding. But for the exponential, whose members can differ in
 /// their squarings, the member count changes no number of transfers, launches
-/// or calls there, nor for a compact QR or LQ, an SVD, a polar decomposition or
-/// a pseudo-inverse solved per block. The products of the last two follow the
-/// route.
+/// or calls there, nor for an SVD, a polar decomposition or a pseudo-inverse
+/// solved per block. The products of the last two follow the route. The blocks of
+/// a QR, LQ or null space off the kernel take cuBLAS's batched QR from two
+/// members on, whose calls do not grow either.
 #[cfg(feature = "cuda")]
 fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -1659,7 +1660,20 @@ fn check_cuda_members<R: Rule, D: Scalar>(
             // The engine's scratch, which an inverse uses, grows here.
             let packed = StackedTensorMap::pack(&members[..many]).unwrap();
             let _ = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
-            let counts = [1, many].map(|count| {
+            let of_reflectors = [
+                "qr_compact",
+                "qr_full",
+                "lq_compact",
+                "lq_full",
+                "left_null",
+                "right_null",
+            ];
+            let few = if !kernel && of_reflectors.contains(&row.name) {
+                2
+            } else {
+                1
+            };
+            let counts = [few, many].map(|count| {
                 let packed = StackedTensorMap::pack(&members[..count]).unwrap();
                 let before = cuda_transfer_stats();
                 let factors = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
@@ -1701,8 +1715,6 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 ]
             });
             let batched = [
-                "qr_compact",
-                "lq_compact",
                 "svd_compact",
                 "svd_full",
                 "left_polar",
@@ -1710,7 +1722,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 "pinv",
                 "inv",
             ];
-            if (kernel && row.name != "exp") || batched.contains(&row.name) {
+            if (kernel && row.name != "exp") || few == 2 || batched.contains(&row.name) {
                 assert_eq!(counts[0], counts[1], "{} {what}: submissions", row.name);
             }
         }

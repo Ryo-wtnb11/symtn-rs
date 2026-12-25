@@ -12,7 +12,7 @@ use crate::cuda_small_factor_table::{CudaQrColumns, CudaSmallFactorJob};
 use crate::factor_gauge::GaugeScalar;
 use crate::tests::cuda_engine as engine;
 
-pub(super) trait Lane:
+pub(in crate::cuda_adapter) trait Lane:
     CudaScalar<Real: CudaScalar + Into<f64>> + GaugeScalar + std::fmt::Debug
 {
 }
@@ -21,7 +21,7 @@ impl Lane for f64 {}
 impl Lane for Complex32 {}
 impl Lane for Complex64 {}
 
-pub(super) fn epsilon<D: Lane>() -> f64 {
+pub(in crate::cuda_adapter) fn epsilon<D: Lane>() -> f64 {
     if std::mem::size_of::<<D as TenferroScalar>::Real>() == 4 {
         f32::EPSILON as f64
     } else {
@@ -95,7 +95,7 @@ pub(super) fn values_only<D: Lane>(
 }
 
 /// A deterministic entry in [-1, 1) (imaginary part too when complex).
-fn entry(seed: &mut u64) -> Complex64 {
+pub(in crate::cuda_adapter) fn entry(seed: &mut u64) -> Complex64 {
     let mut next = || {
         *seed = seed
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -106,13 +106,13 @@ fn entry(seed: &mut u64) -> Complex64 {
 }
 
 /// One block of a test table: its column-major entries and shape.
-struct Block {
-    rows: usize,
-    cols: usize,
-    data: Vec<Complex64>,
+pub(in crate::cuda_adapter) struct Block {
+    pub(in crate::cuda_adapter) rows: usize,
+    pub(in crate::cuda_adapter) cols: usize,
+    pub(in crate::cuda_adapter) data: Vec<Complex64>,
 }
 
-fn random(rows: usize, cols: usize, scale: f64, seed: u64) -> Block {
+pub(in crate::cuda_adapter) fn random(rows: usize, cols: usize, scale: f64, seed: u64) -> Block {
     let mut seed = seed;
     let data = (0..rows * cols).map(|_| entry(&mut seed) * scale).collect();
     Block { rows, cols, data }
@@ -120,13 +120,82 @@ fn random(rows: usize, cols: usize, scale: f64, seed: u64) -> Block {
 
 /// The QR factors of `blocks` from one launch, packed back to back: `(Q, R)`
 /// per block, widened, `R` empty for a null basis.
-type Factors = Vec<(Vec<Complex64>, Vec<Complex64>)>;
+pub(in crate::cuda_adapter) type Factors = Vec<(Vec<Complex64>, Vec<Complex64>)>;
 
 /// The column-major transpose of a column-major `rows × cols` matrix.
 fn transpose<T: Copy>(rows: usize, cols: usize, data: &[T]) -> Vec<T> {
     (0..rows * cols)
         .map(|i| data[i / cols + rows * (i % cols)])
         .collect()
+}
+
+/// `blocks` as the source of a QR in `form` and where its factors go, each
+/// packed back to back.
+pub(in crate::cuda_adapter) struct Packed<D> {
+    form: CudaQrForm,
+    pub(in crate::cuda_adapter) src: Vec<D>,
+    pub(in crate::cuda_adapter) jobs: Vec<CudaSmallFactorJob>,
+    pub(in crate::cuda_adapter) q_len: usize,
+    pub(in crate::cuda_adapter) r_len: usize,
+}
+
+/// The rows of `R` that `form` returns for the block of `job`.
+fn r_rows(form: CudaQrForm, job: &CudaSmallFactorJob) -> usize {
+    match form.columns {
+        CudaQrColumns::Null => 0,
+        _ => form.q_columns(job.rows, job.cols).len(),
+    }
+}
+
+impl<D: Lane> Packed<D> {
+    pub(in crate::cuda_adapter) fn new(form: CudaQrForm, blocks: &[Block]) -> Self {
+        let mut packed = Self {
+            form,
+            src: Vec::new(),
+            jobs: Vec::new(),
+            q_len: 0,
+            r_len: 0,
+        };
+        for block in blocks {
+            let job = CudaSmallFactorJob {
+                src_offset: packed.src.len(),
+                rows: block.rows,
+                cols: block.cols,
+                left_offset: packed.q_len,
+                right_offset: packed.r_len,
+                diagonal_offset: 0,
+            };
+            let data: Vec<D> = block.data.iter().map(|&value| D::narrow(value)).collect();
+            packed.src.extend(match form.transposed {
+                true => transpose(block.rows, block.cols, &data),
+                false => data,
+            });
+            packed.q_len += block.rows * form.q_columns(block.rows, block.cols).len();
+            packed.r_len += r_rows(form, &job) * block.cols;
+            packed.jobs.push(job);
+        }
+        packed
+    }
+
+    /// The factors of every block in `q` and `r`.
+    pub(in crate::cuda_adapter) fn factors(&self, q: &[D], r: &[D]) -> Factors {
+        // A stored transpose is `cols × rows`; its transpose is the factor.
+        let widen = |values: &[D], rows: usize, cols: usize| {
+            let values: Vec<_> = values[..rows * cols].iter().map(|x| x.widen()).collect();
+            match self.form.transposed {
+                true => transpose(cols, rows, &values),
+                false => values,
+            }
+        };
+        let of_job = |job: &CudaSmallFactorJob| {
+            let columns = self.form.q_columns(job.rows, job.cols).len();
+            (
+                widen(&q[job.left_offset..], job.rows, columns),
+                widen(&r[job.right_offset..], r_rows(self.form, job), job.cols),
+            )
+        };
+        self.jobs.iter().map(of_job).collect()
+    }
 }
 
 /// Solves the blocks `job_order` lists, each once, in `form` in one launch,
@@ -138,32 +207,8 @@ fn solve<D: Lane>(
     blocks: &[Block],
     job_order: &[usize],
 ) -> Factors {
-    let stored = |rows: usize, cols: usize, data: Vec<D>| match form.transposed {
-        true => transpose(rows, cols, &data),
-        false => data,
-    };
-    let r_rows = |job: &CudaSmallFactorJob| match form.columns {
-        CudaQrColumns::Null => 0,
-        _ => form.q_columns(job.rows, job.cols).len(),
-    };
-    let (mut src, mut q_len, mut r_len) = (Vec::new(), 0, 0);
-    let mut jobs = Vec::new();
-    for block in blocks {
-        let job = CudaSmallFactorJob {
-            src_offset: src.len(),
-            rows: block.rows,
-            cols: block.cols,
-            left_offset: q_len,
-            right_offset: r_len,
-            diagonal_offset: 0,
-        };
-        let data = block.data.iter().map(|&value| D::narrow(value)).collect();
-        src.extend(stored(block.rows, block.cols, data));
-        q_len += block.rows * form.q_columns(block.rows, block.cols).len();
-        r_len += r_rows(&job) * block.cols;
-        jobs.push(job);
-    }
-    let listed: Vec<_> = job_order.iter().map(|&job| jobs[job]).collect();
+    let packed = Packed::<D>::new(form, blocks);
+    let listed: Vec<_> = job_order.iter().map(|&job| packed.jobs[job]).collect();
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
     let host = CudaSmallFactorTableHost::build(
         CudaSmallFactorOp::Qr(form),
@@ -173,9 +218,9 @@ fn solve<D: Lane>(
         limit,
     )
     .unwrap();
-    let source = CudaDenseStorage::upload::<D>(ctx, &src).unwrap();
-    let mut q = CudaDenseStorage::zeros::<D>(ctx, q_len).unwrap();
-    let mut r = CudaDenseStorage::zeros::<D>(ctx, r_len).unwrap();
+    let source = CudaDenseStorage::upload::<D>(ctx, &packed.src).unwrap();
+    let mut q = CudaDenseStorage::zeros::<D>(ctx, packed.q_len).unwrap();
+    let mut r = CudaDenseStorage::zeros::<D>(ctx, packed.r_len).unwrap();
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
@@ -193,29 +238,17 @@ fn solve<D: Lane>(
     );
 
     let (q, r) = (q.download::<D>(ctx).unwrap(), r.download::<D>(ctx).unwrap());
-    jobs.iter()
-        .map(|job| {
-            let columns = form.q_columns(job.rows, job.cols).len();
-            // A stored transpose is `columns × rows`; its transpose is the factor.
-            let widen = |values: &[D], rows: usize, cols: usize| {
-                let values: Vec<_> = values[..rows * cols].iter().map(|x| x.widen()).collect();
-                match form.transposed {
-                    true => transpose(cols, rows, &values),
-                    false => values,
-                }
-            };
-            (
-                widen(&q[job.left_offset..], job.rows, columns),
-                widen(&r[job.right_offset..], r_rows(job), job.cols),
-            )
-        })
-        .collect()
+    packed.factors(&q, &r)
 }
 
 /// `Q·R = A`, or `QᴴA = 0` for a null basis, to `1e3·ε·‖A‖`, `QᴴQ = I` to
 /// `1e3·ε`, `R` upper trapezoidal with a real non-negative diagonal; `A` is
 /// the block as the device saw it (narrowed to `D`).
-fn assert_qr<D: Lane>(form: CudaQrForm, block: &Block, (q, r): &(Vec<Complex64>, Vec<Complex64>)) {
+pub(in crate::cuda_adapter) fn assert_qr<D: Lane>(
+    form: CudaQrForm,
+    block: &Block,
+    (q, r): &(Vec<Complex64>, Vec<Complex64>),
+) {
     let (m, n) = (block.rows, block.cols);
     let k = form.q_columns(m, n).len();
     let what = format!("{:?} {form:?} {m}x{n}", D::DTYPE);

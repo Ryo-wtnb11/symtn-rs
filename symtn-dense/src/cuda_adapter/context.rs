@@ -481,6 +481,7 @@ impl<'e> CudaDenseContext<'e> {
     /// [`cuda_grouped_gemm_launch`]), the column gauge of the device
     /// factorizations ([`cuda_column_gauge`]), the small-block QR and
     /// EIGH ([`cuda_small_qr_launch`], [`cuda_small_eigh_launch`]), the
+    /// kernel of a stack's larger QRs ([`cuda_batched_qr`]), the
     /// EIGH Hermitian admission ([`cuda_hermitian_regions`]) and the block
     /// dot products of `inner`/`norm` ([`cuda_block_dots`]), are
     /// compiled with NVRTC once per
@@ -497,6 +498,7 @@ impl<'e> CudaDenseContext<'e> {
         super::nvrtc_module::ensure_loaded::<super::factor_gauge::GaugeKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::small_factor::SmallQrKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::small_factor::SmallEighKernel>(self)?;
+        super::nvrtc_module::ensure_loaded::<super::batched_blas::BatchedQrKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::hermitian::HermitianKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::block_dot::BlockDotKernel>(self)?;
         // symtn's cuBLAS handle (library load and creation), through the

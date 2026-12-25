@@ -31,7 +31,9 @@ use crate::cuda_region::{
 };
 use crate::tensor::dense_dtype_from_tenferro;
 
+mod batched_blas;
 mod batched_lu;
+mod batched_qr;
 mod block_dot;
 mod context;
 mod elementwise;
@@ -53,6 +55,7 @@ mod tests;
 // cuda_adapter::{...}` and every other in-crate caller names) still resolves
 // once the item's *definition* moves into one of the child files above.
 pub use batched_lu::{cuda_batched_lu, CudaLuBlock, CudaLuPlan};
+pub use batched_qr::cuda_batched_qr;
 pub use block_dot::{cuda_block_dots, cuda_block_norms, CudaBlockDotTables};
 pub use context::{CudaDenseContext, CudaScalarOperands};
 pub use elementwise::{
@@ -392,13 +395,15 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   `k = 0` counts its destination scale instead: for a single GEMM a
 ///   `copy_calls` zero fill, an `elementwise_calls` scale, or the
 ///   [`cuda_region_scale`] of a non-compact destination; for a member-batched
-///   GEMM always the [`cuda_region_scale`]), and
+///   GEMM always the [`cuda_region_scale`]), the two products per distinct
+///   shape of [`cuda_batched_qr`], and
 ///   successful `dot_general` submissions of the contraction route of the region
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
-/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH) and the batched
-///   cuBLAS calls of [`cuda_batched_lu`]; a block the small-factor kernel
-///   solves is not one.
+/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH), the batched
+///   cuBLAS calls of [`cuda_batched_lu`] and the factorization and triangular
+///   solve of [`cuda_batched_qr`]; a block the small-factor kernel solves is
+///   not one.
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
 ///   copy route of [`cuda_region_axpby`], the zero-`beta` fill of
 ///   [`cuda_region_scale`] and the
@@ -420,7 +425,8 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   ([`cuda_small_factor_statuses`]) one `d2h_calls`.
 /// - `gauge_ops`: launches of symtn's column gauge kernel
 ///   ([`cuda_column_gauge`]) on an SVD's `U` and `Vh` and Hermitian
-///   eigenvectors, one per gauged factor or stacked factor.
+///   eigenvectors, one per gauged factor or stacked factor; and of the kernel
+///   that gauges the factors of [`cuda_batched_qr`], three per distinct shape.
 ///
 /// The counters are per thread: they count the work this module performs on
 /// the thread that reads them, and never work submitted by another thread. A

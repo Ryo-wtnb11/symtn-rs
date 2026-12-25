@@ -293,50 +293,30 @@ pub(super) fn validate_svd_factor_shapes(
 /// device inside the QR primitive, so no diagonal crosses to the host and no
 /// symtn-side re-gauging selector exists.
 ///
-/// Every [`CudaScalar`] payload is admitted.
-///
-/// `members` regions, member `b` at `offset + b * member_stride`, are one
-/// backend call and one `solver_calls` count; every factor then has a trailing
-/// member axis when `members != 1`. Tenferro reads the solver status of the
-/// whole batch once and reports the first failure without its member, as
-/// [`DenseError::NumericalFailure`].
+/// Every [`CudaScalar`] payload is admitted. A call is one `solver_calls`
+/// count. The blocks of a stack go to [`cuda_batched_qr`] instead.
 ///
 /// Columns of `Q` past the first `k` come from the compact reflectors
 /// (`geqrf`) applied to the identity's columns, `O(m n^2 + m^2 n)` for
-/// `m > n`. Tenferro forms them for one matrix at a time and reads the
-/// status of that `geqrf` back.
-///
-/// # Errors
-///
-/// [`DenseError::Unsupported`] for more than one member when `form` asks for
-/// such columns.
-#[allow(clippy::too_many_arguments)]
+/// `m > n`, and Tenferro reads the status of that `geqrf` back.
 pub fn cuda_qr_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
     offset: usize,
     rows: usize,
     cols: usize,
-    members: usize,
-    member_stride: usize,
     form: CudaQrForm,
 ) -> Result<(CudaDenseStorage, Option<CudaDenseStorage>), DenseError> {
     const OP: &str = "cuda_qr";
     ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
     let columns = form.q_columns(rows, cols);
     let compact = form.is_compact(rows, cols);
-    if !compact && members != 1 {
-        return Err(DenseError::Unsupported {
-            op: OP,
-            message: "Q past the compact factor is formed for one region a call".to_string(),
-        });
-    }
     let strides = if form.transposed {
         [cols, 1]
     } else {
         [1, rows]
     };
-    let view = stacked_view::<D>(src, offset, [rows, cols], strides, members, member_stride)?;
+    let view = stacked_view::<D>(src, offset, [rows, cols], strides, 1, 0)?;
     let options = QrOptions::default().gauge(QrGauge::PositiveDiagonal);
     record(|stats| stats.solver_calls += 1);
     let failed = |err| solver_error(OP, err);
@@ -373,7 +353,6 @@ pub fn cuda_qr_region<D: CudaScalar>(
         r.as_ref().map(|r| r.tensor.shape()),
         [rows, cols],
         columns.len(),
-        members,
     )?;
     Ok((q, r))
 }
@@ -382,10 +361,8 @@ pub(super) fn validate_qr_factor_shapes(
     r: Option<&[usize]>,
     [rows, cols]: [usize; 2],
     columns: usize,
-    members: usize,
 ) -> Result<(), DenseError> {
-    let expected =
-        [[rows, columns], [rows.min(cols), cols]].map(|dims| stacked_shape(&dims, members));
+    let expected = [[rows, columns], [rows.min(cols), cols]];
     if q != expected[0] || r.is_some_and(|r| r != expected[1]) {
         return Err(cuda_error(
             "cuda_qr",

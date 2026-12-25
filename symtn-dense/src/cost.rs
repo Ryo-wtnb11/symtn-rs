@@ -655,8 +655,10 @@ impl CudaGroupedGemmCosts {
 /// the call takes the prefix `G` that minimizes
 /// `kernel(G) + Σ_{j∉G} per_block(j)`. A stack of `B` members has `B` jobs of
 /// each block in `|G|` and in the waves; a QR or SVD the kernel does not take
-/// costs `B` per-block solves, one per member, on either provider call. A
-/// block goes to one route with all its members. An EIGH stack is routed as
+/// costs `B` per-block solves, one per member. That is what the provider does
+/// for an SVD; the QR of a stack runs batched (`cuda_batched_qr`),
+/// which has no fitted price, so its blocks keep the price of one solve per
+/// member. A block goes to one route with all its members. An EIGH stack is routed as
 /// one member: from cuSOLVER 11.7.1 on the provider solves it in one batched
 /// launch; the member-by-member solves of an older library are not priced.
 /// The launch runs the largest footprints first, so wave `t` of a `g`-job prefix starts at job

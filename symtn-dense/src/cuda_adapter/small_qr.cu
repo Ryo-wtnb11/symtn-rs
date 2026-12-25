@@ -13,15 +13,6 @@
 // butterfly, warps summed in order), there are no atomics, and NVRTC compiles
 // with --fmad=false: a replay is bitwise identical whatever the grid order.
 
-// 1/z (zladiv(1, z) without its range guard: the block is prescaled).
-__device__ inline float  recip(float z)  { return 1.0f / z; }
-__device__ inline double recip(double z) { return 1.0 / z; }
-template <typename R> __device__ inline Cx<R> recip(Cx<R> z) {
-  R d = z.re * z.re + z.im * z.im;
-  return {z.re / d, -z.im / d};
-}
-
-
 // LAPACK's safe range for squared norms, sqrt(safmin/eps) and its inverse,
 // rounded inward to powers of two: the block-wide scale keeps R and the
 // trailing updates in range; each reflector scales its own column too.

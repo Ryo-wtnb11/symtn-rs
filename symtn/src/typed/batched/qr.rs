@@ -76,16 +76,16 @@ where
     ///
     /// Each member is the device tensor's factorization, by one body with it:
     /// see [`TensorMap::qr_compact`]'s *CUDA storage* for the solvers. The
-    /// member count changes neither launches nor transfers of the blocks the
-    /// small-block kernel takes, nor of a compact factorization: the
-    /// finite-input scan is one device pass and one download for the whole
-    /// stack, the kernel one job-table upload and one launch, and another
-    /// block of a compact factorization one solver call and one copy per
-    /// factor. The columns of a square `q` or of a null basis, on a block
-    /// too large for the kernel, are solved and copied once per member. The
-    /// identities of absent sectors are one launch. A stack may send a block
-    /// to the kernel that one tensor leaves to the solver, so a member agrees
-    /// with the device tensor's factors to rounding.
+    /// number of members, from two on, changes neither launches nor calls nor
+    /// transfers: the finite-input scan is one device pass and one download
+    /// for the whole stack, and the small-block kernel one job-table upload
+    /// and one launch. The larger blocks of all members take cuBLAS's batched
+    /// QR and one formation of `q` from its reflectors: per distinct block
+    /// shape four cuBLAS calls and three launches, and one upload for all of
+    /// them. Their scratch is, for `m x n` blocks with `k = min(m, n)` and `c`
+    /// columns of `q`, `mn + k + n + k² + kc` elements per block and member of
+    /// the shape that needs most. The identities of absent sectors are one
+    /// launch. A member agrees with the device tensor's factors to rounding.
     pub fn qr_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

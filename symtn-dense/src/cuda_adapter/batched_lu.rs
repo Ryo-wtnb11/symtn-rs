@@ -1,19 +1,14 @@
 //! The inverses and left solves of square blocks on the device: cuBLAS's
 //! batched LU (`getrfBatched`, then `getriBatched` or `getrsBatched`), one
-//! call per distinct shape over every block and member, on tenferro's stream
-//! through the public raw session and the engine's one cuBLAS handle.
+//! call per distinct shape over every block and member. The submissions are
+//! [`super::batched_blas`]'s.
 //!
 //! Why not the LU tenferro wraps: that is one cuSOLVER `getrf` per matrix and
 //! one more call per solve, so its submissions grow with the members.
-//!
-//! The `unsafe` code here is the payload copies and the three vendor calls,
-//! all in `run`'s session and in `submit`, each documented with the invariant
-//! that makes it sound.
 
-use tenferro_gpu::cuda::cudarc::cublas::sys as cublas;
-
-use super::gemm::{cublas_check, narrow, CublasHandle};
-use super::raw_session::{in_session, runtime_error, TfResult};
+use super::batched_blas::{self, Addresses, Routine, Span};
+use super::gemm::narrow;
+use super::raw_session::{in_session, runtime_error};
 use super::*;
 
 const OP: &str = "cuda_batched_lu";
@@ -34,9 +29,9 @@ pub struct CudaLuBlock {
 /// `pivot`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LuCall {
-    order: i32,
-    nrhs: i32,
-    count: i32,
+    order: usize,
+    nrhs: usize,
+    count: usize,
     job: usize,
     pivot: usize,
 }
@@ -195,10 +190,13 @@ fn call(
     let count = blocks
         .checked_mul(members)
         .ok_or(DenseError::ElementCountOverflow)?;
+    for (field, value) in [("order", order), ("nrhs", nrhs), ("batch count", count)] {
+        narrow(OP, field, value)?;
+    }
     Ok(LuCall {
-        order: narrow(OP, "order", order)?,
-        nrhs: narrow(OP, "nrhs", nrhs)?,
-        count: narrow(OP, "batch count", count)?,
+        order,
+        nrhs,
+        count,
         job,
         pivot,
     })
@@ -263,7 +261,6 @@ pub fn cuda_batched_lu<D: CudaScalar>(
 
 /// Submits `plan` and downloads the statuses: one per job of the
 /// factorizations, then for inverses one per job of the inversions.
-#[allow(unsafe_code)]
 fn run<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     plan: &CudaLuPlan,
@@ -272,96 +269,85 @@ fn run<D: CudaScalar>(
     scratch: &mut CudaDenseStorage,
     target: &mut CudaDenseStorage,
 ) -> Result<Vec<i32>, DenseError> {
-    let size = size_of::<D>();
     let jobs = plan.jobs();
     let steps = if rhs.is_none() { 2 } else { 1 };
     let scratch_len = plan.scratch_len::<D>()?;
-    let table_bytes = 2 * jobs * size_of::<u64>();
-    let statuses = in_session(ctx, OP, |session| {
-        let stream = session.stream().raw_handle();
-        let mut handle = session.resource(|| CublasHandle::create(stream))?;
-        handle.bind(stream)?;
-        // The address of `storage`, whose allocation holds `len` elements.
-        let address = |storage: &CudaDenseStorage, len: usize, write: bool| -> TfResult<u64> {
-            let typed = D::typed(&storage.tensor)
-                .ok_or_else(|| runtime_error(OP, "payload dtype".into()))?;
-            let (pointer, bytes) = if write {
-                let tensor = session.tensor_mut(typed)?;
-                (tensor.raw_ptr(), tensor.byte_len())
-            } else {
-                let tensor = session.tensor(typed)?;
-                (tensor.raw_ptr(), tensor.byte_len())
-            };
-            if len.checked_mul(size).is_none_or(|need| need > bytes) {
-                return Err(runtime_error(OP, "a buffer exceeds its allocation".into()));
-            }
-            Ok(pointer as u64)
-        };
-        let from = address(divisor, plan.divisor_len, false)?;
-        let factors = address(scratch, scratch_len, true)?;
-        let results = address(target, plan.target_len, true)?;
-        let mut copies = vec![(factors, from, plan.divisor_len)];
+    let (statuses, table_bytes) = in_session(ctx, OP, |session| {
+        let from = Span::<D>::read(session, divisor, plan.divisor_len)?;
+        let scratch = Span::<D>::write(session, scratch, scratch_len)?;
+        let target = Span::<D>::write(session, target, plan.target_len)?;
+        let factors = scratch.at(0, plan.divisor_len)?;
+        let pivots = scratch
+            .at(plan.divisor_len, scratch_len - plan.divisor_len)?
+            .integers();
+        batched_blas::copy(session, factors, from)?;
         if let Some(rhs) = rhs {
-            copies.push((
-                results,
-                address(rhs, plan.target_len, false)?,
-                plan.target_len,
-            ));
+            let rhs = Span::read(session, rhs, plan.target_len)?;
+            batched_blas::copy(session, target, rhs)?;
         }
-        for (to, from, len) in copies {
-            // SAFETY: both addresses are registered allocations of this
-            // runtime of at least `len` elements (`address`), of distinct
-            // storages: the destinations are borrowed exclusively. The copy
-            // runs on the session's stream, in whose order tenferro frees.
-            unsafe {
-                session.copy_bytes(
-                    to as usize as *mut std::ffi::c_void,
-                    from as usize as *const std::ffi::c_void,
-                    len * size,
-                    OP,
-                )?;
-            }
-        }
-        let mut table = Vec::with_capacity(table_bytes);
-        for (base, stride, offset) in [
-            (
-                factors,
-                plan.strides[0],
-                (|block| block.divisor_offset) as fn(&CudaLuBlock) -> usize,
-            ),
-            (results, plan.strides[1], |block| block.target_offset),
-        ] {
-            for (_, block) in &plan.blocks {
-                for member in 0..plan.members {
-                    let at = (member * stride + offset(block)) * size;
-                    table.extend_from_slice(&(base + at as u64).to_ne_bytes());
-                }
-            }
-        }
-        let table = session
-            .upload_bytes(&table, OP)?
-            .with_ptr(|pointer| pointer as u64);
-        let statuses = session.alloc_output::<i32>(&[jobs * steps])?;
-        let status = session.tensor_mut(&statuses)?.raw_ptr() as u64;
-        let buffers = LuBuffers {
-            factors: table,
-            results: table + (jobs * size_of::<u64>()) as u64,
-            pivots: factors + (plan.divisor_len * size) as u64,
+        // The jobs of `call` in one operand, member by member.
+        let of_call = |call: &LuCall, stride: usize, offset: fn(&CudaLuBlock) -> usize| {
+            let first = call.job / plan.members;
+            plan.blocks[first..first + call.count / plan.members]
+                .iter()
+                .flat_map(move |(_, block)| {
+                    (0..plan.members).map(move |member| member * stride + offset(block))
+                })
         };
+        let mut addresses = Addresses::new();
+        let mut divisors = Vec::with_capacity(plan.factors.len());
         for call in &plan.factors {
-            submit::<D>(handle.handle, Step::Factor { status }, call, &buffers)?;
+            let offsets = of_call(call, plan.strides[0], |block| block.divisor_offset);
+            let blocks = addresses.push(factors, [call.order; 2], offsets)?;
+            divisors.push((call, blocks));
         }
+        let mut results = Vec::with_capacity(plan.solves.len());
         for call in &plan.solves {
-            let step = match rhs {
-                Some(_) => Step::Solve,
-                None => Step::Invert {
-                    status: status + (jobs * size_of::<i32>()) as u64,
+            let offsets = of_call(call, plan.strides[1], |block| block.target_offset);
+            results.push(addresses.push(target, [call.order, call.nrhs], offsets)?);
+        }
+        let table_bytes = addresses.bytes();
+        let table = addresses.upload(session)?;
+        let statuses = session.alloc_output::<i32>(&[jobs * steps])?;
+        let status = Span::tensor(session, &statuses, jobs * steps)?;
+        let pivots_of = |call: &LuCall| pivots.at(call.pivot, call.order * call.count);
+        for &(call, a) in &divisors {
+            let routine = Routine::Getrf {
+                a,
+                pivots: pivots_of(call)?,
+                status: status.at(call.job, call.count)?,
+            };
+            table.submit(session, routine)?;
+        }
+        let mut divisors = divisors.into_iter().peekable();
+        for (call, &result) in plan.solves.iter().zip(&results) {
+            // The factorization whose jobs hold this call's.
+            while divisors
+                .next_if(|(of, _)| of.job + of.count <= call.job)
+                .is_some()
+            {}
+            let &(of, a) = divisors
+                .peek()
+                .ok_or_else(|| runtime_error(OP, "a solve without a factorization".into()))?;
+            let a = a.part(call.job - of.job, call.count);
+            let pivots = pivots_of(call)?;
+            let routine = match rhs {
+                Some(_) => Routine::Getrs {
+                    a,
+                    pivots,
+                    b: result,
+                },
+                None => Routine::Getri {
+                    a,
+                    pivots,
+                    x: result,
+                    status: status.at(jobs + call.job, call.count)?,
                 },
             };
-            submit::<D>(handle.handle, step, call, &buffers)?;
+            table.submit(session, routine)?;
         }
         let statuses = session.download_tensor::<i32>(&statuses, OP)?;
-        Ok(statuses.host_data()?.to_vec())
+        Ok((statuses.host_data()?.to_vec(), table_bytes))
     })?;
     record(|stats| {
         stats.device_allocs += 1;
@@ -374,142 +360,6 @@ fn run<D: CudaScalar>(
         return Err(cuda_error(OP, "the batched LU returned too few statuses"));
     }
     Ok(statuses)
-}
-
-/// Device addresses of a call's arrays, each for all jobs of the plan.
-struct LuBuffers {
-    /// The addresses of the matrices factored in place.
-    factors: u64,
-    /// The addresses of the results.
-    results: u64,
-    pivots: u64,
-}
-
-/// A vendor routine, with the device address of all jobs' statuses if it
-/// writes one per job.
-#[derive(Clone, Copy)]
-enum Step {
-    Factor { status: u64 },
-    Invert { status: u64 },
-    Solve,
-}
-
-#[allow(unsafe_code)]
-fn submit<D: CudaScalar>(
-    handle: cublas::cublasHandle_t,
-    step: Step,
-    call: &LuCall,
-    buffers: &LuBuffers,
-) -> TfResult<()> {
-    let &LuCall {
-        order: n,
-        nrhs,
-        count,
-        job,
-        pivot,
-    } = call;
-    let of_job = |base: u64| (base + (job * size_of::<u64>()) as u64) as usize;
-    let int = |base: u64, at: usize| (base + (at * size_of::<i32>()) as u64) as usize as *mut i32;
-    let (a, x) = (of_job(buffers.factors), of_job(buffers.results));
-    let pivots = int(buffers.pivots, pivot);
-    let mut refused = 0i32;
-    macro_rules! dispatch {
-        ($getrf:ident, $getri:ident, $getrs:ident, $t:ty) => {
-            match step {
-                Step::Factor { status } => cublas::$getrf(
-                    handle,
-                    n,
-                    a as *const *mut $t,
-                    n,
-                    pivots,
-                    int(status, job),
-                    count,
-                ),
-                Step::Invert { status } => cublas::$getri(
-                    handle,
-                    n,
-                    a as *const *const $t,
-                    n,
-                    pivots,
-                    x as *const *mut $t,
-                    n,
-                    int(status, job),
-                    count,
-                ),
-                Step::Solve => cublas::$getrs(
-                    handle,
-                    cublas::cublasOperation_t::CUBLAS_OP_N,
-                    n,
-                    nrhs,
-                    a as *const *const $t,
-                    n,
-                    pivots,
-                    x as *const *mut $t,
-                    n,
-                    &mut refused,
-                    count,
-                ),
-            }
-        };
-    }
-    // SAFETY: `handle` is this engine's live handle, bound to the session's
-    // stream, with its context current (raw scope). `D` is the payload of
-    // every buffer (`ensure_payload_dtype`) and is layout-identical to the
-    // entry's element type selected by `D::DTYPE`. `a` and `x` address the
-    // `count` entries from `job` on of the two uploaded address arrays, and
-    // `pivots` and `status` the `n * count` and `count` integers of the same
-    // jobs, all inside registered allocations of this runtime sized from the
-    // plan; `run` keeps the pivots after the matrices in the scratch. Each
-    // address array names compact `n x n` or `n x nrhs` blocks (`lda = n`)
-    // that `CudaLuPlan::new` proved inside their member and disjoint, and
-    // `run` proved every member inside its allocation; the caller holds the
-    // scratch and the target exclusively, and they are distinct, as `getri`
-    // needs. cuBLAS writes only those blocks, pivots and statuses. An exactly
-    // singular matrix is factored completely ("getrf still works", U with a
-    // zero on its diagonal, valid row interchanges), so the step after it
-    // reads the same buffers and leaves non-finite values. `refused` is a live
-    // host integer, written before `getrs` returns. The work is enqueued on
-    // the session's stream, and tenferro frees in that stream's order, so
-    // every buffer outlives it.
-    let status = unsafe {
-        match D::DTYPE {
-            DenseDType::F32 => dispatch!(
-                cublasSgetrfBatched,
-                cublasSgetriBatched,
-                cublasSgetrsBatched,
-                f32
-            ),
-            DenseDType::F64 => dispatch!(
-                cublasDgetrfBatched,
-                cublasDgetriBatched,
-                cublasDgetrsBatched,
-                f64
-            ),
-            DenseDType::C32 => dispatch!(
-                cublasCgetrfBatched,
-                cublasCgetriBatched,
-                cublasCgetrsBatched,
-                cublas::cuComplex
-            ),
-            DenseDType::C64 => dispatch!(
-                cublasZgetrfBatched,
-                cublasZgetriBatched,
-                cublasZgetrsBatched,
-                cublas::cuDoubleComplex
-            ),
-            _ => cublas::cublasStatus_t::CUBLAS_STATUS_NOT_SUPPORTED,
-        }
-    };
-    let name = match step {
-        Step::Factor { .. } => "cublas<t>getrfBatched",
-        Step::Invert { .. } => "cublas<t>getriBatched",
-        Step::Solve => "cublas<t>getrsBatched",
-    };
-    cublas_check(name, status)?;
-    if refused != 0 {
-        return Err(runtime_error(OP, format!("{name}: info = {refused}")));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -548,21 +398,20 @@ mod tests {
             job,
             pivot,
         };
-        for members in [1, 5] {
-            let m = members as i32;
-            let plan = CudaLuPlan::new(&blocks, members, 22, 18).unwrap();
+        for m in [1, 5] {
+            let plan = CudaLuPlan::new(&blocks, m, 22, 18).unwrap();
             let order: Vec<_> = plan.blocks.iter().map(|&(index, _)| index).collect();
             assert_eq!(order, [1, 2, 0, 3]);
-            let factors = [call(1, 1, m, 0, 0), call(2, 2, 3 * m, members, members)];
+            let factors = [call(1, 1, m, 0, 0), call(2, 2, 3 * m, m, m)];
             assert_eq!(plan.factors, factors);
             let solves = [
                 call(1, 4, m, 0, 0),
-                call(2, 1, m, members, members),
-                call(2, 3, 2 * m, 2 * members, 3 * members),
+                call(2, 1, m, m, m),
+                call(2, 3, 2 * m, 2 * m, 3 * m),
             ];
             assert_eq!(plan.solves, solves);
             // 22 divisor elements and 7 pivots a member, two pivots an f64.
-            let scratch = 22 * members + (7 * members).div_ceil(2);
+            let scratch = 22 * m + (7 * m).div_ceil(2);
             assert_eq!(plan.scratch_len::<f64>(), Ok(scratch));
         }
         let none = CudaLuPlan::new(&blocks, 0, 22, 18).unwrap();

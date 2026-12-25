@@ -736,7 +736,7 @@ fn qr_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, rows: usize, cols: usize)
     let (payload, wide) = fixture::<D>(rows, cols, 0.0);
     let src = upload::<D>(ctx, &payload);
 
-    let (q, r) = cuda_qr_region::<D>(ctx, &src, 0, rows, cols, 1, 0, CudaQrForm::COMPACT)
+    let (q, r) = cuda_qr_region::<D>(ctx, &src, 0, rows, cols, CudaQrForm::COMPACT)
         .unwrap_or_else(|err| panic!("{} QR {rows}x{cols}: {err}", D::NAME));
     let q: Vec<Complex64> = download::<D>(ctx, &q).iter().map(|v| v.widen()).collect();
     let r: Vec<Complex64> = download::<D>(ctx, &r.unwrap())
