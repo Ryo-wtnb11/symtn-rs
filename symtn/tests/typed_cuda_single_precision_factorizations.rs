@@ -46,10 +46,13 @@ use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
 
-use symtn::bounds::{CudaFactorizationPayload, CudaScalar, FactorScalar};
+use symtn::bounds::{AdvancedLinalgScalar, CudaFactorizationPayload, CudaScalar, FactorScalar};
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1FusionRule;
-use symtn::{CudaStorage, Eigh, Error, GradedSpace, Qr, Svd, TensorMap, Truncation};
+use symtn::sector::U1Irrep;
+use symtn::{
+    CudaStorage, Eigh, Error, GradedSpace, Qr, StackedTensorMap, Svd, TensorMap, Truncation,
+};
 
 use crate::common;
 
@@ -940,6 +943,94 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
             "{name}: a non-Hermitian block must be rejected as a precondition, got {error:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Inverse and left solve
+// ---------------------------------------------------------------------------
+
+/// Three divisor blocks of orders 2, 3 and 2, with right-hand sides of widths
+/// 1, 2 and 3: the two blocks of order 2 share a factorization and not a solve.
+/// Their rows are rotated differently, so their pivots differ too.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_inv_and_solve_match_the_host_at_every_payload() {
+    /// The singular values of every block lie in `[0.7, 8.6]`: Gershgorin's
+    /// discs around the diagonal have a radius of at most `2 * |0.25 + 0.125i|`.
+    const KAPPA: f64 = 8.6 / 0.7;
+
+    fn case<D: FactorPayload + AdvancedLinalgScalar>(cuda: &mut symtn::CudaEngine) {
+        let engine = &mut symtn::CpuEngine::serial();
+        let (rows, cols) = (&[0], &[1]);
+        let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
+        let widths = u1_leg(&[(-1, 1), (0, 2), (1, 3)]);
+        let last = U1Irrep::new(1).unwrap();
+        let divisors = [0, 1, 2].map(|member| {
+            TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+                let last = *trees.coupled() == last;
+                let order = if *trees.coupled() == U1Irrep::new(0).unwrap() {
+                    3
+                } else {
+                    2
+                };
+                let diagonal = if last { &INDEFINITE } else { &POSITIVE };
+                let row = (at[0] + member + usize::from(last)) % order;
+                let (re, im) = fixture_parts(diagonal, row, at[1]);
+                D::entry(re, im)
+            })
+            .unwrap()
+        });
+        let rhs = [0, 1, 2].map(|member| {
+            TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&widths], |trees, at| {
+                let last = usize::from(*trees.coupled() == last);
+                let re = 1 + at[0] + 3 * at[1] + member + 5 * last;
+                D::entry(re as f64, at[0] as f64 - 2.0 * at[1] as f64)
+            })
+            .unwrap()
+        });
+        let check = |engine: &mut symtn::CpuEngine, what: &str, actual: &_, expected: &_| {
+            let expected: &TensorMap<U1FusionRule, D> = expected;
+            let scale = expected.norm(engine).map(Into::<f64>::into).unwrap();
+            let terms = expected.dense_data().unwrap().len();
+            let bound = tolerance::<D>(terms, scale, KAPPA);
+            assert_residual(engine, actual, expected, bound, what);
+        };
+
+        let [a, b] = [&divisors, &rhs].map(|members| {
+            let stack = StackedTensorMap::pack(members).unwrap();
+            stack.place(cuda).unwrap()
+        });
+        let inverses = a.inv(cuda, rows, cols).unwrap().place(engine).unwrap();
+        let before = cuda_transfer_stats().solver_calls;
+        let solutions = a.solve(cuda, rows, cols, &b, rows, cols).unwrap();
+        // Two orders to factor and three shapes to solve.
+        assert_eq!(cuda_transfer_stats().solver_calls - before, 5);
+        let solutions = solutions.place(engine).unwrap();
+        for (i, (a, b)) in divisors.iter().zip(&rhs).enumerate() {
+            let expected = [
+                a.inv(engine, rows, cols).unwrap(),
+                a.solve(engine, rows, cols, b, rows, cols).unwrap(),
+            ];
+            let [a, b] = [a, b].map(|t| t.place(cuda).unwrap());
+            let own = [
+                a.inv(cuda, rows, cols).unwrap(),
+                a.solve(cuda, rows, cols, &b, rows, cols).unwrap(),
+            ];
+            let own = own.map(|t| t.place(engine).unwrap());
+            let members = [&inverses, &solutions].map(|stack| stack.member(engine, i).unwrap());
+            for (name, at) in [("inv", 0), ("solve", 1)] {
+                check(engine, &format!("{name} {i}"), &own[at], &expected[at]);
+                let what = format!("{name} member {i}");
+                check(engine, &what, &members[at], &expected[at]);
+            }
+        }
+    }
+
+    let cuda = &mut crate::common::cuda_engine();
+    case::<f64>(cuda);
+    case::<Complex64>(cuda);
+    case::<f32>(cuda);
+    case::<Complex32>(cuda);
 }
 
 // ---------------------------------------------------------------------------

@@ -44,6 +44,8 @@ mod factor;
 #[cfg(feature = "cuda")]
 mod factor_cuda;
 mod matrix_functions;
+#[cfg(feature = "cuda")]
+mod matrix_functions_cuda;
 mod pinv;
 #[cfg(feature = "cuda")]
 mod pinv_cuda;
@@ -57,6 +59,7 @@ pub(super) mod values_cuda;
 pub(in crate::typed) use factor::{StackPayloads, StackRoutes};
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use factor_cuda::factor_routed;
+pub use matrix_functions::SolveExec;
 pub use pinv::PinvExec;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use routes::routes;

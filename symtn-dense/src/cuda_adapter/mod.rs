@@ -31,6 +31,7 @@ use crate::cuda_region::{
 };
 use crate::tensor::dense_dtype_from_tenferro;
 
+mod batched_lu;
 mod block_dot;
 mod context;
 mod elementwise;
@@ -51,6 +52,7 @@ mod tests;
 // Re-exports so `crate::cuda_adapter::Item` (what `lib.rs`'s `pub use
 // cuda_adapter::{...}` and every other in-crate caller names) still resolves
 // once the item's *definition* moves into one of the child files above.
+pub use batched_lu::{cuda_batched_lu, CudaLuBlock, CudaLuPlan};
 pub use block_dot::{cuda_block_dots, cuda_block_norms, CudaBlockDotTables};
 pub use context::{CudaDenseContext, CudaScalarOperands};
 pub use elementwise::{
@@ -355,8 +357,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   successful `dot_general` submissions of the contraction route of the region
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
-/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH); a block the
-///   small-factor kernel solves is not one.
+/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH) and the batched
+///   cuBLAS calls of [`cuda_batched_lu`]; a block the small-factor kernel
+///   solves is not one.
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
 ///   copy route of [`cuda_region_axpby`], the zero-`beta` fill of
 ///   [`cuda_region_scale`] and the

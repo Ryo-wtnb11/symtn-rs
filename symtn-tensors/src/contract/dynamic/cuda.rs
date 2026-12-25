@@ -90,6 +90,17 @@ impl CudaContractScratch {
             })
     }
 
+    /// The first source buffer with `len` elements active, for work other than
+    /// a contraction. Its contents are arbitrary; no contraction reads them.
+    pub fn buffer<D: CudaScalar + 'static>(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        len: usize,
+    ) -> Result<&mut CudaStorage<D>, OperationError> {
+        let slots = scratch_entry::<D>(&mut self.entries, ctx.identity())?;
+        Ok(grow(ctx, &mut slots.buffers.lhs, slots.bytes, len)?.0)
+    }
+
     /// Releases every scratch buffer. A memory decision, never a correctness
     /// one: the next contraction grows what it needs again.
     pub fn clear(&mut self) {

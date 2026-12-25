@@ -1,10 +1,11 @@
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: AdvancedLinalgScalar,
+    S: SolveExec<R, D>,
 {
     /// Solves `self * x = rhs` independently in every coupled sector, without
     /// forming an inverse.
@@ -59,26 +60,23 @@ where
     /// assert_eq!(a.solve(engine, &[0], &[1], &b, &[0], &[1])?.dense_data()?, b.dense_data()?);
     /// # Ok::<(), symtn::Error>(())
     /// ```
+    ///
+    /// # CUDA storage
+    ///
+    /// The blocks of one shape are one batch of cuBLAS's `getrfBatched` and
+    /// `getrsBatched`, on copies of both operands: one LU call per distinct
+    /// order, one solve per distinct shape, one upload and one download. A
+    /// large block takes the same routines, which cuBLAS intends for small
+    /// ones; from which order on cuSOLVER's `getrf` is faster is not measured.
+    /// All blocks are solved before a singular one is reported. A lazy adjoint
+    /// operand is [`Error::UnsupportedOnDevice`]; a compact diagonal is dense
+    /// on a device (see [`Self::place`]).
     pub fn solve(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-        rhs: &TensorMap<R, D>,
-        rhs_rows: &[usize],
-        rhs_cols: &[usize],
-    ) -> Result<Self, Error> {
-        let engines = &mut cx.engines();
-        self.solve_impl(engines, rows, cols, rhs, rhs_rows, rhs_cols)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn solve_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-        rhs: &TensorMap<R, D>,
+        rhs: &Self,
         rhs_rows: &[usize],
         rhs_cols: &[usize],
     ) -> Result<Self, Error> {
@@ -86,11 +84,8 @@ where
         // change it, so the first error does not depend on the roles or on
         // the rhs's ownership; the shape checks need the permuted operands. A moved compact divisor also becomes dense.
         self.require_solve_operands(rhs)?;
-        self.with_leg_roles(engines, rows, cols, |lhs, engines| {
-            rhs.with_leg_roles(engines, rhs_rows, rhs_cols, |right, engines| {
-                lhs.factor_solve(engines, right)
-            })
-        })
+        let (divisor, rhs) = ((self, rows, cols), (rhs, rhs_rows, rhs_cols));
+        S::solve(EXEC, &mut cx.engines(), divisor, rhs)
     }
 }
 
@@ -1684,11 +1679,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: AdvancedLinalgScalar,
+    S: SolveExec<R, D>,
 {
     /// TensorKit 0.17 / MatrixAlgebraKit `inv`: the true inverse `t^-1` of a
     /// nonsingular map, defined by `t * t^-1 = id` on the codomain and
@@ -1736,23 +1732,18 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// As for [`Self::solve`], with cuBLAS's `getriBatched` in place of the
+    /// solves: one LU and one inversion per distinct block order.
     pub fn inv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, Error> {
-        let engines = &mut cx.engines();
-        self.inv_impl(engines, rows, cols)
-    }
-
-    fn inv_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Self, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_inv(engines))
+        S::inv(EXEC, &mut cx.engines(), self, rows, cols)
     }
 }
 

@@ -887,6 +887,28 @@ pub fn symtn_dense::CudaGemmTableHost::eq(&self, &symtn_dense::CudaGemmTableHost
 impl core::fmt::Debug for symtn_dense::CudaGemmTableHost
 pub fn symtn_dense::CudaGemmTableHost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::CudaGemmTableHost
+pub struct symtn_dense::CudaLuBlock
+pub symtn_dense::CudaLuBlock::divisor_offset: usize
+pub symtn_dense::CudaLuBlock::nrhs: usize
+pub symtn_dense::CudaLuBlock::order: usize
+pub symtn_dense::CudaLuBlock::target_offset: usize
+impl core::clone::Clone for symtn_dense::CudaLuBlock
+pub fn symtn_dense::CudaLuBlock::clone(&self) -> symtn_dense::CudaLuBlock
+impl core::clone::TrivialClone for symtn_dense::CudaLuBlock
+impl core::cmp::Eq for symtn_dense::CudaLuBlock
+pub fn symtn_dense::CudaLuBlock::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::CudaLuBlock
+pub fn symtn_dense::CudaLuBlock::eq(&self, &symtn_dense::CudaLuBlock) -> bool
+impl core::fmt::Debug for symtn_dense::CudaLuBlock
+pub fn symtn_dense::CudaLuBlock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaLuBlock
+impl core::marker::StructuralPartialEq for symtn_dense::CudaLuBlock
+pub struct symtn_dense::CudaLuPlan
+impl symtn_dense::CudaLuPlan
+pub fn symtn_dense::CudaLuPlan::new(&[symtn_dense::CudaLuBlock], usize, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
+pub fn symtn_dense::CudaLuPlan::scratch_len<D: symtn_dense::CudaScalar>(&self) -> core::result::Result<usize, symtn_dense::DenseError>
+impl core::fmt::Debug for symtn_dense::CudaLuPlan
+pub fn symtn_dense::CudaLuPlan::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::CudaMoveBounds
 pub symtn_dense::CudaMoveBounds::coefficients: usize
 pub symtn_dense::CudaMoveBounds::destination: usize
@@ -1321,6 +1343,7 @@ pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn 
 pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::DenseError
 pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usize]) -> core::result::Result<usize, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_all_finite<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage) -> core::result::Result<bool, symtn_dense::DenseError>
+pub fn symtn_dense::cuda_batched_lu<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaLuPlan, &symtn_dense::CudaDenseStorage, core::option::Option<&symtn_dense::CudaDenseStorage>, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<alloc::vec::Vec<(usize, usize)>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_block_dots<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaBlockDotTables, &symtn_dense::CudaDenseStorage, &[&symtn_dense::CudaDenseStorage], &[(usize, usize, usize, usize)]) -> core::result::Result<alloc::vec::Vec<num_complex::Complex64>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_block_norms<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaBlockDotTables, &symtn_dense::CudaDenseStorage, &[(usize, usize)], f64) -> core::result::Result<alloc::vec::Vec<(f64, f64)>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_cast<From: symtn_dense::CudaScalar, To: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage) -> core::result::Result<symtn_dense::CudaDenseStorage, symtn_dense::DenseError>

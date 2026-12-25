@@ -665,7 +665,9 @@ impl CudaGroupedGemmCosts {
 /// counting of `J` blocks, a prefix of `g` places at most `g·min(B, C)/C + 1`
 /// waves, so the choice is `O(J²)` at worst and does not grow with `B`. That is
 /// 0.3 ms at a thousand blocks, below the cost of their table and launch. A job
-/// over the limit always takes the per-block path.
+/// over the limit always takes the per-block path, and so does a values form
+/// where the form with vectors is over it: its own footprint is smaller, but
+/// no price is fitted on those blocks.
 ///
 /// The decision changes only speed and rounding-level values (factor
 /// columns past a block's rank are rounding-determined on either route),

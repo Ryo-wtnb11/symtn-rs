@@ -73,7 +73,7 @@ where
     /// The one body of the inverse. A lazy adjoint is redirected,
     /// `(A^H)^-1 = (A^-1)^H`; a compact diagonal inverts its entries
     /// (TensorKit `inv(::DiagonalTensorMap)`).
-    pub(super) fn factor_inv(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
+    pub(in crate::typed) fn factor_inv(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         require_isomorphic(self.logical_space(), INV_NOT_ISOMORPHIC)?;
         self.factor_inv_admitted(engines)
     }

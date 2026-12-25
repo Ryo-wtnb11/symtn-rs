@@ -477,7 +477,9 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
             .is_some_and(|bytes| bytes <= limit)
     };
     let side = |form| (1..).take_while(|&n| fits(form, n, n)).last().unwrap();
-    // The values form alone takes a larger one: singular values 1, 2, ….
+    // The values form alone takes a larger one: singular values 1, 2, …. This
+    // protects the kernel's layout: the routing sends no such block to it
+    // until the prices are fitted there.
     let largest = side(CudaSvdForm::Values);
     let expected: Vec<f64> = (1..=largest).rev().map(|i| i as f64).collect();
     let block = with_singular_values::<D>(largest, largest, &expected);

@@ -92,7 +92,7 @@ where
     /// `domain(self) <- domain(rhs)`. A nonsingular compact divisor scales
     /// `rhs` by its reciprocal spectrum; every other divisor is solved
     /// densely into the final output.
-    pub(super) fn factor_solve(
+    pub(in crate::typed) fn factor_solve(
         &self,
         engines: &mut Engines<'_>,
         rhs: &Self,
@@ -108,17 +108,6 @@ where
         self.admit_compact(spectrum)?;
         reject_singular_compact_divisor(spectrum)?;
         self.compact_divisor_solve(rhs, spectrum)
-    }
-
-    /// The operand checks of a solve, ahead of its operand shapes: the
-    /// rule.
-    pub(super) fn require_solve_operands(&self, rhs: &Self) -> Result<(), Error> {
-        if self.logical_space().space().rule_identity()
-            != rhs.logical_space().space().rule_identity()
-        {
-            return Err(Error::RuleMismatch);
-        }
-        Ok(())
     }
 
     /// The dense route of [`Self::factor_solve`]: both operands are
@@ -227,5 +216,18 @@ where
         Ok(TensorMap {
             repr: owned_repr(TypedTensorBody::dense(output, data)),
         })
+    }
+}
+
+impl<R: TypedSectorAdmission, D, S> TensorMap<R, D, S> {
+    /// The operand checks of a solve, ahead of its operand shapes: the
+    /// rule.
+    pub(super) fn require_solve_operands(&self, rhs: &Self) -> Result<(), Error> {
+        if self.logical_space().space().rule_identity()
+            != rhs.logical_space().space().rule_identity()
+        {
+            return Err(Error::RuleMismatch);
+        }
+        Ok(())
     }
 }
