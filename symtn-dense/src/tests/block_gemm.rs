@@ -401,13 +401,15 @@ fn members_match_the_dense_oracle() {
             );
         }
     }
-    // At 0.9 us a dispatch, whatever this host's own costs, some stacks of the
-    // coarse blocks get lanes that end inside a member, which then run its
-    // blocks one by one, and the heavy blocks are placed beside the small one.
-    // The 8 lanes are more than two members have equal parts.
+    // A dispatch costs as much as 60000 flops, on any host: the lane choice then
+    // depends on the blocks alone. Some stacks of the coarse blocks get lanes
+    // that end inside a member, which then run its blocks one by one, and the
+    // heavy blocks are placed beside the small one. The 8 lanes are more than
+    // two members have equal parts.
     let coarse = packed_jobs(&[(40, 36, 40), (8, 8, 8), (24, 30, 20), (16, 16, 16)]);
     let heavy = packed_jobs(&[(96, 96, 96), (90, 90, 90), (6, 6, 6)]);
-    let row = WidthCosts::flat(std::time::Duration::from_nanos(900));
+    let dispatch = 60_000.0 * tcontract::ns_per_flop() * 1e-9;
+    let row = WidthCosts::flat(std::time::Duration::from_secs_f64(dispatch));
     let priced = [4, 8].map(|threads| {
         let pool = crate::Pool::builder()
             .threads(threads)
@@ -416,7 +418,7 @@ fn members_match_the_dense_oracle() {
             .unwrap();
         let outer = BatchPolicy::new(BatchStrategy::Outer);
         let engine = CpuEngine::new(pool).with_batch_policy(outer);
-        (format!("{threads} threads Outer, 0.9 us dispatch"), engine)
+        (format!("{threads} threads Outer, fixed dispatch"), engine)
     });
     for (name, mut engine) in engines().into_iter().chain(priced) {
         for members in [3, 5] {
