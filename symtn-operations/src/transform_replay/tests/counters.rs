@@ -288,6 +288,22 @@ fn an_unsplit_move_gets_the_whole_caller_token() {
     }
 }
 
+/// What: the large block of `tests/warm_tree_replay.rs`, whose wide leaf must
+/// not allocate, is admitted to more than one of four workers at this host's
+/// default dispatch costs.
+#[test]
+fn the_large_transposed_block_widens_at_default_costs() {
+    let m = 1 << 17;
+    let dst = blocks(&[([2, m], [m, 1], 0)]);
+    let src = Arc::new(BlockStructure::packed_column_major(2, vec![vec![2, m]]).unwrap());
+    let specs = [TreeTransformBlockSpec::single(0, 0, 3.0)];
+    let transform = TreeTransformStructure::compile_structures(&dst, &src, &specs).unwrap();
+    let mut engine = crate::host_pool::test_engine(4);
+    super::super::movement_width::install_test_constants(&mut engine, Some(3_000.0));
+    let counts = overwrite_counts(&mut engine, &transform, &dst, &src);
+    assert_eq!(counts.widths, 1);
+}
+
 /// What: a Single whose destination axes interleave (strides 3 and 5, each
 /// offset reached once) stays on one worker, since Strided could prove its
 /// layout injective only by a search, and writes the source's values.
