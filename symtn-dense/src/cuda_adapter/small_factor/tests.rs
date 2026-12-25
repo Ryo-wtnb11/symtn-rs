@@ -29,6 +29,65 @@ pub(super) fn epsilon<D: Lane>() -> f64 {
     }
 }
 
+/// Per `[rows, cols]` block of `src`, stored one after the other, the values
+/// and the status that the values form `op` writes after them, in one launch
+/// with an optional sweep cap.
+pub(super) fn values_only<D: Lane>(
+    ctx: &mut CudaDenseContext,
+    op: CudaSmallFactorOp,
+    shapes: &[[usize; 2]],
+    src: &[D],
+    max_sweeps: Option<u8>,
+) -> Vec<(Vec<f64>, i64)> {
+    let (mut start, mut len) = (0, 0);
+    let jobs: Vec<_> = shapes
+        .iter()
+        .map(|&[rows, cols]| {
+            let job = CudaSmallFactorJob {
+                src_offset: start,
+                rows,
+                cols,
+                left_offset: 0,
+                right_offset: 0,
+                diagonal_offset: len,
+            };
+            start += rows * cols;
+            len += rows.min(cols) + 1;
+            job
+        })
+        .collect();
+    let mut table = CudaSmallFactorTableHost::build(
+        op,
+        &jobs,
+        std::mem::size_of::<D>(),
+        std::mem::size_of::<<D as TenferroScalar>::Real>(),
+        cuda_small_factor_device(ctx).unwrap().shared_limit,
+    )
+    .unwrap();
+    if let Some(sweeps) = max_sweeps {
+        table.set_max_sweeps(sweeps);
+    }
+    let table = CudaSmallFactorTable::upload(ctx, &table).unwrap().unwrap();
+    let source = CudaDenseStorage::upload::<D>(ctx, src).unwrap();
+    let mut output = CudaDenseStorage::zeros::<<D as TenferroScalar>::Real>(ctx, len).unwrap();
+    match op {
+        CudaSmallFactorOp::Eigh(_) => {
+            cuda_small_eigh_launch::<D>(ctx, &table, &source, None, &mut output)
+        }
+        _ => cuda_small_svd_launch::<D>(ctx, &table, &source, None, &mut output),
+    }
+    .unwrap();
+    let output = output.download::<<D as TenferroScalar>::Real>(ctx).unwrap();
+    jobs.iter()
+        .map(|job| {
+            let count = job.rows.min(job.cols);
+            let own = &output[job.diagonal_offset..][..=count];
+            let values = own[..count].iter().map(|&value| value.into()).collect();
+            (values, Into::<f64>::into(own[count]) as i64)
+        })
+        .collect()
+}
+
 /// A deterministic entry in [-1, 1) (imaginary part too when complex).
 fn entry(seed: &mut u64) -> Complex64 {
     let mut next = || {

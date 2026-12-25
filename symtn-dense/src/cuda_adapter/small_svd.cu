@@ -29,6 +29,8 @@
 //
 // A full form appends L - k columns to W. They are null from the start, so
 // the completion above makes W square, and they keep the phase it gives them.
+// The values form takes the same rotations of W, whose columns' norms are all
+// it needs, so its singular values are the other forms' bits.
 //
 // Fixed-shape reductions, no atomics, --fmad=false: a replay is bitwise
 // identical whatever the grid order.
@@ -70,17 +72,19 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   }
   const bool wide = m < n;
   const int L = wide ? n : m;
+  const bool vectors = table[FORM] != SVD_VALUES;
   // The columns of W: k, or with a full form L, those past k null.
-  const int wc = table[FORM] ? L : k;
+  const int wc = table[FORM] == SVD_FULL ? L : k;
   // Scratch layout: payload W (leading dimension L rounded up to odd, so the
   // wide case's transposed load is conflict-free), V, P; real sigma; i32
-  // rank, nulls. CudaSmallFactorOp::Svd's footprint is this layout.
+  // rank, nulls; V, P and nulls only with vectors. CudaSmallFactorOp::Svd's
+  // footprint is this layout.
   const int ld = L | 1;
   const int kp = k + (k & 1), h = kp / 2;
   T* W = (T*)(smem + SCRATCH);
   T* V = W + ld * wc;
-  T* P = V + k * k;
-  R* sigma = (R*)(P + wc);
+  T* P = V + (vectors ? k * k : 0);
+  R* sigma = (R*)(P + (vectors ? wc : 0));
   int* rank = (int*)(sigma + k);
   int* nulls = rank + k;
   const T* src = a.src + w[J_SRC];
@@ -96,7 +100,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
     else W[i + j * ld] = x;
     amax = mx(amax, amag(x));
   }
-  for (int idx = t; idx < k * k; idx += THREADS) V[idx] = idx % k == idx / k ? one : zero;
+  for (int idx = t; vectors && idx < k * k; idx += THREADS) V[idx] = idx % k == idx / k ? one : zero;
   amax = block_max(amax, red);
   // Scale so the largest entry lies in [1, 2): exact, undone on sigma.
   const int e = amax > 0 ? -exponent(amax) : 0;
@@ -159,7 +163,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
         }
         T* vp = V + p * k;
         T* vq = V + q * k;
-        for (int i = lane; i < k; i += 32) {
+        for (int i = lane; vectors && i < k; i += 32) {
           const T xp = vp[i], xq = vq[i];
           vp[i] = sub(scal(xp, c), mul(sec, xq));
           vq[i] = add(mul(se, xp), scal(xq, c));
@@ -197,17 +201,17 @@ __device__ void small_svd(const SmallArgs<T>& a) {
       for (int i = lane; i < L; i += 32) scaled_sum += abs2(scale2(col[i], -c));
       nrm = root(warp_sum(scaled_sum));
     }
-    if (!is_null) {
+    if (vectors && !is_null) {
       const R inv = 1 / nrm;
       for (int i = lane; i < L; i += 32) col[i] = scal(scale2(col[i], -c), inv);
     }
     if (lane == 0) {
       // A zero column has no exponent; its singular value is 0.
       sigma[j] = cmax > 0 ? scale2(nrm, c - e) : (R)0;
-      nulls[j] = is_null;
+      if (vectors) nulls[j] = is_null;
     }
   }
-  for (int j = k + t; j < wc; j += THREADS) nulls[j] = 1;
+  for (int j = k + t; vectors && j < wc; j += THREADS) nulls[j] = 1;
   __syncthreads();
   // Stable descending rank by total order (sigma >= +0).
   for (int j = t; j < k; j += THREADS) {
@@ -220,6 +224,16 @@ __device__ void small_svd(const SmallArgs<T>& a) {
     rank[j] = r;
   }
   __syncthreads();
+  R* d_out = a.middle + w[J_D];
+  const i64 d_stride = w[J_D_STRIDE];
+  if (!vectors) {
+    for (int j = t; j < k; j += THREADS) d_out[(i64)rank[j] * d_stride] = sigma[j];
+    if (t == 0) {
+      d_out[k] = (R)status;
+      *status_word = (i64)status | ((i64)sweeps << 8);
+    }
+    return;
+  }
 
   // Complete the null columns in increasing order. The accepted columns
   // are the non-null ones and the null ones already completed. P holds the
@@ -320,8 +334,6 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   // none, as the Host's NO_PHASE). Columns past k stay as completed.
   T* u_out = a.left + w[J_A];
   T* vh_out = a.right + w[J_B];
-  R* d_out = a.middle + w[J_D];
-  const i64 d_stride = w[J_D_STRIDE];
   const T* U = wide ? V : W;
   const int lu = wide ? k : ld;
   const int uc = wide ? k : wc, vr = wide ? wc : k;

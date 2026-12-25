@@ -3,7 +3,7 @@ use super::cuda_factor::{cuda_factor, missing_factor, CudaFactors, FactorJobs};
 use super::cuda_storage::CudaAdmission;
 use super::*;
 use crate::typed::factorize::{RoutedExec, RoutedOutput, SpectrumMap};
-use symtn_dense::{CudaQrForm, CudaSmallFactorOp, CudaSvdForm};
+use symtn_dense::{CudaEighForm, CudaQrForm, CudaSmallFactorOp, CudaSvdForm};
 
 /// A factor-plan failure of the rule's fusion mode, as the facade reports it
 /// on the Host.
@@ -232,7 +232,7 @@ where
     /// The input checks the Host factorization also makes are classified as
     /// the Host classifies them; the engine and placement refusals are facade
     /// errors, as for every device operation.
-    fn cuda_factor_source(
+    pub(super) fn cuda_factor_source(
         &self,
         engines: &mut Engines<'_>,
         operation: &'static str,
@@ -375,7 +375,7 @@ where
                 &source.0,
                 symtn_matrixalgebra::seam::FactorFamily::Eigh,
             )?;
-            cuda_require_hermitian::<D>(cuda, source, plan, hermitian_tol)?;
+            cuda_require_hermitian::<D>(cuda, source, plan.source_regions(), hermitian_tol)?;
         }
 
         let diagonal_len = middle_space.space().required_len();
@@ -550,16 +550,15 @@ where
 }
 
 /// The device Hermitian admission of EIGH, after the finite-input check:
-/// every source region of `plan` equals its conjugate transpose within
+/// every one of the source `regions` equals its conjugate transpose within
 /// `hermitian_tol`, measured on the device (one flag per region downloaded).
 pub(crate) fn cuda_require_hermitian<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
-    plan: &CompactFactorPlan,
+    regions: &[CoupledSectorRegion],
     hermitian_tol: HermitianTol,
 ) -> Result<(), Error> {
-    let regions: Vec<_> = plan
-        .source_regions()
+    let regions: Vec<_> = regions
         .iter()
         .map(|region| (region.range().start, region.rows()))
         .collect();
@@ -589,7 +588,12 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
     middle_len: usize,
 ) -> Result<(CudaStorage<RealOf<D>>, CudaStorage<D>), RegionError> {
     let middle = Some((middle_regions, middle_len));
-    let jobs = FactorJobs::of_plan(CudaSmallFactorOp::Eigh, plan, source.len(), middle)?;
+    let jobs = FactorJobs::of_plan(
+        CudaSmallFactorOp::Eigh(CudaEighForm::Full),
+        plan,
+        source.len(),
+        middle,
+    )?;
     let CudaFactors { left, middle, .. } = cuda_factor(cuda, source, &jobs)?;
     Ok((middle.ok_or_else(missing_factor)?, left))
 }

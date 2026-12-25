@@ -427,7 +427,7 @@ mod tables {
     pub fn op_index(op: CudaSmallFactorOp) -> usize {
         match op {
             CudaSmallFactorOp::Qr(_) => 0,
-            CudaSmallFactorOp::Eigh => 1,
+            CudaSmallFactorOp::Eigh(_) => 1,
             CudaSmallFactorOp::Svd(_) => 2,
         }
     }

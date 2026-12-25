@@ -1,7 +1,7 @@
 use super::*;
 use symtn_dense::{
-    CudaGemmMembers, CudaQrColumns, CudaQrForm, CudaSmallFactorJob, CudaSmallFactorOp,
-    CudaSpectrum, DenseError, DenseGemmBatchJob, MatrixOp,
+    CudaEighForm, CudaGemmMembers, CudaQrColumns, CudaQrForm, CudaSmallFactorJob,
+    CudaSmallFactorOp, CudaSpectrum, DenseError, DenseGemmBatchJob, MatrixOp,
 };
 use symtn_operations::{cuda_products_into, CudaProducts};
 
@@ -163,7 +163,7 @@ impl FactorJobs {
         let diagonals = middle
             .map(|(regions, _)| validate_cuda_svd_middle_regions(plan, regions))
             .transpose()?;
-        let has_right = op != CudaSmallFactorOp::Eigh;
+        let has_right = op != CudaSmallFactorOp::Eigh(CudaEighForm::Full);
         let mut blocks = Vec::with_capacity(plan.routes().len());
         for (index, (route, left, right)) in executed_routes(plan).enumerate() {
             let source = &plan.source_regions()[route.source_region()];
@@ -407,7 +407,7 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
     let mut factors = CudaFactors {
         left: factor_members(cuda, jobs.left_len, members, left)?,
         right: match jobs.op {
-            CudaSmallFactorOp::Eigh
+            CudaSmallFactorOp::Eigh(_)
             | CudaSmallFactorOp::Qr(CudaQrForm {
                 columns: CudaQrColumns::Null,
                 ..
@@ -422,7 +422,12 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
     if members == 0 || jobs.blocks.is_empty() {
         return Ok(factors);
     }
-    let kernel = launch_kernel_blocks(cuda, source, jobs, &mut factors)?;
+    let outputs = [
+        Some(&mut factors.left.0),
+        factors.right.as_mut().map(|right| &mut right.0),
+        factors.middle.as_mut().map(|middle| &mut middle.0),
+    ];
+    let kernel = launch_kernel_blocks(cuda, source, jobs, outputs)?;
     let mut eigenvectors = Vec::new();
     let mut spectra = Vec::new();
     for (&(region, block), _) in jobs
@@ -474,7 +479,7 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
                     )?;
                 }
             }
-            CudaSmallFactorOp::Eigh => {
+            CudaSmallFactorOp::Eigh(_) => {
                 let (values, vectors) =
                     symtn_dense::cuda_eigh_region::<D>(cuda, source, offset, cols, members, stride)
                         .map_err(|error| kernel.solver_fault(cuda, jobs, region, error))?;
@@ -493,7 +498,7 @@ pub(super) fn cuda_factor<D: CudaFactorizationPayload>(
         CudaSmallFactorOp::Svd(_) => {
             require_converged(jobs.op, members, &kernel.statuses(cuda)?, usize::MAX)?;
         }
-        CudaSmallFactorOp::Eigh => {
+        CudaSmallFactorOp::Eigh(_) => {
             place_eigenpairs(cuda, jobs, &kernel, spectra, eigenvectors, &mut factors)?;
         }
     }
@@ -560,7 +565,7 @@ fn place_pair<D: CudaFactorizationPayload>(
             let bonds = form.bonds(rows, cols);
             (false, bonds, bonds[1])
         }
-        CudaSmallFactorOp::Eigh => (false, [cols; 2], cols),
+        CudaSmallFactorOp::Eigh(_) => (false, [cols; 2], cols),
     };
     let strides = |rows, cols| match transposed {
         true => [cols, 1],
@@ -657,11 +662,7 @@ pub(super) fn place_eigenpairs<D: CudaFactorizationPayload>(
         }
         orders.push(reordered.then_some(columns));
     }
-    if !nonfinite.is_empty() {
-        nonfinite.sort_unstable();
-        nonfinite.dedup_by_key(|&mut (member, _)| member);
-        return Err(FactorFault::NonFinite(nonfinite));
-    }
+    require_finite_eigenvalues(nonfinite)?;
     let Some(middle) = factors.middle.as_mut().filter(|_| !ordered.is_empty()) else {
         return Ok(());
     };
@@ -707,6 +708,19 @@ pub(super) fn place_eigenpairs<D: CudaFactorizationPayload>(
     Ok(())
 }
 
+/// Refuses a call whose eigenvalues of the listed `(member, region)` are not
+/// finite.
+pub(super) fn require_finite_eigenvalues(
+    mut nonfinite: Vec<(usize, usize)>,
+) -> Result<(), FactorFault> {
+    if nonfinite.is_empty() {
+        return Ok(());
+    }
+    nonfinite.sort_unstable();
+    nonfinite.dedup_by_key(|&mut (member, _)| member);
+    Err(FactorFault::NonFinite(nonfinite))
+}
+
 /// The kernel's half of one call: which blocks the small-factor rule gave it,
 /// and the launched table, if it gave any.
 pub(super) struct KernelBlocks {
@@ -718,13 +732,14 @@ pub(super) struct KernelBlocks {
 }
 
 /// Solves the blocks the small-factor rule takes, for every member, in one
-/// launch that writes straight into the zeroed `factors`: when there is any,
-/// one table upload and one launch.
-fn launch_kernel_blocks<D: CudaFactorizationPayload>(
+/// launch that writes straight into the zeroed `outputs`, the left and right
+/// factor and the spectrum the op has: when there is any, one table upload and
+/// one launch.
+pub(super) fn launch_kernel_blocks<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
     jobs: &FactorJobs,
-    factors: &mut CudaFactors<D>,
+    outputs: [Option<&mut CudaDenseStorage>; 3],
 ) -> Result<KernelBlocks, FactorFault> {
     let FactorJobs { op, members, .. } = *jobs;
     let shapes: Vec<[usize; 2]> = jobs
@@ -773,39 +788,16 @@ fn launch_kernel_blocks<D: CudaFactorizationPayload>(
     .map_err(|_| internal_layout_error("the CUDA small-factor blocks have no table"))?;
     let table = symtn_dense::CudaSmallFactorTable::upload(cuda, &table)?
         .ok_or_else(|| internal_layout_error("the CUDA small-factor table has no job"))?;
-    let CudaFactors {
-        left,
-        right,
-        middle,
-    } = factors;
-    match (op, right, middle) {
-        (CudaSmallFactorOp::Qr(_), right, _) => {
-            symtn_dense::cuda_small_qr_launch::<D>(
-                cuda,
-                &table,
-                &source.0,
-                &mut left.0,
-                right.as_mut().map(|right| &mut right.0),
-            )?;
+    match (op, outputs) {
+        (CudaSmallFactorOp::Qr(_), [Some(left), right, _]) => {
+            symtn_dense::cuda_small_qr_launch::<D>(cuda, &table, &source.0, left, right)?;
         }
-        (CudaSmallFactorOp::Svd(_), Some(right), Some(middle)) => {
-            symtn_dense::cuda_small_svd_launch::<D>(
-                cuda,
-                &table,
-                &source.0,
-                &mut left.0,
-                &mut right.0,
-                &mut middle.0,
-            )?;
+        (CudaSmallFactorOp::Svd(_), [left, right, Some(middle)]) => {
+            let vectors = left.zip(right).map(|(left, right)| [left, right]);
+            symtn_dense::cuda_small_svd_launch::<D>(cuda, &table, &source.0, vectors, middle)?;
         }
-        (CudaSmallFactorOp::Eigh, _, Some(middle)) => {
-            symtn_dense::cuda_small_eigh_launch::<D>(
-                cuda,
-                &table,
-                &source.0,
-                &mut left.0,
-                &mut middle.0,
-            )?;
+        (CudaSmallFactorOp::Eigh(_), [left, _, Some(middle)]) => {
+            symtn_dense::cuda_small_eigh_launch::<D>(cuda, &table, &source.0, left, middle)?;
         }
         _ => return Err(missing_factor().into()),
     }
@@ -835,7 +827,7 @@ impl KernelBlocks {
     /// The call's fault when the provider's solve of block `region` failed
     /// with `error`: a kernel job on a lower block that did not converge is
     /// reported instead. The QR kernel has no failing status to read.
-    fn solver_fault(
+    pub(super) fn solver_fault(
         &self,
         cuda: &CudaDenseContext,
         jobs: &FactorJobs,
@@ -876,7 +868,7 @@ pub(super) fn require_converged(
         return Ok(());
     };
     let (label, name) = match op {
-        CudaSmallFactorOp::Eigh => ("cuda_eigh", "EIGH"),
+        CudaSmallFactorOp::Eigh(_) => ("cuda_eigh", "EIGH"),
         CudaSmallFactorOp::Svd(_) => ("cuda_svd", "SVD"),
         CudaSmallFactorOp::Qr(_) => ("cuda_small_qr", "QR"),
     };

@@ -7,7 +7,7 @@ use crate::typed::cuda_factor::{
     CudaFactors, FactorFault, FactorJobs, KernelBlocks,
 };
 use crate::typed::probe::{Fault, Gauge};
-use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm};
+use symtn_dense::{CudaEighForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm};
 
 const COMPACT: CudaSvdForm = CudaSvdForm::Compact;
 
@@ -496,7 +496,7 @@ fn a_solver_order_that_is_not_ascending_is_reordered_per_member() {
         diagonal_offset: 0,
     };
     let jobs = FactorJobs {
-        op: CudaSmallFactorOp::Eigh,
+        op: CudaSmallFactorOp::Eigh(CudaEighForm::Full),
         blocks: vec![(0, block)],
         members,
         source_len: n * n,
@@ -775,7 +775,12 @@ fn a_device_eigh_returns_the_lowest_failing_sectors_status() {
         ((6, 0), cap),
         ((2, 1), symtn_dense::STATUS_NONFINITE),
     ];
-    let failing = |below| match require_converged(CudaSmallFactorOp::Eigh, 2, &jobs, below) {
+    let failing = |below| match require_converged(
+        CudaSmallFactorOp::Eigh(CudaEighForm::Full),
+        2,
+        &jobs,
+        below,
+    ) {
         Ok(()) => None,
         Err(FactorFault::Solver { region, .. }) => Some(region),
         Err(other) => panic!("{other:?}"),
@@ -832,7 +837,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX));
         let over = (1..)
             .find(|&n| {
-                symtn_dense::CudaSmallFactorOp::Eigh
+                symtn_dense::CudaSmallFactorOp::Eigh(CudaEighForm::Full)
                     .footprint(n, n, std::mem::size_of::<D>(), real)
                     .is_none_or(|bytes| bytes > limit)
             })
@@ -1072,7 +1077,7 @@ fn a_kernel_job_at_its_sweep_cap_is_the_per_block_solvers_failure() {
     let cap = symtn_dense::STATUS_SWEEP_CAP;
     for (op, label) in [
         (CudaSmallFactorOp::Svd(COMPACT), "cuda_svd"),
-        (CudaSmallFactorOp::Eigh, "cuda_eigh"),
+        (CudaSmallFactorOp::Eigh(CudaEighForm::Full), "cuda_eigh"),
     ] {
         let fault = |members, member| {
             require_converged(op, members, &[((3, member), cap)], usize::MAX).unwrap_err()

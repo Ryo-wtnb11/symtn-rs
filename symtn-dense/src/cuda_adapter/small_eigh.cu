@@ -13,6 +13,9 @@
 // order (stable), each eigenvector gets the Host gauge (its first entry of
 // largest widened |.|^2 real non-negative), and both are written in place.
 //
+// The values form takes the same rotations, which read A alone, so its
+// eigenvalues are the other form's bits.
+//
 // Fixed-shape reductions, no atomics, --fmad=false: a replay is bitwise
 // identical whatever the grid order.
 enum : int { FLAGS = 128, VERDICT = 160 };
@@ -38,15 +41,16 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
     if (threadIdx.x == 0) table[HEADER + (JOB_WORDS + 1) * jobs + job] = 0;
     return;
   }
+  const bool vectors = table[FORM] != EIGH_VALUES;
   const int np = n + (n & 1), h = np / 2;
-  // Scratch layout: payload A, V, s*e; real lambda, c, a_pp', a_qq'; i32
+  // Scratch layout: payload A, V (with vectors), s*e; real lambda, c, a_pp', a_qq'; i32
   // rank, rotate. CudaSmallFactorOp::Eigh.footprint is this layout.
   // A's leading dimension is odd, so a row (stride la) falls in distinct
   // shared-memory banks: the row phase is conflict-free for every payload.
   const int la = n | 1;
   T* A = (T*)(smem + SCRATCH);
   T* V = A + la * n;
-  T* SE = V + n * n;
+  T* SE = V + (vectors ? n * n : 0);
   R* lam = (R*)(SE + h);
   R* C = lam + n;
   R* DP = C + h;
@@ -62,7 +66,7 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
   R amax = 0;
   for (int idx = t; idx < n * n; idx += THREADS) {
     const int i = idx % n, j = idx / n;
-    V[idx] = i == j ? one : zero;
+    if (vectors) V[idx] = i == j ? one : zero;
     if (i < j) continue;
     T x = src[idx];
     if (i == j) x = make<T>(re(x), 0);
@@ -128,7 +132,7 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
         pair_of(k, j, np, &p, &q);
         const R c = C[j];
         const T se = SE[j], sec = cj(se);
-        for (int m = 0; m < 2; ++m) {
+        for (int m = 0; m < 1 + vectors; ++m) {
           T* M = m == 0 ? A : V;
           const int ld = m == 0 ? la : n;
           for (int i = lane; i < n; i += 32) {
@@ -192,10 +196,18 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
   }
   __syncthreads();
 
-  // The Host gauge per column, one warp per column, written to its rank.
+  // The Host gauge per eigenvector, one warp per column, written to its rank.
   T* v_out = a.left + w[J_A];
   R* d_out = a.middle + w[J_D];
   const i64 d_stride = w[J_D_STRIDE];
+  if (!vectors) {
+    for (int j = t; j < n; j += THREADS) d_out[(i64)rank[j] * d_stride] = lam[j];
+    if (t == 0) {
+      d_out[n] = (R)status;
+      table[HEADER + (JOB_WORDS + 1) * jobs + job] = (i64)status | ((i64)sweeps << 8);
+    }
+    return;
+  }
   for (int j = warp; j < n; j += WARPS) {
     const T* col = V + j * n;
     double best = 0.0;

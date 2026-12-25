@@ -342,6 +342,19 @@ pub fn symtn_dense::machine_profile::set_machine_profile(&mut dyn tenferro_tenso
 pub fn symtn_dense::machine_profile::small_factor_tables(&symtn_dense::machine_profile::MachineProfile, &[(&str, alloc::string::String)]) -> symtn_dense::machine_profile::SmallFactorTables
 pub fn symtn_dense::machine_profile::with_profile<R>(&mut dyn tenferro_tensor::backend::Engine, impl core::ops::function::FnOnce(&symtn_dense::machine_profile::MachineProfile) -> R) -> R
 pub type symtn_dense::machine_profile::SmallFactorTables = [[(symtn_dense::machine_profile::MachineProfileStatus, core::option::Option<symtn_dense::cost::CudaSmallFactorCosts>); 4]; 3]
+pub enum symtn_dense::CudaEighForm
+pub symtn_dense::CudaEighForm::Full
+pub symtn_dense::CudaEighForm::Values
+impl core::clone::Clone for symtn_dense::CudaEighForm
+pub fn symtn_dense::CudaEighForm::clone(&self) -> symtn_dense::CudaEighForm
+impl core::clone::TrivialClone for symtn_dense::CudaEighForm
+impl core::cmp::Eq for symtn_dense::CudaEighForm
+impl core::cmp::PartialEq for symtn_dense::CudaEighForm
+pub fn symtn_dense::CudaEighForm::eq(&self, &symtn_dense::CudaEighForm) -> bool
+impl core::fmt::Debug for symtn_dense::CudaEighForm
+pub fn symtn_dense::CudaEighForm::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaEighForm
+impl core::marker::StructuralPartialEq for symtn_dense::CudaEighForm
 pub enum symtn_dense::CudaGemmTableError
 pub symtn_dense::CudaGemmTableError::Overflow
 pub symtn_dense::CudaGemmTableError::TooLarge
@@ -422,11 +435,12 @@ pub fn symtn_dense::CudaRegionCoefficient<'a>::clone(&self) -> symtn_dense::Cuda
 impl<'a> core::clone::TrivialClone for symtn_dense::CudaRegionCoefficient<'a>
 impl<'a> core::marker::Copy for symtn_dense::CudaRegionCoefficient<'a>
 pub enum symtn_dense::CudaSmallFactorOp
-pub symtn_dense::CudaSmallFactorOp::Eigh
+pub symtn_dense::CudaSmallFactorOp::Eigh(symtn_dense::CudaEighForm)
 pub symtn_dense::CudaSmallFactorOp::Qr(symtn_dense::CudaQrForm)
 pub symtn_dense::CudaSmallFactorOp::Svd(symtn_dense::CudaSvdForm)
 impl symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::footprint(self, usize, usize, usize, usize) -> core::option::Option<usize>
+pub fn symtn_dense::CudaSmallFactorOp::is_values_only(self) -> bool
 impl core::clone::Clone for symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::clone(&self) -> symtn_dense::CudaSmallFactorOp
 impl core::clone::TrivialClone for symtn_dense::CudaSmallFactorOp
@@ -458,6 +472,7 @@ impl core::marker::StructuralPartialEq for symtn_dense::CudaSmallFactorTableErro
 pub enum symtn_dense::CudaSvdForm
 pub symtn_dense::CudaSvdForm::Compact
 pub symtn_dense::CudaSvdForm::Full
+pub symtn_dense::CudaSvdForm::Values
 impl symtn_dense::CudaSvdForm
 pub fn symtn_dense::CudaSvdForm::bonds(self, usize, usize) -> [usize; 2]
 impl core::clone::Clone for symtn_dense::CudaSvdForm
@@ -1315,6 +1330,7 @@ pub fn symtn_dense::cuda_copy_spectrum_into<D: symtn_dense::CudaScalar>(&mut sym
 pub fn symtn_dense::cuda_copy_strided_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_download_spectra<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &[symtn_dense::CudaSpectrum]) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<<D as tenferro_tensor::types::TensorScalar>::Real>>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_eigh_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize) -> core::result::Result<(symtn_dense::CudaSpectrum, symtn_dense::CudaDenseStorage), symtn_dense::DenseError>
+pub fn symtn_dense::cuda_eigh_values_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize) -> core::result::Result<symtn_dense::CudaSpectrum, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_gather_columns_batched_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, usize, usize, usize, &symtn_dense::CudaDenseStorage, usize, usize, &[usize], &[(usize, usize, usize)]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_gather_members<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, &[usize]) -> core::result::Result<symtn_dense::CudaDenseStorage, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_gemm_region_batched_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, usize, usize, &symtn_dense::CudaDenseStorage, usize, usize, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize, usize, [symtn_dense::MatrixOp; 2], usize, D, D) -> core::result::Result<(), symtn_dense::DenseError>
@@ -1329,13 +1345,14 @@ pub fn symtn_dense::cuda_qr_region<D: symtn_dense::CudaScalar>(&mut symtn_dense:
 pub fn symtn_dense::cuda_region_axpby<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, bool, D, symtn_dense::CudaRegionCoefficient<'_>, symtn_dense::CudaRegionBeta<D>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_scale<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, D) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_trace_accumulate<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, bool, D, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
-pub fn symtn_dense::cuda_small_eigh_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::cuda_small_eigh_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, core::option::Option<&mut symtn_dense::CudaDenseStorage>, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_factor_costs<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, symtn_dense::CudaSmallFactorOp) -> symtn_dense::cost::CudaSmallFactorCosts
 pub fn symtn_dense::cuda_small_factor_device(&mut symtn_dense::CudaDenseContext<'_>) -> core::result::Result<symtn_dense::cost::CudaSmallFactorDevice, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_factor_statuses(&symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable) -> core::result::Result<alloc::vec::Vec<i64>, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_qr_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, core::option::Option<&mut symtn_dense::CudaDenseStorage>) -> core::result::Result<(), symtn_dense::DenseError>
-pub fn symtn_dense::cuda_small_svd_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::cuda_small_svd_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, core::option::Option<[&mut symtn_dense::CudaDenseStorage; 2]>, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_svd_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize, usize, symtn_dense::CudaSvdForm) -> core::result::Result<(symtn_dense::CudaDenseStorage, symtn_dense::CudaSpectrum, symtn_dense::CudaDenseStorage), symtn_dense::DenseError>
+pub fn symtn_dense::cuda_svd_values_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, [usize; 2], usize, usize) -> core::result::Result<symtn_dense::CudaSpectrum, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_transfer_stats() -> symtn_dense::CudaTransferStats
 pub fn symtn_dense::destination_outputs(symtn_dense::DenseFactorization, [usize; 2]) -> [core::option::Option<symtn_dense::DestinationOutput>; 3]
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>

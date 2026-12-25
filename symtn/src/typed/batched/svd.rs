@@ -2,8 +2,9 @@
 
 use super::factor::{StackFactorExec, StackOp, StackRoutes};
 use super::routes::{routed_op, values_routes, FactorSpaces, ModeError, Read, RoutedOp};
+use super::values::SpectraExec;
 use super::*;
-use crate::typed::dispatch::{TypedTensorTransformDispatch, TypedTruncationDispatch};
+use crate::typed::dispatch::TypedTruncationDispatch;
 use crate::typed::factorize::{svd_bond_legs, RealSpectra};
 use crate::typed::{ExecContext, LeftPolar, RightPolar, Svd, Truncation};
 use symtn_core::MultiplicityFreeAdmissionMode;
@@ -332,7 +333,7 @@ where
     }
 }
 
-impl<R, D> StackedTensorMap<R, D>
+impl<R, D, S> StackedTensorMap<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -341,8 +342,8 @@ where
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: SpectraExec<R, D>,
 {
     /// The singular values of every member, without singular vectors:
     /// [`TensorMap::svd_vals`] of member `i`, descending within each sector.
@@ -352,7 +353,7 @@ where
     /// member order: with `k = values.len() / self.len()`, member `i` has
     /// `values[i * k..(i + 1) * k]`.
     ///
-    /// `rows` and `cols` must be the members' current split. On a serial
+    /// `rows` and `cols` must be the members' current split. On a serial Host
     /// engine the values are the eager ones bit for bit. They agree with the
     /// `s` of [`Self::svd_compact`] to rounding only: the solver takes another
     /// path without vectors.
@@ -390,14 +391,16 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no values-only SVD, so the call does not compile.
+    /// One body with the device tensor's [`TensorMap::svd_vals`]. The spectra
+    /// of all sectors and members are one download, and the member count
+    /// changes no launch, transfer or solver call.
     pub fn svd_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RealSpectra<R, D>, BatchError> {
-        self.values(cx, rows, cols, &SvdVals, |value| value)
+        self.values(cx, rows, cols, &SvdVals)
     }
 }
 

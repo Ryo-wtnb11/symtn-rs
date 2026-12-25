@@ -10,7 +10,7 @@ use super::*;
 use crate::cuda_small_factor_table::{CudaSmallFactorJob, STATUS_CONVERGED, STATUS_SWEEP_CAP};
 use crate::factor_gauge::first_largest;
 
-use super::tests::{epsilon, Lane};
+use super::tests::{epsilon, values_only, Lane};
 use crate::tests::cuda_engine as engine;
 
 const COMPACT: CudaSvdForm = CudaSvdForm::Compact;
@@ -148,7 +148,7 @@ fn solve<D: Lane>(
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
-    cuda_small_svd_launch::<D>(ctx, &table, &source, &mut u, &mut vh, &mut s).unwrap();
+    cuda_small_svd_launch::<D>(ctx, &table, &source, Some([&mut u, &mut vh]), &mut s).unwrap();
     let listed_statuses = cuda_small_factor_statuses(ctx, &table).unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(
@@ -185,6 +185,19 @@ fn solve<D: Lane>(
         })
         .collect();
     (solved, statuses)
+}
+
+/// Per block, its singular values and status from the values form.
+fn values<D: Lane>(
+    ctx: &mut CudaDenseContext,
+    blocks: &[Block],
+    max_sweeps: Option<u8>,
+) -> Vec<(Vec<f64>, i64)> {
+    let shapes: Vec<_> = blocks.iter().map(|block| [block.m, block.n]).collect();
+    let entries = blocks.iter().flat_map(|block| &block.data);
+    let src: Vec<_> = entries.map(|&value| D::narrow(value)).collect();
+    let op = CudaSmallFactorOp::Svd(CudaSvdForm::Values);
+    values_only::<D>(ctx, op, &shapes, &src, max_sweeps)
 }
 
 /// The block the kernel decomposes, narrowed to `D` and widened back.
@@ -473,6 +486,13 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
         blocks.retain(|block| fits(form, block.m, block.n));
         let order: Vec<usize> = (0..blocks.len()).collect();
         let (solved, statuses) = solve::<D>(ctx, form, &blocks, &order, None);
+        for (block, (factors, values)) in blocks
+            .iter()
+            .zip(solved.iter().zip(values::<D>(ctx, &blocks, None)))
+        {
+            let expected = (factors.1.clone(), STATUS_CONVERGED);
+            assert_eq!(values, expected, "{:?} {}×{}", D::DTYPE, block.m, block.n);
+        }
         for ((block, factors), status) in blocks.iter().zip(&solved).zip(statuses) {
             assert_eq!(
                 status & 0xff,
@@ -581,6 +601,11 @@ fn an_svd_that_needs_more_sweeps_than_the_cap_reports_it() {
     let (_, statuses) = solve::<f64>(&mut ctx, COMPACT, &blocks, &[0, 1], Some(1));
     assert_eq!(statuses[0] & 0xff, STATUS_SWEEP_CAP);
     assert_eq!(statuses[1] & 0xff, STATUS_CONVERGED);
+    let values = values::<f64>(&mut ctx, &blocks, Some(1));
+    assert_eq!(
+        [values[0].1, values[1].1],
+        [STATUS_SWEEP_CAP, STATUS_CONVERGED]
+    );
     let (solved, statuses) =
         solve::<f64>(&mut ctx, COMPACT, std::slice::from_ref(&near), &[0], None);
     assert_eq!(statuses[0] & 0xff, STATUS_CONVERGED);

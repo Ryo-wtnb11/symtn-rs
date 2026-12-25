@@ -1102,11 +1102,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: FactorizationScalar,
+    S: SpectraExec<R, D>,
 {
     /// Returns only the singular values, in the payload's real dtype, grouped
     /// by provider-labelled coupled sector and descending within each sector.
@@ -1129,17 +1130,32 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// The device [`Self::svd_compact`]'s admission, finite-input check, routes
+    /// and refusal of a lazy adjoint, on solvers that form no singular vector;
+    /// the values of all sectors are then downloaded once, with the solver
+    /// status of the small blocks. They are the bits of `svd_compact`'s `s`
+    /// where symtn's kernel solves the block in both, and agree to rounding
+    /// elsewhere.
     pub fn svd_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RealSpectra<R, D>, Error> {
-        let engines = &mut cx.engines();
-        self.svd_vals_impl(engines, rows, cols)
+        S::svd_vals(EXEC, &mut cx.engines(), self, rows, cols)
     }
+}
 
-    fn svd_vals_impl(
+impl<R, D> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    pub(in crate::typed) fn svd_vals_host(
         &self,
         engines: &mut Engines<'_>,
         rows: &[usize],
@@ -1155,11 +1171,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: FactorizationScalar,
+    S: SpectraExec<R, D>,
 {
     /// Returns only the Hermitian eigenvalues, in the payload's real dtype,
     /// grouped by provider-labelled coupled sector and ascending within each
@@ -1182,6 +1199,13 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// The device [`Self::eigh_full`]'s admission and routes, on solvers that
+    /// form no eigenvector; the values of all sectors are then downloaded once,
+    /// as in [`Self::svd_vals`]. A lazy adjoint is refused with
+    /// [`Error::UnsupportedOnDevice`].
     pub fn eigh_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1189,11 +1213,17 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<RealSpectra<R, D>, Error> {
-        let engines = &mut cx.engines();
-        self.eigh_vals_impl(engines, rows, cols, hermitian_tol)
+        S::eigh_vals(EXEC, &mut cx.engines(), self, rows, cols, hermitian_tol)
     }
+}
 
-    fn eigh_vals_impl(
+impl<R, D> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    pub(in crate::typed) fn eigh_vals_host(
         &self,
         engines: &mut Engines<'_>,
         rows: &[usize],

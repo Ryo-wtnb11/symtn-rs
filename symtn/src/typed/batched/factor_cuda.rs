@@ -9,8 +9,9 @@ use super::routes::Read;
 use super::*;
 use crate::typed::{ensure_cuda_owns, require_finite_cuda_input};
 use symtn_dense::{
-    destination_outputs, CudaDenseContext, CudaQrColumns, CudaQrForm, CudaSmallFactorJob,
-    CudaSmallFactorOp, CudaSvdForm, DenseError, DenseFactorization, DestinationOutput,
+    destination_outputs, CudaDenseContext, CudaEighForm, CudaQrColumns, CudaQrForm,
+    CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm, DenseError, DenseFactorization,
+    DestinationOutput,
 };
 use symtn_matrixalgebra::seam::MemberBlock;
 
@@ -34,7 +35,7 @@ fn routed_jobs<R>(
         })
     };
     let op = match kernel {
-        DenseFactorization::Eigh => CudaSmallFactorOp::Eigh,
+        DenseFactorization::Eigh => CudaSmallFactorOp::Eigh(CudaEighForm::Full),
         DenseFactorization::Qr | DenseFactorization::Lq => qr(CudaQrColumns::Compact),
         DenseFactorization::QrFull => qr(CudaQrColumns::Full),
         DenseFactorization::QrNull => qr(CudaQrColumns::Null),
@@ -183,14 +184,7 @@ where
     let mut lease =
         crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, &source.storage))?;
     let cuda = &mut *lease;
-    ensure_cuda_owns(cuda, O::NAME, &[&source.storage.0])?;
-    match (op.hermitian_tol(), O::FAMILY) {
-        (Some(tol), _) => require_hermitian_members(cuda, source, routes, tol)?,
-        // Eager's refusal names no member, so one scan of the whole stack
-        // decides it.
-        (None, Some(family)) => require_finite_cuda_input::<D>(cuda, &source.storage.0, family)?,
-        (None, None) => {}
-    }
+    admit_members(cuda, source, routes, op)?;
     let layout = (members, len);
     Ok(factor_routed(
         cuda,
@@ -199,6 +193,31 @@ where
         routes,
         layout,
     )?)
+}
+
+/// The content admission of every member of `source` for `op`, before any
+/// solve.
+pub(super) fn admit_members<R, D, O>(
+    cuda: &mut CudaDenseContext,
+    source: &StackedTensorMap<R, D, CudaStorage<D>>,
+    routes: &StackRoutes<R>,
+    op: &O,
+) -> Result<(), BatchError>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: CudaFactorizationPayload,
+    O: StackOp<R, D>,
+{
+    ensure_cuda_owns(cuda, O::NAME, &[&source.storage.0])?;
+    match (op.hermitian_tol(), O::FAMILY) {
+        (Some(tol), _) => require_hermitian_members(cuda, source, routes, tol)?,
+        // Eager's refusal names no member, so one scan of the whole stack
+        // decides it.
+        (None, Some(family)) => require_finite_cuda_input::<D>(cuda, &source.storage.0, family)?,
+        (None, None) => {}
+    }
+    Ok(())
 }
 
 /// Refuses every member of `source` with a coupled block that is not

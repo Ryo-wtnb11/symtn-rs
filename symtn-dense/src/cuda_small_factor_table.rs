@@ -27,13 +27,16 @@
 //! `form = transposed + 2·columns` (0 compact, 1 full, 2 null): with `q`
 //! columns of `Q`, `a` is `m×q` and `b` is `q×n`, or empty for a null basis;
 //! transposed, the source and both factors are stored as the compact
-//! transposes (`n×m`, `q×m`, `n×q`). EIGH has `m = n`, writes `V` (`n×n`) into
+//! transposes (`n×m`, `q×m`, `n×q`). An EIGH launch has one [`CudaEighForm`],
+//! `form` 0 full, 1 values: with `m = n` it writes `V` (`n×n`) into
 //! `a`, nothing into `b`, and the eigenvalues onto the diagonal of `d`
 //! (`n` elements from `d_off`, stride `d_stride = n + 1`). An SVD launch has
-//! one [`CudaSvdForm`], `form` 0 compact, 1 full: it writes `U` into `a`, `Vh`
-//! into `b` and the `k` descending singular values onto the diagonal of `d`
-//! (stride `k + 1`); full, `a` is `m×m`, `b` is `n×n` and `d_stride` is
-//! `m + 1`. The fields follow `t4a-desc`'s `GemmJob`
+//! one [`CudaSvdForm`], `form` 0 compact, 1 full, 2 values: it writes `U` into
+//! `a`, `Vh` into `b` and the `k` descending singular values onto the diagonal
+//! of `d` (stride `k + 1`); full, `a` is `m×m`, `b` is `n×n` and `d_stride` is
+//! `m + 1`. A values form writes `d` alone: the values with `d_stride = 1` and,
+//! after them, the status of the job as a real number, so one download of `d`
+//! brings both. The fields follow `t4a-desc`'s `GemmJob`
 //! naming (offsets, extents, compact leading dimensions); `t4a-desc` has no
 //! factorization descriptor, so the table is symtn's own.
 
@@ -107,6 +110,15 @@ impl CudaQrForm {
     }
 }
 
+/// Whether a Hermitian EIGH returns its eigenvectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CudaEighForm {
+    /// `V` (`n×n`) and an `n×n` diagonal.
+    Full,
+    /// The eigenvalues alone.
+    Values,
+}
+
 /// The singular vectors an SVD returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CudaSvdForm {
@@ -114,14 +126,17 @@ pub enum CudaSvdForm {
     Compact,
     /// Square `U` (`m×m`) and `Vh` (`n×n`) with an `m×n` diagonal.
     Full,
+    /// The singular values alone.
+    Values,
 }
 
 impl CudaSvdForm {
     /// The columns of `U` and the rows of `Vh` of an `m×n` block: the extents
-    /// of the diagonal between them.
+    /// of the diagonal between them. Without vectors, those of a compact form,
+    /// whose rotations are the same.
     pub fn bonds(self, m: usize, n: usize) -> [usize; 2] {
         match self {
-            CudaSvdForm::Compact => [m.min(n); 2],
+            CudaSvdForm::Compact | CudaSvdForm::Values => [m.min(n); 2],
             CudaSvdForm::Full => [m, n],
         }
     }
@@ -134,14 +149,24 @@ pub enum CudaSmallFactorOp {
     /// the form has it, into `b`.
     Qr(CudaQrForm),
     /// Hermitian EIGH of an `n×n` block (the lower triangle): `V` into `a`,
-    /// the ascending eigenvalues onto the diagonal of `d`.
-    Eigh,
+    /// the ascending eigenvalues onto the diagonal of `d`; or these alone,
+    /// contiguous, with the status after them.
+    Eigh(CudaEighForm),
     /// SVD of an `m×n` block: the form's `U` into `a` and `Vh` into `b`, the
-    /// descending singular values onto the diagonal of `d`.
+    /// descending singular values onto the diagonal of `d`; or these alone,
+    /// contiguous, with the status after them.
     Svd(CudaSvdForm),
 }
 
 impl CudaSmallFactorOp {
+    /// Whether the values, and the status after them, are all the op writes.
+    pub fn is_values_only(self) -> bool {
+        matches!(
+            self,
+            Self::Eigh(CudaEighForm::Values) | Self::Svd(CudaSvdForm::Values)
+        )
+    }
+
     /// The dynamic shared bytes one `m×n` job takes with a payload of
     /// `payload_bytes` per element whose real lane is `real_bytes` (the
     /// scratch included), or `None` when it overflows. Exactly the kernel's
@@ -153,11 +178,13 @@ impl CudaSmallFactorOp {
     ///   leading dimension `n` rounded up to odd), `V` (`n²`) and the pairs'
     ///   `s·e` (`h`); real `λ` (`n`), `c`, `a_pp'`, `a_qq'` (`h`
     ///   each); `i32` rank (`n`) and rotate flags (`h`). Arrays in
-    ///   descending alignment, so none needs padding.
+    ///   descending alignment, so none needs padding. The values form has no
+    ///   `V`.
     /// - SVD (`L = max(m, n)`, `c` the longer of the form's bonds): payload
     ///   `W` (`c` columns of leading dimension `L` rounded up to odd), `V`
     ///   (`k²`) and the coefficients `P` (`c`); real `σ` (`k`); `i32` rank
-    ///   (`k`) and null flags (`c`).
+    ///   (`k`) and null flags (`c`). The values form has `W`, `σ` and the
+    ///   rank.
     pub fn footprint(
         self,
         m: usize,
@@ -171,12 +198,16 @@ impl CudaSmallFactorOp {
                 .checked_mul(n.max(form.q_columns(m, n).end))?
                 .checked_add(k.checked_mul(2)?)?
                 .checked_mul(payload_bytes)?,
-            Self::Eigh => {
+            Self::Eigh(form) => {
                 let h = n.div_ceil(2);
                 // A's leading dimension is n rounded up to odd.
+                let vectors = match form {
+                    CudaEighForm::Full => n,
+                    CudaEighForm::Values => 0,
+                };
                 let payload = (n | 1)
                     .checked_mul(n)?
-                    .checked_add(n.checked_mul(n)?)?
+                    .checked_add(vectors.checked_mul(n)?)?
                     .checked_add(h)?;
                 let real = n.checked_add(h.checked_mul(3)?)?;
                 payload
@@ -188,14 +219,19 @@ impl CudaSmallFactorOp {
                 let long = m.max(n);
                 let [u, vh] = form.bonds(m, n);
                 let columns = u.max(vh);
+                // V's columns, and the entries of P and of the null flags.
+                let (vectors, flags) = match form {
+                    CudaSvdForm::Compact | CudaSvdForm::Full => (k, columns),
+                    CudaSvdForm::Values => (0, 0),
+                };
                 let payload = (long | 1)
                     .checked_mul(columns)?
-                    .checked_add(k.checked_mul(k)?)?
-                    .checked_add(columns)?;
+                    .checked_add(vectors.checked_mul(k)?)?
+                    .checked_add(flags)?;
                 payload
                     .checked_mul(payload_bytes)?
                     .checked_add(k.checked_mul(real_bytes)?)?
-                    .checked_add(k.checked_add(columns)?.checked_mul(4)?)?
+                    .checked_add(k.checked_add(flags)?.checked_mul(4)?)?
             }
         };
         bytes.checked_add(SMALL_FACTOR_SCRATCH_BYTES)
@@ -222,7 +258,14 @@ impl CudaSmallFactorOp {
                     .ok_or(overflow)?,
             ),
         };
+        if matches!(self, Self::Eigh(_)) && m != n {
+            return Err(CudaSmallFactorTableError::NotSquare);
+        }
         Ok(match self {
+            _ if self.is_values_only() => {
+                let len = if k == 0 { 0 } else { k + 1 };
+                [empty, empty, range(job.diagonal_offset, len)?]
+            }
             Self::Qr(form) => {
                 let columns = form.q_columns(m, n).len();
                 [
@@ -234,16 +277,11 @@ impl CudaSmallFactorOp {
                     empty,
                 ]
             }
-            Self::Eigh => {
-                if m != n {
-                    return Err(CudaSmallFactorTableError::NotSquare);
-                }
-                [
-                    range(job.left_offset, n.checked_mul(n).ok_or(overflow)?)?,
-                    empty,
-                    diagonal(n)?,
-                ]
-            }
+            Self::Eigh(_) => [
+                range(job.left_offset, n.checked_mul(n).ok_or(overflow)?)?,
+                empty,
+                diagonal(n)?,
+            ],
             Self::Svd(form) => {
                 let [u, vh] = form.bonds(m, n);
                 [
@@ -350,8 +388,12 @@ impl CudaSmallFactorTableHost {
         let mut words = Vec::with_capacity(HEADER_WORDS + jobs.len() * (JOB_WORDS + 2));
         let form = match op {
             CudaSmallFactorOp::Qr(form) => form.header_word(),
-            CudaSmallFactorOp::Svd(form) => i64::from(form == CudaSvdForm::Full),
-            CudaSmallFactorOp::Eigh => 0,
+            CudaSmallFactorOp::Eigh(form) => i64::from(form == CudaEighForm::Values),
+            CudaSmallFactorOp::Svd(form) => match form {
+                CudaSvdForm::Compact => 0,
+                CudaSvdForm::Full => 1,
+                CudaSvdForm::Values => 2,
+            },
         };
         words.extend_from_slice(&[word(jobs.len())?, MAX_SWEEPS, 0, form]);
         for (index, job) in jobs.iter().enumerate() {
@@ -374,7 +416,8 @@ impl CudaSmallFactorTableHost {
             }
             let (diagonal, stride) = match op {
                 CudaSmallFactorOp::Qr(_) => (0, 0),
-                CudaSmallFactorOp::Eigh => (word(job.diagonal_offset)?, word(n + 1)?),
+                _ if op.is_values_only() => (word(job.diagonal_offset)?, 1),
+                CudaSmallFactorOp::Eigh(_) => (word(job.diagonal_offset)?, word(n + 1)?),
                 CudaSmallFactorOp::Svd(form) => {
                     (word(job.diagonal_offset)?, word(form.bonds(m, n)[0] + 1)?)
                 }
@@ -601,7 +644,7 @@ mod tests {
         // Two 3×3 blocks: V at 0 and 9, each d block 3×3 with its diagonal
         // at 0 and 9 (elements 0, 4, 8 and 9, 13, 17).
         let table = CudaSmallFactorTableHost::build(
-            CudaSmallFactorOp::Eigh,
+            CudaSmallFactorOp::Eigh(CudaEighForm::Full),
             &[eigh(0, 3, 0, 0), eigh(9, 3, 9, 9)],
             16,
             8,
@@ -625,10 +668,58 @@ mod tests {
         assert_eq!(table.statuses(&downloaded), [22, 23]);
     }
 
+    /// The values of a 3×3 (or 4×3) and a 2×2 block, each with the status after
+    /// them: elements 0..4 and 4..7 of `d`, and nothing else.
+    #[test]
+    fn a_values_form_writes_the_values_and_the_status_contiguously() {
+        // n = 3: A (9), s·e (2); λ, c, a_pp', a_qq' (9); rank and flags (5).
+        // 4×3: W (15); σ (3); rank (3).
+        for (op, rows, form, footprint) in [
+            (
+                CudaSmallFactorOp::Eigh(CudaEighForm::Values),
+                3,
+                1,
+                256 + 16 * 11 + 8 * 9 + 4 * 5,
+            ),
+            (
+                CudaSmallFactorOp::Svd(CudaSvdForm::Values),
+                4,
+                2,
+                256 + 16 * 15 + 8 * 3 + 4 * 3,
+            ),
+        ] {
+            assert_eq!(op.footprint(rows, 3, 16, 8), Some(footprint), "{op:?}");
+            let build = |second| {
+                let jobs = [svd(0, rows, 3, 0, 0, 0), svd(12, 2, 2, 0, 0, second)];
+                CudaSmallFactorTableHost::build(op, &jobs, 16, 8, 1 << 20)
+            };
+            let table = build(4).unwrap();
+            let words = table.words();
+            assert_eq!(words[3], form, "{op:?}");
+            assert_eq!(words[12..20], [12, 2, 2, 0, 0, 4, 1, 0], "{op:?}");
+            let bounds = CudaSmallFactorBounds {
+                src: 16,
+                left: 0,
+                right: 0,
+                middle: 7,
+            };
+            assert_eq!(table.bounds(), bounds, "{op:?}");
+            // The status of the first block is element 3.
+            let overlap = Err(CudaSmallFactorTableError::OverlappingDestinations);
+            assert_eq!(build(3), overlap, "{op:?}");
+        }
+    }
+
     #[test]
     fn eigh_diagonals_may_not_overlap_and_blocks_must_be_square() {
         let build = |jobs: &[CudaSmallFactorJob]| {
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Eigh, jobs, 8, 8, 1 << 20)
+            CudaSmallFactorTableHost::build(
+                CudaSmallFactorOp::Eigh(CudaEighForm::Full),
+                jobs,
+                8,
+                8,
+                1 << 20,
+            )
         };
         // The first 2×2 diagonal covers [0, 4); a second starting at 3
         // overlaps, at 4 it does not.
@@ -648,19 +739,19 @@ mod tests {
         // n = 3: h = 2 pairs; payload A, V (9 each) and s·e (2), real λ (3)
         // and c, a_pp', a_qq' (2 each), i32 rank (3) and flags (2).
         assert_eq!(
-            CudaSmallFactorOp::Eigh.footprint(3, 3, 16, 8),
+            CudaSmallFactorOp::Eigh(CudaEighForm::Full).footprint(3, 3, 16, 8),
             Some(256 + 16 * 20 + 8 * 9 + 4 * 5)
         );
         // n = 4: A's leading dimension rounds up to 5, so A takes 20.
         assert_eq!(
-            CudaSmallFactorOp::Eigh.footprint(4, 4, 8, 8),
+            CudaSmallFactorOp::Eigh(CudaEighForm::Full).footprint(4, 4, 8, 8),
             Some(256 + 8 * (20 + 16 + 2) + 8 * (4 + 6) + 4 * (4 + 2))
         );
         // The largest square blocks an A100 (166 912 B) admits.
         let cap = |b, r| {
             (1..)
                 .take_while(|&n| {
-                    CudaSmallFactorOp::Eigh
+                    CudaSmallFactorOp::Eigh(CudaEighForm::Full)
                         .footprint(n, n, b, r)
                         .is_some_and(|bytes| bytes <= 166_912)
                 })
