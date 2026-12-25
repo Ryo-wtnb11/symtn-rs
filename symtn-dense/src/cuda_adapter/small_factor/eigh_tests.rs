@@ -1,7 +1,7 @@
 //! The small EIGH kernel against the Hermitian eigendecomposition contract,
 //! on ragged tables in every payload dtype: hand-computed eigenpairs, the
 //! reconstruction bound of its stopping rule, orthonormality, ascending
-//! eigenvalues, the Host gauge on every eigenvector, the device's
+//! eigenvalues, the values form's bits, the Host gauge on every eigenvector, the device's
 //! shared-memory limit, bitwise replay under a permuted launch order, and
 //! the sweep cap's status.
 
@@ -11,7 +11,7 @@ use super::*;
 use crate::cuda_small_factor_table::{CudaSmallFactorJob, STATUS_CONVERGED, STATUS_SWEEP_CAP};
 use crate::factor_gauge::first_largest;
 
-use super::tests::{epsilon, Lane};
+use super::tests::{epsilon, phase, values_only, Lane};
 use crate::tests::cuda_engine as engine;
 
 /// One `n×n` block, column-major; only its lower triangle is read.
@@ -52,9 +52,9 @@ fn random(n: usize, scale: f64, seed: u64) -> Block {
     Block { n, data }
 }
 
-/// `diag(values)` rotated by a product of Givens rotations: a Hermitian block
-/// with the given spectrum.
-fn with_spectrum(values: &[f64]) -> Block {
+/// `diag(values)` rotated by a product of Givens rotations over `D`: a
+/// Hermitian block with the given spectrum.
+fn with_spectrum<D: Lane>(values: &[f64]) -> Block {
     let n = values.len();
     let mut a: Vec<Complex64> = (0..n * n)
         .map(|k| {
@@ -66,7 +66,7 @@ fn with_spectrum(values: &[f64]) -> Block {
         let angle = 0.3 + 0.1 * (p + 2 * q) as f64;
         let (c, s) = (
             angle.cos(),
-            Complex64::from_polar(angle.sin(), 0.7 * q as f64),
+            Complex64::from_polar(angle.sin(), phase::<D>() * q as f64),
         );
         // A ← G A Gᴴ with G the rotation in the (p, q) plane.
         for j in 0..n {
@@ -113,7 +113,7 @@ fn solve<D: Lane>(
     let listed: Vec<_> = job_order.iter().map(|&job| jobs[job]).collect();
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
     let mut host = CudaSmallFactorTableHost::build(
-        CudaSmallFactorOp::Eigh,
+        CudaSmallFactorOp::Eigh(CudaEighForm::Full),
         &listed,
         std::mem::size_of::<D>(),
         std::mem::size_of::<<D as TenferroScalar>::Real>(),
@@ -129,7 +129,7 @@ fn solve<D: Lane>(
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
-    cuda_small_eigh_launch::<D>(ctx, &table, &source, &mut v, &mut d).unwrap();
+    cuda_small_eigh_launch::<D>(ctx, &table, &source, Some(&mut v), &mut d).unwrap();
     let listed_statuses = cuda_small_factor_statuses(ctx, &table).unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(
@@ -163,6 +163,19 @@ fn solve<D: Lane>(
         })
         .collect();
     (solved, statuses)
+}
+
+/// Per block, its eigenvalues and status from the values form.
+fn values<D: Lane>(
+    ctx: &mut CudaDenseContext,
+    blocks: &[Block],
+    max_sweeps: Option<u8>,
+) -> Vec<(Vec<f64>, i64)> {
+    let shapes: Vec<_> = blocks.iter().map(|block| [block.n; 2]).collect();
+    let entries = blocks.iter().flat_map(|block| &block.data);
+    let src: Vec<_> = entries.map(|&value| D::narrow(value)).collect();
+    let op = CudaSmallFactorOp::Eigh(CudaEighForm::Values);
+    values_only::<D>(ctx, op, &shapes, &src, max_sweeps)
 }
 
 /// The contract on one block: `‖A − VΛVᴴ‖_F ≤ c·ε·(√n + 1)·‖A‖_F` (the
@@ -333,15 +346,15 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
         random(9, tiny, 6),
         random(9, huge, 7),
         // Graded: 1, 1e-3, ..., 1e-15 (1e-6 steps in single precision).
-        with_spectrum(
+        with_spectrum::<D>(
             &(0..6)
                 .map(|i| 10f64.powi(-(if single { 1 } else { 3 }) * i))
                 .collect::<Vec<_>>(),
         ),
         // Exactly degenerate: 2 three times beside 5 and −1.
-        with_spectrum(&[2.0, 2.0, 5.0, 2.0, -1.0]),
+        with_spectrum::<D>(&[2.0, 2.0, 5.0, 2.0, -1.0]),
         // Clustered.
-        with_spectrum(&[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
+        with_spectrum::<D>(&[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
     ];
     // Near-diagonal: diag(1..=8) + 1e-12 off the diagonal.
     let mut near = random(8, 1e-12, 8);
@@ -351,22 +364,37 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
     blocks.push(near);
     // The largest square block the device's limit admits.
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
-    let side = (1..)
-        .take_while(|&n| {
-            CudaSmallFactorOp::Eigh
-                .footprint(
-                    n,
-                    n,
-                    std::mem::size_of::<D>(),
-                    std::mem::size_of::<<D as TenferroScalar>::Real>(),
-                )
-                .is_some_and(|bytes| bytes <= limit)
-        })
-        .last()
-        .unwrap();
-    blocks.push(random(side, 1.0, 9));
+    let side = |form| {
+        (1..)
+            .take_while(|&n| {
+                CudaSmallFactorOp::Eigh(form)
+                    .footprint(
+                        n,
+                        n,
+                        std::mem::size_of::<D>(),
+                        std::mem::size_of::<<D as TenferroScalar>::Real>(),
+                    )
+                    .is_some_and(|bytes| bytes <= limit)
+            })
+            .last()
+            .unwrap()
+    };
+    blocks.push(random(side(CudaEighForm::Full), 1.0, 9));
+    // The values form alone takes a larger one: eigenvalues 1, 2, ….
+    let largest = side(CudaEighForm::Values);
+    let expected: Vec<f64> = (1..=largest).map(|i| i as f64).collect();
+    let (solved, status) = values::<D>(ctx, &[with_spectrum::<D>(&expected)], None).remove(0);
+    let tolerance = 1e3 * epsilon::<D>() * largest as f64;
+    let close = |(a, b): (&f64, &f64)| (a - b).abs() <= tolerance;
+    assert_eq!(status & 0xff, STATUS_CONVERGED, "{:?} {largest}", D::DTYPE);
+    assert!(solved.iter().zip(&expected).all(close), "{:?}", D::DTYPE);
     let order: Vec<usize> = (0..blocks.len()).collect();
     let (solved, statuses) = solve::<D>(ctx, &blocks, &order, None);
+    let values = values::<D>(ctx, &blocks, None);
+    for ((block, factors), values) in blocks.iter().zip(&solved).zip(values) {
+        let expected = (factors.1.clone(), STATUS_CONVERGED);
+        assert_eq!(values, expected, "{:?} n = {}", D::DTYPE, block.n);
+    }
     for ((block, factors), status) in blocks.iter().zip(&solved).zip(statuses) {
         assert_eq!(
             status & 0xff,
@@ -453,8 +481,13 @@ fn a_block_that_needs_more_sweeps_than_the_cap_reports_it() {
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     // A random 6×6 block rotates in its first sweep; with a cap of 1 the
     // check sweep never runs. The diagonal block converges within 1.
-    let blocks = [random(6, 1.0, 30), with_spectrum(&[1.0])];
+    let blocks = [random(6, 1.0, 30), with_spectrum::<f64>(&[1.0])];
     let (_, statuses) = solve::<f64>(&mut ctx, &blocks, &[0, 1], Some(1));
     assert_eq!(statuses[0] & 0xff, STATUS_SWEEP_CAP);
     assert_eq!(statuses[1] & 0xff, STATUS_CONVERGED);
+    let values = values::<f64>(&mut ctx, &blocks, Some(1));
+    assert_eq!(
+        [values[0].1, values[1].1],
+        [STATUS_SWEEP_CAP, STATUS_CONVERGED]
+    );
 }

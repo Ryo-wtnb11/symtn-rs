@@ -218,6 +218,11 @@ fn solver_error(op: &'static str, err: tenferro_tensor::Error) -> DenseError {
 /// member axis when `members != 1`. Tenferro reads the solver status of the
 /// whole batch once and reports the first failure without its member, as
 /// [`DenseError::NumericalFailure`].
+///
+/// # Errors
+///
+/// [`DenseError::Unsupported`] for a values-only `form`, which
+/// [`cuda_svd_values_region`] solves.
 #[allow(clippy::too_many_arguments)]
 pub fn cuda_svd_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -234,6 +239,12 @@ pub fn cuda_svd_region<D: CudaScalar>(
     let options = SvdOptions::default().shape(match form {
         CudaSvdForm::Compact => SvdShape::Thin,
         CudaSvdForm::Full => SvdShape::Full,
+        CudaSvdForm::Values => {
+            return Err(DenseError::Unsupported {
+                op: "cuda_svd",
+                message: "a values-only form returns no vectors".to_string(),
+            })
+        }
     });
     record(|stats| stats.solver_calls += 1);
     let tenferro_linalg::Svd { u, s, vh: vt } = TensorRead::from_view(view)
@@ -421,6 +432,69 @@ pub fn cuda_eigh_region<D: CudaScalar>(
     };
     validate_eigh_factor_shapes([values.tensor.shape(), vectors.tensor.shape()], n, members)?;
     Ok((values, vectors))
+}
+/// The singular values of the regions [`cuda_svd_region`] solves, without
+/// vectors: Tenferro's values-only cuSOLVER routine, one per member inside one
+/// backend call, whose status is read once for all of them.
+pub fn cuda_svd_values_region<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    src: &CudaDenseStorage,
+    offset: usize,
+    [rows, cols]: [usize; 2],
+    members: usize,
+    member_stride: usize,
+) -> Result<CudaSpectrum, DenseError> {
+    const OP: &str = "cuda_svd";
+    ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
+    let view = stacked_view::<D>(src, offset, [rows, cols], [1, rows], members, member_stride)?;
+    record(|stats| stats.solver_calls += 1);
+    let values = TensorRead::from_view(view)
+        .svdvals_with(&SvdvalsOptions::default(), &mut *ctx.backend)
+        .map_err(|err| solver_error(OP, err))?;
+    spectrum(ctx, OP, values, rows.min(cols), members)
+}
+/// The eigenvalues of the regions [`cuda_eigh_region`] solves, without
+/// vectors: the values-only mode of the same cuSOLVER routines, so one batched
+/// launch for more than one member when cuSOLVER is 11.7.1 or newer.
+pub fn cuda_eigh_values_region<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    src: &CudaDenseStorage,
+    offset: usize,
+    n: usize,
+    members: usize,
+    member_stride: usize,
+) -> Result<CudaSpectrum, DenseError> {
+    const OP: &str = "cuda_eigh";
+    ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
+    let view = stacked_view::<D>(src, offset, [n, n], [1, n], members, member_stride)?;
+    record(|stats| stats.solver_calls += 1);
+    let values = TensorRead::from_view(view)
+        .eigvalsh_with(&EigvalshOptions::default(), &mut *ctx.backend)
+        .map_err(|err| solver_error(OP, err))?;
+    spectrum(ctx, OP, values, n, members)
+}
+/// `values` as the spectrum of `members` regions with `len` values each.
+fn spectrum(
+    ctx: &CudaDenseContext,
+    op: &'static str,
+    values: Tensor,
+    len: usize,
+    members: usize,
+) -> Result<CudaSpectrum, DenseError> {
+    let expected = stacked_shape(&[len], members);
+    if values.shape() != expected {
+        return Err(cuda_error(
+            op,
+            format!(
+                "device solver returned {:?} values; expected {expected:?}",
+                values.shape()
+            ),
+        ));
+    }
+    Ok(CudaSpectrum {
+        tensor: values,
+        device: ctx.device,
+    })
 }
 /// Writes selected eigenvector columns of every member into a stacked
 /// destination: for member `b` and output column `c`, column

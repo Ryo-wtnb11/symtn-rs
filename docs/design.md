@@ -144,10 +144,11 @@ CUDA stacks have `eigh_full` in the same form: it derives its routes per call,
 as eager does, and returns the stacks `d` and `v`; `diagview` reads the
 eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
 `qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
-`svd_full`, `svd_trunc`, `left_polar`, `right_polar` and `pinv`. Host stacks
-alone have `svd_vals`, `eigh_vals`, `eig_full`, `eig_vals`, `inv`, `solve` and
-`exp`: calling one on a CUDA stack is a compile error. The values-only methods return flat spectra as
-`diagview` does. The products of a polar
+`svd_full`, `svd_trunc`, `left_polar`, `right_polar`, `pinv`, `svd_vals` and
+`eigh_vals`. Host stacks alone have `eig_full`, `eig_vals`, `inv`, `solve` and
+`exp`: calling one on a CUDA stack is a compile error. The values-only methods
+form no vectors and return flat spectra as `diagview` does; on CUDA one
+download brings the values of all sectors and members. The products of a polar
 decomposition are part of its solver job on the Host, so they run on the
 solver's lanes; on CUDA they follow the solves, split between grouped and
 vendor GEMMs as a contraction's core step is. Those of `pinv` are one GEMM

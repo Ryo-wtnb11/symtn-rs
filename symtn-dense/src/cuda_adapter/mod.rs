@@ -16,7 +16,9 @@ use std::cell::Cell;
 use num_complex::{Complex32, Complex64};
 use tenferro_gpu::cuda::raw::with_cuda_engine;
 use tenferro_gpu::cuda::{download_tensor, upload_tensor, CudaRuntime};
-use tenferro_linalg::{LinalgOps, QrGauge, QrOptions, SvdOptions, SvdShape};
+use tenferro_linalg::{
+    EigvalshOptions, LinalgOps, QrGauge, QrOptions, SvdOptions, SvdShape, SvdvalsOptions,
+};
 use tenferro_tensor::{
     AllocationDomainId, ContractionScalar, DotGeneralAccumulation, DotGeneralConfig, Engine,
     Tensor, TensorRead, TensorScalar as TenferroScalar, TensorView, TensorViewMut, TensorWrite,
@@ -58,8 +60,9 @@ pub use elementwise::{
 };
 pub use factor_gauge::cuda_column_gauge;
 pub use factorization::{
-    cuda_copy_spectrum_into, cuda_download_spectra, cuda_eigh_region,
-    cuda_gather_columns_batched_into, cuda_qr_region, cuda_svd_region, CudaSpectrum,
+    cuda_copy_spectrum_into, cuda_download_spectra, cuda_eigh_region, cuda_eigh_values_region,
+    cuda_gather_columns_batched_into, cuda_qr_region, cuda_svd_region, cuda_svd_values_region,
+    CudaSpectrum,
 };
 pub use finite::cuda_all_finite;
 pub use gemm::{

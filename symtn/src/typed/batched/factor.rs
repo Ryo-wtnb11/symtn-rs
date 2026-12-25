@@ -291,7 +291,7 @@ where
     }
 
     /// The routes of `op` on the matrix view `rows <- cols`.
-    fn routes<O: StackOp<R, D>>(
+    pub(super) fn routes<O: StackOp<R, D>>(
         &self,
         rows: &[usize],
         cols: &[usize],
@@ -320,39 +320,6 @@ where
         let routes = self.routes(rows, cols, op)?;
         let payloads = factor_stack_host(&mut cx.engines(), self, &routes, op)?;
         Ok((routes, payloads))
-    }
-
-    /// The spectra of the values-only `op`, each value published by `publish`:
-    /// one entry per coupled sector in label order, as eager lists them, with
-    /// the members' values one after the other.
-    pub(super) fn values<O: StackOp<R, D>, V: Send>(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        rows: &[usize],
-        cols: &[usize],
-        op: &O,
-        publish: impl Fn(O::Spectrum) -> V + Sync,
-    ) -> Result<Vec<SectorSpectrum<R::Sector, V>>, BatchError> {
-        let routes = self.routes(rows, cols, op)?;
-        let mut solved = Vec::with_capacity(routes.shapes.len());
-        solve_stack_host(&mut cx.engines(), self, &routes, op, |_, block| {
-            solved.push(block.spectra.iter().map(|&value| publish(value)).collect());
-        })?;
-        let mut solved = solved.into_iter();
-        let regions = routes.source_regions.iter();
-        let raw = regions
-            .map(|region| {
-                let values = match region.range().is_empty() {
-                    true => Vec::new(),
-                    false => solved.next().ok_or_else(missing_factor)?,
-                };
-                let sector = region.coupled();
-                Ok(symtn_matrixalgebra::SectorSpectrum { sector, values })
-            })
-            .collect::<Result<_, Error>>()?;
-        let mut spectra = crate::typed::inspection::labelled_spectra(&self.space, raw)?;
-        spectra.sort_by(|left, right| left.sector.cmp(&right.sector));
-        Ok(spectra)
     }
 }
 
@@ -472,7 +439,7 @@ where
 /// engine's scratch, and each member's block is settled there. `land` takes
 /// the solved blocks in order, each of all members; after a failure what it
 /// took is void.
-fn solve_stack_host<R, D, O>(
+pub(super) fn solve_stack_host<R, D, O>(
     engines: &mut Engines<'_>,
     source: &StackedTensorMap<R, D>,
     routes: &StackRoutes<R>,

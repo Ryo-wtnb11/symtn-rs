@@ -4,6 +4,7 @@
 use super::eigh::{eigen_routes, non_finite_eigenvalue, require_endomorphism};
 use super::factor::{missing_factor, StackOp, StackRoutes};
 use super::routes::values_routes;
+use super::values::{sector_spectra, stack_values_host};
 use super::*;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::{AdvancedLinalgScalar, Eig, ExecContext};
@@ -167,6 +168,20 @@ fn factor(
     ///
     /// A device stack has no general eigensolver, so the call does not
     /// compile.
+    #[cfg_attr(
+        feature = "cuda",
+        doc = "
+```compile_fail,E0599
+use symtn::sector::U1FusionRule;
+use symtn::{CudaEngine, CudaStorage, StackedTensorMap};
+fn factor(
+    cx: &mut CudaEngine,
+    stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
+) {
+    let _ = stack.eig_vals(cx, &[0], &[1]);
+}
+```"
+    )]
     pub fn eig_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -174,7 +189,10 @@ fn factor(
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, Complex64>>, BatchError>
     {
-        self.values(cx, rows, cols, &EigVals, FactorScalar::widen_complex)
+        let routes = self.routes(rows, cols, &EigVals)?;
+        let publish = FactorScalar::widen_complex;
+        let solved = stack_values_host(&mut cx.engines(), self, &routes, &EigVals, publish)?;
+        Ok(sector_spectra(&self.space, &routes, solved)?)
     }
 }
 

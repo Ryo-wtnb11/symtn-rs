@@ -305,7 +305,7 @@ with the eager ones to rounding, not bit for bit. The device's shared memory
 bounds the kernel whatever `B`: on an A100, square blocks from order 204 (`f32`),
 144 (`f64`, `Complex32`) and 102 (`Complex64`) for a QR, and 144, 102 and 72 for
 an SVD, are solved one member at a time. An EIGH sector routes as it does for
-one tensor.
+one tensor, because cuSOLVER 11.7.1 or newer solves its members in one launch.
 
 For `eigh_full`, every other sector is one Tenferro `eigh` call on its
 `[n, n, B]` view. Tenferro launches cuSOLVER `XsyevBatched` for `B > 1` only
@@ -348,6 +348,17 @@ upload that one move launch lays out in the blocks of `S`, and `S⁺ Vh` and
 product for the diagonal `S⁺`: no device kernel scales the rows of many blocks
 in one launch, and the product costs less than the SVD before it. Nothing here
 grows with `B` either.
+
+`eigh_vals` and `svd_vals` take the admission and the split of `eigh_full` and
+`svd_compact`, on solves that form no vector. The kernels take the same
+rotations, so their values are those of the full forms bit for bit, and write
+them with the status of each block behind them. A sector the kernel does not
+take is one values-only Tenferro solve of its `[n, n, B]` or `[m, n, B]` view:
+for `svd_vals` it loops over the members inside that call, for `eigh_vals` it is
+one batched cuSOLVER launch (one per member before cuSOLVER 11.7.1). Its values
+are copied on the device into the same buffer, and that buffer is the one
+download after the solves, whatever `B`. The split uses the prices fitted for
+the forms with vectors on both routes.
 
 ## Parallel execution
 

@@ -493,8 +493,13 @@ where
                         crate::engine_lease::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Eigh)
                         .map_err(fault(FINITE))?;
-                    cuda_require_hermitian::<D>(&mut lease, source, plan, hermitian_tol)
-                        .map_err(fault(HERMITIAN))?;
+                    cuda_require_hermitian::<D>(
+                        &mut lease,
+                        source,
+                        plan.source_regions(),
+                        hermitian_tol,
+                    )
+                    .map_err(fault(HERMITIAN))?;
                     let (d, v) = cuda_eigh_full_regions::<D>(
                         &mut lease,
                         source,

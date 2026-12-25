@@ -1,7 +1,7 @@
 use super::factor::{missing_factor, StackFactorExec, StackOp, StackRoutes};
 use super::routes::{factor_routes, regions_of, values_routes, Read};
+use super::values::SpectraExec;
 use super::*;
-use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::factorize::RealSpectra;
 use crate::typed::{Eigh, ExecContext};
 use symtn_dense::{DenseError, DenseFactorization, FactorGauge};
@@ -133,7 +133,7 @@ where
     }
 }
 
-impl<R, D> StackedTensorMap<R, D>
+impl<R, D, S> StackedTensorMap<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -142,8 +142,8 @@ where
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: SpectraExec<R, D>,
 {
     /// The Hermitian eigenvalues of every member, without eigenvectors:
     /// [`TensorMap::eigh_vals`] of member `i`, ascending within each sector.
@@ -154,7 +154,7 @@ where
     /// `values[i * n..(i + 1) * n]`.
     ///
     /// The members are admitted as by [`Self::eigh_full`]. `rows` and `cols`
-    /// must be their current split. On a serial engine the values are the
+    /// must be their current split. On a serial Host engine the values are the
     /// eager ones bit for bit. They agree with the `d` of `eigh_full` to
     /// rounding only: the solver takes another path without vectors.
     ///
@@ -188,12 +188,16 @@ where
     ///
     /// # Errors
     ///
-    /// Those of [`Self::eigh_full`] on Host.
+    /// Those of [`Self::eigh_full`].
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no values-only eigensolver, so the call does not
-    /// compile.
+    /// One body with the device tensor's [`TensorMap::eigh_vals`], on the
+    /// admission and routes of [`Self::eigh_full`]. The spectra of all sectors
+    /// and members are one download. On given routes the member count changes
+    /// no transfer, kernel launch or solver call; inside its one call per
+    /// block the solver takes all members in one launch from cuSOLVER 11.7.1
+    /// on, and one after the other before.
     pub fn eigh_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -203,7 +207,7 @@ where
     ) -> Result<RealSpectra<R, D>, BatchError> {
         self.admit_split("eigh_vals", rows, cols)?;
         hermitian_tol.validate().map_err(Error::from)?;
-        self.values(cx, rows, cols, &EighVals { hermitian_tol }, |value| value)
+        self.values(cx, rows, cols, &EighVals { hermitian_tol })
     }
 }
 

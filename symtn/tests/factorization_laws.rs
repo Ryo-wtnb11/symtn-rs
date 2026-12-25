@@ -953,6 +953,165 @@ fn stacked_spectra() {
     for_each_group!(check_spectra);
 }
 
+/// `$vals` on the device of a tensor and of stacks, on both routes: the Host's
+/// values to rounding, a member's own bits where the kernels solve, and at most
+/// one download beside the one of the admission. The member count changes no
+/// number of transfers, kernel launches or solver calls.
+#[cfg(feature = "cuda")]
+macro_rules! check_cuda_values {
+    ($cuda:ident, $what:ident, $members:ident, $vals:ident $(, $arg:expr)?) => {{
+        let engine = &mut CpuEngine::serial();
+        let (rows, cols) = split(&$members[0]);
+        for kernel in [true, false] {
+            route($cuda, kernel);
+            let counts = [1, $members.len()].map(|count| {
+                let what = format!("{} {} of {count}, {kernel}", stringify!($vals), $what);
+                let stack = StackedTensorMap::pack(&$members[..count]).unwrap();
+                let host = stack.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
+                let stack = stack.place($cuda).unwrap();
+                let before = cuda_transfer_stats();
+                let spectra = stack.$vals($cuda, &rows, &cols $(, $arg)?).unwrap();
+                let after = cuda_transfer_stats();
+                assert_eq!(spectra.len(), host.len(), "{what}: sectors");
+                for (actual, expected) in spectra.iter().zip(&host) {
+                    assert!(actual.sector == expected.sector, "{what}: sector");
+                    assert_eq!(actual.values.len(), expected.values.len(), "{what}: length");
+                    for (actual, expected) in actual.values.iter().zip(&expected.values) {
+                        assert!((actual - expected).abs() < 1e-10, "{what}: {actual} {expected}");
+                    }
+                }
+                for (i, t) in $members[..count].iter().enumerate().filter(|_| kernel) {
+                    let t = t.place($cuda).unwrap();
+                    let own = t.$vals($cuda, &rows, &cols $(, $arg)?).unwrap();
+                    for (all, own) in spectra.iter().zip(&own) {
+                        let n = own.values.len();
+                        assert!(all.values[i * n..][..n] == own.values, "{what} member {i}: bits");
+                    }
+                }
+                let downloads = after.d2h_calls - before.d2h_calls;
+                assert!(downloads <= 2, "{what}: {downloads} downloads");
+                [
+                    downloads,
+                    after.h2d_calls - before.h2d_calls,
+                    after.device_allocs - before.device_allocs,
+                    after.solver_calls - before.solver_calls,
+                    after.copy_calls - before.copy_calls,
+                    after.small_factor_launches - before.small_factor_launches,
+                ]
+            });
+            assert_eq!(counts[0], counts[1], "{} {}: submissions", stringify!($vals), $what);
+        }
+    }};
+}
+
+#[cfg(feature = "cuda")]
+fn check_cuda_spectra<R: Rule, D: Scalar>(
+    cuda: &mut CudaEngine,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    check_cuda_values!(cuda, what, members, svd_vals);
+    if hermitian {
+        check_cuda_values!(cuda, what, members, eigh_vals, HermitianTol::DEFAULT);
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_spectra() {
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check_cuda_spectra, cuda);
+}
+
+/// A call refused by the admission, or after its solves, returns the Host's
+/// error and changes no later result of the engine.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_spectra_after_refused_calls() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let good = square(engine, [2.0, 1.0, 1.0, 2.0]);
+    let skew = square(engine, [2.0, 1.0, 0.0, 2.0]);
+    let nan = square(engine, [f64::NAN, 1.0, 1.0, 2.0]);
+    // Finite and Hermitian, with an eigenvalue that overflows.
+    let huge = square(engine, [f64::MAX / 1.5; 4]);
+    let (rows, cols, tol): (&[usize], &[usize], _) = (&[0], &[1], HermitianTol::DEFAULT);
+    let not_hermitian = MemberFault::NotHermitian;
+    let refused = [
+        (
+            vec![&good, &skew, &nan],
+            vec![(1, not_hermitian), (2, not_hermitian)],
+        ),
+        (
+            vec![&good, &huge],
+            vec![(1, MemberFault::NonFiniteEigenvalue)],
+        ),
+    ];
+    let device = good.place(cuda).unwrap();
+    for kernel in [true, false] {
+        route(cuda, kernel);
+        let eigenvalues = device.eigh_vals(cuda, rows, cols, tol).unwrap();
+        let singular_values = device.svd_vals(cuda, rows, cols).unwrap();
+        for (members, faults) in &refused {
+            let members: Vec<_> = members.iter().map(|&t| t.clone()).collect();
+            let stack = StackedTensorMap::pack(&members).unwrap();
+            let stack = stack.place(cuda).unwrap();
+            let expected = Some(BatchError::MemberRejected {
+                members: faults.clone(),
+            });
+            assert_eq!(stack.eigh_vals(cuda, rows, cols, tol).err(), expected);
+            let again = device.eigh_vals(cuda, rows, cols, tol).unwrap();
+            assert!(again == eigenvalues, "{kernel}: after {faults:?}");
+        }
+        for t in [&skew, &nan] {
+            let expected = t.eigh_vals(engine, rows, cols, tol).err();
+            let actual = t.place(cuda).unwrap().eigh_vals(cuda, rows, cols, tol);
+            assert!(expected.is_some());
+            assert_eq!(actual.err(), expected);
+            let again = device.eigh_vals(cuda, rows, cols, tol).unwrap();
+            assert!(again == eigenvalues, "{kernel}");
+        }
+        let expected = nan.svd_vals(engine, rows, cols).err().unwrap();
+        let actual = nan.place(cuda).unwrap().svd_vals(cuda, rows, cols);
+        assert_eq!(actual.err().as_ref(), Some(&expected));
+        let stack = StackedTensorMap::pack(&[good.clone(), nan.clone()]).unwrap();
+        let actual = stack.place(cuda).unwrap().svd_vals(cuda, rows, cols);
+        assert_eq!(actual.err(), Some(BatchError::Operation(expected)));
+        let again = device.svd_vals(cuda, rows, cols).unwrap();
+        assert!(again == singular_values, "{kernel}");
+    }
+}
+
+/// On the sm_80 prices the member count routes a block: of order 64, one QR
+/// is the provider's and a stack of 16 the kernel's.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_stack_routes_by_its_member_count() {
+    let cuda = &mut crate::common::cuda_engine();
+    // The prices of `f64`.
+    set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::SM80_QR[1]));
+    let engine = &mut CpuEngine::serial();
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 64)]).unwrap();
+    let members: Vec<TensorMap<_, f64>> = (1..=16)
+        .map(|seed| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
+        .collect();
+    let calls = [1, 16].map(|count| {
+        let stack = StackedTensorMap::pack(&members[..count]).unwrap();
+        let stack = stack.place(cuda).unwrap();
+        let before = cuda_transfer_stats();
+        stack.qr_compact(cuda, &[0], &[1]).unwrap();
+        let after = cuda_transfer_stats();
+        (
+            after.solver_calls - before.solver_calls,
+            after.small_factor_launches - before.small_factor_launches,
+        )
+    });
+    assert_eq!(calls, [(1, 0), (0, 1)], "(solver calls, kernel launches)");
+}
+
 #[cfg(feature = "cuda")]
 fn check_cuda_laws<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,

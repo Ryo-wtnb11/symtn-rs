@@ -50,6 +50,9 @@ mod pinv_cuda;
 mod qr;
 mod routes;
 mod svd;
+mod values;
+#[cfg(feature = "cuda")]
+pub(super) mod values_cuda;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use factor::{StackPayloads, StackRoutes};
 #[cfg(feature = "cuda")]
@@ -59,6 +62,7 @@ pub use pinv::PinvExec;
 pub(in crate::typed) use routes::routes;
 pub use routes::RoutedOp;
 pub use svd::StackTruncation;
+pub use values::SpectraExec;
 
 #[cfg(test)]
 mod tests;

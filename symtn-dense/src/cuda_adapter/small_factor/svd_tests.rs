@@ -10,7 +10,7 @@ use super::*;
 use crate::cuda_small_factor_table::{CudaSmallFactorJob, STATUS_CONVERGED, STATUS_SWEEP_CAP};
 use crate::factor_gauge::first_largest;
 
-use super::tests::{epsilon, Lane};
+use super::tests::{epsilon, phase, values_only, Lane};
 use crate::tests::cuda_engine as engine;
 
 const COMPACT: CudaSvdForm = CudaSvdForm::Compact;
@@ -46,8 +46,8 @@ fn random(m: usize, n: usize, scale: f64, seed: u64) -> Block {
 }
 
 /// `G_L diag(values) G_R` for products of Givens rotations `G_L` (`m×m`)
-/// and `G_R` (`n×n`): an `m×n` block with the given singular values.
-fn with_singular_values(m: usize, n: usize, values: &[f64]) -> Block {
+/// and `G_R` (`n×n`) over `D`: an `m×n` block with the given singular values.
+fn with_singular_values<D: Lane>(m: usize, n: usize, values: &[f64]) -> Block {
     let mut a: Vec<Complex64> = (0..m * n)
         .map(|index| {
             let (i, j) = (index % m, index / m);
@@ -58,7 +58,7 @@ fn with_singular_values(m: usize, n: usize, values: &[f64]) -> Block {
         let angle = 0.3 + 0.1 * (p + 2 * q) as f64;
         (
             angle.cos(),
-            Complex64::from_polar(angle.sin(), 0.7 * q as f64),
+            Complex64::from_polar(angle.sin(), phase::<D>() * q as f64),
         )
     };
     for (p, q) in (0..m).flat_map(|p| (p + 1..m).map(move |q| (p, q))) {
@@ -81,14 +81,16 @@ fn with_singular_values(m: usize, n: usize, values: &[f64]) -> Block {
 }
 
 /// A rank-`rank` `m×n` block: the product of `m×rank` and `rank×n` random
-/// factors.
-fn low_rank(m: usize, n: usize, rank: usize, seed: u64) -> Block {
+/// factors over `D`.
+fn low_rank<D: Lane>(m: usize, n: usize, rank: usize, seed: u64) -> Block {
     let (left, right) = (random(m, rank, 1.0, seed), random(rank, n, 1.0, seed + 1));
     let data = (0..m * n)
         .map(|index| {
             let (i, j) = (index % m, index / m);
             (0..rank)
-                .map(|t| left.data[i + m * t] * right.data[t + rank * j])
+                .map(|t| [left.data[i + m * t], right.data[t + rank * j]])
+                .map(|pair| pair.map(|x| D::narrow(x).widen()))
+                .map(|[x, y]| x * y)
                 .sum()
         })
         .collect();
@@ -148,7 +150,7 @@ fn solve<D: Lane>(
 
     let before = cuda_transfer_stats();
     let table = CudaSmallFactorTable::upload(ctx, &host).unwrap().unwrap();
-    cuda_small_svd_launch::<D>(ctx, &table, &source, &mut u, &mut vh, &mut s).unwrap();
+    cuda_small_svd_launch::<D>(ctx, &table, &source, Some([&mut u, &mut vh]), &mut s).unwrap();
     let listed_statuses = cuda_small_factor_statuses(ctx, &table).unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(
@@ -185,6 +187,19 @@ fn solve<D: Lane>(
         })
         .collect();
     (solved, statuses)
+}
+
+/// Per block, its singular values and status from the values form.
+fn values<D: Lane>(
+    ctx: &mut CudaDenseContext,
+    blocks: &[Block],
+    max_sweeps: Option<u8>,
+) -> Vec<(Vec<f64>, i64)> {
+    let shapes: Vec<_> = blocks.iter().map(|block| [block.m, block.n]).collect();
+    let entries = blocks.iter().flat_map(|block| &block.data);
+    let src: Vec<_> = entries.map(|&value| D::narrow(value)).collect();
+    let op = CudaSmallFactorOp::Svd(CudaSvdForm::Values);
+    values_only::<D>(ctx, op, &shapes, &src, max_sweeps)
 }
 
 /// The block the kernel decomposes, narrowed to `D` and widened back.
@@ -398,21 +413,21 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
         random(33, 33, 1.0, 7),
         random(9, 6, tiny, 8),
         random(6, 9, huge, 9),
-        with_singular_values(8, 6, &graded),
-        with_singular_values(6, 8, &graded),
+        with_singular_values::<D>(8, 6, &graded),
+        with_singular_values::<D>(6, 8, &graded),
         // Exactly degenerate: 2 three times beside 5 and 1.
-        with_singular_values(7, 5, &[2.0, 2.0, 5.0, 2.0, 1.0]),
+        with_singular_values::<D>(7, 5, &[2.0, 2.0, 5.0, 2.0, 1.0]),
         // Clustered.
-        with_singular_values(5, 4, &[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
+        with_singular_values::<D>(5, 4, &[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
         // Rank-deficient, every completion path: tall with few null columns
         // (one CGS pass), square with one null column among 15 accepted (a
         // random 16-vector's largest entry squared is far below 1/2, so the
         // least-weight row keeps less than half its norm and the second
         // pass runs), wide, and tall with many null columns.
-        low_rank(6, 5, 2, 10),
-        low_rank(16, 16, 15, 40),
-        low_rank(3, 7, 2, 42),
-        low_rank(40, 12, 3, 44),
+        low_rank::<D>(6, 5, 2, 10),
+        low_rank::<D>(16, 16, 15, 40),
+        low_rank::<D>(3, 7, 2, 42),
+        low_rank::<D>(40, 12, 3, 44),
         Block::new(2, 5, vec![Complex64::new(0.0, 0.0); 10]),
         Block::new(4, 4, vec![Complex64::new(0.0, 0.0); 16]),
         // Duplicated and exactly zero columns.
@@ -461,7 +476,17 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
             )
             .is_some_and(|bytes| bytes <= limit)
     };
-    let side = (1..).take_while(|&n| fits(COMPACT, n, n)).last().unwrap();
+    let side = |form| (1..).take_while(|&n| fits(form, n, n)).last().unwrap();
+    // The values form alone takes a larger one: singular values 1, 2, ….
+    let largest = side(CudaSvdForm::Values);
+    let expected: Vec<f64> = (1..=largest).rev().map(|i| i as f64).collect();
+    let block = with_singular_values::<D>(largest, largest, &expected);
+    let (solved, status) = values::<D>(ctx, &[block], None).remove(0);
+    let tolerance = 1e3 * epsilon::<D>() * largest as f64;
+    let close = |(a, b): (&f64, &f64)| (a - b).abs() <= tolerance;
+    assert_eq!(status & 0xff, STATUS_CONVERGED, "{:?} {largest}", D::DTYPE);
+    assert!(solved.iter().zip(&expected).all(close), "{:?}", D::DTYPE);
+    let side = side(COMPACT);
     blocks.push(random(side, side, 1.0, 16));
     // The largest n×4 block whose square U fits.
     let long = (4..)
@@ -473,6 +498,13 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
         blocks.retain(|block| fits(form, block.m, block.n));
         let order: Vec<usize> = (0..blocks.len()).collect();
         let (solved, statuses) = solve::<D>(ctx, form, &blocks, &order, None);
+        for (block, (factors, values)) in blocks
+            .iter()
+            .zip(solved.iter().zip(values::<D>(ctx, &blocks, None)))
+        {
+            let expected = (factors.1.clone(), STATUS_CONVERGED);
+            assert_eq!(values, expected, "{:?} {}×{}", D::DTYPE, block.m, block.n);
+        }
         for ((block, factors), status) in blocks.iter().zip(&solved).zip(statuses) {
             assert_eq!(
                 status & 0xff,
@@ -581,6 +613,11 @@ fn an_svd_that_needs_more_sweeps_than_the_cap_reports_it() {
     let (_, statuses) = solve::<f64>(&mut ctx, COMPACT, &blocks, &[0, 1], Some(1));
     assert_eq!(statuses[0] & 0xff, STATUS_SWEEP_CAP);
     assert_eq!(statuses[1] & 0xff, STATUS_CONVERGED);
+    let values = values::<f64>(&mut ctx, &blocks, Some(1));
+    assert_eq!(
+        [values[0].1, values[1].1],
+        [STATUS_SWEEP_CAP, STATUS_CONVERGED]
+    );
     let (solved, statuses) =
         solve::<f64>(&mut ctx, COMPACT, std::slice::from_ref(&near), &[0], None);
     assert_eq!(statuses[0] & 0xff, STATUS_CONVERGED);

@@ -23,7 +23,8 @@ use super::raw_session::{self, in_session, TfResult};
 use super::*;
 use crate::cost::{CudaSmallFactorCosts, CudaSmallFactorDevice};
 use crate::cuda_small_factor_table::{
-    CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost, CudaSvdForm,
+    CudaEighForm, CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
+    CudaSvdForm,
 };
 use crate::machine_profile::{
     self, MachineProfileStatus, MachineProfileTable, SmallFactorOp, SmallFactorProfile,
@@ -100,7 +101,7 @@ impl KernelSource for SmallSvdKernel {
 fn op_label(op: CudaSmallFactorOp) -> &'static str {
     match op {
         CudaSmallFactorOp::Qr(_) => OP,
-        CudaSmallFactorOp::Eigh => EIGH_OP,
+        CudaSmallFactorOp::Eigh(_) => EIGH_OP,
         CudaSmallFactorOp::Svd(_) => SVD_OP,
     }
 }
@@ -371,21 +372,25 @@ pub fn cuda_small_qr_launch<D: CudaScalar>(
 /// sweep cap. Each job's outcome is its status word
 /// ([`cuda_small_factor_statuses`]). A replay is bitwise reproducible.
 ///
+/// A [`CudaEighForm::Values`] table takes no `v` and writes only the
+/// eigenvalues, the same bits, contiguously from `diagonal_offset`, and the
+/// status after them: the caller reads both with one download of `d`.
+///
 /// Checks and errors as [`cuda_small_qr_launch`]'s, with `d` against the
 /// table's `middle` bound. Counts one `small_factor_launches`.
 pub fn cuda_small_eigh_launch<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     table: &CudaSmallFactorTable,
     source: &CudaDenseStorage,
-    v: &mut CudaDenseStorage,
+    v: Option<&mut CudaDenseStorage>,
     d: &mut CudaDenseStorage,
 ) -> Result<(), DenseError> {
     launch::<D, SmallEighKernel>(
         ctx,
         table,
-        CudaSmallFactorOp::Eigh,
+        CudaSmallFactorOp::Eigh(CudaEighForm::Full),
         source,
-        [Some(&*v), None, Some(&*d)],
+        [v.as_deref(), None, Some(&*d)],
     )
 }
 
@@ -413,22 +418,26 @@ pub fn cuda_small_eigh_launch<D: CudaScalar>(
 /// cap; each job's outcome is its status word
 /// ([`cuda_small_factor_statuses`]). A replay is bitwise reproducible.
 ///
+/// A [`CudaSvdForm::Values`] table takes no `[u, vh]` and writes only the
+/// singular values, the bits of the compact form, and the status, as
+/// [`cuda_small_eigh_launch`] does.
+///
 /// Checks and errors as [`cuda_small_qr_launch`]'s, with `s` against the
 /// table's `middle` bound. Counts one `small_factor_launches`.
 pub fn cuda_small_svd_launch<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     table: &CudaSmallFactorTable,
     source: &CudaDenseStorage,
-    u: &mut CudaDenseStorage,
-    vh: &mut CudaDenseStorage,
+    vectors: Option<[&mut CudaDenseStorage; 2]>,
     s: &mut CudaDenseStorage,
 ) -> Result<(), DenseError> {
+    let [u, vh] = vectors.map_or([None; 2], |vectors| vectors.map(|factor| Some(&*factor)));
     launch::<D, SmallSvdKernel>(
         ctx,
         table,
         CudaSmallFactorOp::Svd(CudaSvdForm::Compact),
         source,
-        [Some(&*u), Some(&*vh), Some(&*s)],
+        [u, vh, Some(&*s)],
     )
 }
 
@@ -552,7 +561,7 @@ fn launch<D: CudaScalar, K: KernelSource>(
         // a registered allocation of this runtime (`Session::tensor`/
         // `tensor_mut`), the source and the outputs are distinct
         // allocations, and an output `op` never writes (`R` of a null basis
-        // among them, whose bound is then 0) is null and never touched by
+        // and the vectors of a values form among them, whose bound is then 0) is null and never touched by
         // `K`. CTA `c` reads the table's header, job and order
         // words, then only job `order[c]`: its source range (read), its
         // destination ranges (write) and its own status word (write, EIGH

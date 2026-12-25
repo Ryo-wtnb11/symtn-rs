@@ -96,9 +96,9 @@ pub use cuda_move_table::{
 };
 #[doc(hidden)]
 pub use cuda_small_factor_table::{
-    CudaQrColumns, CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorJob, CudaSmallFactorOp,
-    CudaSmallFactorTableError, CudaSmallFactorTableHost, CudaSvdForm, STATUS_CONVERGED,
-    STATUS_NONFINITE, STATUS_SWEEP_CAP,
+    CudaEighForm, CudaQrColumns, CudaQrForm, CudaSmallFactorBounds, CudaSmallFactorJob,
+    CudaSmallFactorOp, CudaSmallFactorTableError, CudaSmallFactorTableHost, CudaSvdForm,
+    STATUS_CONVERGED, STATUS_NONFINITE, STATUS_SWEEP_CAP,
 };
 pub use dot::DenseDotConfig;
 pub use dtype::{DenseBackend, DenseDType};
@@ -158,12 +158,13 @@ pub use cuda_adapter::{
 };
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{
-    cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_batched_into, cuda_gemm_region_into,
-    cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_matmul_region_into,
-    cuda_qr_region, cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate,
-    cuda_svd_region, cuda_transfer_stats, merge_cuda_transfer_stats, reset_cuda_transfer_stats,
-    CudaDenseContext, CudaDenseStorage, CudaRealScalar, CudaRegionBeta, CudaRegionCoefficient,
-    CudaScalar, CudaScalarOperands, CudaTransferStats,
+    cuda_copy_region_into, cuda_eigh_region, cuda_eigh_values_region,
+    cuda_gemm_region_batched_into, cuda_gemm_region_into, cuda_gemm_region_with_ops_into,
+    cuda_hermitian_regions, cuda_matmul_region_into, cuda_qr_region, cuda_region_axpby,
+    cuda_region_scale, cuda_region_trace_accumulate, cuda_svd_region, cuda_svd_values_region,
+    cuda_transfer_stats, merge_cuda_transfer_stats, reset_cuda_transfer_stats, CudaDenseContext,
+    CudaDenseStorage, CudaRealScalar, CudaRegionBeta, CudaRegionCoefficient, CudaScalar,
+    CudaScalarOperands, CudaTransferStats,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;

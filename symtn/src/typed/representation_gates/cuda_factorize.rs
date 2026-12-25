@@ -2,12 +2,13 @@ use super::*;
 use crate::sector::charge;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
+use crate::typed::batched::values_cuda::decode_values;
 use crate::typed::cuda_factor::{
     executed_routes, place_eigenpairs, require_converged, validate_cuda_svd_middle_regions,
     CudaFactors, FactorFault, FactorJobs, KernelBlocks,
 };
 use crate::typed::probe::{Fault, Gauge};
-use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm};
+use symtn_dense::{CudaEighForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm};
 
 const COMPACT: CudaSvdForm = CudaSvdForm::Compact;
 
@@ -496,7 +497,7 @@ fn a_solver_order_that_is_not_ascending_is_reordered_per_member() {
         diagonal_offset: 0,
     };
     let jobs = FactorJobs {
-        op: CudaSmallFactorOp::Eigh,
+        op: CudaSmallFactorOp::Eigh(CudaEighForm::Full),
         blocks: vec![(0, block)],
         members,
         source_len: n * n,
@@ -775,7 +776,12 @@ fn a_device_eigh_returns_the_lowest_failing_sectors_status() {
         ((6, 0), cap),
         ((2, 1), symtn_dense::STATUS_NONFINITE),
     ];
-    let failing = |below| match require_converged(CudaSmallFactorOp::Eigh, 2, &jobs, below) {
+    let failing = |below| match require_converged(
+        CudaSmallFactorOp::Eigh(CudaEighForm::Full),
+        2,
+        &jobs,
+        below,
+    ) {
         Ok(()) => None,
         Err(FactorFault::Solver { region, .. }) => Some(region),
         Err(other) => panic!("{other:?}"),
@@ -783,6 +789,60 @@ fn a_device_eigh_returns_the_lowest_failing_sectors_status() {
     assert_eq!(failing(3), None);
     assert_eq!(failing(5), Some(4));
     assert_eq!(failing(usize::MAX), Some(4));
+}
+
+#[test]
+fn downloaded_values_are_decoded_per_block_and_member() {
+    // What: two members of two blocks, of two values in source region 1 and
+    // of one in region 4, each followed by its status.
+    let block = |region, n, diagonal_offset| {
+        let job = CudaSmallFactorJob {
+            src_offset: 0,
+            rows: n,
+            cols: n,
+            left_offset: 0,
+            right_offset: 0,
+            diagonal_offset,
+        };
+        (region, job)
+    };
+    let decode = |op, mut values: [f64; 10]| {
+        let jobs = FactorJobs {
+            op,
+            blocks: vec![block(1, 2, 0), block(4, 1, 3)],
+            members: 2,
+            source_len: 0,
+            left_len: 0,
+            right_len: 0,
+            middle_len: 5,
+            identities: Default::default(),
+        };
+        decode_values(&jobs, &mut values)
+    };
+    let eigh = CudaSmallFactorOp::Eigh(CudaEighForm::Values);
+    let svd = CudaSmallFactorOp::Svd(CudaSvdForm::Values);
+    let good = [2.0, 1.0, 0.0, 5.0, 0.0, 4.0, 3.0, 0.0, 6.0, 0.0];
+    let ordered = [vec![1.0, 2.0, 3.0, 4.0], vec![5.0, 6.0]];
+    assert_eq!(decode(eigh, good).unwrap(), ordered);
+    let as_solved = [vec![2.0, 1.0, 4.0, 3.0], vec![5.0, 6.0]];
+    assert_eq!(decode(svd, good).unwrap(), as_solved);
+
+    let mut nonfinite = good;
+    (nonfinite[3], nonfinite[5]) = (f64::INFINITY, f64::NAN);
+    match decode(eigh, nonfinite) {
+        Err(FactorFault::NonFinite(found)) => assert_eq!(found, [(0, 4), (1, 1)]),
+        other => panic!("{other:?}"),
+    }
+    // Member 1 of region 4 at its sweep cap, which is reported first.
+    nonfinite[9] = (symtn_dense::STATUS_SWEEP_CAP | (30 << 8)) as f64;
+    for op in [eigh, svd] {
+        match decode(op, nonfinite) {
+            Err(FactorFault::Solver { region: 4, error }) => {
+                assert!(error.to_string().contains("of member 1"), "{error}")
+            }
+            other => panic!("{op:?}: {other:?}"),
+        }
+    }
 }
 
 /// A Hermitian `n`-block per U(1) charge with entries of `D`: diagonally
@@ -832,7 +892,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX));
         let over = (1..)
             .find(|&n| {
-                symtn_dense::CudaSmallFactorOp::Eigh
+                symtn_dense::CudaSmallFactorOp::Eigh(CudaEighForm::Full)
                     .footprint(n, n, std::mem::size_of::<D>(), real)
                     .is_none_or(|bytes| bytes > limit)
             })
@@ -1072,7 +1132,7 @@ fn a_kernel_job_at_its_sweep_cap_is_the_per_block_solvers_failure() {
     let cap = symtn_dense::STATUS_SWEEP_CAP;
     for (op, label) in [
         (CudaSmallFactorOp::Svd(COMPACT), "cuda_svd"),
-        (CudaSmallFactorOp::Eigh, "cuda_eigh"),
+        (CudaSmallFactorOp::Eigh(CudaEighForm::Full), "cuda_eigh"),
     ] {
         let fault = |members, member| {
             require_converged(op, members, &[((3, member), cap)], usize::MAX).unwrap_err()

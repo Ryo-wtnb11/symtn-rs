@@ -657,12 +657,14 @@ impl CudaGroupedGemmCosts {
 /// each block in `|G|` and in the waves; a QR or SVD the kernel does not take
 /// costs `B` per-block solves, one per member, on either provider call. A
 /// block goes to one route with all its members. An EIGH stack is routed as
-/// one member: the provider solves it in one batched call. The launch runs
-/// the largest footprints first, so wave `t` of a `g`-job prefix starts at job
+/// one member: from cuSOLVER 11.7.1 on the provider solves it in one batched
+/// launch; the member-by-member solves of an older library are not priced.
+/// The launch runs the largest footprints first, so wave `t` of a `g`-job prefix starts at job
 /// `g-1-t·C` of that order and is priced by it, which is exact when `cta`
 /// grows with the footprint. After the `O(J log J)` sort and `O(Σ k)`
 /// counting of `J` blocks, a prefix of `g` places at most `g·min(B, C)/C + 1`
-/// waves, so the choice is `O(J²)` at worst and does not grow with `B`. A job
+/// waves, so the choice is `O(J²)` at worst and does not grow with `B`. That is
+/// 0.3 ms at a thousand blocks, below the cost of their table and launch. A job
 /// over the limit always takes the per-block path.
 ///
 /// The decision changes only speed and rounding-level values (factor
@@ -952,7 +954,7 @@ impl CudaSmallFactorCosts {
     pub fn sm80_for(op: crate::CudaSmallFactorOp, slot: usize) -> Self {
         match op {
             crate::CudaSmallFactorOp::Qr(_) => Self::SM80_QR[slot],
-            crate::CudaSmallFactorOp::Eigh => Self::SM80_EIGH[slot],
+            crate::CudaSmallFactorOp::Eigh(_) => Self::SM80_EIGH[slot],
             crate::CudaSmallFactorOp::Svd(_) => Self::SM80_SVD[slot],
         }
     }
@@ -982,7 +984,7 @@ impl CudaSmallFactorCosts {
                     + self.task_ns * tasks as f64
                     + self.chunk_ns * chunks as f64
             }
-            crate::CudaSmallFactorOp::Eigh => {
+            crate::CudaSmallFactorOp::Eigh(_) => {
                 // Per sweep n'-1 steps; per step ⌈n'/16⌉ rounds of 8 warp
                 // pair tasks, each over ⌈n/32⌉ chunks of rows or columns.
                 let padded = n + n % 2;
@@ -1039,13 +1041,14 @@ impl CudaSmallFactorCosts {
                 };
                 self.block_ns + self.column_ns * k + self.flop_ns * (geqrf + ungqr)
             }
-            crate::CudaSmallFactorOp::Eigh => {
+            crate::CudaSmallFactorOp::Eigh(_) => {
                 let n = n as f64;
                 self.block_ns + self.column_ns * n + self.flop_ns * n * n * n
             }
             crate::CudaSmallFactorOp::Svd(_) => {
                 // gesvdj's own sweeps are in flop_ns: its work per sweep is
-                // O(L·k²).
+                // O(L·k²). A values form has the prices of the vectors on
+                // both routes: it is not fitted apart.
                 let (long, k) = (m.max(n) as f64, m.min(n) as f64);
                 let rect = if m == n { 0.0 } else { self.rect_column_ns * k };
                 self.block_ns + self.column_ns * k + self.flop_ns * long * k * k + rect
@@ -1057,7 +1060,8 @@ impl CudaSmallFactorCosts {
     /// whether each goes to the kernel (`true`), every member of it, or takes
     /// the per-block path. A block fits when its footprint at `payload_bytes`
     /// per element (real lane `real_bytes`) is at most the device's
-    /// `shared_limit`. The work does not grow with `members`.
+    /// `shared_limit`; a values form fits where the form with vectors does,
+    /// because the prices are not measured on larger blocks. The work does not grow with `members`.
     pub fn kernel_jobs(
         &self,
         op: crate::CudaSmallFactorOp,
@@ -1068,10 +1072,11 @@ impl CudaSmallFactorCosts {
         device: CudaSmallFactorDevice,
     ) -> Vec<bool> {
         let members = match op {
-            // Why not the stack's jobs: the provider takes a stack in one
-            // batched call too, whose price per member has no fit, and on an
-            // A100 the faster route of one member stays the faster one.
-            crate::CudaSmallFactorOp::Eigh => 1,
+            // Why not the stack's jobs: from cuSOLVER 11.7.1 on the provider
+            // takes a stack in one batched launch too, whose price per member
+            // has no fit, and on an A100 the faster route of one member stays
+            // the faster one.
+            crate::CudaSmallFactorOp::Eigh(_) => 1,
             _ => members,
         };
         // (footprint, cta, block) of every fitting block.
@@ -1080,7 +1085,8 @@ impl CudaSmallFactorCosts {
             .enumerate()
             .filter_map(|(block, &[m, n])| {
                 let footprint = op.footprint(m, n, payload_bytes, real_bytes)?;
-                (footprint <= device.shared_limit)
+                let priced = op.with_vectors();
+                (priced.footprint(m, n, payload_bytes, real_bytes)? <= device.shared_limit)
                     .then(|| (footprint, self.cta_ns(op, m, n), block))
             })
             .collect();
@@ -1261,36 +1267,56 @@ mod small_factor_tests {
         }
     }
 
-    /// What the A100 sweep of stacks measured: from two orders on, a block
-    /// whose lone solve is faster on the provider is faster in the kernel
-    /// for a stack of QRs or SVDs, which the provider solves one after the
-    /// other; an EIGH, which it solves in one batched call, is not.
+    /// What the A100 sweep of stacks measured for `f64` and `Complex64`: from
+    /// two orders on, a block whose lone solve is faster on the provider is
+    /// faster in the kernel for a stack of 16 and more QRs or SVDs, which the
+    /// provider solves one after the other; an EIGH, which it solves in one
+    /// batched launch (cuSOLVER 11.7.1 or newer), is not. The single-precision
+    /// rows and those of the values forms follow from the fitted prices alone.
     #[test]
     fn a_stack_moves_qr_and_svd_blocks_to_the_kernel_and_no_eigh() {
         use crate::CudaSmallFactorOp as Op;
         use CudaSmallFactorCosts as Costs;
         let svd = Op::Svd(crate::CudaSvdForm::Compact);
+        let values = Op::Svd(crate::CudaSvdForm::Values);
         for (slot, (bytes, real)) in [(4, 4), (8, 8), (8, 4), (16, 8)].into_iter().enumerate() {
             let route = |costs: &[Costs; 4], op, n, members| {
                 costs[slot].kernel_jobs(op, &[[n, n]], members, bytes, real, A100)[0]
             };
             for members in [16, 128, 1024] {
-                for (costs, op, n) in [(Costs::SM80_QR, QR, 96), (Costs::SM80_SVD, svd, 64)] {
+                for (costs, op, n) in [
+                    (Costs::SM80_QR, QR, 96),
+                    (Costs::SM80_SVD, svd, 64),
+                    (Costs::SM80_SVD, values, 64),
+                ] {
                     assert!(!route(&costs, op, n, 1), "{op:?} {slot}");
                     assert!(route(&costs, op, n, members), "{op:?} {slot} {members}");
                 }
                 for (n, kernel) in [(16, true), (32, false), (64, false)] {
-                    assert_eq!(
-                        route(&Costs::SM80_EIGH, Op::Eigh, n, members),
-                        kernel,
-                        "{n} {slot} {members}"
-                    );
+                    for form in [crate::CudaEighForm::Full, crate::CudaEighForm::Values] {
+                        assert_eq!(
+                            route(&Costs::SM80_EIGH, Op::Eigh(form), n, members),
+                            kernel,
+                            "{form:?} {n} {slot} {members}"
+                        );
+                    }
                 }
             }
         }
-        // No member count makes a block fit: 144 is over the limit for f64.
-        let largest = |n| Costs::SM80_QR[1].kernel_jobs(QR, &[[n, n]], 1024, 8, 8, A100);
-        assert_eq!((largest(143), largest(144)), (vec![true], vec![false]));
+        // No member count makes a block fit. For f64 the limit is 143 for a QR
+        // and 101 for an SVD, with vectors or without.
+        for (costs, op, largest) in [
+            (Costs::SM80_QR[1], QR, 143),
+            (Costs::SM80_SVD[1], svd, 101),
+            (Costs::SM80_SVD[1], values, 101),
+        ] {
+            let route = |n| costs.kernel_jobs(op, &[[n, n]], 1024, 8, 8, A100)[0];
+            assert_eq!(
+                (route(largest), route(largest + 1)),
+                (true, false),
+                "{op:?}"
+            );
+        }
     }
 
     #[test]
@@ -1337,7 +1363,13 @@ mod small_factor_tests {
             sweeps_per_doubling: 1.0,
             ..CudaSmallFactorCosts::FREE
         };
-        let at = |n| costs.cta_ns(crate::CudaSmallFactorOp::Eigh, n, n);
+        let at = |n| {
+            costs.cta_ns(
+                crate::CudaSmallFactorOp::Eigh(crate::CudaEighForm::Full),
+                n,
+                n,
+            )
+        };
         assert_eq!(at(4), 4.0 * 3.0);
         assert_eq!(at(3), (2.0 + 3f64.log2()) * 3.0);
     }
@@ -1405,7 +1437,7 @@ mod small_factor_tests {
         // What the A100 sweep measured, for random and graded spectra alike:
         // a lone 8×8 block is faster in the kernel, a lone 48×48 per block,
         // and 64 blocks of 32×32 in one launch.
-        let eigh = crate::CudaSmallFactorOp::Eigh;
+        let eigh = crate::CudaSmallFactorOp::Eigh(crate::CudaEighForm::Full);
         for (slot, costs) in CudaSmallFactorCosts::SM80_EIGH.iter().enumerate() {
             let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
             let route =
