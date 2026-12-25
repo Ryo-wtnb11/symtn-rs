@@ -495,9 +495,9 @@ pub(crate) struct UniqueTreePairSource<'a> {
 }
 
 /// The Unique tree-pair transformer of a completed-transformer miss, uncached
-/// as TensorKit 0.17.0 (cfaa073) `NoCache` `fsbraid`/`fstranspose`
-/// (`braiding_manipulations.jl:338-339`, `duality_manipulations.jl:566-569`)
-/// under its `AbelianTreeTransformer` (`treetransformers.jl:10-12`): one
+/// as TensorKit 0.17.5 `NoCache` `fusiontreebraid`/`fusiontreetranspose`
+/// (`braiding_manipulations.jl:378-379`, `duality_manipulations.jl:550-551`)
+/// under its `UniqueTreeTransformer` (`treetransformers.jl:91-114`): one
 /// coefficient and one destination per source block ([`UniqueBlockMoves`]).
 /// The spec stores block indices, so the compile allocates nothing per block
 /// at any rank. `scratch` is the execution context's, reused across compiles.

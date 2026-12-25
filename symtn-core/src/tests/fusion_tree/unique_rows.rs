@@ -193,12 +193,13 @@ fn structure(rank: usize, keys: impl IntoIterator<Item = FusionTreePairKey>) -> 
 }
 
 /// Moves every block in both orientations and compares each with the per-pair
-/// moves; returns the number of comparisons.
+/// moves: bit for bit in place, and by `agrees` with the composition of F and
+/// R. Returns the number of comparisons.
 fn compare_moves<R>(
     rule: &R,
     keys: &[FusionTreePairKey],
     prepare: impl Fn() -> PreparedTreePairOperation<'static>,
-    to_complex: impl Fn(R::Scalar) -> Complex64,
+    agrees: impl Fn(R::Scalar, R::Scalar) -> bool,
 ) -> usize
 where
     R: MultiplicityFreeRigidSymbols,
@@ -239,8 +240,10 @@ where
                 panic!("a Unique move has one term");
             };
             assert_eq!(artin_key, moved);
-            let error = to_complex(actual) - to_complex(artin.clone());
-            assert!(error.norm() < 1e-12, "{operation:?} on {key:?}: {error}");
+            assert!(
+                agrees(actual, artin.clone()),
+                "{operation:?} on {key:?}: not {artin:?}"
+            );
         }
     }
     2 * keys.len()
@@ -270,7 +273,7 @@ fn compare_braids<R>(
     sectors: &[usize],
     codomain: &[bool],
     domain: &[bool],
-    to_complex: impl Fn(R::Scalar) -> Complex64 + Copy,
+    agrees: impl Fn(R::Scalar, R::Scalar) -> bool + Copy,
 ) -> usize
 where
     R: MultiplicityFreeRigidSymbols,
@@ -303,7 +306,7 @@ where
                     )
                     .unwrap()
                 };
-                compared += compare_moves(rule, &keys, prepare, to_complex);
+                compared += compare_moves(rule, &keys, prepare, agrees);
             }
         }
     }
@@ -318,8 +321,8 @@ fn unique_block_moves_match_the_pair_moves() {
     // with fermionic signs, an R that is not symmetric in its arguments,
     // charges that are not their own dual, a gauged associator, and
     // anyonic braidings with and without one.
-    let real = |value: f64| Complex64::from(value);
-    let same = |value: Complex64| value;
+    let real = |actual: f64, artin: f64| (actual - artin).abs() < 1e-12;
+    let complex = |actual: Complex64, artin: Complex64| (actual - artin).norm() < 1e-12;
     let semion = table_by_uuid("37fa4d16-97c6-11f1-9c13-c70bad3f9e94");
     let anyonic = GaugedZ3Rule {
         ungauged: true,
@@ -327,7 +330,13 @@ fn unique_block_moves_match_the_pair_moves() {
         certified: true,
         ..Default::default()
     };
-    let to_complex = |value| value;
+    // A gauged associator that claims the certificate: its crossings are not
+    // the composition of F and R, but its bends have phases that depend on
+    // the dual flags, which no rule entitled to the certificate has.
+    let gauged_product = GaugedZ3Rule {
+        certified: true,
+        ..Default::default()
+    };
     let mut compared = 0;
     for (codomain, domain) in [
         (&[false, true][..], &[true, false][..]),
@@ -343,11 +352,18 @@ fn unique_block_moves_match_the_pair_moves() {
             &[4, 5, 7],
             codomain,
             domain,
-            same,
+            complex,
         );
-        compared += compare_braids(&GaugedZ3Rule::default(), &[0, 1, 2], codomain, domain, same);
-        compared += compare_braids(&anyonic, &[0, 1, 2], codomain, domain, to_complex);
-        compared += compare_braids(&semion, &[0, 1], codomain, domain, to_complex);
+        compared += compare_braids(
+            &GaugedZ3Rule::default(),
+            &[0, 1, 2],
+            codomain,
+            domain,
+            complex,
+        );
+        compared += compare_braids(&gauged_product, &[0, 1, 2], codomain, domain, |_, _| true);
+        compared += compare_braids(&anyonic, &[0, 1, 2], codomain, domain, complex);
+        compared += compare_braids(&semion, &[0, 1], codomain, domain, complex);
     }
     assert!(compared > 10_000);
 }
@@ -472,8 +488,8 @@ fn unique_block_moves_ask_for_bends_per_tree_and_crossings_per_block() {
 
 #[test]
 fn unique_block_moves_name_the_missing_destination() {
-    // What: a move whose destination block is absent reports the pair it was
-    // looking for, whichever side is absent, and the next block still moves.
+    // What: a move whose destination block is absent reports the moved pair,
+    // for a direct and an adjoint source, and the next block still moves.
     let rule = FermionParityFusionRule;
     let sectors = [0, 1].map(SectorId::new);
     let keys = pairs(&rule, &sectors, &[false, true], &[false]);
@@ -483,29 +499,34 @@ fn unique_block_moves_name_the_missing_destination() {
         .iter()
         .map(|key| operation().execute_unique_rigid(&rule, key).unwrap().0)
         .collect::<Vec<_>>();
-    let source = structure(3, keys.iter().cloned());
     let destination = structure(3, moved[1..].iter().cloned());
-    let source = LocallyValidatedFusionTreeBlockStructure::try_new(&rule, &source).unwrap();
     let destination =
         LocallyValidatedFusionTreeBlockStructure::try_new(&rule, &destination).unwrap();
-    let mut moves = UniqueBlockMoves::new(
-        operation(),
-        &source,
-        &destination,
-        FusionTreePairOrientation::Direct,
-    )
-    .unwrap();
-    let scratch = &mut Default::default();
+    for (orientation, source) in [
+        (
+            FusionTreePairOrientation::Direct,
+            structure(3, keys.clone()),
+        ),
+        (
+            FusionTreePairOrientation::Adjoint,
+            structure(3, keys.iter().map(FusionTreePairKey::adjoint)),
+        ),
+    ] {
+        let source = LocallyValidatedFusionTreeBlockStructure::try_new(&rule, &source).unwrap();
+        let mut moves =
+            UniqueBlockMoves::new(operation(), &source, &destination, orientation).unwrap();
+        let scratch = &mut Default::default();
 
-    assert_eq!(
-        moves.move_block(0, scratch).unwrap_err(),
-        CoreError::MissingBlockKey {
-            key: Box::new(BlockKey::FusionTree(moved[0].clone())),
-        }
-    );
-    let (block, _) = moves.move_block(1, scratch).unwrap();
-    assert_eq!(
-        destination.fusion_tree_pair_key(block).unwrap(),
-        Some(&moved[1])
-    );
+        assert_eq!(
+            moves.move_block(0, scratch).unwrap_err(),
+            CoreError::MissingBlockKey {
+                key: Box::new(BlockKey::FusionTree(moved[0].clone())),
+            }
+        );
+        let (block, _) = moves.move_block(1, scratch).unwrap();
+        assert_eq!(
+            destination.fusion_tree_pair_key(block).unwrap(),
+            Some(&moved[1])
+        );
+    }
 }

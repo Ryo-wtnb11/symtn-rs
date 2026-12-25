@@ -1108,8 +1108,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
 
     /// The linearized source axis at each output position, if a Unique
     /// coefficient of this operation needs no inner line of the braided tree:
-    /// bends alone, or crossings under the certificate
-    /// `unique_direct_braid` asks for.
+    /// bends alone, or a braid that is the product of its crossings.
     pub(crate) fn unique_row_axes<R>(&self, rule: &R) -> Option<SmallVec<[usize; 8]>>
     where
         R: MultiplicityFreeFusionSymbols,
@@ -1119,15 +1118,11 @@ impl<'operation> PreparedTreePairOperation<'operation> {
             PreparedTreePairPlan::Identity | PreparedTreePairPlan::Repartition => {
                 Some((0..rank).collect())
             }
-            PreparedTreePairPlan::UniqueBraid(braid)
-                if rule.braiding_style().is_symmetric() && rule.has_trivial_associator_gauge() =>
-            {
-                Some(
-                    (0..rank)
-                        .map(|position| braid.permutation_at(position))
-                        .collect(),
-                )
-            }
+            PreparedTreePairPlan::UniqueBraid(braid) if braids_by_crossings(rule) => Some(
+                (0..rank)
+                    .map(|position| braid.permutation_at(position))
+                    .collect(),
+            ),
             PreparedTreePairPlan::UniqueBraid(_)
             | PreparedTreePairPlan::Braid(_)
             | PreparedTreePairPlan::SimpleBraid(_)
