@@ -258,9 +258,14 @@ impl<S: CategoricalScalar + Clone + Mul<Output = S>> RowMoves<S> {
                 }
             }
         }
-        let sector_pairs = rows.table.sectors.len().pow(2);
-        if sector_pairs <= source.structure().block_count() * rows.crossings.len() {
-            rows.table.values = vec![None; sector_pairs];
+        let sectors = rows.table.sectors.len();
+        let pairs = sectors.checked_mul(sectors);
+        let blocks = source.structure().block_count();
+        let crossed = blocks.checked_mul(rows.crossings.len());
+        if let (Some(pairs), Some(crossed)) = (pairs, crossed) {
+            if pairs <= crossed {
+                rows.table.values = vec![None; pairs];
+            }
         }
         rows
     }

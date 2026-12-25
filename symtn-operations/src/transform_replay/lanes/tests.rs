@@ -59,12 +59,8 @@ fn boxes_cover_any_range_exactly() {
             }
             at
         };
-        let role = BakedFusedLayout::from_compiled_normalized_slices(
-            &dims,
-            &dst_strides,
-            &src_strides,
-            None,
-        );
+        let role =
+            BakedFusedLayout::from_compiled_normalized_slices(&dims, &dst_strides, &src_strides);
         for start in 0..total {
             for end in start + 1..=total {
                 for cap in [1, 2, 5, usize::MAX] {

@@ -81,9 +81,9 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         false
     }
 
-    // It stands for the built-in overwrite writers, which replay retained
-    // plans: a planned item it records can widen, so it is offered a token.
-    fn replays_plans(&self) -> bool {
+    // It stands for the built-in overwrite writers, which widen
+    // leaves: a wide item it records can widen, so it is offered a token.
+    fn widens_leaves(&self) -> bool {
         true
     }
 

@@ -55,7 +55,7 @@ pub(super) fn inactive_role(
     let (dims, strides) = layouts.inactive_role(layout)?;
     let zeros = layouts.zero_src_strides(dims.len())?;
     Ok(crate::BakedFusedLayout::from_compiled_normalized_slices(
-        dims, strides, zeros, None,
+        dims, strides, zeros,
     ))
 }
 
@@ -68,7 +68,7 @@ pub(super) struct TileRows<D> {
 
 /// Writes the destination items of a replay into a destination of `T`.
 /// `dst` starts at destination element `dst_start`; each item is written
-/// whole on its compiled path (its plan when `gate` admits it on `exec`). A writer is
+/// whole on its compiled path (across `exec` when `gate` widens it). A writer is
 /// shared by every worker of a replay split; each worker brings its own
 /// [`Self::Kernels`], traversal scratch and gate.
 pub(super) trait DestinationWriter<T, D>: Sync {
@@ -84,7 +84,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         false
     }
 
-    fn replays_plans(&self) -> bool {
+    fn widens_leaves(&self) -> bool {
         false
     }
 
@@ -159,8 +159,8 @@ where
         matches!(self.mode, DestinationMode::Axpby(beta) if !beta.is_zero())
     }
 
-    fn replays_plans(&self) -> bool {
-        self.mode.overwrites() && self.prototype.replays_plans()
+    fn widens_leaves(&self) -> bool {
+        self.mode.overwrites() && self.prototype.widens_leaves()
     }
 
     fn kernels(&self) -> A {
@@ -305,7 +305,7 @@ where
     type Kernels = ();
     const FIRST_TOUCH: bool = true;
 
-    fn replays_plans(&self) -> bool {
+    fn widens_leaves(&self) -> bool {
         true
     }
 

@@ -532,11 +532,12 @@ pub fn symtn_operations::TreeTransformLayoutTable::entry(&self, usize) -> &symtn
 impl core::clone::Clone for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::clone(&self) -> symtn_operations::TreeTransformLayoutTable
 impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutTable
-pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &Self) -> bool
+pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &symtn_operations::TreeTransformLayoutTable) -> bool
 impl core::default::Default for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::default() -> symtn_operations::TreeTransformLayoutTable
 impl core::fmt::Debug for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutTable
 pub struct symtn_operations::transform_structure::TreeTransformRecouplingPlan
 impl symtn_operations::TreeTransformRecouplingPlan
 pub fn symtn_operations::TreeTransformRecouplingPlan::block_indices(&self) -> &[usize]
@@ -1160,11 +1161,12 @@ pub fn symtn_operations::TreeTransformLayoutTable::entry(&self, usize) -> &symtn
 impl core::clone::Clone for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::clone(&self) -> symtn_operations::TreeTransformLayoutTable
 impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutTable
-pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &Self) -> bool
+pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &symtn_operations::TreeTransformLayoutTable) -> bool
 impl core::default::Default for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::default() -> symtn_operations::TreeTransformLayoutTable
 impl core::fmt::Debug for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutTable
 pub struct symtn_operations::TreeTransformOperation
 impl symtn_operations::TreeTransformOperation
 pub fn symtn_operations::TreeTransformOperation::braid<Codomain, Domain, CodomainLevels, DomainLevels>(Codomain, Domain, CodomainLevels, DomainLevels) -> Self where Codomain: core::iter::traits::collect::IntoIterator<Item = usize>, Domain: core::iter::traits::collect::IntoIterator<Item = usize>, CodomainLevels: core::iter::traits::collect::IntoIterator<Item = usize>, DomainLevels: core::iter::traits::collect::IntoIterator<Item = usize>

@@ -9,12 +9,12 @@ fn canonical_structure(offset: usize) -> Arc<BlockStructure> {
     Arc::new(single_block_structure(2, 3, offset))
 }
 
-/// Rows x cols elements of the planned-leaf fixtures: 24 keeps Strided's
+/// Rows x cols elements of the wide-leaf fixtures: 24 keeps Strided's
 /// copy estimate nonzero on every host class (at least 0.09 ns per
-/// element), so the role retains a plan for a wide engine to widen.
-const PLANNED_ROWS: usize = 4;
-const PLANNED_COLS: usize = 6;
-const PLANNED_LEN: usize = PLANNED_ROWS * PLANNED_COLS;
+/// element), so a wide engine may widen the role.
+const WIDE_ROWS: usize = 4;
+const WIDE_COLS: usize = 6;
+const WIDE_LEN: usize = WIDE_ROWS * WIDE_COLS;
 
 #[test]
 fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
@@ -23,24 +23,24 @@ fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
     // `alpha = 1` both scale a complex payload by the real structural
     // coefficient componentwise, so `±inf`, NaN and `-0` components keep
     // exactly the bits of `(-2 * re, -2 * im)`. The second engine declares
-    // free dispatch, so the block's move is widened onto its compiled plan.
+    // free dispatch, so the block's move is widened onto its Strided plan.
     for mut engine in [
         symtn_dense::CpuEngine::serial(),
         crate::host_pool::eager_test_engine(2),
     ] {
         let engine = &mut engine;
-        let structure = Arc::new(single_block_structure(PLANNED_ROWS, PLANNED_COLS, 0));
+        let structure = Arc::new(single_block_structure(WIDE_ROWS, WIDE_COLS, 0));
         let transform = TreeTransformStructure::compile_structures(
             &structure,
             &structure,
             &[TreeTransformBlockSpec::single(0, 0, -2.0)],
         )
         .unwrap();
-        // Precondition: the Single role retains its plan on every host.
-        assert_eq!(transform.layouts().retained_plan_count(), 1);
-        let real_src = (1..=PLANNED_LEN).map(|v| v as f64).collect::<Vec<_>>();
+        // Precondition: the Single role may widen on every host.
+        assert_eq!(transform.layouts().wide_role_count(), 1);
+        let real_src = (1..=WIDE_LEN).map(|v| v as f64).collect::<Vec<_>>();
 
-        let mut expected = vec![f64::NAN; PLANNED_LEN];
+        let mut expected = vec![f64::NAN; WIDE_LEN];
         tree_transform_structure_overwrite_with_structural_recoupling_raw(
             engine,
             &mut StridedHostKernelAdapter::default(),
@@ -71,7 +71,7 @@ fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
         .unwrap();
         assert_eq!(actual, expected);
 
-        let complex_src = (1..=PLANNED_LEN)
+        let complex_src = (1..=WIDE_LEN)
             .map(|value| Complex64::new(value as f64, -(value as f64)))
             .collect::<Vec<_>>();
         let complex = try_tree_transform_structure_overwrite_owned_raw(
@@ -103,7 +103,7 @@ fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
             Complex64::new(0.0, -0.0),
             Complex64::new(-3.0, 0.5),
         ]
-        .repeat(PLANNED_LEN / 6);
+        .repeat(WIDE_LEN / 6);
         let bits = |values: &[Complex64]| {
             values
                 .iter()
@@ -128,7 +128,7 @@ fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
         )
         .unwrap()
         .unwrap();
-        let mut initialized = vec![Complex64::new(f64::NAN, f64::NAN); PLANNED_LEN];
+        let mut initialized = vec![Complex64::new(f64::NAN, f64::NAN); WIDE_LEN];
         tree_transform_structure_overwrite_with_structural_recoupling_raw(
             engine,
             &mut StridedHostKernelAdapter::default(),
@@ -215,15 +215,15 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
     // `inf`: every output is `0.0`, as TensorKit's
     // `permute!(tdst, tsrc, p, 0, 0)` (and `scale(Inf, 0.0) == 0.0`)
     // gives. The second engine declares free dispatch, so every block's
-    // move is widened onto its compiled plan.
+    // move is widened onto its Strided plan.
     for mut engine in [
         symtn_dense::CpuEngine::serial(),
         crate::host_pool::eager_test_engine(2),
     ] {
         let engine = &mut engine;
         let non_finite =
-            [f64::INFINITY, f64::NAN, f64::NEG_INFINITY, 1.0, -0.0, 2.0].repeat(PLANNED_LEN / 6);
-        let structure = Arc::new(single_block_structure(PLANNED_ROWS, PLANNED_COLS, 0));
+            [f64::INFINITY, f64::NAN, f64::NEG_INFINITY, 1.0, -0.0, 2.0].repeat(WIDE_LEN / 6);
+        let structure = Arc::new(single_block_structure(WIDE_ROWS, WIDE_COLS, 0));
         for (alpha, coefficient) in [(0.0, -2.0), (1.0, 0.0), (3.0, 0.0)] {
             let transform = TreeTransformStructure::compile_structures(
                 &structure,
@@ -231,8 +231,8 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
                 &[TreeTransformBlockSpec::single(0, 0, coefficient)],
             )
             .unwrap();
-            // Precondition: the Single role retains its plan on every host.
-            assert_eq!(transform.layouts().retained_plan_count(), 1);
+            // Precondition: the Single role may widen on every host.
+            assert_eq!(transform.layouts().wide_role_count(), 1);
             let owned = try_tree_transform_structure_overwrite_owned_raw(
                 engine,
                 &mut DefaultDenseExecutor::new(),
@@ -270,19 +270,16 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
             }
         }
 
-        // Scatter columns of `PLANNED_LEN` elements, so the wide engine
-        // plans them too.
+        // Scatter columns of `WIDE_LEN` elements, so the wide engine
+        // may widen them too.
         let space = FusionTreeHomSpace::new(
-            FusionProductSpace::new([z2_leg(PLANNED_ROWS, PLANNED_ROWS)]),
-            FusionProductSpace::new([z2_leg(PLANNED_COLS, PLANNED_COLS)]),
+            FusionProductSpace::new([z2_leg(WIDE_ROWS, WIDE_ROWS)]),
+            FusionProductSpace::new([z2_leg(WIDE_COLS, WIDE_COLS)]),
         )
         .coupled_subblock_structure(
             &ZNFusionRule::new(2).unwrap(),
             1,
-            [
-                vec![PLANNED_ROWS, PLANNED_COLS],
-                vec![PLANNED_ROWS, PLANNED_COLS],
-            ],
+            [vec![WIDE_ROWS, WIDE_COLS], vec![WIDE_ROWS, WIDE_COLS]],
         )
         .unwrap();
         let structure = Arc::clone(&space);
@@ -296,9 +293,9 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
             )],
         )
         .unwrap();
-        // Precondition: both scatter columns retain their plans.
-        assert_eq!(transform.layouts().retained_plan_count(), 2);
-        let source = [f64::INFINITY, f64::NEG_INFINITY, f64::NAN].repeat(2 * PLANNED_LEN / 3);
+        // Precondition: both scatter columns may widen.
+        assert_eq!(transform.layouts().wide_role_count(), 2);
+        let source = [f64::INFINITY, f64::NEG_INFINITY, f64::NAN].repeat(2 * WIDE_LEN / 3);
         let owned = try_tree_transform_structure_overwrite_owned_raw(
             engine,
             &mut DefaultDenseExecutor::new(),
@@ -328,8 +325,8 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
             &[],
         )
         .unwrap();
-        assert_eq!(owned, [0.0; 2 * PLANNED_LEN]);
-        assert_eq!(initialized, [0.0; 2 * PLANNED_LEN]);
+        assert_eq!(owned, [0.0; 2 * WIDE_LEN]);
+        assert_eq!(initialized, [0.0; 2 * WIDE_LEN]);
     }
 }
 

@@ -805,7 +805,7 @@ the engine. An `Auto` replay on a team engine decides its movement widths
 before any token exists, from the engine's width, policy and
 `CpuEngine::dispatch_costs` and its retained movement constants, and mints
 the token only for a phase that forks: a split at width above one, or a
-phase whose planned roles a leaf gate could widen (the largest planned role
+phase whose roles a leaf gate could widen (the largest role that may widen
 pays at the cheapest width of the whole team). A replay region and a member
 pack that do not fork run on the guarded entry's serial context, as does a member scatter at width one
 that overwrites or whose `beta` is zero or one; a member scatter with
@@ -937,10 +937,11 @@ structure's entry. Replacement reuses the width, dispatch and lane-plan vector
 capacities. The existing `symtn::scratch::trim` drops the retained
 context and all these decisions. The key includes the compiled structure's Weak
 identity, slot budget, constants generation,
-full batch strategy, dtype size, destination-read and plan-replay flags, and
+full batch strategy, dtype size, destination-read and leaf-widening flags, and
 member count. Token team authority and, under Auto, the exact dispatch costs
 at widths 2 through p complete the key: these also determine whether the
-caller gate can widen a planned role, together with the compiled plan bound.
+caller gate can widen a role, together with the compiled bound on such roles.
+A leaf that widens compiles its Strided plan on the stack; none is retained.
 Forced strategies, including their parameters, are part of the key;
 `forced_width` still resolves before model evaluation. Forced policies retain
 no dispatch-cost row because their widths do not use it. A second identical
@@ -953,7 +954,7 @@ products their capacities. The store additionally charges
 `entry_capacity * size_of::<WidthDecision>()`. Each initialized entry
 also conservatively charges the Weak marker's two-usize Arc control block,
 even while the structure shares it. All these charges are included in `TreeTransformWorkspace::retained_bytes`.
-Whether the caller gate can widen a planned role is decided with the width,
+Whether the caller gate can widen a role is decided with the width,
 from the decision place's cheapest dispatch cost (O(p) on a miss); nothing
 of it is retained beyond the decision. On a key hit the replay reads its width in O(1), without model evaluation,
 summary construction or an engine-extension lookup. The operation's
@@ -1006,7 +1007,7 @@ supply, an element row stays non-physical after the refit below, or a
 bandwidth point's time less its D_item is not finite and positive. Any
 failure leaves the entry uncalibrated. An Auto region of more than one slot
 without calibrated constants fails closed: every modeled phase takes width
-one, so no planned role fans out inside it either; this is the replay's
+one, so no role fans out inside it either; this is the replay's
 semantics on a one-slot engine. Its replay region and member pack run on
 one slot without a token (the guarded entry's serial context).
 A member scatter whose `beta` is not zero or one keeps the whole token at

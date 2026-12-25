@@ -43,8 +43,7 @@ fn contiguous_runs_copy_whole_or_in_bounded_pieces() {
     for len in lengths {
         for (dst_offset, src_offset) in [(0, 0), (1, 3), (5, 2)] {
             let layout = [len];
-            let baked =
-                BakedFusedLayout::from_compiled_normalized_slices(&layout, &[1], &[1], None);
+            let baked = BakedFusedLayout::from_compiled_normalized_slices(&layout, &[1], &[1]);
             let expected = &src[src_offset..src_offset + len];
             let pieces = if len > piece { len.div_ceil(piece) } else { 0 };
             let mut dst = vec![-1.0; len + dst_offset + 1];
@@ -109,7 +108,6 @@ fn every_long_run_of_a_layout_is_pieced() {
             &[len, 2],
             &[1, (len + 2) as isize],
             &[1, (len + 7) as isize],
-            None,
         ),
         0,
         0,
@@ -279,12 +277,7 @@ fn span_updates_a_repeated_conflicting_destination_in_source_order() {
     span::<Init, _, f64>(
         &mut dst,
         &src,
-        BakedFusedLayout::from_compiled_normalized_slices(
-            &[len, 2],
-            &[1, 1],
-            &[way as isize, 1],
-            None,
-        ),
+        BakedFusedLayout::from_compiled_normalized_slices(&[len, 2], &[1, 1], &[way as isize, 1]),
         0,
         0,
         &mut [0; 2],
@@ -319,7 +312,7 @@ fn span_visits_a_zero_stride_extent_above_isize_max() {
     span::<Init, _, f64>(
         &mut [7.0],
         &[42.0],
-        BakedFusedLayout::from_compiled_normalized_slices(&dims, &[0], &[0], None),
+        BakedFusedLayout::from_compiled_normalized_slices(&dims, &[0], &[0]),
         0,
         0,
         &mut index,
@@ -348,7 +341,7 @@ fn span_walks_exactly_len_positions_of_a_long_zero_sized_run() {
     span::<Init, _, ()>(
         &mut [()],
         &src,
-        BakedFusedLayout::from_compiled_normalized_slices(&[4], &[0], &[quarter as isize], None),
+        BakedFusedLayout::from_compiled_normalized_slices(&[4], &[0], &[quarter as isize]),
         0,
         0,
         &mut index,
@@ -382,7 +375,6 @@ fn span_order_keeps_axis_zero_fastest_with_negative_strides() {
             &[3, 2, 2],
             &[1, 10, -100],
             &[2, -20, 200],
-            None,
         ),
         300,
         60,
@@ -401,7 +393,7 @@ fn span_order_keeps_axis_zero_fastest_with_negative_strides() {
     span::<Init, _, usize>(
         &mut dst,
         &src,
-        BakedFusedLayout::from_compiled_normalized_slices(&[3], &[1], &[-2], None),
+        BakedFusedLayout::from_compiled_normalized_slices(&[3], &[1], &[-2]),
         0,
         4,
         &mut index[..1],
@@ -427,7 +419,6 @@ fn unit_destination_runs_read_every_strided_position() {
                 &dims,
                 &dst_strides,
                 &src_strides,
-                None,
             );
             for walk in 0..4 {
                 let mut dst = vec![-1.0; 2 * dst_stride as usize];
@@ -477,7 +468,7 @@ fn span_updates_a_repeated_destination_in_source_order() {
     span::<Init, _, usize>(
         &mut [7],
         &src,
-        BakedFusedLayout::from_compiled_normalized_slices(&[3], &[0], &[-2], None),
+        BakedFusedLayout::from_compiled_normalized_slices(&[3], &[0], &[-2]),
         0,
         4,
         &mut index,
