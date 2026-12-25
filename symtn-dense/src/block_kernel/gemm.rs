@@ -516,16 +516,20 @@ impl Units<'_> {
         member.saturating_add(self.weights[end % r])
     }
 
-    /// A lower bound, which no assignment need reach, on the heaviest of
-    /// `lanes` lanes over every assignment of whole units: the mean, the
-    /// heaviest unit, and as many of the lightest as some lane must hold.
+    /// The heaviest of `lanes` lanes weighs at least this, per equal share of
+    /// the slots, however whole units are placed: the mean, and as many of the
+    /// lightest unit as some lane must hold. No placement need reach it.
+    ///
+    /// Why not the heaviest unit too: it bounds only lanes of equal slots, and
+    /// a placed unit's lane gets slots by its weight. If the provider then
+    /// keeps the unit on one thread, placing gains nothing on it and has cost
+    /// its dispatches, which [`divide`](Self::divide) sets against the excess.
     fn least_lane(&self, lanes: usize) -> u64 {
-        let units = || self.weights.windows(2).map(|pair| pair[1] - pair[0]);
         let most = self.count().div_ceil(lanes) as u64;
         let mean = self.weight(self.count()).div_ceil(lanes as u64);
-        let lightest = units().min().unwrap_or(0);
-        mean.max(units().max().unwrap_or(0))
-            .max(lightest.saturating_mul(most))
+        let units = self.weights.windows(2).map(|pair| pair[1] - pair[0]);
+        let lightest = units.min().unwrap_or(0);
+        mean.max(lightest.saturating_mul(most))
     }
 
     /// Where unit `unit` starts in the destination.

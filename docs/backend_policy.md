@@ -32,21 +32,23 @@ plan. A stack submits one member's J jobs once, with the member count B and
 the three member strides; a tensor is the case of one member. On the L lanes of
 the batch rule below, a lane takes a contiguous range of the members' blocks.
 The lanes hold whole members while the longest is at most one dispatch of the
-lanes, at the token's own price, above a lower bound for every assignment of
-whole blocks (the mean, the heaviest block, the fewest blocks some lane must
-hold); else they are cut at any block. Each lane ends at the first cut that
-gives it an equal share of what the lanes before it left, so it exceeds the
-mean by less than one block. A lane's whole members run in windows whose three
-operands fit one cache tile (the lane products' tile, tcontract's cache
-hierarchy), each job as one provider call with the window's members as its
-batch axis, so a plan's key also carries that axis (its length and strides);
-the at most two members a lane holds in part run block by block. A member made
-of r equal parts, as equal sectors make it, is planned as r members. Every
-block is placed on its own for a tensor on several lanes, and for a stack where
-few coarse blocks leave even those lanes so uneven that placing pays, one
-dispatch priced for every L blocks. An output block without a source is a job
-without a contracted extent in the same batch, so the lane that owns a member
-also writes its `beta * D` (zero for an overwrite, nothing for `beta = 1`).
+lanes, at the token's own price, above a lower bound for every placement of
+whole blocks (the mean, and the fewest blocks some lane must hold, at the
+lightest block's weight); else they are cut at any block. Each lane ends at the
+first cut that gives it an equal share of what the lanes before it left, so it
+exceeds the mean by less than one block. A lane's whole members run in windows
+whose three operands fit one cache tile (the lane products' tile, tcontract's
+cache hierarchy), each job as one provider call with the window's members as
+its batch axis, so a plan's key also carries that axis (its length and
+strides); the at most two members a lane holds in part run block by block. A
+member made of r equal parts, as equal sectors make it, is planned as r
+members. Every block is placed on its own for a tensor on several lanes, and
+for a stack where few coarse blocks, or one much heavier than the rest, leave
+even those lanes so uneven that placing pays, one dispatch priced for every L
+blocks: a placed block's lane gets slots by its weight, a contiguous lane an
+equal share. An output block without a source is a job without a contracted
+extent in the same batch, so the lane that owns a member also writes its
+`beta * D` (zero for an overwrite, nothing for `beta = 1`).
 
 The call's staging (O(J) job records, independent of B, the geometry index, plan
 handles, costs and the lane table) belongs to the dense executor that runs
