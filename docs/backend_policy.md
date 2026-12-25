@@ -32,21 +32,21 @@ plan. A stack submits one member's J jobs once, with the member count B and
 the three member strides; a tensor is the case of one member. On the L lanes of
 the batch rule below, a lane takes a contiguous range of the members' blocks.
 The lanes hold whole members while the longest is at most one dispatch of the
-lanes, at the token's own price, above the least that any assignment of whole
-blocks reaches; else they are cut at any block. Each lane ends at the first cut
-that gives it an equal share of what the lanes before it left, so it exceeds
-the mean by less than one block and the longer lanes start first. A lane's
-whole members run in windows whose three operands fit one cache tile (the lane
-products' tile, tcontract's cache hierarchy), each job as one provider call
-with the window's members as its batch axis, so a plan's key also carries that
-axis (its length and strides); the at most two members a lane holds in part run
-block by block. A member made of r equal parts, as equal sectors make it, is
-planned as r members. Every block is placed on its own for a tensor on several
-lanes, and for a stack where few coarse blocks leave even those lanes so uneven
-that placing pays, one dispatch priced for every L blocks. An output block
-without a source is a job without a contracted extent in the same batch, so the
-lane that owns a member also writes its `beta * D` (zero for an overwrite,
-nothing for `beta = 1`).
+lanes, at the token's own price, above a lower bound for every assignment of
+whole blocks (the mean, the heaviest block, the fewest blocks some lane must
+hold); else they are cut at any block. Each lane ends at the first cut that
+gives it an equal share of what the lanes before it left, so it exceeds the
+mean by less than one block. A lane's whole members run in windows whose three
+operands fit one cache tile (the lane products' tile, tcontract's cache
+hierarchy), each job as one provider call with the window's members as its
+batch axis, so a plan's key also carries that axis (its length and strides);
+the at most two members a lane holds in part run block by block. A member made
+of r equal parts, as equal sectors make it, is planned as r members. Every
+block is placed on its own for a tensor on several lanes, and for a stack where
+few coarse blocks leave even those lanes so uneven that placing pays, one
+dispatch priced for every L blocks. An output block without a source is a job
+without a contracted extent in the same batch, so the lane that owns a member
+also writes its `beta * D` (zero for an overwrite, nothing for `beta = 1`).
 
 The call's staging (O(J) job records, independent of B, the geometry index, plan
 handles, costs and the lane table) belongs to the dense executor that runs
@@ -894,15 +894,11 @@ and calibration, using the width-one sequence (the inline items, then each
 group whole); Inner keeps the whole token for inline kernels and products.
 A q-way split of member ranges runs `min(q, jobs)` leaves as one fork over the whole token,
 with nonzero leaf shares summing to p (differing by at most one, remainder to
-the first leaves). Job boundaries follow the jobs' payload elements, not
-their count (`lanes::split_leaves`, computed before the fork in O(q log jobs)
-from the phase's compiled cumulative counts): cut k is the job boundary
-nearest k/q of the phase's elements, kept far enough apart that each leaf
-holds a job, so a leaf moves at most 1/q of the elements plus its heaviest
-job. The width model prices exactly these leaves. The lane is cut left to
-right before any job runs, and a refused cut runs no job. A leaf stops at
-its first error; the lowest failing lane or job determines the replay's
-error.
+the first leaves). Every leaf holds an equal count of jobs, to within one
+(`lanes::split_leaves`). The width model prices exactly these leaves. The lane
+is cut left to right before any job runs, and a refused cut runs no job. A leaf
+stops at its first error; the lowest failing lane or job determines the
+replay's error.
 
 Movement constants are retained separately in the caller CPU engine's bounded
 extension store and fetched once per operation, before preparing all its

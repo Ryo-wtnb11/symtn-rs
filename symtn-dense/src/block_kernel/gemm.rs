@@ -516,9 +516,9 @@ impl Units<'_> {
         member.saturating_add(self.weights[end % r])
     }
 
-    /// A weight the heaviest of `lanes` lanes has in every assignment of whole
-    /// units: the mean, the heaviest unit, and as many of the lightest as some
-    /// lane must hold.
+    /// A lower bound, which no assignment need reach, on the heaviest of
+    /// `lanes` lanes over every assignment of whole units: the mean, the
+    /// heaviest unit, and as many of the lightest as some lane must hold.
     fn least_lane(&self, lanes: usize) -> u64 {
         let units = || self.weights.windows(2).map(|pair| pair[1] - pair[0]);
         let most = self.count().div_ceil(lanes) as u64;
@@ -536,7 +536,7 @@ impl Units<'_> {
 
     /// Divides the units, `total` of serial time, over `lanes` contiguous
     /// lanes in `cuts`, or returns false where placing every block on its own
-    /// pays more.
+    /// pays more. The choice sets the cost, never which products are computed.
     ///
     /// The one price is a dispatch of the lanes, at the token's own cost, set
     /// against the longest lane's time above [`least_lane`](Self::least_lane).
@@ -581,8 +581,10 @@ impl Units<'_> {
     /// first block that gives it an equal share of what the ranges before it
     /// left, so it exceeds the mean by less than one block.
     ///
-    /// Why not the cut nearest an equal share: the longer ranges would fall
-    /// anywhere, and the lane that starts last would often hold one.
+    /// Why not the cut nearest an equal share: a range would then fall short
+    /// as often as not, and the last lane to start would take what is missing.
+    /// Here it holds at most the mean, unless an earlier range ended short to
+    /// leave every later one a block.
     fn cut_blocks(&self, lanes: usize, cuts: &mut Vec<usize>) -> u64 {
         let count = self.count();
         let all = self.weight(count);
@@ -980,9 +982,6 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
             )));
         }
     }
-    if order.is_empty() {
-        return Ok(());
-    }
     let (jobs, members, strides) = match equal_parts(jobs, strides, parts) {
         Some((r, strides)) if members > 1 => {
             // One part's destination order is the first of every `r`.
@@ -993,6 +992,9 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         _ => (jobs, members, strides),
     };
     index_geometries(geometries, distinct, slots, jobs, ops)?;
+    if order.is_empty() {
+        return Ok(());
+    }
 
     let [out_len, lhs_len, rhs_len] = lens;
     let mut blocks = GemmBlocks {
@@ -1061,8 +1063,8 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
                     Ok::<_, DenseError>(())
                 })?;
             }
-            // Room for two counts, the most equal lanes have, so the kept
-            // staging is one size at every member count.
+            // Room for two counts, so the kept staging does not follow the
+            // member count; a call whose lanes need more grows it.
             plans.reserve(2 * distinct.len());
             counts
                 .iter()
