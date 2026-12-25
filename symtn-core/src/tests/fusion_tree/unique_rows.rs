@@ -4,6 +4,7 @@
 use super::unique_braid::AlternatingZ3SquaredRule;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 
 impl MultiplicityFreeRigidSymbols for AlternatingZ3SquaredRule {
     fn dim_scalar(&self, _: SectorId) -> Complex64 {
@@ -45,6 +46,8 @@ struct GaugedZ3Rule {
     anyonic: bool,
     /// Claim the trivial associator gauge.
     certified: bool,
+    /// Once set, the ordered pair without a fusion channel.
+    refused: OnceLock<(usize, usize)>,
 }
 
 impl GaugedZ3Rule {
@@ -94,6 +97,9 @@ impl FusionRule for GaugedZ3Rule {
 
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
         Self::count(&self.channels);
+        if self.refused.get() == Some(&(left.id(), right.id())) {
+            return smallvec![];
+        }
         smallvec![SectorId::new((left.id() + right.id()) % 3)]
     }
 
@@ -429,10 +435,10 @@ fn unique_block_moves_take_crossings_alone_only_under_the_certificate() {
 }
 
 #[test]
-fn unique_block_moves_ask_for_bends_per_tree_and_crossings_per_block() {
+fn unique_block_moves_ask_for_bends_per_tree_and_crossings_per_sector_pair() {
     // What: the bend symbols follow the domain trees of the two structures,
-    // and a block asks only for its nonunit crossings, never for the channels
-    // of a tree.
+    // the crossings the ordered pairs of nonunit sectors, and nothing asks
+    // for the channels of a tree.
     let rule = GaugedZ3Rule {
         ungauged: true,
         certified: true,
@@ -467,23 +473,62 @@ fn unique_block_moves_ask_for_bends_per_tree_and_crossings_per_block() {
 
     // 9 domain trees of 2 legs in the source, 27 of 3 in the destination.
     assert_eq!(GaugedZ3Rule::take(&rule.bends), 9 * 2 + 27 * 3);
-    // Source order (0, 1, 2, 4, 3) goes to (4, 1, 2, 3, 0): leg 0 crosses
-    // every other leg, leg 1 crosses 4, and leg 2 crosses 4.
-    let crossings = keys
+    // Two nonunit sectors cross in every order.
+    assert_eq!(GaugedZ3Rule::take(&rule.crossings), 4);
+    assert_eq!(GaugedZ3Rule::take(&rule.channels), 4);
+}
+
+#[test]
+fn unique_block_moves_fail_the_blocks_that_cross_a_refused_pair() {
+    // What: a pair of sectors without a fusion channel is an error of each
+    // block that crosses it in that order, every time, and of no other block.
+    let rule = GaugedZ3Rule {
+        ungauged: true,
+        certified: true,
+        ..Default::default()
+    };
+    let keys = pairs(&rule, &[0, 1, 2].map(SectorId::new), &[false; 2], &[false]);
+    let operation =
+        || PreparedTreePairOperation::prepare_permute(&rule, 2, 1, &[1, 0], &[2]).unwrap();
+    let moved = keys
         .iter()
-        .map(|key| {
-            let leg = |axis: usize| match axis {
-                0..3 => key.codomain_tree().uncoupled()[axis],
-                _ => key.domain_tree().uncoupled()[axis - 3],
-            };
-            [(0, 1), (0, 2), (0, 3), (0, 4), (1, 4), (2, 4)]
-                .into_iter()
-                .filter(|&(a, b)| leg(a).id() != 0 && leg(b).id() != 0)
-                .count()
-        })
-        .sum::<usize>();
-    assert_eq!(GaugedZ3Rule::take(&rule.crossings), crossings);
-    assert_eq!(GaugedZ3Rule::take(&rule.channels), crossings);
+        .map(|key| operation().execute_unique_rigid(&rule, key).unwrap().0)
+        .collect::<Vec<_>>();
+    let [source, destination] = [&keys, &moved].map(|keys| structure(3, keys.iter().cloned()));
+    let [source, destination] = [&source, &destination]
+        .map(|side| LocallyValidatedFusionTreeBlockStructure::try_new(&rule, side).unwrap());
+    let mut moves = UniqueBlockMoves::new(
+        operation(),
+        &source,
+        &destination,
+        FusionTreePairOrientation::Direct,
+    )
+    .unwrap();
+    rule.refused.set((1, 2)).unwrap();
+
+    for _ in 0..2 {
+        for (index, (key, moved)) in keys.iter().zip(&moved).enumerate() {
+            let result = moves.move_block(index, &mut Default::default());
+            let (first, second) = (SectorId::new(1), SectorId::new(2));
+            if key.codomain_tree().uncoupled() == [first, second] {
+                assert_eq!(
+                    result.unwrap_err(),
+                    CoreError::FusionChannelCount {
+                        left: first,
+                        right: second,
+                        count: 0,
+                    }
+                );
+            } else {
+                let (block, coefficient) = result.unwrap();
+                assert_eq!(
+                    destination.fusion_tree_pair_key(block).unwrap(),
+                    Some(moved)
+                );
+                assert_eq!(coefficient, Complex64::ONE);
+            }
+        }
+    }
 }
 
 #[test]

@@ -291,7 +291,7 @@ impl PreparedTreePairPlan<'_> {
 #[doc(hidden)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PreparedTreePairOperation<'operation> {
-    source_codomain_rank: usize,
+    pub(crate) source_codomain_rank: usize,
     source_domain_rank: usize,
     pub(crate) target_codomain_rank: usize,
     requires_symmetric_braiding: bool,

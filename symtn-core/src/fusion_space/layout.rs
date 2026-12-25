@@ -354,8 +354,11 @@ pub(super) fn fusion_tree_layout_data_from_groups(
     trees.extend(shared.iter().flat_map(|&(_, domain)| domain));
     let (arena, rows) = canonical_arena(codomain_count, trees.len(), |tree| trees[tree].as_view());
     let (mut codomain_rows, mut domain_rows) = rows.split_at(codomain_count);
-    let key_count = shared.iter().map(|(rows, cols)| rows.len() * cols.len());
-    let mut keys = Vec::with_capacity(key_count.sum());
+    // Only a reservation: a count that overflows reserves nothing.
+    let key_count = shared.iter().try_fold(0usize, |count, (rows, cols)| {
+        count.checked_add(rows.len().checked_mul(cols.len())?)
+    });
+    let mut keys = Vec::with_capacity(key_count.unwrap_or(0));
     let mut sectors = Vec::with_capacity(shared.len());
     for (codomain, domain) in shared {
         let (row_count, col_count) = (codomain.len(), domain.len());
