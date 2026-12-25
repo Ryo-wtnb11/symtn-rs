@@ -340,15 +340,15 @@ fn repeated_jobs(
     (products.chain(scaled).collect(), strides)
 }
 
-/// Four unequal blocks filling a member, with the member strides.
-fn coarse_jobs() -> (Vec<DenseGemmBatchJob>, [usize; 3]) {
+/// Blocks of the given extents filling a member, with the member strides.
+fn packed_jobs(blocks: &[(usize, usize, usize)]) -> (Vec<DenseGemmBatchJob>, [usize; 3]) {
     let mut ends = [0; 3];
-    let jobs = [(40, 36, 40), (8, 8, 8), (24, 30, 20), (16, 16, 16)].map(|(m, k, n)| {
+    let jobs = blocks.iter().map(|&(m, k, n)| {
         let [dst, lhs, rhs] = ends;
         ends = [dst + m * n, lhs + m * k, rhs + k * n];
         batch_job((m, k, n), (dst, lhs, rhs))
     });
-    (jobs.to_vec(), ends)
+    (jobs.collect(), ends)
 }
 
 /// What: a member batch is every member's own batch, whatever the kernel
@@ -401,28 +401,30 @@ fn members_match_the_dense_oracle() {
             );
         }
     }
-    // Blocks coarse enough to pay for lanes that end inside a member, which
-    // then run its blocks one by one: 5 members on 4 lanes at 1 us a dispatch,
-    // whatever this host's own dispatch costs.
-    let coarse = coarse_jobs();
-    let row = WidthCosts::new([std::time::Duration::from_micros(1); 3]);
-    let priced = crate::Pool::builder()
-        .threads(4)
-        .dispatch_costs(DispatchCosts::new(row, row, row))
-        .build()
-        .unwrap();
-    let priced = CpuEngine::new(priced).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
-    let priced = ("4 threads Outer, 1 us dispatch".to_string(), priced);
-    // More lanes than two members have equal parts.
-    let wide = crate::Pool::builder().threads(8).build().unwrap();
-    let wide = CpuEngine::new(wide).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
-    let wide = ("8 threads Outer".to_string(), wide);
-    for (name, mut engine) in engines().into_iter().chain([wide, priced]) {
+    // At 0.9 us a dispatch, whatever this host's own costs, some stacks of the
+    // coarse blocks get lanes that end inside a member, which then run its
+    // blocks one by one, and the heavy blocks are placed beside the small one.
+    // The 8 lanes are more than two members have equal parts.
+    let coarse = packed_jobs(&[(40, 36, 40), (8, 8, 8), (24, 30, 20), (16, 16, 16)]);
+    let heavy = packed_jobs(&[(96, 96, 96), (90, 90, 90), (6, 6, 6)]);
+    let row = WidthCosts::flat(std::time::Duration::from_nanos(900));
+    let priced = [4, 8].map(|threads| {
+        let pool = crate::Pool::builder()
+            .threads(threads)
+            .dispatch_costs(DispatchCosts::new(row, row, row))
+            .build()
+            .unwrap();
+        let outer = BatchPolicy::new(BatchStrategy::Outer);
+        let engine = CpuEngine::new(pool).with_batch_policy(outer);
+        (format!("{threads} threads Outer, 0.9 us dispatch"), engine)
+    });
+    for (name, mut engine) in engines().into_iter().chain(priced) {
         for members in [3, 5] {
             let label = format!("{name} coarse");
             check::<f64>(&mut engine, &coarse, members, &label);
             check::<Complex32>(&mut engine, &coarse, members, &label);
         }
+        check::<f64>(&mut engine, &heavy, 2, &format!("{name} heavy"));
         for (fixture, jobs) in &fixtures {
             let label = format!("{name} {fixture}");
             for members in [0, 1, 2, 17] {
