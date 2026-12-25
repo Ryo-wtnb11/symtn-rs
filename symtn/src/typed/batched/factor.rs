@@ -381,7 +381,7 @@ fn write_identities<R, D: FactorScalar>(output: &StackOutput<R>, data: &mut [D])
 
 /// The Host body of an operation with factors: every block lands in the
 /// member-major outputs.
-fn factor_stack_host<R, D, O>(
+pub(super) fn factor_stack_host<R, D, O>(
     engines: &mut Engines<'_>,
     source: &StackedTensorMap<R, D>,
     routes: &StackRoutes<R>,

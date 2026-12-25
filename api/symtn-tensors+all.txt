@@ -170,6 +170,7 @@ pub fn symtn_tensors::CoreSites::fmt(&self, &mut core::fmt::Formatter<'_>) -> co
 impl core::marker::StructuralPartialEq for symtn_tensors::CoreSites
 pub struct symtn_tensors::CudaContractScratch
 impl symtn_tensors::CudaContractScratch
+pub fn symtn_tensors::CudaContractScratch::buffer<D: symtn_dense::cuda_adapter::CudaScalar + 'static>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, usize) -> core::result::Result<&mut symtn_operations::cuda::CudaStorage<D>, symtn_operations::error::OperationError>
 pub fn symtn_tensors::CudaContractScratch::clear(&mut self)
 pub fn symtn_tensors::CudaContractScratch::device_bytes(&self) -> usize
 pub fn symtn_tensors::CudaContractScratch::host_bytes(&self) -> usize

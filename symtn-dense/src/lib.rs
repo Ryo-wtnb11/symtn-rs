@@ -146,11 +146,11 @@ pub use cuda_adapter::{
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use cuda_adapter::{
-    cuda_block_dots, cuda_block_norms, cuda_cast, cuda_grouped_gemm_launch, cuda_move_launch,
-    cuda_small_eigh_launch, cuda_small_factor_costs, cuda_small_factor_device,
+    cuda_batched_lu, cuda_block_dots, cuda_block_norms, cuda_cast, cuda_grouped_gemm_launch,
+    cuda_move_launch, cuda_small_eigh_launch, cuda_small_factor_costs, cuda_small_factor_device,
     cuda_small_factor_statuses, cuda_small_qr_launch, cuda_small_svd_launch, CudaBlockDotTables,
-    CudaGemmMembers, CudaGemmOperands, CudaGemmTable, CudaMoveMembers, CudaMoveOperands,
-    CudaMoveSecond, CudaMoveTable, CudaSmallFactorTable,
+    CudaGemmMembers, CudaGemmOperands, CudaGemmTable, CudaLuBlock, CudaLuPlan, CudaMoveMembers,
+    CudaMoveOperands, CudaMoveSecond, CudaMoveTable, CudaSmallFactorTable,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{

@@ -1,15 +1,15 @@
 //! The stacked inverse, left solve and exponential.
 
 use super::contract_batch::common_members;
-use super::factor::{missing_factor, StackOp, StackRoutes};
+use super::factor::{factor_stack_host, missing_factor, StackOp, StackRoutes};
 use super::routes::{block_routes, regions_of};
 use super::*;
-use crate::typed::dispatch::TypedTensorTransformDispatch;
+use crate::typed::dispatch::{TypedAdjointSpace, TypedTensorTransformDispatch};
 use crate::typed::factorize::{
     admit_solve, output_space, require_isomorphic, solve_homspace, swapped_space,
     INV_NOT_ISOMORPHIC,
 };
-use crate::typed::ExecContext;
+use crate::typed::{AdvancedLinalgScalar, ExecContext, ExecToken, EXEC};
 use symtn_core::FusionTreeHomSpace;
 use symtn_dense::{DenseError, DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
@@ -20,14 +20,101 @@ use symtn_matrixalgebra::seam::{
 /// The inverse of every block.
 struct Inverse;
 
+/// The routes of the inverse of every block of a member over `source`.
+pub(super) fn inverse_routes<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+) -> Result<StackRoutes<R>, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    block_routes(source, swapped_space(source)?, |from, to| {
+        to.row_trees() == from.col_trees() && to.col_trees() == from.row_trees()
+    })
+}
+
 /// The left solve of every block of the right-hand sides by the divisor of
 /// the same sector.
-struct LeftSolve<'a, D> {
-    divisor: StackSource<'a, D>,
-    /// The divisor's regions, one per entry of `divisor.blocks`.
-    regions: Vec<&'a CoupledSectorRegion>,
+#[doc(hidden)]
+pub struct LeftSolve<'a, S> {
+    pub(super) divisor: &'a S,
+    /// The payload length of one divisor.
+    pub(super) member_len: usize,
+    regions: Arc<[CoupledSectorRegion]>,
+    /// Per solved block of the right-hand side, its divisor in `regions`.
+    of_block: Vec<usize>,
+    /// Per solved block, where its divisor lies in a member.
+    pub(super) blocks: Vec<MemberBlock>,
     /// The space of the solution.
     homspace: FusionTreeHomSpace,
+}
+
+impl<'a, S> LeftSolve<'a, S> {
+    /// The solve of right-hand sides on `rhs` by the divisors on `space` in
+    /// `divisor`, `member_len` elements each, on admitted spaces. A sector the
+    /// right-hand side does not have is not solved.
+    pub(super) fn new<R>(
+        space: &BoundDynamicFusionMapSpace<R>,
+        (divisor, member_len): (&'a S, usize),
+        rhs: &BoundDynamicFusionMapSpace<R>,
+    ) -> Result<Self, Error> {
+        let regions = regions_of(space)?;
+        let of_block: Vec<_> = regions_of(rhs)?
+            .iter()
+            .filter_map(|region| {
+                let sector = region.coupled();
+                let at = regions.binary_search_by_key(&sector, CoupledSectorRegion::coupled);
+                at.ok()
+            })
+            .collect();
+        let blocks = of_block
+            .iter()
+            .map(|&at| MemberBlock {
+                offset: regions[at].range().start,
+                strides: [1, regions[at].rows()],
+            })
+            .collect();
+        Ok(Self {
+            divisor,
+            member_len,
+            of_block,
+            blocks,
+            regions,
+            homspace: solve_homspace(space, rhs),
+        })
+    }
+
+    /// The space of the solution, on the provider of `space`.
+    pub(super) fn solution_space<R>(
+        &self,
+        space: &BoundDynamicFusionMapSpace<R>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: FusionMode<R>,
+    {
+        output_space(space, self.homspace.clone())
+    }
+
+    /// The routes of the solve on a right-hand side over `rhs`.
+    pub(super) fn rhs_routes<R>(
+        &self,
+        rhs: &BoundDynamicFusionMapSpace<R>,
+    ) -> Result<StackRoutes<R>, Error>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: FusionMode<R>,
+    {
+        let mut divisors = self.of_block.iter().map(|&at| &self.regions[at]);
+        block_routes(rhs, self.solution_space(rhs)?, |from, to| {
+            to.col_trees() == from.col_trees()
+                && divisors.next().is_some_and(|divisor| {
+                    divisor.coupled() == from.coupled()
+                        && divisor.row_trees() == from.row_trees()
+                        && divisor.col_trees() == to.row_trees()
+                })
+        })
+    }
 }
 
 /// The exponential of every block of members whose blocks are all Hermitian,
@@ -57,9 +144,7 @@ where
     type Spectrum = RealOf<D>;
 
     fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
-        block_routes(source, swapped_space(source)?, |from, to| {
-            to.row_trees() == from.col_trees() && to.col_trees() == from.row_trees()
-        })
+        inverse_routes(source)
     }
 
     fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
@@ -67,7 +152,7 @@ where
     }
 }
 
-impl<R, D> StackOp<R, D> for LeftSolve<'_, D>
+impl<R, D> StackOp<R, D> for LeftSolve<'_, Vec<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -82,24 +167,15 @@ where
     type Spectrum = RealOf<D>;
 
     fn routes(&self, rhs: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
-        let mut divisors = self.regions.iter();
-        let routes = block_routes(
-            rhs,
-            output_space(rhs, self.homspace.clone())?,
-            |from, to| {
-                to.col_trees() == from.col_trees()
-                    && divisors.next().is_some_and(|divisor| {
-                        divisor.coupled() == from.coupled()
-                            && divisor.row_trees() == from.row_trees()
-                            && divisor.col_trees() == to.row_trees()
-                    })
-            },
-        )?;
-        Ok(routes)
+        self.rhs_routes(rhs)
     }
 
     fn divisor(&self) -> Option<StackSource<'_, D>> {
-        Some(self.divisor)
+        Some(StackSource {
+            storage: self.divisor,
+            member_len: self.member_len,
+            blocks: &self.blocks,
+        })
     }
 
     fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
@@ -131,26 +207,110 @@ where
     }
 }
 
-impl<R, D> StackedTensorMap<R, D>
+/// The inverse and the left solve of tensors and stacks on one storage.
+#[doc(hidden)]
+pub trait SolveExec<R, D>: FactorExec<R, D> + StackExec<D>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
-    D: FactorizationScalar,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
 {
-    /// The one output of `op`, whose routes have exactly one.
-    fn image<O: StackOp<R, D, Factor = D>>(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
+    /// [`TensorMap::inv`].
+    fn inv(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: &O,
-    ) -> Result<Self, BatchError> {
-        let (routes, payloads) = self.solve_host(cx, rows, cols, op)?;
-        let output = routes.payload.into_iter().zip(payloads.payload).next();
-        let (output, storage) = output.ok_or_else(missing_factor)?;
-        Ok(self.with_space(output.space, storage)?)
+    ) -> Result<TensorMap<R, D, Self>, Error>;
+
+    /// The dense route of [`TensorMap::solve`] on operands of one rule, each
+    /// with its leg roles.
+    fn solve(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        divisor: (&TensorMap<R, D, Self>, &[usize], &[usize]),
+        rhs: (&TensorMap<R, D, Self>, &[usize], &[usize]),
+    ) -> Result<TensorMap<R, D, Self>, Error>;
+
+    /// The payload of the inverse of every member of `source`, whose
+    /// structure `routes` ([`inverse_routes`]) admitted.
+    fn stack_inv(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+    ) -> Result<Self, BatchError>;
+
+    /// The payload of `op` on every member of `rhs`, whose structure `routes`
+    /// ([`LeftSolve::rhs_routes`]) admitted.
+    fn stack_solve(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        op: &LeftSolve<'_, Self>,
+        rhs: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+    ) -> Result<Self, BatchError>;
+}
+
+impl<R, D> SolveExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+    D: AdvancedLinalgScalar,
+{
+    fn inv(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<TensorMap<R, D>, Error> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| t.factor_inv(engines))
     }
 
+    fn solve(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        (divisor, rows, cols): (&TensorMap<R, D>, &[usize], &[usize]),
+        (rhs, rhs_rows, rhs_cols): (&TensorMap<R, D>, &[usize], &[usize]),
+    ) -> Result<TensorMap<R, D>, Error> {
+        divisor.with_leg_roles(engines, rows, cols, |divisor, engines| {
+            rhs.with_leg_roles(engines, rhs_rows, rhs_cols, |rhs, engines| {
+                divisor.factor_solve(engines, rhs)
+            })
+        })
+    }
+
+    fn stack_inv(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D>,
+        routes: &StackRoutes<R>,
+    ) -> Result<Self, BatchError> {
+        let mut solved = factor_stack_host(engines, source, routes, &Inverse)?;
+        Ok(solved.payload.pop().ok_or_else(missing_factor)?)
+    }
+
+    fn stack_solve(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        op: &LeftSolve<'_, Self>,
+        rhs: &StackedTensorMap<R, D>,
+        routes: &StackRoutes<R>,
+    ) -> Result<Self, BatchError> {
+        let mut solved = factor_stack_host(engines, rhs, routes, op)?;
+        Ok(solved.payload.pop().ok_or_else(missing_factor)?)
+    }
+}
+
+impl<R, D, S> StackedTensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: AdvancedLinalgScalar,
+    S: SolveExec<R, D>,
+{
     /// The inverse of every member: member `i` of the result is
     /// [`TensorMap::inv`] of member `i`, on its space `domain <- codomain`.
     ///
@@ -198,7 +358,10 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no inverse, so the call does not compile.
+    /// Each member is the device tensor's inverse, by one body with it: see
+    /// [`TensorMap::inv`]. The member count changes no copy, transfer or cuBLAS
+    /// call. The singular members are named from the one download, without a
+    /// second solve.
     pub fn inv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -207,7 +370,10 @@ where
     ) -> Result<Self, BatchError> {
         self.admit_split("inv", rows, cols)?;
         require_isomorphic(&self.space, INV_NOT_ISOMORPHIC)?;
-        self.image(cx, rows, cols, &Inverse)
+        let routes = inverse_routes(&self.space)?;
+        let storage = S::stack_inv(EXEC, &mut cx.engines(), self, &routes)?;
+        let output = routes.payload.into_iter().next();
+        Ok(self.with_space(output.ok_or_else(missing_factor)?.space, storage)?)
     }
 
     /// Solves `self * x = rhs` for every member: member `i` of the result is
@@ -255,7 +421,7 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no left solve, so the call does not compile.
+    /// As for [`Self::inv`], with the cost of [`TensorMap::solve`] there.
     pub fn solve(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -273,36 +439,32 @@ where
         common_members(self, rhs)?;
         admit_solve(&self.space, &rhs.space)?;
 
-        let (own, other) = (regions_of(&self.space)?, regions_of(&rhs.space)?);
-        // The divisors of the right-hand side's blocks; a sector it does not
-        // have is not solved.
-        let regions: Vec<_> = other
-            .iter()
-            .filter_map(|region| {
-                let at = own.binary_search_by_key(&region.coupled(), CoupledSectorRegion::coupled);
-                at.ok().map(|at| &own[at])
-            })
-            .collect();
-        let blocks: Vec<_> = regions
-            .iter()
-            .map(|region| MemberBlock {
-                offset: region.range().start,
-                strides: [1, region.rows()],
-            })
-            .collect();
-        let homspace = solve_homspace(&self.space, &rhs.space);
-        let op = LeftSolve {
-            divisor: StackSource {
-                storage: &self.storage,
-                member_len: self.member_len,
-                blocks: &blocks,
-            },
-            regions,
-            homspace: homspace.clone(),
-        };
-        let solution = rhs.image(cx, rhs_rows, rhs_cols, &op)?;
+        let op = LeftSolve::new(&self.space, (&self.storage, self.member_len), &rhs.space)?;
+        let routes = op.rhs_routes(&rhs.space)?;
+        let storage = S::stack_solve(EXEC, &mut cx.engines(), &op, rhs, &routes)?;
         // As in eager, the result keeps the divisor's provider.
-        Ok(self.with_space(output_space(&self.space, homspace)?, solution.storage)?)
+        Ok(self.with_space(op.solution_space(&self.space)?, storage)?)
+    }
+}
+
+impl<R, D> StackedTensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    /// The one output of `op`, whose routes have exactly one.
+    fn image<O: StackOp<R, D, Factor = D>>(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        op: &O,
+    ) -> Result<Self, BatchError> {
+        let (routes, payloads) = self.solve_host(cx, rows, cols, op)?;
+        let output = routes.payload.into_iter().zip(payloads.payload).next();
+        let (output, storage) = output.ok_or_else(missing_factor)?;
+        Ok(self.with_space(output.space, storage)?)
     }
 
     /// The exponential of every member: member `i` of the result is

@@ -360,6 +360,22 @@ are copied on the device into the same buffer, and that buffer is the one
 download after the solves, whatever `B`. The split uses the prices fitted for
 the forms with vectors on both routes.
 
+`inv` and `solve` call cuBLAS's batched LU directly: `getrfBatched` once per
+distinct block order over all sectors and members, then `getriBatched` once per
+order, or `getrsBatched` once per distinct order and number of right-hand sides.
+The divisors are factored in a copy in the engine's scratch, with the pivots
+behind it, and the right-hand sides are copied whole into the output, where they
+are solved in place. One upload carries the block addresses and one download,
+after every call is submitted, the statuses; `B` changes none of these numbers.
+A block is singular exactly when `getrf` reports a zero pivot, the Host's rule;
+a matrix singular only up to rounding can meet a zero pivot on one of the two
+and a tiny one on the other. Every singular member is named from the one
+download, and the output of the call is dropped. A non-finite entry goes
+through: that a NaN pivot is not reported as a zero one is observed on an A100
+and not documented by NVIDIA. A large block takes the same routines, which
+cuBLAS intends for small matrices; the order from which cuSOLVER's `getrf` is
+faster is not measured.
+
 ## Parallel execution
 
 Every numerical operation takes the caller's execution context

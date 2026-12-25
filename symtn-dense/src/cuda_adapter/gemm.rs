@@ -10,7 +10,8 @@
 //!
 //! The cuBLAS handle is symtn's own, one per engine in tenferro's
 //! vendor-resource store (`Session::resource`): tenferro-gpu 0.14 keeps its
-//! own `Cublas` crate-private. The handle's internal workspace is
+//! own `Cublas` crate-private. The batched LU (`batched_lu.rs`) shares it.
+//! The handle's internal workspace is
 //! cuBLAS-owned, outside tenferro's pool, and fixed per engine. cuBLAS is
 //! reached only through tenferro's re-export
 //! (`tenferro_gpu::cuda::cudarc::cublas`), so it is the binding tenferro
@@ -213,7 +214,7 @@ fn not_blas(op: &'static str, what: &str) -> DenseError {
     }
 }
 
-fn narrow(op: &'static str, field: &str, value: usize) -> Result<i32, DenseError> {
+pub(super) fn narrow(op: &'static str, field: &str, value: usize) -> Result<i32, DenseError> {
     i32::try_from(value).map_err(|_| DenseError::Unsupported {
         op,
         message: format!("{field} = {value} exceeds the i32 range of the cuBLAS entry points"),
@@ -582,12 +583,12 @@ fn gemm<D: CudaScalar>(
 /// symtn's cuBLAS handle for one engine, in tenferro's vendor-resource
 /// store: host pointer mode, default math mode (no TF32 for `f32`; cuBLAS
 /// enables reduced-precision paths only on request), bound to the engine's
-/// stream. Created by the engine's first GEMM or
+/// stream. Created by the engine's first cuBLAS call or
 /// [`CudaDenseContext::warm_up`]; destroyed when the engine clears its vendor
 /// resources or is dropped.
-struct CublasHandle {
+pub(super) struct CublasHandle {
     context: RetainedContext,
-    handle: cublas::cublasHandle_t,
+    pub(super) handle: cublas::cublasHandle_t,
     stream: u64,
 }
 
@@ -607,7 +608,7 @@ impl Drop for CublasHandle {
         let handle = self.handle;
         self.context.release(|| {
             // SAFETY: `handle` was created in the retained context, which
-            // `release` has made current and synchronized, so no GEMM of it is
+            // `release` has made current and synchronized, so no call of it is
             // in flight; it is destroyed once. The engine's stream it is bound
             // to may already be destroyed (the engine drops its runtime handle
             // before this store), so the handle is re-bound to the legacy
@@ -624,7 +625,7 @@ impl Drop for CublasHandle {
     }
 }
 
-fn cublas_check(op: &str, status: cublas::cublasStatus_t) -> TfResult<()> {
+pub(super) fn cublas_check(op: &str, status: cublas::cublasStatus_t) -> TfResult<()> {
     if status == cublas::cublasStatus_t::CUBLAS_STATUS_SUCCESS {
         return Ok(());
     }
@@ -635,7 +636,7 @@ impl CublasHandle {
     /// Creates and configures the handle in the current context. Runs inside
     /// the raw scope.
     #[allow(unsafe_code)]
-    fn create(stream: u64) -> TfResult<Self> {
+    pub(super) fn create(stream: u64) -> TfResult<Self> {
         // A missing library answers the first symbol resolution with a panic,
         // so it is probed first and refused as a typed error.
         // SAFETY: the probe opens the library and binds nothing.
@@ -681,7 +682,7 @@ impl CublasHandle {
 
     /// Binds the handle to the session's stream, if it is not already.
     #[allow(unsafe_code)]
-    fn bind(&mut self, stream: u64) -> TfResult<()> {
+    pub(super) fn bind(&mut self, stream: u64) -> TfResult<()> {
         if self.stream == stream {
             return Ok(());
         }

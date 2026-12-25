@@ -263,7 +263,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
                 assert!(values.is_sorted(), "{what} {sector:?}: ascending {values:?}");
             }
         }),
-        row!(inv(), x => [x], Endomorphism, [], |engine, what, t, f| {
+        row!(inv(), x => [x], Endomorphism, [tensor stack], |engine, what, t, f| {
             let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
             product(engine, what, t, &f[0], &one);
             product(engine, what, &f[0], t, &one);
@@ -734,6 +734,17 @@ fn check_spectra<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Ten
     }
 }
 
+/// One right-hand side per divisor, on fewer sectors.
+fn right_hand_sides<R: Rule, D: Scalar>(
+    engine: &mut CpuEngine,
+    divisors: &[TensorMap<R, D>],
+) -> Vec<TensorMap<R, D>> {
+    let (codomain, domain) = (divisors[0].codomain(), &divisors[0].domain()[..1]);
+    (0..divisors.len() as u64)
+        .map(|seed| TensorMap::rand_with_seed(engine, &codomain, domain, 100 + seed).unwrap())
+        .collect()
+}
+
 /// `a x = b` for right-hand sides on fewer sectors than `a`, and member `i`
 /// of a stacked solve is the solve of the members `i`.
 fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
@@ -742,10 +753,7 @@ fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tenso
     }
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
-    let (codomain, domain) = (members[0].codomain(), &members[0].domain()[..1]);
-    let rhs: Vec<TensorMap<R, D>> = (0..members.len() as u64)
-        .map(|seed| TensorMap::rand_with_seed(engine, &codomain, domain, 100 + seed).unwrap())
-        .collect();
+    let rhs = right_hand_sides(engine, members);
     let (rhs_rows, rhs_cols) = split(&rhs[0]);
     for count in [1, members.len(), 3] {
         let a = StackedTensorMap::pack(&members[..count]).unwrap();
@@ -773,6 +781,67 @@ fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tenso
 #[test]
 fn stacked_solve() {
     for_each_group!(check_solve);
+}
+
+/// `a x = b` for the tensor and for every member, with one upload and one
+/// download whatever the members, and none where no divisor block has a
+/// right-hand side.
+#[cfg(feature = "cuda")]
+fn check_cuda_solve<R: Rule, D: Scalar>(
+    cuda: &mut CudaEngine,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    if !defined(Domain::Endomorphism, hermitian, &members[0]) {
+        return;
+    }
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols) = split(&members[0]);
+    let rhs = right_hand_sides(engine, members);
+    let (rhs_rows, rhs_cols) = split(&rhs[0]);
+    // The right-hand sides have the divisors' codomain, so each of their
+    // blocks has a divisor.
+    let solves = !rhs[0].dense_data().unwrap().is_empty();
+
+    let [a, b] = [&members[0], &rhs[0]].map(|t| t.place(cuda).unwrap());
+    let x = a.solve(cuda, &rows, &cols, &b, &rhs_rows, &rhs_cols);
+    let x = x.unwrap().place(engine).unwrap();
+    product(engine, &format!("solve {what}"), &members[0], &x, &rhs[0]);
+
+    let calls = [1, members.len()].map(|count| {
+        let [a, b] = [members, &rhs[..]].map(|all| {
+            let stack = StackedTensorMap::pack(&all[..count]).unwrap();
+            stack.place(cuda).unwrap()
+        });
+        let before = cuda_transfer_stats();
+        let x = a.solve(cuda, &rows, &cols, &b, &rhs_rows, &rhs_cols);
+        let after = cuda_transfer_stats();
+        let x = x.unwrap().place(engine).unwrap();
+        for (i, (a, b)) in members.iter().zip(&rhs).take(count).enumerate() {
+            let what = format!("solve {what} member {i} of {count}");
+            let x = x.member(engine, i).unwrap();
+            product(engine, &what, a, &x, b);
+        }
+        let transfers = [
+            after.h2d_calls - before.h2d_calls,
+            after.d2h_calls - before.d2h_calls,
+        ];
+        assert_eq!(transfers, [solves as u64; 2], "solve {what}: transfers");
+        [
+            after.solver_calls - before.solver_calls,
+            after.copy_calls - before.copy_calls,
+        ]
+    });
+    assert_eq!(calls[0], calls[1], "solve {what}: submissions");
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_solve() {
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check_cuda_solve, cuda);
 }
 
 /// `[a b; c d]` on one leg of charge 0, next to a sector `[1]`.
@@ -849,6 +918,175 @@ fn a_failed_call_leaves_the_engine_usable() {
             assert_eq!(call(bad, cols).map(|r| r.is_none()), refused, "{what}");
             assert_eq!(call(&good, &[1]), first, "after {what}");
         }
+    }
+}
+
+/// As on the Host; a tensor's singular block is its solver's failure.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_every_singular_member_is_named() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let members = [5.0, 5.0, 4.0, 5.0, 4.0].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
+    let (rows, cols): Split = (&[0], &[1]);
+    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = stack.place(cuda).unwrap();
+    let expected = Some(BatchError::MemberRejected {
+        members: vec![(2, MemberFault::Singular), (4, MemberFault::Singular)],
+    });
+    assert_eq!(stack.inv(cuda, rows, cols).err(), expected);
+    let solution = stack.solve(cuda, rows, cols, &stack, rows, cols);
+    assert_eq!(solution.err(), expected);
+
+    let singular = members[2].place(cuda).unwrap();
+    let inverse = singular.inv(cuda, rows, cols).err();
+    let solution = singular.solve(cuda, rows, cols, &singular, rows, cols);
+    for error in [inverse, solution.err()] {
+        assert!(
+            matches!(
+                error,
+                Some(Error::Operation(ref error)) if matches!(
+                    **error,
+                    OperationError::Dense(symtn_dense::DenseError::NumericalFailure { .. })
+                )
+            ),
+            "{error:?}"
+        );
+    }
+}
+
+/// On one engine, calls that fail or carry non-finite members change neither
+/// the finite members nor later results, and repeated calls allocate no more.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_solves_after_refused_and_non_finite_calls() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (rows, cols): Split = (&[0], &[1]);
+    let good = [5.0, 7.0, 5.5].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
+    let singular = [5.0, 4.0, 5.5].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
+    let odd = [f64::NAN, 5.0, f64::INFINITY].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
+    let [good_stack, singular, odd_stack] = [&good, &singular, &odd].map(|members| {
+        let stack = StackedTensorMap::pack(members).unwrap();
+        stack.place(cuda).unwrap()
+    });
+    let one = TensorMap::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
+    let allocations: Vec<_> = (0..4)
+        .map(|round| {
+            let before = cuda_transfer_stats();
+            let inverse = good_stack.inv(cuda, rows, cols).unwrap();
+            let unit = good_stack.solve(cuda, rows, cols, &good_stack, rows, cols);
+            let after = cuda_transfer_stats();
+            let inverse = inverse.place(engine).unwrap();
+            let unit = unit.unwrap().place(engine).unwrap();
+            for (i, t) in good.iter().enumerate() {
+                let what = format!("round {round} member {i}");
+                let x = inverse.member(engine, i).unwrap();
+                product(engine, &what, t, &x, &one);
+                let unit = unit.member(engine, i).unwrap();
+                close(engine, &what, &unit, &one);
+            }
+
+            let rejected = Some(BatchError::MemberRejected {
+                members: vec![(1, MemberFault::Singular)],
+            });
+            assert_eq!(singular.inv(cuda, rows, cols).err(), rejected);
+            let refused = singular.solve(cuda, rows, cols, &good_stack, rows, cols);
+            assert_eq!(refused.err(), rejected);
+
+            let inverse = odd_stack.inv(cuda, rows, cols).unwrap();
+            let inverse = inverse.place(engine).unwrap();
+            let x = inverse.member(engine, 1).unwrap();
+            product(engine, "next to non-finite members", &odd[1], &x, &one);
+            let solution = odd_stack.solve(cuda, rows, cols, &good_stack, rows, cols);
+            let solution = solution.unwrap().place(engine).unwrap();
+            let x = solution.member(engine, 1).unwrap();
+            product(engine, "next to non-finite members", &odd[1], &x, &good[1]);
+            for result in [inverse, solution] {
+                let nan = result.member(engine, 0).unwrap();
+                assert!(nan.dense_data().unwrap().iter().any(|x| x.is_nan()));
+            }
+            after.device_allocs - before.device_allocs
+        })
+        .collect();
+    assert!(
+        allocations[1..]
+            .iter()
+            .all(|&count| count == allocations[1]),
+        "{allocations:?}"
+    );
+}
+
+/// A lazy adjoint is refused before anything is submitted, and the engine's
+/// next call is good.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_inverses_refuse_a_lazy_adjoint() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (rows, cols): Split = (&[0], &[1]);
+    let t = square(engine, [1.0, 2.0, 0.0, 4.0]);
+    let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+    let device = t.place(cuda).unwrap();
+    let lazy = device.adjoint(cuda).unwrap();
+    let before = cuda_transfer_stats();
+    let errors = [
+        lazy.inv(cuda, rows, cols).err(),
+        lazy.solve(cuda, rows, cols, &device, rows, cols).err(),
+        device.solve(cuda, rows, cols, &lazy, rows, cols).err(),
+    ];
+    assert_eq!(cuda_transfer_stats(), before);
+    for error in errors {
+        assert!(
+            matches!(error, Some(Error::UnsupportedOnDevice(_))),
+            "{error:?}"
+        );
+    }
+    let inverse = device.inv(cuda, rows, cols).unwrap();
+    let inverse = inverse.place(engine).unwrap();
+    product(engine, "after a refusal", &t, &inverse, &one);
+    let unit = device.solve(cuda, rows, cols, &device, rows, cols);
+    let unit = unit.unwrap().place(engine).unwrap();
+    close(engine, "after a refusal", &unit, &one);
+}
+
+/// With the Host's errors, before anything is submitted.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_solve_refuses_what_does_not_fit() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    // The extents of the divisors and right-hand sides, the members of each,
+    // and the divisor's rows.
+    let cases = [
+        ([2, 2, 3, 1], [1, 1], [0]),
+        ([2, 3, 2, 1], [1, 1], [0]),
+        ([2, 2, 2, 1], [1, 1], [1]),
+        ([2, 2, 2, 1], [2, 1], [0]),
+    ];
+    for ([m, n, k, l], [many, single], rows) in cases {
+        let [a, b] = [[m, n], [k, l]].map(|[m, n]| {
+            TensorMap::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
+        });
+        let [a_stack, b_stack] = [(&a, many), (&b, single)]
+            .map(|(t, count)| StackedTensorMap::pack(&vec![t.clone(); count]).unwrap());
+        let [a_device, b_device] = [&a, &b].map(|t| t.place(cuda).unwrap());
+        let [a_stack_device, b_stack_device] =
+            [&a_stack, &b_stack].map(|stack| stack.place(cuda).unwrap());
+        let before = cuda_transfer_stats();
+        if many == single {
+            let expected = a.solve(engine, &rows, &[1], &b, &[0], &[1]).err();
+            let actual = a_device.solve(cuda, &rows, &[1], &b_device, &[0], &[1]);
+            assert!(expected.is_some());
+            assert_eq!(actual.err(), expected);
+        }
+        let expected = a_stack.solve(engine, &rows, &[1], &b_stack, &[0], &[1]);
+        let actual = a_stack_device.solve(cuda, &rows, &[1], &b_stack_device, &[0], &[1]);
+        let expected = expected.err();
+        assert!(expected.is_some());
+        assert_eq!(actual.err(), expected);
+        assert_eq!(cuda_transfer_stats(), before);
     }
 }
 
@@ -1150,10 +1388,11 @@ fn cuda_tensor_laws() {
 }
 
 /// Every member meets the laws; where the kernels solve, it is also the device
-/// tensor's result. The member count changes no number of transfers, launches
-/// or calls there, nor for a compact QR or LQ, an SVD, a polar decomposition or a
-/// pseudo-inverse solved per block. The products of the last two follow the
-/// route.
+/// tensor's result. An inverse is cuBLAS's on both routes, which promises no
+/// equal bits for different batches: it is the tensor's to rounding. The member
+/// count changes no number of transfers, launches or calls there, nor for a
+/// compact QR or LQ, an SVD, a polar decomposition or a pseudo-inverse solved
+/// per block. The products of the last two follow the route.
 #[cfg(feature = "cuda")]
 fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -1172,6 +1411,9 @@ fn check_cuda_members<R: Rule, D: Scalar>(
         }
         for (kernel, many) in [(true, members.len()), (false, 3)] {
             route(cuda, kernel);
+            // The engine's scratch, which an inverse uses, grows here.
+            let packed = StackedTensorMap::pack(&members[..many]).unwrap();
+            let _ = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
             let counts = [1, many].map(|count| {
                 let packed = StackedTensorMap::pack(&members[..count]).unwrap();
                 let before = cuda_transfer_stats();
@@ -1180,11 +1422,16 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 for (i, (actual, t)) in factors.iter().zip(members).enumerate() {
                     let what = format!("{} {what} member {i} of {count}", row.name);
                     (row.law)(engine, &what, t, actual);
-                    if !kernel {
+                    let inverse = row.name == "inv";
+                    if !kernel && !inverse {
                         continue;
                     }
                     let expected = tensor(engine, cuda, t, (&rows, &cols)).unwrap();
                     for (actual, expected) in actual.iter().zip(&expected) {
+                        if inverse {
+                            close(engine, &what, actual, expected);
+                            continue;
+                        }
                         let (actual, expected) = (actual.dense_data(), expected.dense_data());
                         assert!(actual.unwrap() == expected.unwrap(), "{what}: bits");
                     }
@@ -1216,6 +1463,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 "left_polar",
                 "right_polar",
                 "pinv",
+                "inv",
             ];
             if kernel || batched.contains(&row.name) {
                 assert_eq!(counts[0], counts[1], "{} {what}: submissions", row.name);
@@ -1593,14 +1841,15 @@ fn cuda_refuses_a_non_finite_member_as_the_host_does() {
         let Some(tensor) = row.cuda_tensor else {
             continue;
         };
-        let expected = row.tensor.unwrap()(engine, &bad, split).err().unwrap();
+        let expected = row.tensor.unwrap()(engine, &bad, split).err();
+        assert_eq!(expected.is_none(), row.name == "inv", "{}", row.name);
         let actual = tensor(engine, cuda, &bad, split).err();
-        assert_eq!(actual.as_ref(), Some(&expected), "{}", row.name);
+        assert_eq!(actual, expected, "{}", row.name);
         let Some(stack_form) = row.cuda_stack else {
             continue;
         };
         let actual = stack_form(engine, cuda, &stack, split).err();
-        let expected = Some(BatchError::Operation(expected));
+        let expected = expected.map(BatchError::Operation);
         assert_eq!(actual, expected, "{}", row.name);
     }
 }
