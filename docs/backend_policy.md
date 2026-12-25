@@ -360,21 +360,30 @@ are copied on the device into the same buffer, and that buffer is the one
 download after the solves, whatever `B`. The split uses the prices fitted for
 the forms with vectors on both routes.
 
-`inv` and `solve` call cuBLAS's batched LU directly: `getrfBatched` once per
-distinct block order over all sectors and members, then `getriBatched` once per
-order, or `getrsBatched` once per distinct order and number of right-hand sides.
+`inv` and `solve` take one of two routes per distinct block order, over all
+sectors and members of that order. cuBLAS's batched LU is `getrfBatched` once,
+then `getriBatched` once, or `getrsBatched` once per distinct number of
+right-hand sides. It works column by column with little parallelism inside one
+matrix, so few large blocks run faster one by one: cuSOLVER's `getrf` and
+`getrs` for each block and member, for `inv` against the identity, with one
+workspace. `CudaLuCosts` prices both; on an A100 the batch is chosen for `f64`
+from 3 blocks of order 128, 13 (`inv`) or 18 (`solve`) of order 512, and always
+up to order 16. The constants are measured for `f64` from order 64 and for `c64`
+at 128 and 512; `f32` and `c32` borrow them. The choice changes speed and
+rounding only. A cuSOLVER without `getrf` is `Unsupported` when a block needs it,
+not a switch to the batch.
 The divisors are factored in a copy in the engine's scratch, with the pivots
 behind it, and the right-hand sides are copied whole into the output, where they
-are solved in place. One upload carries the block addresses and one download,
-after every call is submitted, the statuses; `B` changes none of these numbers.
+are solved in place; for `inv` the output starts as the identity, written from
+one uploaded unit element. One upload carries the addresses of the batched blocks
+and one download, after every call is submitted, the statuses of both routes. `B`
+changes the number of calls only for blocks solved one by one.
 A block is singular exactly when `getrf` reports a zero pivot, the Host's rule;
 a matrix singular only up to rounding can meet a zero pivot on one of the two
 and a tiny one on the other. Every singular member is named from the one
 download, and the output of the call is dropped. A non-finite entry goes
-through: that a NaN pivot is not reported as a zero one is observed on an A100
-and not documented by NVIDIA. A large block takes the same routines, which
-cuBLAS intends for small matrices; the order from which cuSOLVER's `getrf` is
-faster is not measured.
+through: that a NaN pivot is not reported as a zero one is not documented by
+NVIDIA, and the device tests check it on both routes.
 
 `eig_full` and `eig_vals` call cuSOLVER's `Xgeev` directly, which cuSOLVER has
 from 11.7.1 (CUDA 12.6); an older library, and a block above order 46340, is a
@@ -408,7 +417,7 @@ storages square equally often; one upload carries the scaled blocks and, for a
 block that the balancing changed, the two matrices that undo it. Why not a device
 kernel for the balancing: it would be a second `gebal`, for `O(n²)` transfers next
 to `O(n³)` work. The six products of the Padé approximant, one launch per term of
-its polynomials, and the batched LU of `solve` follow. A squaring round holds the
+its polynomials, and the LU of `solve` follow. A squaring round holds the
 blocks that still need one: one member-strided job per block while the members
 agree, else one per block and member. Undoing a balancing is two products per
 block and member. The number of launches therefore grows with the largest number

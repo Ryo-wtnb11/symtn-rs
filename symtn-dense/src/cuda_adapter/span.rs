@@ -106,6 +106,18 @@ impl<'a, T> Span<'a, T> {
         })
     }
 
+    /// The same bytes as `i32` words; every payload is aligned for them.
+    pub(super) fn words(self) -> Span<'a, i32>
+    where
+        T: CudaScalar,
+    {
+        Span {
+            address: self.address,
+            len: self.len * (size_of::<T>() / size_of::<i32>()),
+            allocation: PhantomData,
+        }
+    }
+
     fn pointer(self) -> *mut T {
         self.address as usize as *mut T
     }

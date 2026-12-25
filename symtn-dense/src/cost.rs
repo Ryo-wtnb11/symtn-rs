@@ -1137,6 +1137,155 @@ impl CudaSmallFactorCosts {
     }
 }
 
+/// What the two routes of the device LU cost: one batched cuBLAS call over all
+/// jobs (blocks times members) of an order, or one cuSOLVER `getrf` and
+/// `getrs` per job.
+///
+/// The batched call eliminates column by column with little parallelism inside
+/// one matrix, so it has a latency `column n + depth n³` whatever the number
+/// of jobs, and a share `entry n²` and `flop W` of each job. A call per job
+/// costs `call + column n + flop W`. `W` is `2/3 n³ + 2 n²` per right-hand
+/// side, the operations of an LU and its two triangular solves; an inverse has
+/// `n` right-hand sides.
+///
+/// The constants are a least-squares fit of relative errors, without negative
+/// ones, to warm calls at 1be2636be on an A100-SXM4-40GB
+/// (`reviews/gpu-op-scheduling/lu-large/fit.py`): one square block, `n` right-hand
+/// sides, 1, 2 and 16 members, orders 64 to 1024 for f64 and 128 and 512 for
+/// c64. The time per job is that of tenferro's `getrf` and triangular solves.
+/// Provisional: f32 and c32, which take the constants of f64 and c64, and
+/// orders below 64. Other numbers of right-hand sides and more members are
+/// extrapolated. The choice changes only speed and rounding.
+#[cfg(any(feature = "cuda", test))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CudaLuCosts {
+    column_ns: f64,
+    depth_ns: f64,
+    entry_ns: f64,
+    flop_ns: f64,
+    job_ns: f64,
+    job_column_ns: f64,
+    job_flop_ns: f64,
+}
+
+#[cfg(any(feature = "cuda", test))]
+impl CudaLuCosts {
+    const REAL_INVERSE: Self = Self {
+        column_ns: 8_367.0,
+        depth_ns: 0.1224,
+        entry_ns: 0.3837,
+        flop_ns: 0.0,
+        job_ns: 128_600.0,
+        job_column_ns: 2_640.0,
+        job_flop_ns: 9.193e-4,
+    };
+    const REAL_SOLVE: Self = Self {
+        column_ns: 8_243.0,
+        depth_ns: 0.06053,
+        entry_ns: 4.145,
+        ..Self::REAL_INVERSE
+    };
+    const COMPLEX_INVERSE: Self = Self {
+        column_ns: 5_483.0,
+        depth_ns: 0.5171,
+        entry_ns: 0.0,
+        flop_ns: 2.725e-3,
+        job_ns: 290_400.0,
+        job_column_ns: 1_246.0,
+        job_flop_ns: 4.072e-3,
+    };
+    const COMPLEX_SOLVE: Self = Self {
+        column_ns: 6_926.0,
+        depth_ns: 0.1639,
+        entry_ns: 2.171,
+        flop_ns: 2.771e-3,
+        ..Self::COMPLEX_INVERSE
+    };
+
+    pub(crate) fn sm80_for(complex: bool, inverse: bool) -> Self {
+        match (complex, inverse) {
+            (false, true) => Self::REAL_INVERSE,
+            (false, false) => Self::REAL_SOLVE,
+            (true, true) => Self::COMPLEX_INVERSE,
+            (true, false) => Self::COMPLEX_SOLVE,
+        }
+    }
+
+    /// Whether `jobs` matrices of `order` with `columns` right-hand sides in
+    /// all go to the batched call.
+    pub(crate) fn batches(&self, order: usize, jobs: usize, columns: usize) -> bool {
+        let [n, jobs, columns] = [order, jobs, columns].map(|x| x as f64);
+        let work = 2.0 * n * n * (jobs * n / 3.0 + columns);
+        let batched = n * (self.column_ns + self.depth_ns * n * n)
+            + self.entry_ns * jobs * n * n
+            + self.flop_ns * work;
+        let single = jobs * (self.job_ns + self.job_column_ns * n) + self.job_flop_ns * work;
+        batched <= single
+    }
+}
+
+#[cfg(test)]
+mod lu_tests {
+    use super::CudaLuCosts;
+
+    #[test]
+    fn a_batch_pays_once_its_jobs_outweigh_its_latency() {
+        // Order 2: a latency of 2·5 + 8·1 = 18 and 4·3 = 12 per job against
+        // 14 + 2·1 = 16 per job, and on both routes 16/3 + 8 per right-hand
+        // side: 4·jobs reach 18 at 5 jobs.
+        let costs = CudaLuCosts {
+            column_ns: 5.0,
+            depth_ns: 1.0,
+            entry_ns: 3.0,
+            flop_ns: 1.0,
+            job_ns: 14.0,
+            job_column_ns: 1.0,
+            job_flop_ns: 1.0,
+        };
+        assert_eq!(
+            [4, 5].map(|jobs| costs.batches(2, jobs, 2 * jobs)),
+            [false, true]
+        );
+        // A right-hand side that costs 8 more on one route decides alone.
+        let slow = CudaLuCosts {
+            flop_ns: 2.0,
+            ..costs
+        };
+        assert!(!slow.batches(2, 1000, 1000));
+        let slow = CudaLuCosts {
+            job_flop_ns: 2.0,
+            ..costs
+        };
+        assert!(slow.batches(2, 1, 100));
+    }
+
+    /// The faster route in the measured rows, on both sides of the crossing.
+    #[test]
+    fn the_sm80_constants_take_the_measured_winners() {
+        for (complex, inverse, order, jobs, batched) in [
+            (false, true, 64, 1, false),
+            (false, true, 64, 2, true),
+            (false, true, 512, 2, false),
+            (false, true, 512, 16, true),
+            (false, true, 1024, 16, false),
+            (false, false, 64, 1, false),
+            (false, false, 128, 2, false),
+            (false, false, 256, 16, true),
+            (false, false, 1024, 16, false),
+            (true, true, 128, 2, false),
+            (true, true, 128, 16, true),
+            (true, true, 512, 16, false),
+            (true, false, 128, 2, false),
+            (true, false, 128, 16, true),
+            (true, false, 512, 16, false),
+        ] {
+            let costs = CudaLuCosts::sm80_for(complex, inverse);
+            let chosen = costs.batches(order, jobs, order * jobs);
+            assert_eq!(chosen, batched, "{complex} {inverse} {order} {jobs}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod small_factor_tests {
     use super::{CudaSmallFactorCosts, CudaSmallFactorDevice};

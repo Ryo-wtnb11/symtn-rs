@@ -949,9 +949,11 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
 // Inverse and left solve
 // ---------------------------------------------------------------------------
 
-/// Three divisor blocks of orders 2, 3 and 2, with right-hand sides of widths
-/// 1, 2 and 3: the two blocks of order 2 share a factorization and not a solve.
-/// Their rows are rotated differently, so their pivots differ too.
+/// Four divisor blocks of orders 2, 3, 2 and 64, with right-hand sides of
+/// widths 1, 2, 3 and 1: the two blocks of order 2 share a factorization and not
+/// a solve. Their rows are rotated differently, so their pivots differ too. The
+/// block of order 64 joins the batch in the stack and takes cuSOLVER's calls in
+/// a tensor of its own.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_inv_and_solve_match_the_host_at_every_payload() {
@@ -962,21 +964,22 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
     fn case<D: FactorPayload + AdvancedLinalgScalar>(cuda: &mut symtn::CudaEngine) {
         let engine = &mut symtn::CpuEngine::serial();
         let (rows, cols) = (&[0], &[1]);
-        let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
-        let widths = u1_leg(&[(-1, 1), (0, 2), (1, 3)]);
-        let last = U1Irrep::new(1).unwrap();
+        let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2), (2, 64)]);
+        let widths = u1_leg(&[(-1, 1), (0, 2), (1, 3), (2, 1)]);
+        let [middle, last, large] = [0, 1, 2].map(|q| U1Irrep::new(q).unwrap());
         let divisors = [0, 1, 2].map(|member| {
             TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
                 let last = *trees.coupled() == last;
-                let order = if *trees.coupled() == U1Irrep::new(0).unwrap() {
-                    3
-                } else {
-                    2
+                let (order, off_diagonal) = match *trees.coupled() {
+                    q if q == middle => (3, 1.0),
+                    q if q == large => (64, 1.0 / 64.0),
+                    _ => (2, 1.0),
                 };
                 let diagonal = if last { &INDEFINITE } else { &POSITIVE };
                 let row = (at[0] + member + usize::from(last)) % order;
                 let (re, im) = fixture_parts(diagonal, row, at[1]);
-                D::entry(re, im)
+                let scale = if row == at[1] { 1.0 } else { off_diagonal };
+                D::entry(scale * re, scale * im)
             })
             .unwrap()
         });
@@ -1003,8 +1006,8 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
         let inverses = a.inv(cuda, rows, cols).unwrap().place(engine).unwrap();
         let before = cuda_transfer_stats().solver_calls;
         let solutions = a.solve(cuda, rows, cols, &b, rows, cols).unwrap();
-        // Two orders to factor and three shapes to solve.
-        assert_eq!(cuda_transfer_stats().solver_calls - before, 5);
+        // Three orders to factor and four shapes to solve.
+        assert_eq!(cuda_transfer_stats().solver_calls - before, 7);
         let solutions = solutions.place(engine).unwrap();
         for (i, (a, b)) in divisors.iter().zip(&rhs).enumerate() {
             let expected = [
@@ -1012,10 +1015,13 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
                 a.solve(engine, rows, cols, b, rows, cols).unwrap(),
             ];
             let [a, b] = [a, b].map(|t| t.place(cuda).unwrap());
+            let before = cuda_transfer_stats().solver_calls;
             let own = [
                 a.inv(cuda, rows, cols).unwrap(),
                 a.solve(cuda, rows, cols, &b, rows, cols).unwrap(),
             ];
+            // Orders 2 and 3 in batches: 4 and 5 calls. Order 64: 2 each.
+            assert_eq!(cuda_transfer_stats().solver_calls - before, 13);
             let own = own.map(|t| t.place(engine).unwrap());
             let members = [&inverses, &solutions].map(|stack| stack.member(engine, i).unwrap());
             for (name, at) in [("inv", 0), ("solve", 1)] {
