@@ -29,6 +29,12 @@ pub(super) fn epsilon<D: Lane>() -> f64 {
     }
 }
 
+/// The phase step of a fixture's rotations: none over the real numbers, where
+/// narrowing would drop the imaginary parts and change the spectrum.
+pub(super) fn phase<D: Lane>() -> f64 {
+    0.7 * D::narrow(Complex64::I).widen().im
+}
+
 /// Per `[rows, cols]` block of `src`, stored one after the other, the values
 /// and the status that the values form `op` writes after them, in one launch
 /// with an optional sweep cap.

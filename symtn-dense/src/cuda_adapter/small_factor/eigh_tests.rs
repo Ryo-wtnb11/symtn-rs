@@ -11,7 +11,7 @@ use super::*;
 use crate::cuda_small_factor_table::{CudaSmallFactorJob, STATUS_CONVERGED, STATUS_SWEEP_CAP};
 use crate::factor_gauge::first_largest;
 
-use super::tests::{epsilon, values_only, Lane};
+use super::tests::{epsilon, phase, values_only, Lane};
 use crate::tests::cuda_engine as engine;
 
 /// One `n×n` block, column-major; only its lower triangle is read.
@@ -52,9 +52,9 @@ fn random(n: usize, scale: f64, seed: u64) -> Block {
     Block { n, data }
 }
 
-/// `diag(values)` rotated by a product of Givens rotations: a Hermitian block
-/// with the given spectrum.
-fn with_spectrum(values: &[f64]) -> Block {
+/// `diag(values)` rotated by a product of Givens rotations over `D`: a
+/// Hermitian block with the given spectrum.
+fn with_spectrum<D: Lane>(values: &[f64]) -> Block {
     let n = values.len();
     let mut a: Vec<Complex64> = (0..n * n)
         .map(|k| {
@@ -66,7 +66,7 @@ fn with_spectrum(values: &[f64]) -> Block {
         let angle = 0.3 + 0.1 * (p + 2 * q) as f64;
         let (c, s) = (
             angle.cos(),
-            Complex64::from_polar(angle.sin(), 0.7 * q as f64),
+            Complex64::from_polar(angle.sin(), phase::<D>() * q as f64),
         );
         // A ← G A Gᴴ with G the rotation in the (p, q) plane.
         for j in 0..n {
@@ -346,15 +346,15 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
         random(9, tiny, 6),
         random(9, huge, 7),
         // Graded: 1, 1e-3, ..., 1e-15 (1e-6 steps in single precision).
-        with_spectrum(
+        with_spectrum::<D>(
             &(0..6)
                 .map(|i| 10f64.powi(-(if single { 1 } else { 3 }) * i))
                 .collect::<Vec<_>>(),
         ),
         // Exactly degenerate: 2 three times beside 5 and −1.
-        with_spectrum(&[2.0, 2.0, 5.0, 2.0, -1.0]),
+        with_spectrum::<D>(&[2.0, 2.0, 5.0, 2.0, -1.0]),
         // Clustered.
-        with_spectrum(&[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
+        with_spectrum::<D>(&[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
     ];
     // Near-diagonal: diag(1..=8) + 1e-12 off the diagonal.
     let mut near = random(8, 1e-12, 8);
@@ -383,7 +383,7 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
     // The values form alone takes a larger one: eigenvalues 1, 2, ….
     let largest = side(CudaEighForm::Values);
     let expected: Vec<f64> = (1..=largest).map(|i| i as f64).collect();
-    let (solved, status) = values::<D>(ctx, &[with_spectrum(&expected)], None).remove(0);
+    let (solved, status) = values::<D>(ctx, &[with_spectrum::<D>(&expected)], None).remove(0);
     let tolerance = 1e3 * epsilon::<D>() * largest as f64;
     let close = |(a, b): (&f64, &f64)| (a - b).abs() <= tolerance;
     assert_eq!(status & 0xff, STATUS_CONVERGED, "{:?} {largest}", D::DTYPE);
@@ -481,7 +481,7 @@ fn a_block_that_needs_more_sweeps_than_the_cap_reports_it() {
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     // A random 6×6 block rotates in its first sweep; with a cap of 1 the
     // check sweep never runs. The diagonal block converges within 1.
-    let blocks = [random(6, 1.0, 30), with_spectrum(&[1.0])];
+    let blocks = [random(6, 1.0, 30), with_spectrum::<f64>(&[1.0])];
     let (_, statuses) = solve::<f64>(&mut ctx, &blocks, &[0, 1], Some(1));
     assert_eq!(statuses[0] & 0xff, STATUS_SWEEP_CAP);
     assert_eq!(statuses[1] & 0xff, STATUS_CONVERGED);
