@@ -560,11 +560,11 @@ fn region_gemm_is_one_in_place_submission_on_a_per_engine_handle() {
     );
 }
 
-/// The member-strided GEMM against a per-member double-precision oracle, at
+/// The member-strided GEMM, `op` on both operands, against a per-member double-precision oracle, at
 /// a complex `alpha` and `beta`, in one submission; `alpha = 0` scales every
 /// member's destination by `beta`. Members sit at padded strides so a wrong
 /// stride reads or writes the pad.
-fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, alpha: Complex64) {
+fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, op: MatrixOp, alpha: Complex64) {
     let (m, k, n, members) = (3usize, 4usize, 2usize, 3usize);
     let (lhs_stride, rhs_stride, dst_stride) = (m * k + 2, k * n + 1, m * n + 3);
     let (lhs, lhs_wide) = fixture::<D>(lhs_stride, members, 0.0);
@@ -589,11 +589,12 @@ fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, alpha: Complex64) {
         m,
         k,
         n,
+        [op; 2],
         members,
         alpha,
         beta,
     )
-    .unwrap_or_else(|err| panic!("{} batched GEMM: {err}", D::NAME));
+    .unwrap_or_else(|err| panic!("{} batched {op:?} GEMM: {err}", D::NAME));
     let zero_alpha = alpha.widen() == Complex64::new(0.0, 0.0);
     if !zero_alpha {
         assert_eq!(
@@ -605,6 +606,14 @@ fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, alpha: Complex64) {
     }
     let got = download::<D>(ctx, &dst_buffer);
     let (alpha, beta) = (alpha.widen(), beta.widen());
+    // Element `(row, col)` of the `rows × cols` operand `op` reads at `base`.
+    let read =
+        |parent: &[Complex64], base: usize, [rows, cols]: [usize; 2], row: usize, col: usize| {
+            match op {
+                MatrixOp::Adjoint => parent[base + col + row * cols].conj(),
+                _ => parent[base + row + col * rows],
+            }
+        };
     for member in 0..members {
         let base = member * dst_stride;
         let mut magnitudes = vec![0.0; m * n];
@@ -614,8 +623,8 @@ fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, alpha: Complex64) {
                 let mut acc = Complex64::new(0.0, 0.0);
                 let mut magnitude = 0.0;
                 for step in 0..k {
-                    let term = lhs_wide[member * lhs_stride + row + step * m]
-                        * rhs_wide[member * rhs_stride + step + col * k];
+                    let term = read(&lhs_wide, member * lhs_stride, [m, k], row, step)
+                        * read(&rhs_wide, member * rhs_stride, [k, n], step, col);
                     acc += term;
                     magnitude += term.norm();
                 }
@@ -644,11 +653,15 @@ fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, alpha: Complex64) {
 fn batched_region_gemm_matches_a_per_member_oracle_for_every_dtype() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
-    for alpha in [Complex64::new(-0.75, 0.5), Complex64::new(0.0, 0.0)] {
-        batched_case::<f32>(&mut ctx, alpha);
-        batched_case::<f64>(&mut ctx, alpha);
-        batched_case::<Complex32>(&mut ctx, alpha);
-        batched_case::<Complex64>(&mut ctx, alpha);
+    for (op, alpha) in [
+        (MatrixOp::Identity, Complex64::new(-0.75, 0.5)),
+        (MatrixOp::Adjoint, Complex64::new(-0.75, 0.5)),
+        (MatrixOp::Identity, Complex64::new(0.0, 0.0)),
+    ] {
+        batched_case::<f32>(&mut ctx, op, alpha);
+        batched_case::<f64>(&mut ctx, op, alpha);
+        batched_case::<Complex32>(&mut ctx, op, alpha);
+        batched_case::<Complex64>(&mut ctx, op, alpha);
     }
 }
 

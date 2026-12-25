@@ -4,7 +4,7 @@
 use super::super::cuda_factor::{cuda_factor, CudaFactors, FactorFault, FactorJobs};
 use super::super::cuda_polar::{cuda_polar, HermitianSide};
 use super::super::cuda_storage::CudaAdmission;
-use super::factor::{CudaStackOp, StackPayloads, StackRoutes};
+use super::factor::{StackOp, StackPayloads, StackRoutes};
 use super::routes::Read;
 use super::*;
 use crate::typed::{ensure_cuda_owns, require_finite_cuda_input};
@@ -42,7 +42,11 @@ fn routed_jobs<R>(
         | DenseFactorization::LeftPolar
         | DenseFactorization::RightPolar => CudaSmallFactorOp::Svd(CudaSvdForm::Compact),
         DenseFactorization::SvdFull => CudaSmallFactorOp::Svd(CudaSvdForm::Full),
-        _ => return Err(internal_layout_error("a factorization has no CUDA kernel")),
+        _ => {
+            return Err(Error::UnsupportedOnDevice(format!(
+                "the factorization {kernel:?} has no CUDA kernel"
+            )))
+        }
     };
     let (left, right) = match (routes.payload.as_slice(), swapped) {
         ([left], false) => (left, None),
@@ -173,7 +177,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
-    O: CudaStackOp<R, D>,
+    O: StackOp<R, D>,
 {
     let (members, len) = (source.members, source.member_len);
     let mut lease =

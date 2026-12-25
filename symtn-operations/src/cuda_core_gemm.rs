@@ -1,7 +1,8 @@
-//! The GEMMs of one device contraction core step: every job of a
-//! [`FusionBlockContractPlan`] that the grouped kernel runs fast in one
-//! grouped launch, and each other job as its own cuBLAS GEMM
-//! ([`CudaGroupedGemmCosts`] decides).
+//! Block products on the device: every job of a [`CudaProducts`] list that
+//! the grouped kernel runs fast in one grouped launch, and each other job as
+//! its own cuBLAS GEMM ([`CudaGroupedGemmCosts`] decides). A contraction's
+//! core step takes its list from the [`FusionBlockContractPlan`]; a
+//! factorization that multiplies its factors makes its own.
 //!
 //! Reference: TensorKit#611 (`ext/TensorKitCUDAExt/mul.jl` @f5ef424,
 //! `GroupedGemmPlan`) caches a plan per structure, sends jobs with
@@ -13,9 +14,9 @@
 //! does not predict what a job adds to the launch. QSpace has no device path.
 //!
 //! The prepared state (the uploaded job table and the individual job list)
-//! is derived from the plan's jobs, the payload dtype and the device. Eager
-//! calls and member replays keep it in the engine's [`CudaCoreGemmTables`],
-//! keyed by exactly that content.
+//! is derived from the jobs, the payload dtype and the device. Contractions,
+//! eager and stacked, keep it in the engine's [`CudaCoreGemmTables`], keyed by
+//! exactly that content; [`cuda_products_into`] prepares it for one call.
 
 use core::any::TypeId;
 
@@ -30,11 +31,41 @@ use symtn_dense::{
 use crate::fusion_replay::{FusionBlockContractPlan, Rank2GemmBatchJob};
 use crate::{OperationError, RecouplingCoefficientAction};
 
-/// The device state of one plan's core GEMMs on one engine and dtype: the
+/// The products `dst = c·op(lhs)·op(rhs)` of one list of jobs over three
+/// buffers, `ops` (never [`MatrixOp::Transpose`]) for all of them and one
+/// structural coefficient `c` each.
+///
+/// Distinct jobs must write disjoint destination ranges: overlapping ones
+/// would be a data race on the device.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct CudaProducts<'a, C> {
+    pub ops: [MatrixOp; 2],
+    pub jobs: &'a [Rank2GemmBatchJob],
+    pub coefficients: &'a [C],
+}
+
+impl<'a, C> CudaProducts<'a, C> {
+    /// The core step of `plan`, whose compile proved its jobs' destination
+    /// ranges disjoint: the grouped path sorts and checks them, the canonical
+    /// path tiles the destination with them.
+    fn of_plan(plan: &'a FusionBlockContractPlan<C>) -> Self
+    where
+        C: Copy + PartialEq + num_traits::One,
+    {
+        Self {
+            ops: plan.matrix_ops(),
+            jobs: plan.direct_batch(),
+            coefficients: plan.direct_batch_alphas(),
+        }
+    }
+}
+
+/// The device state of one [`CudaProducts`] on one engine and dtype: the
 /// grouped launch's job table (`None` when every job is individual or the
-/// plan has no job), the plan indices of the individual jobs, and the extent
+/// list has no job), the indices of the individual jobs, and the extent
 /// every job together needs from each operand per member.
-struct PreparedCoreGemm {
+struct PreparedProducts {
     table: Option<CudaGemmTable>,
     individual: Vec<usize>,
     /// `[lhs, rhs, dst]`: one past the largest position any job touches.
@@ -44,7 +75,7 @@ struct PreparedCoreGemm {
 fn table_error(error: CudaGemmTableError) -> OperationError {
     OperationError::Dense(DenseError::Unsupported {
         op: "cuda_core_gemm",
-        message: format!("the plan's GEMM jobs have no device table: {error:?}"),
+        message: format!("the GEMM jobs have no device table: {error:?}"),
     })
 }
 
@@ -96,14 +127,16 @@ fn grouped_gemm_costs_override(
     Some(costs)
 }
 
-/// Makes plans that `engine` prepares from now on split their core GEMMs
-/// with `costs`, and tree transforms price their buffered recoupling GEMMs
+/// Makes the products `engine` prepares from now on split with `costs`, the
+/// core GEMMs of a contraction plan and the products of a polar decomposition
+/// alike, and tree transforms price their buffered recoupling GEMMs
 /// with its vendor terms (`None`: the device's own constants), so a test or a
 /// measurement can force every job the kernel can take grouped
 /// ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with an imaginary
 /// part is always individual), every job individual
-/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. What the engine already
-/// prepared keeps its split; use a fresh engine. The override lives in the
+/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. A contraction the
+/// engine already prepared keeps its split; use a fresh engine. A polar
+/// decomposition prepares its products per call and takes the costs at once. The override lives in the
 /// engine's extension store, so clearing that store (`scratch::trim`)
 /// removes it.
 #[cfg(any(test, feature = "testing"))]
@@ -123,35 +156,32 @@ pub fn set_cuda_grouped_gemm_costs(
     }
 }
 
-impl PreparedCoreGemm {
-    /// Splits `plan`'s jobs by the device's cost model for `D` (one decision
-    /// for the whole step, `CudaGroupedGemmCosts::individual_jobs`), encodes the
+impl PreparedProducts {
+    /// Splits the jobs by the device's cost model for `D` (one decision
+    /// for the whole list, `CudaGroupedGemmCosts::individual_jobs`), encodes the
     /// grouped ones and uploads their table (one transfer, none when every
     /// job is individual).
-    ///
-    /// The plan's compile proved its jobs' destination ranges disjoint (the
-    /// grouped path sorts and checks them, the canonical path tiles the
-    /// destination with them), which is the obligation the grouped launch
-    /// relies on.
     fn prepare<D, C>(
         ctx: &mut CudaDenseContext,
-        plan: &FusionBlockContractPlan<C>,
+        products: CudaProducts<'_, C>,
     ) -> Result<Self, OperationError>
     where
         D: CudaScalar + RecouplingCoefficientAction<C>,
         C: Copy + PartialEq + num_traits::One,
     {
-        let ops = plan.matrix_ops();
+        let CudaProducts {
+            ops,
+            jobs,
+            coefficients,
+        } = products;
         if ops.contains(&MatrixOp::Transpose) {
             return Err(unsupported(
                 "the CUDA core GEMMs support only identity and adjoint operands",
             ));
         }
-        let jobs = plan.direct_batch();
-        let coefficients = plan.direct_batch_alphas();
         if jobs.len() != coefficients.len() {
             return Err(OperationError::Internal {
-                message: "storage-direct plan has misaligned GEMM coefficients",
+                message: "a CUDA product list has misaligned GEMM coefficients",
             });
         }
         let costs = grouped_gemm_costs::<D>(ctx);
@@ -196,7 +226,7 @@ impl PreparedCoreGemm {
                 None => individual.push(index),
             }
         }
-        // The step's split, decided once for the whole launch.
+        // The split, decided once for the whole launch.
         let shapes: Vec<[usize; 3]> = candidates
             .iter()
             .map(|&(index, _)| [jobs[index].rows, jobs[index].contracted, jobs[index].cols])
@@ -214,13 +244,13 @@ impl PreparedCoreGemm {
                 });
             }
         }
-        // Plan order for the individual GEMMs: the submission sequence is a
-        // pure function of the plan.
+        // List order for the individual GEMMs: the submission sequence is a
+        // pure function of the list.
         individual.sort_unstable();
         // The table in the order the split priced the launch: longest panel
         // chain first, so its blocks, dispatched in index order, start the
         // long chains in the first wave. Stable, so a pure function of the
-        // plan. Values are unchanged: every output element is one thread's
+        // list. Values are unchanged: every output element is one thread's
         // fixed-order sum, whichever block runs first.
         grouped.sort_by_key(|job| std::cmp::Reverse(job.job.contracted.max(1).div_ceil(16)));
         let host = CudaGemmTableHost::build(ops, D::IS_COMPLEX, &grouped).map_err(table_error)?;
@@ -244,24 +274,15 @@ impl PreparedCoreGemm {
             .saturating_mul(std::mem::size_of::<usize>())
     }
 
-    /// `dst = α·coef·op(lhs)·op(rhs) + β·dst` over every block a job of
-    /// `plan` writes, for each of `members` members (`None`: one), on the
-    /// context's stream: one grouped launch for the grouped jobs, then one
-    /// cuBLAS GEMM per individual job in plan order. Writes are disjoint, so
-    /// the order only fixes the submission sequence. `β = 0` never reads the
-    /// destination; `α = 0` writes `β·dst` without reading the operands.
-    /// Blocks no job writes are the caller's.
-    ///
-    /// `plan` must be the plan this state was prepared from. Every check
-    /// runs before the first submission: the operand lengths against every
-    /// job's extent at every member, and, for members, identity operand ops
-    /// (the member route of an individual job is a strided-batched GEMM over
-    /// untransposed operands).
+    /// [`cuda_products_into`] of `products`, which must be the list this state
+    /// was prepared from. Writes are disjoint, so the order only fixes the
+    /// submission sequence. Every check runs before the first submission: the
+    /// operand lengths against every job's extent at every member.
     #[allow(clippy::too_many_arguments)]
     fn execute<D, C>(
         &self,
         ctx: &mut CudaDenseContext,
-        plan: &FusionBlockContractPlan<C>,
+        products: CudaProducts<'_, C>,
         dst: &mut CudaDenseStorage,
         lhs: &CudaDenseStorage,
         rhs: &CudaDenseStorage,
@@ -273,16 +294,15 @@ impl PreparedCoreGemm {
         D: CudaScalar + RecouplingCoefficientAction<C>,
         C: Copy + PartialEq + num_traits::One,
     {
-        let ops = plan.matrix_ops();
+        let CudaProducts {
+            ops,
+            jobs,
+            coefficients,
+        } = products;
         let CudaGemmMembers { count, strides } = members.unwrap_or(CudaGemmMembers {
             count: 1,
             strides: [0; 3],
         });
-        if members.is_some() && ops != [MatrixOp::Identity; 2] {
-            return Err(unsupported(
-                "stacked CUDA GEMM requires identity operand orientations",
-            ));
-        }
         if count == 0 {
             return Ok(());
         }
@@ -327,14 +347,12 @@ impl PreparedCoreGemm {
             )
             .map_err(OperationError::Dense)?;
         }
-        let jobs = plan.direct_batch();
-        let coefficients = plan.direct_batch_alphas();
         for &index in &self.individual {
             let (job, coefficient) = match (jobs.get(index), coefficients.get(index)) {
                 (Some(job), Some(&coefficient)) => (job, coefficient),
                 _ => {
                     return Err(OperationError::Internal {
-                        message: "prepared core GEMMs do not belong to this plan",
+                        message: "prepared core GEMMs do not belong to this product list",
                     })
                 }
             };
@@ -374,6 +392,7 @@ impl PreparedCoreGemm {
                     job.rows,
                     job.contracted,
                     job.cols,
+                    ops,
                     count,
                     job_alpha,
                     beta,
@@ -383,6 +402,32 @@ impl PreparedCoreGemm {
         }
         Ok(())
     }
+}
+
+/// `dst = α·c·op(lhs)·op(rhs) + β·dst` over every block a job of `products`
+/// writes, for each of `members` members (`None`: one), on the context's
+/// stream: one grouped launch for the grouped jobs, whose table is uploaded
+/// for this call, then one cuBLAS GEMM per individual job, over all members,
+/// in list order. `β = 0` never reads the destination; `α = 0` writes `β·dst`
+/// without reading the operands. Blocks no job writes are the caller's.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn cuda_products_into<D, C>(
+    ctx: &mut CudaDenseContext,
+    products: CudaProducts<'_, C>,
+    dst: &mut CudaDenseStorage,
+    lhs: &CudaDenseStorage,
+    rhs: &CudaDenseStorage,
+    members: Option<CudaGemmMembers>,
+    alpha: D,
+    beta: D,
+) -> Result<(), OperationError>
+where
+    D: CudaScalar + RecouplingCoefficientAction<C>,
+    C: Copy + PartialEq + num_traits::One,
+{
+    PreparedProducts::prepare::<D, C>(ctx, products)?
+        .execute(ctx, products, dst, lhs, rhs, members, alpha, beta)
 }
 
 /// Default budget of what an engine's core GEMM cache retains: 4 MiB of
@@ -398,17 +443,18 @@ const CORE_GEMM_ENTRIES: usize = 256;
 /// payload bits.
 type JobKey = [u64; 8];
 
-/// One job of `plan` as key words: its offsets and shape, and its
+/// Each job of `products` as key words: its offsets and shape, and its
 /// coefficient as payload `D` (the bits the table and the per-job GEMM are
 /// built from).
-fn job_keys<'p, D, C>(plan: &'p FusionBlockContractPlan<C>) -> impl Iterator<Item = JobKey> + 'p
+fn job_keys<'p, D, C>(products: CudaProducts<'p, C>) -> impl Iterator<Item = JobKey> + 'p
 where
     D: CudaScalar + RecouplingCoefficientAction<C>,
     C: Copy + PartialEq + num_traits::One,
 {
-    plan.direct_batch()
+    products
+        .jobs
         .iter()
-        .zip(plan.direct_batch_alphas())
+        .zip(products.coefficients)
         .map(|(job, &coefficient)| {
             let [re, im] = D::coefficient_as_data(coefficient).bit_pattern();
             [
@@ -431,7 +477,7 @@ struct CoreGemmEntry {
     context: u64,
     ops: [MatrixOp; 2],
     jobs: Vec<JobKey>,
-    prepared: PreparedCoreGemm,
+    prepared: PreparedProducts,
 }
 
 impl CoreGemmEntry {
@@ -481,13 +527,13 @@ impl CudaCoreGemmTables {
             .saturating_add(self.entry_host_bytes)
     }
 
-    /// The state this cache holds for `plan`'s content, `D` and the context's
+    /// The state this cache holds for `products`' content, `D` and the context's
     /// engine, prepared (and its table uploaded) on the first request.
     fn prepare<D, C>(
         &mut self,
         ctx: &mut CudaDenseContext,
-        plan: &FusionBlockContractPlan<C>,
-    ) -> Result<&PreparedCoreGemm, OperationError>
+        products: CudaProducts<'_, C>,
+    ) -> Result<&PreparedProducts, OperationError>
     where
         D: CudaScalar + RecouplingCoefficientAction<C> + 'static,
         C: Copy + PartialEq + num_traits::One,
@@ -495,10 +541,10 @@ impl CudaCoreGemmTables {
         use std::hash::{Hash, Hasher};
         let scalar = TypeId::of::<D>();
         let context = ctx.identity();
-        let ops = plan.matrix_ops();
+        let ops = products.ops;
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         (scalar, context, ops).hash(&mut hasher);
-        for job in job_keys::<D, C>(plan) {
+        for job in job_keys::<D, C>(products) {
             job.hash(&mut hasher);
         }
         let hash = hasher.finish();
@@ -507,7 +553,7 @@ impl CudaCoreGemmTables {
                 && entry.scalar == scalar
                 && entry.context == context
                 && entry.ops == ops
-                && entry.jobs.iter().copied().eq(job_keys::<D, C>(plan))
+                && entry.jobs.iter().copied().eq(job_keys::<D, C>(products))
         });
         if let Some(index) = found {
             // Most recently used last.
@@ -519,8 +565,8 @@ impl CudaCoreGemmTables {
             scalar,
             context,
             ops,
-            jobs: job_keys::<D, C>(plan).collect(),
-            prepared: PreparedCoreGemm::prepare::<D, C>(ctx, plan)?,
+            jobs: job_keys::<D, C>(products).collect(),
+            prepared: PreparedProducts::prepare::<D, C>(ctx, products)?,
         };
         self.device_bytes = self.device_bytes.saturating_add(entry.device_bytes());
         self.entry_host_bytes = self.entry_host_bytes.saturating_add(entry.host_bytes());
@@ -539,14 +585,8 @@ impl CudaCoreGemmTables {
         Ok(&self.entries[self.entries.len() - 1].prepared)
     }
 
-    /// `dst = α·coef·op(lhs)·op(rhs) + β·dst` over every block a job of
-    /// `plan` writes, for each of `members` members (`None`: one), on the
-    /// context's stream: one grouped launch for the grouped jobs, then one
-    /// cuBLAS GEMM per individual job in plan order. `β = 0` never reads the
-    /// destination; `α = 0` writes `β·dst` without reading the operands.
-    /// Blocks no job writes are the caller's. Every check (operand lengths
-    /// against every job's extent at every member, identity ops for members)
-    /// runs before the first submission.
+    /// [`cuda_products_into`] of `plan`'s core step, whose prepared state this
+    /// cache keeps: a warm call uploads nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn execute<D, C>(
         &mut self,
@@ -563,7 +603,8 @@ impl CudaCoreGemmTables {
         D: CudaScalar + RecouplingCoefficientAction<C> + 'static,
         C: Copy + PartialEq + num_traits::One,
     {
-        self.prepare::<D, C>(ctx, plan)?
-            .execute(ctx, plan, dst, lhs, rhs, members, alpha, beta)
+        let products = CudaProducts::of_plan(plan);
+        self.prepare::<D, C>(ctx, products)?
+            .execute(ctx, products, dst, lhs, rhs, members, alpha, beta)
     }
 }

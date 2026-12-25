@@ -314,9 +314,10 @@ fn cuda_gemm_region_strided_into<D: CudaScalar>(
 }
 /// `members` independent column-major GEMMs at a fixed member stride per
 /// operand, as ONE cuBLAS strided-batched GEMM:
-/// `dst[dst_offset + i·dst_member_stride][m x n] = alpha · lhs[lhs_offset +
-/// i·lhs_member_stride][m x k] · rhs[rhs_offset + i·rhs_member_stride][k x n]
-/// + beta · dst[...]` for `i < members` (`beta = 0` overwrites without
+/// `dst[dst_offset + i·dst_member_stride][m x n] = alpha · ops[0](lhs)[lhs_offset
+/// + i·lhs_member_stride][m x k] · ops[1](rhs)[rhs_offset +
+/// i·rhs_member_stride][k x n] + beta · dst[...]` for `i < members`, `ops` read as
+/// [`cuda_gemm_region_with_ops_into`] reads them (`beta = 0` overwrites without
 /// reading `dst`; `alpha = 0` or `k = 0` scales the destination by `beta`
 /// without reading the operands, through one [`cuda_region_scale`] over every
 /// member).
@@ -341,6 +342,7 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
     m: usize,
     k: usize,
     n: usize,
+    ops: [MatrixOp; 2],
     members: usize,
     alpha: D,
     beta: D,
@@ -362,16 +364,13 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         vec![1, m, dst_member_stride],
         dst_offset,
     )?;
-    let lhs_region = CudaRegion::new(
-        vec![m, k, members],
-        vec![1, m, lhs_member_stride],
-        lhs_offset,
-    )?;
-    let rhs_region = CudaRegion::new(
-        vec![k, n, members],
-        vec![1, k, rhs_member_stride],
-        rhs_offset,
-    )?;
+    let (lhs_strides, lhs_conj) = cuda_operand_view(ops[0], m, k);
+    let (rhs_strides, rhs_conj) = cuda_operand_view(ops[1], k, n);
+    let operand = |[rows, cols]: [usize; 2], [row, col]: [usize; 2], member, offset| {
+        CudaRegion::new(vec![rows, cols, members], vec![row, col, member], offset)
+    };
+    let lhs_region = operand([m, k], lhs_strides, lhs_member_stride, lhs_offset)?;
+    let rhs_region = operand([k, n], rhs_strides, rhs_member_stride, rhs_offset)?;
     if dst_region.is_empty() {
         return Ok(());
     }
@@ -390,18 +389,22 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         // and the engine keeps the templates it reads.
         return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
     }
+    let (lhs_op, lda) = blas_operand([m, k], lhs_strides, lhs_conj && D::IS_COMPLEX)
+        .ok_or_else(|| not_blas(BATCHED_OP, "lhs"))?;
+    let (rhs_op, ldb) = blas_operand([k, n], rhs_strides, rhs_conj && D::IS_COMPLEX)
+        .ok_or_else(|| not_blas(BATCHED_OP, "rhs"))?;
     let stride =
         |value: usize| i64::try_from(value).map_err(|_| DenseError::StrideOverflow { value });
     let call = GemmCall {
-        ops: [BlasOp::N, BlasOp::N],
+        ops: [lhs_op, rhs_op],
         mnk: [
             narrow(BATCHED_OP, "m", m)?,
             narrow(BATCHED_OP, "n", n)?,
             narrow(BATCHED_OP, "k", k)?,
         ],
         ld: [
-            narrow(BATCHED_OP, "lda", m)?,
-            narrow(BATCHED_OP, "ldb", k)?,
+            narrow(BATCHED_OP, "lda", lda)?,
+            narrow(BATCHED_OP, "ldb", ldb)?,
             narrow(BATCHED_OP, "ldc", m)?,
         ],
         offset: [lhs_offset, rhs_offset, dst_offset],

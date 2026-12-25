@@ -281,7 +281,7 @@ where
     /// This is the per-job storage-handle replay seam: the bounds require only
     /// [`TensorStorage`], so no host-slice contract leaks into the path. (The
     /// CUDA contraction route does not take it: its core step is one grouped
-    /// launch, `cuda_core_gemm::PreparedCoreGemm`.) It
+    /// launch, `cuda_core_gemm::CudaCoreGemmTables`.) It
     /// supports one scalar per GEMM job; every other case must use the host
     /// replay paths. Destination blocks with no contributing
     /// GEMM (the ones the host path scales by `beta = 0`) are left untouched,

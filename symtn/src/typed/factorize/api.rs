@@ -1606,10 +1606,12 @@ where
     ///
     /// The device [`Self::svd_compact`], with its admission, finite-input
     /// check, routes and refusal of a lazy adjoint, then the products on the
-    /// device: `w`, `s vh` and `p` are one grouped GEMM launch each over every
-    /// sector, and `(p + p^H)/2`, which makes `p` exactly Hermitian, is two
-    /// launches of the move kernel. A sector wider than tall is refused before
-    /// any launch.
+    /// device: `w`, `s vh` and `p` are each a contraction's core step over
+    /// every sector, one grouped launch for the small ones and one GEMM for
+    /// each large one, and `(p + p^H)/2`, which makes `p` exactly Hermitian, is
+    /// two launches of the move kernel. A sector wider than tall is refused
+    /// before any launch where `rows` and `cols` are the current split; other
+    /// leg roles permute first.
     pub fn left_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

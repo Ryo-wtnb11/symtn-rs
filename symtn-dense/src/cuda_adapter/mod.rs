@@ -363,9 +363,10 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   `alpha = 0`.
 /// - `move_launches`: launches of symtn's move kernel ([`cuda_move_launch`]).
 /// - `grouped_gemm_launches`: launches of symtn's grouped GEMM
-///   ([`cuda_grouped_gemm_launch`]), one per core contraction step with a
-///   job its rule (`cost::CudaGroupedGemmCosts`) keeps grouped; the other
-///   jobs are `gemm_calls`.
+///   ([`cuda_grouped_gemm_launch`]), one per core contraction step or
+///   product of a polar decomposition with a job its rule
+///   (`cost::CudaGroupedGemmCosts`) keeps grouped; the other jobs are
+///   `gemm_calls`.
 /// - `small_factor_launches`: launches of symtn's small-factor kernel
 ///   ([`cuda_small_qr_launch`], [`cuda_small_eigh_launch`],
 ///   [`cuda_small_svd_launch`]), one per factorization call with a block

@@ -126,6 +126,13 @@ where
         Ok(None)
     }
 
+    /// The tolerance to which every member must be Hermitian, by which a
+    /// device admits a whole stack in place of [`Self::admit`], or `None` for
+    /// the finite-input rule.
+    fn hermitian_tol(&self) -> Option<HermitianTol> {
+        None
+    }
+
     /// The post-pass of the solved blocks, one call per block and member with
     /// the block's `[rows, cols]`: checks and reorders in place. `shapes`
     /// lists every block's extents, to size scratch once per call. By default
@@ -144,25 +151,9 @@ where
     ) -> Result<Self::Output<S>, Error>;
 }
 
-/// A [`StackOp`] with a device body.
-#[cfg(feature = "cuda")]
-#[doc(hidden)]
-pub trait CudaStackOp<R, D>: StackOp<R, D>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R>,
-    D: FactorScalar,
-{
-    /// The tolerance by which a device admits a whole stack of Hermitian
-    /// members in place of [`StackOp::admit`], or `None` for the finite-input
-    /// rule.
-    fn hermitian_tol(&self) -> Option<HermitianTol> {
-        None
-    }
-}
-
-/// A storage whose stacks have the factorization `O`. Without an
-/// implementation the method does not compile, and the error names `O`.
+/// A storage whose stacks have factorizations. Every `O` has a body on it: the
+/// bound gates the storage alone, and a device refuses a kernel it does not
+/// have with [`Error::UnsupportedOnDevice`].
 #[doc(hidden)]
 pub trait StackFactorExec<R, D, O>: FactorExec<R, D> + StackExec<D>
 where
@@ -206,7 +197,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + super::super::cuda_storage::CudaAdmission<R>,
     D: CudaFactorizationPayload,
-    O: CudaStackOp<R, D>,
+    O: StackOp<R, D>,
 {
     fn factor_stack(
         _: ExecToken,

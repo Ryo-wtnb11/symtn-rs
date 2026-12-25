@@ -252,8 +252,11 @@ pub fn cuda_grouped_gemm_launch<D: CudaScalar>(
         // operand lengths at every member; it writes only the destination.
         // No element is written by two threads: within one job each output
         // element is one thread's, across jobs by the caller's obligation on
-        // `CudaGemmTableHost::build` (the core-step executor passes only plans
-        // whose compile proved their destination ranges disjoint), and across
+        // `CudaGemmTableHost::build` (symtn's one caller is the product
+        // executor of symtn-operations, whose lists are the core step of a
+        // contraction plan, disjoint by the plan's compile, and the products
+        // of a polar decomposition, each into the factor block of its own
+        // coupled sector), and across
         // members because the destination stride is at least one member's
         // bound (checked above). The stream is the session's own, so every
         // operand outlives the work (tenferro frees in stream order).
