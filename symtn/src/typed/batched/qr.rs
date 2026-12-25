@@ -84,8 +84,11 @@ where
     /// shape four cuBLAS calls and three launches, and one upload for all of
     /// them. Their scratch is, for `m x n` blocks with `k = min(m, n)` and `c`
     /// columns of `q`, `mn + k + n + k² + kc` elements per block and member of
-    /// the shape that needs most. The identities of absent sectors are one
-    /// launch. A member agrees with the device tensor's factors to rounding.
+    /// the shape that needs most. A scratch above what the engine may still
+    /// allocate on the device is not asked for: the blocks of a shape then run
+    /// in as many passes as it takes, with these calls and launches each. The
+    /// identities of absent sectors are one launch. A member agrees with the
+    /// device tensor's factors to rounding.
     pub fn qr_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

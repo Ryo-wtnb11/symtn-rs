@@ -27,6 +27,16 @@ fn solve<D: Lane>(
     form: CudaQrForm,
     members: &[Vec<Block>],
 ) -> (Vec<Factors>, [u64; 7]) {
+    let budget = ctx.available_bytes().unwrap() / size_of::<D>();
+    solve_within::<D>(ctx, form, members, budget)
+}
+
+fn solve_within<D: Lane>(
+    ctx: &mut CudaDenseContext,
+    form: CudaQrForm,
+    members: &[Vec<Block>],
+    budget: usize,
+) -> (Vec<Factors>, [u64; 7]) {
     let packed: Vec<_> = members
         .iter()
         .map(|blocks| Packed::<D>::new(form, blocks))
@@ -37,7 +47,7 @@ fn solve<D: Lane>(
     let mut q = CudaDenseStorage::zeros::<D>(ctx, first.q_len * count).unwrap();
     let mut r = CudaDenseStorage::zeros::<D>(ctx, first.r_len * count).unwrap();
     let before = cuda_transfer_stats();
-    cuda_batched_qr::<D>(
+    batched_qr_within::<D>(
         ctx,
         form,
         &first.jobs,
@@ -45,6 +55,7 @@ fn solve<D: Lane>(
         (&source, first.src.len()),
         (&mut q, first.q_len),
         (form.columns != CudaQrColumns::Null).then_some((&mut r, first.r_len)),
+        budget,
     )
     .unwrap();
     let after = cuda_transfer_stats();
@@ -113,12 +124,12 @@ fn the_reflectors_are_those_of_a_hand_calculation() {
 }
 
 /// More rows than columns and the reverse, one row or column, no column or
-/// row, columns that need no reflector (`τ = 0`), dependent and zero ones, and
-/// entries whose squares leave the range.
+/// row, columns that need no reflector (`τ = 0`), dependent and zero ones,
+/// entries whose squares leave the range, and subnormal ones.
 fn blocks_of<D: Lane>(member: u64) -> Vec<Block> {
-    let (tiny, huge) = match epsilon::<D>() > 1e-10 {
-        true => (1e-30, 1e30),
-        false => (1e-300, 1e300),
+    let (subnormal, tiny, huge) = match epsilon::<D>() > 1e-10 {
+        true => (1e-40, 1e-30, 1e30),
+        false => (1e-310, 1e-300, 1e300),
     };
     let (zero, one) = (Complex64::new(0.0, 0.0), Complex64::new(1.0, 0.0));
     let seed = 100 * member;
@@ -151,6 +162,14 @@ fn blocks_of<D: Lane>(member: u64) -> Vec<Block> {
         block(3, 4, &[zero; 12]),
         // Upper triangular already.
         block(3, 2, &[one, zero, zero, -one, one, zero]),
+        // The first reflector, along (2, 1, 0, 0), leaves nothing under the
+        // diagonal of the second column: `τ = 0` between two that are not.
+        block(
+            4,
+            3,
+            &[3, 4, 0, 0, 1, 2, 0, 0, 1, 2, 3, 4].map(|x| f64::from(x).into()),
+        ),
+        random(5, 3, subnormal, seed + 13),
         deficient,
         graded,
     ]
@@ -192,6 +211,40 @@ fn every_payload_and_shape_meets_the_qr_contract() {
         contract::<f64>,
         contract::<Complex32>,
         contract::<Complex64>,
+    ]);
+}
+
+/// Two blocks of one shape in five members within the scratch of four jobs,
+/// then of none: three passes, one across blocks and members, then one per job.
+fn passes<D: Lane>(ctx: &mut CudaDenseContext) {
+    let form = CudaQrForm {
+        columns: CudaQrColumns::Full,
+        transposed: true,
+    };
+    let members: Vec<_> = (0..5)
+        .map(|b| vec![random(6, 4, 1.0, b + 1), random(6, 4, 1.0, b + 11)])
+        .collect();
+    // mn + k + n + k² + kc of one job.
+    let own = 24 + 4 + 4 + 16 + 24;
+    for (budget, passes) in [(5 * own - 1, 3), (0, 10)] {
+        let (factors, counts) = solve_within::<D>(ctx, form, &members, budget);
+        for (blocks, factors) in members.iter().zip(&factors) {
+            for (block, factors) in blocks.iter().zip(factors) {
+                assert_qr::<D>(form, block, factors);
+            }
+        }
+        assert_eq!(counts, [1, 0, 2, 2 * passes, 2 * passes, 3 * passes, 0]);
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_stack_beyond_the_scratch_budget_runs_in_passes() {
+    for_each_payload([
+        passes::<f32>,
+        passes::<f64>,
+        passes::<Complex32>,
+        passes::<Complex64>,
     ]);
 }
 
@@ -270,8 +323,14 @@ fn blocks_of_one_shape_share_the_calls_and_the_scratch() {
         let shapes: Vec<Vec<_>> = plan.shapes().map(<[_]>::to_vec).collect();
         assert_eq!(shapes, [vec![blocks[1]], vec![blocks[0], blocks[2]]]);
         // mn + k + n + k² + kc, for one block and for two.
-        let (wide, tall) = (8 + 2 + 4 + 4 + 4, 6 + 2 + 2 + 4 + 6);
-        assert_eq!(plan.scratch_len(), Ok(members * wide.max(2 * tall)));
+        let own = [8 + 2 + 4 + 4 + 4, 2 * (6 + 2 + 2 + 4 + 6)];
+        for (alike, own) in shapes.iter().zip(own) {
+            let passes = plan.passes(alike, usize::MAX).unwrap();
+            assert_eq!(
+                (passes.ranges().len(), passes.scratch_len()),
+                (1, members * own)
+            );
+        }
     }
     // A wide block has no null basis.
     let null = CudaQrForm {
@@ -286,7 +345,44 @@ fn blocks_of_one_shape_share_the_calls_and_the_scratch() {
     let plan = QrPlan::new(null, &bases, 2, [20, 6, 0]).unwrap();
     assert_eq!(plan.blocks, [bases[0], bases[2]]);
     let none = QrPlan::new(FULL, &blocks, 0, [20, 22, 20]).unwrap();
-    assert_eq!((none.shapes().count(), none.scratch_len()), (0, Ok(0)));
+    assert_eq!(none.shapes().count(), 0);
+}
+
+#[test]
+fn the_passes_cover_every_job_once_within_the_budget() {
+    let blocks = [job(3, 2, [0, 0, 0]), job(3, 2, [8, 11, 7])];
+    let plan = QrPlan::new(FULL, &blocks, 5, [20, 22, 20]).unwrap();
+    let left: Vec<_> = plan
+        .offsets(&plan.blocks, 22, |block| block.left_offset)
+        .collect();
+    assert_eq!(left, [0, 22, 44, 66, 88, 11, 33, 55, 77, 99]);
+
+    // mn + k + n + k² + kc.
+    let own = 6 + 2 + 2 + 4 + 6;
+    let of_budget = |budget| {
+        let passes = plan.passes(&plan.blocks, budget).unwrap();
+        (passes.ranges().collect::<Vec<_>>(), passes.scratch_len())
+    };
+    let one_by_one: Vec<_> = (0..10).map(|job| (job, 1)).collect();
+    assert_eq!(of_budget(10 * own), (vec![(0, 10)], 10 * own));
+    assert_eq!(
+        of_budget(5 * own - 1),
+        (vec![(0, 4), (4, 4), (8, 2)], 4 * own)
+    );
+    // One job runs whatever the budget.
+    assert_eq!(of_budget(own - 1), (one_by_one, own));
+
+    // The inverse triangle starts after mn + k + n elements.
+    let passes = plan.passes(&plan.blocks, 4 * own).unwrap();
+    let inverse: Vec<_> = passes.scratch_offsets(3).collect();
+    let turn = [10, own + 10, 2 * own + 10, 3 * own + 10];
+    assert_eq!(inverse, [&turn[..], &turn, &turn[..2]].concat());
+
+    // Blocks without columns need no scratch, so no second pass.
+    let empty = [job(4, 0, [0, 0, 0])];
+    let plan = QrPlan::new(FULL, &empty, 5, [0, 16, 0]).unwrap();
+    let passes = plan.passes(&empty, 0).unwrap();
+    assert_eq!((passes.ranges().len(), passes.scratch_len()), (1, 0));
 }
 
 #[test]

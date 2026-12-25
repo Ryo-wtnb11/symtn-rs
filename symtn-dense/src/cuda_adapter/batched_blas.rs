@@ -753,6 +753,26 @@ pub(super) struct QrBlocks {
     pub(super) solution: Blocks,
 }
 
+impl QrBlocks {
+    /// The `count` jobs from job `start` on.
+    pub(super) fn part(&self, start: usize, count: usize) -> Self {
+        let part = |blocks: Blocks| blocks.part(start, count);
+        Self {
+            source: part(self.source),
+            q: part(self.q),
+            r: self.r.map(part),
+            columns: self.columns.clone(),
+            transposed: self.transposed,
+            a: part(self.a),
+            reflectors: part(self.reflectors),
+            tau: part(self.tau),
+            exponents: part(self.exponents),
+            inverse: part(self.inverse),
+            solution: part(self.solution),
+        }
+    }
+}
+
 /// The kernel parameter block; field order and layout match `Args<T>` in
 /// `batched_qr.cu` (eight pointers as `u64`, then six `i64`).
 #[repr(C)]

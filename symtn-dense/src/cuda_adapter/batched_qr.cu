@@ -9,7 +9,7 @@
 // with E the wanted columns of the identity and T the triangular factor of the
 // reflectors, whose diagonal is tau. A reflector with tau_j = 0 is the
 // identity: its column of V is zero and its row of T^-1 is that of the
-// identity, so its row of X is zero.
+// identity, so its row of X meets nothing but zeros.
 
 // Field order and types match `QrArgs` in batched_blas.rs (repr(C)). Every
 // pointer is an array with one address per job.
@@ -85,7 +85,7 @@ template <typename T> __device__ void factors(const Args<T>& a) {
     }
     T* column = a.solution[job] + c * k;
     for (i64 i = threadIdx.x; i < k; i += THREADS) {
-      const T v = row < i || is_zero(tau[i]) ? zero : row == i ? one : A[row + i * m];
+      const T v = row < i ? zero : row == i ? one : A[row + i * m];
       column[i] = mul(cj(v), p);
     }
   }

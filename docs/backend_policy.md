@@ -332,9 +332,15 @@ identity and `T⁻¹ + T⁻ᴴ = Vᴴ V`. That is two `gemmBatched`, one `trsmBa
 and three launches of a symtn kernel per shape, straight into the zeroed
 outputs. Calls, launches and allocations do not grow with `B`; the scratch
 does, by `mn + k + n + k² + kc` elements per sector of the largest shape and
-member (`k = min(m, n)`, `c` columns formed). For `B = 1` such a sector is one
-Tenferro QR, with cuSOLVER's `geqrf` and `orgqr`. The identity of a sector the
-source lacks is written for all members by one move launch.
+member (`k = min(m, n)`, `c` columns formed). If that is more than the engine
+may still allocate (the device's memory less the headroom of a placement and
+the engine's live bytes, read before the first submission), the blocks of a
+shape run in the fewest passes that fit, one block of one member at least, and
+the calls and launches grow with the passes only. Other processes on the device
+are not seen, so there the allocation can still fail, with an error. For
+`B = 1` such a sector is one Tenferro QR, with cuSOLVER's `geqrf` and `orgqr`.
+The identity of a sector the source lacks is written for all members by one
+move launch.
 
 The SVD family (`svd_compact`, `svd_full`, `left_polar`, `right_polar`) admits
 a stack the same way. Every sector the kernel does not take is one Tenferro SVD

@@ -90,15 +90,63 @@ impl QrPlan {
         Ok(places)
     }
 
-    /// The elements of scratch of the shape that needs most.
-    fn scratch_len(&self) -> Result<usize, DenseError> {
-        self.shapes().try_fold(0, |most: usize, alike| {
-            let [.., own] = self.scratch(alike[0].rows, alike[0].cols)?;
-            (alike.len() * self.members)
-                .checked_mul(own)
-                .map(|len| len.max(most))
-                .ok_or(DenseError::ElementCountOverflow)
+    /// The passes over `alike`, blocks of one shape, whose scratch is at most
+    /// `budget` elements, or one job's where that is more.
+    fn passes(&self, alike: &[CudaSmallFactorJob], budget: usize) -> Result<Passes, DenseError> {
+        let places = self.scratch(alike[0].rows, alike[0].cols)?;
+        let jobs = alike.len() * self.members;
+        // Blocks without columns need no scratch.
+        let each = budget.checked_div(places[5]).unwrap_or(jobs);
+        Ok(Passes {
+            jobs,
+            each: each.clamp(1, jobs),
+            places,
         })
+    }
+
+    /// The offsets of the jobs of `alike` in an operand with `stride` elements
+    /// between two members, `offset` in the first: the members of a block side
+    /// by side, in the order of [`Passes`].
+    fn offsets<'a>(
+        &self,
+        alike: &'a [CudaSmallFactorJob],
+        stride: usize,
+        offset: fn(&CudaSmallFactorJob) -> usize,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let members = self.members;
+        alike
+            .iter()
+            .flat_map(move |block| (0..members).map(move |b| offset(block) + b * stride))
+    }
+}
+
+/// The jobs of one shape in passes that take turns in one scratch.
+#[derive(Debug)]
+struct Passes {
+    jobs: usize,
+    /// The jobs of every pass but the last, which has the rest.
+    each: usize,
+    /// [`QrPlan::scratch`].
+    places: [usize; 6],
+}
+
+impl Passes {
+    /// The first job and the number of jobs of each pass.
+    fn ranges(&self) -> impl ExactSizeIterator<Item = (usize, usize)> + '_ {
+        (0..self.jobs)
+            .step_by(self.each)
+            .map(|start| (start, self.each.min(self.jobs - start)))
+    }
+
+    /// The elements of scratch of one pass. It fits: the caller's budget or
+    /// one job's scratch bounds it.
+    fn scratch_len(&self) -> usize {
+        self.each * self.places[5]
+    }
+
+    /// Where each job has the part `at` of its scratch.
+    fn scratch_offsets(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..self.jobs).map(move |job| job % self.each * self.places[5] + self.places[at])
     }
 }
 
@@ -122,6 +170,10 @@ impl QrPlan {
 /// reflectors, whatever the condition of `A`, up to the rounding of `Vᴴ V` and
 /// of the solve with `T⁻¹`, neither of which involves `A`.
 ///
+/// The cuBLAS page states the reflectors for real blocks only. Observed on an
+/// A100, not documented: complex ones follow LAPACK, whose factorization
+/// applies `H_jᴴ`, and a column that needs no reflector has `τ_j = 0`.
+///
 /// Every column of a block is first scaled by a power of two to order one,
 /// which changes no digit of the factors, and `R` is scaled back.
 ///
@@ -131,8 +183,16 @@ impl QrPlan {
 /// `gemmBatched` and three kernel launches; one upload of the addresses of all
 /// blocks and one scratch allocation of `mn + k + n + k² + kq` elements per job
 /// of the shape that needs most, `q` the columns of `Q` formed. No number of
-/// these grows with the members. No download: the routines report no failure
-/// of a finite block.
+/// these grows with the members while that scratch fits in
+/// [`CudaDenseContext::available_bytes`], read before anything is submitted.
+/// Where it does not, the jobs of a shape run in the fewest passes that fit, at
+/// least one job each, and the calls and launches count once per pass. No
+/// download: the routines report no failure of a finite block.
+///
+/// Why the available bytes and not a multiple of the payload: a multiple would
+/// split stacks that fit, or admit ones that do not. The number does not see
+/// other processes on the device or fragmentation, so the allocation can still
+/// be refused.
 ///
 /// # Errors
 ///
@@ -150,6 +210,31 @@ pub fn cuda_batched_qr<D: CudaScalar>(
     (source, source_stride): (&CudaDenseStorage, usize),
     (q, q_stride): (&mut CudaDenseStorage, usize),
     r: Option<(&mut CudaDenseStorage, usize)>,
+) -> Result<(), DenseError> {
+    let budget = ctx.available_bytes()? / size_of::<D>();
+    batched_qr_within::<D>(
+        ctx,
+        form,
+        blocks,
+        members,
+        (source, source_stride),
+        (q, q_stride),
+        r,
+        budget,
+    )
+}
+
+/// [`cuda_batched_qr`] with passes of at most `budget` elements of scratch.
+#[allow(clippy::too_many_arguments)]
+fn batched_qr_within<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    form: CudaQrForm,
+    blocks: &[CudaSmallFactorJob],
+    members: usize,
+    (source, source_stride): (&CudaDenseStorage, usize),
+    (q, q_stride): (&mut CudaDenseStorage, usize),
+    r: Option<(&mut CudaDenseStorage, usize)>,
+    budget: usize,
 ) -> Result<(), DenseError> {
     let has_r = form.columns != CudaQrColumns::Null;
     let (r, r_stride) = r.filter(|_| has_r).unzip();
@@ -179,119 +264,118 @@ pub fn cuda_batched_qr<D: CudaScalar>(
     if has_r && r.is_none() {
         return Err(DenseError::OutOfBounds);
     }
-    let scratch_len = plan.scratch_len()?;
+    let shapes = plan
+        .shapes()
+        .map(|alike| Ok((alike, plan.passes(alike, budget)?)))
+        .collect::<Result<Vec<_>, DenseError>>()?;
+    // Blocks without columns need none, and an allocation is not empty.
+    let scratch_len = shapes.iter().map(|(_, passes)| passes.scratch_len());
+    let scratch_len = scratch_len.fold(1, usize::max);
     let capability = capability(ctx);
     let bytes = in_session(ctx, OP, |session| {
         let source = Span::<D>::read(session, source, lens[0])?;
         let q = Span::write(session, q, lens[1])?;
         let r = r.map(|r| Span::write(session, r, lens[2])).transpose()?;
-        // Blocks without columns need none, and an allocation is not empty.
-        let scratch = Span::<D>::scratch(session, scratch_len.max(1))?;
+        let scratch = Span::<D>::scratch(session, scratch_len)?;
         let mut addresses = Addresses::new();
-        let mut shapes = Vec::new();
-        for alike in plan.shapes() {
+        let mut operands = Vec::new();
+        for (alike, passes) in &shapes {
             let (m, n) = (alike[0].rows, alike[0].cols);
             let (k, columns) = (m.min(n), form.q_columns(m, n));
             let stored = |rows, cols| match form.transposed {
                 true => [cols, rows],
                 false => [rows, cols],
             };
-            let of_members = |stride: usize, offset: fn(&CudaSmallFactorJob) -> usize| {
-                alike
-                    .iter()
-                    .flat_map(move |block| (0..members).map(move |b| offset(block) + b * stride))
-            };
-            let places = plan
-                .scratch(m, n)
-                .map_err(|error| tenferro_tensor::Error::runtime_state(OP, error.to_string()))?;
-            let of_jobs =
-                |at: usize| (0..alike.len() * members).map(move |job| job * places[5] + places[at]);
-            shapes.push(QrBlocks {
+            operands.push(QrBlocks {
                 source: addresses.push(
                     source,
                     stored(m, n),
-                    of_members(strides[0], |block| block.src_offset),
+                    plan.offsets(alike, strides[0], |block| block.src_offset),
                 )?,
                 q: addresses.push(
                     q,
                     stored(m, columns.len()),
-                    of_members(strides[1], |block| block.left_offset),
+                    plan.offsets(alike, strides[1], |block| block.left_offset),
                 )?,
                 r: r.map(|r| {
                     addresses.push(
                         r,
                         stored(columns.len(), n),
-                        of_members(strides[2], |block| block.right_offset),
+                        plan.offsets(alike, strides[2], |block| block.right_offset),
                     )
                 })
                 .transpose()?,
-                a: addresses.push(scratch, [m, n], of_jobs(0))?,
-                reflectors: addresses.push(scratch, [m, k], of_jobs(0))?,
-                tau: addresses.push(scratch, [k, 1], of_jobs(1))?,
-                exponents: addresses.push(scratch, [n, 1], of_jobs(2))?,
-                inverse: addresses.push(scratch, [k, k], of_jobs(3))?,
-                solution: addresses.push(scratch, [k, columns.len()], of_jobs(4))?,
+                a: addresses.push(scratch, [m, n], passes.scratch_offsets(0))?,
+                reflectors: addresses.push(scratch, [m, k], passes.scratch_offsets(0))?,
+                tau: addresses.push(scratch, [k, 1], passes.scratch_offsets(1))?,
+                exponents: addresses.push(scratch, [n, 1], passes.scratch_offsets(2))?,
+                inverse: addresses.push(scratch, [k, k], passes.scratch_offsets(3))?,
+                solution: addresses.push(scratch, [k, columns.len()], passes.scratch_offsets(4))?,
                 transposed: form.transposed,
                 columns,
             });
         }
         let bytes = addresses.bytes();
         let table = addresses.upload(session)?;
-        for (qr, alike) in shapes.iter().zip(plan.shapes()) {
-            if alike[0].cols == 0 {
-                // No reflector: `Q` is the identity.
+        for (all, (alike, passes)) in operands.iter().zip(&shapes) {
+            for (start, count) in passes.ranges() {
+                let qr = &all.part(start, count);
+                if alike[0].cols == 0 {
+                    // No reflector: `Q` is the identity.
+                    table.launch_qr(session, capability, qr, QrPass::Factors)?;
+                    continue;
+                }
+                let (a, tau) = (qr.a, qr.tau);
+                table.launch_qr(session, capability, qr, QrPass::Load)?;
+                table.submit(session, Routine::Geqrf { a, tau })?;
                 table.launch_qr(session, capability, qr, QrPass::Factors)?;
-                continue;
+                table.launch_qr(session, capability, qr, QrPass::Reflectors)?;
+                let v = qr.reflectors;
+                table.submit(
+                    session,
+                    Routine::Gemm {
+                        alpha: D::ONE,
+                        a: (BlasOp::C, v),
+                        b: (BlasOp::N, v),
+                        c: qr.inverse,
+                    },
+                )?;
+                table.submit(
+                    session,
+                    Routine::Trsm {
+                        a: qr.inverse,
+                        b: qr.solution,
+                    },
+                )?;
+                // `Q -= V X`, or its transpose.
+                let (a, b) = match form.transposed {
+                    true => ((BlasOp::T, qr.solution), (BlasOp::T, v)),
+                    false => ((BlasOp::N, v), (BlasOp::N, qr.solution)),
+                };
+                table.submit(
+                    session,
+                    Routine::Gemm {
+                        alpha: D::from(<D::Real as CudaRealScalar>::narrow(-1.0)),
+                        a,
+                        b,
+                        c: qr.q,
+                    },
+                )?;
             }
-            let (a, tau) = (qr.a, qr.tau);
-            table.launch_qr(session, capability, qr, QrPass::Load)?;
-            table.submit(session, Routine::Geqrf { a, tau })?;
-            table.launch_qr(session, capability, qr, QrPass::Factors)?;
-            table.launch_qr(session, capability, qr, QrPass::Reflectors)?;
-            let v = qr.reflectors;
-            table.submit(
-                session,
-                Routine::Gemm {
-                    alpha: D::ONE,
-                    a: (BlasOp::C, v),
-                    b: (BlasOp::N, v),
-                    c: qr.inverse,
-                },
-            )?;
-            table.submit(
-                session,
-                Routine::Trsm {
-                    a: qr.inverse,
-                    b: qr.solution,
-                },
-            )?;
-            // `Q -= V X`, or its transpose.
-            let (a, b) = match form.transposed {
-                true => ((BlasOp::T, qr.solution), (BlasOp::T, v)),
-                false => ((BlasOp::N, v), (BlasOp::N, qr.solution)),
-            };
-            table.submit(
-                session,
-                Routine::Gemm {
-                    alpha: D::from(<D::Real as CudaRealScalar>::narrow(-1.0)),
-                    a,
-                    b,
-                    c: qr.q,
-                },
-            )?;
         }
         Ok(bytes)
     })?;
     record(|stats| {
         stats.device_allocs += 1;
-        for alike in plan.shapes() {
+        for (alike, passes) in &shapes {
+            let passes = passes.ranges().len() as u64;
             if alike[0].cols == 0 {
-                stats.gauge_ops += 1;
+                stats.gauge_ops += passes;
                 continue;
             }
-            stats.solver_calls += 2;
-            stats.gemm_calls += 2;
-            stats.gauge_ops += 3;
+            stats.solver_calls += 2 * passes;
+            stats.gemm_calls += 2 * passes;
+            stats.gauge_ops += 3 * passes;
         }
     });
     record_h2d(bytes);
