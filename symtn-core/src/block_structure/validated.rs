@@ -22,6 +22,15 @@ impl<'rule, 'structure, R> LocallyValidatedFusionTreeBlockStructure<'rule, 'stru
 where
     R: FusionRule,
 {
+    /// Checks every block's key kind, rank and coupled-sector match, then
+    /// every tree once: blocks share the trees of the structure's arena, so a
+    /// tree is not checked again for each block it is part of.
+    ///
+    /// # Errors
+    ///
+    /// The first failing block in block order; if none fails, the first
+    /// malformed tree in the arena's order (codomain trees, then domain trees,
+    /// each side sorted).
     pub fn try_new(
         rule: &'rule R,
         structure: &'structure BlockStructure,
@@ -41,7 +50,14 @@ where
                     actual: key_rank,
                 });
             }
-            key.validate_for_rule(rule)?;
+            validate_fusion_tree_pair_coupled(key.codomain_tree(), key.domain_tree())?;
+        }
+        // A structure with fusion-tree blocks has an arena, which holds
+        // exactly the trees of its blocks.
+        if let Some(trees) = &structure.sector_structure().trees {
+            for row in 0..trees.len() {
+                validate_fusion_tree_view_for_rule(rule, trees.view(row))?;
+            }
         }
         Ok(Self { rule, structure })
     }

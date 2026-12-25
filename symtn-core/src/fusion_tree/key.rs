@@ -530,7 +530,7 @@ where
 
 /// [`validate_fusion_tree_for_rule`] of a borrowed tree, for scratch trees
 /// that have no key.
-pub(super) fn validate_fusion_tree_view_for_rule<R>(
+pub(crate) fn validate_fusion_tree_view_for_rule<R>(
     rule: &R,
     tree: FusionTreeRef<'_>,
 ) -> Result<(), CoreError>

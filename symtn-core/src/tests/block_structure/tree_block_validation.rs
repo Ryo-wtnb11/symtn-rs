@@ -1494,3 +1494,106 @@ fn keyed_coupled_layout_reports_extent_overflow_when_the_tree_is_placed() {
     );
     assert_eq!(changed.unwrap_err(), CoreError::ElementCountOverflow);
 }
+
+/// U(1) that records how often `nsymbol` is asked.
+struct NsymbolCountingU1(std::sync::atomic::AtomicUsize);
+
+impl symtn_sectors::testing::Provider for NsymbolCountingU1 {}
+
+impl FusionRule for NsymbolCountingU1 {
+    fn rule_identity(&self) -> RuleIdentity {
+        RuleIdentity::of_type::<Self>()
+    }
+
+    fn fusion_style(&self) -> FusionStyleKind {
+        U1FusionRule.fusion_style()
+    }
+
+    fn braiding_style(&self) -> BraidingStyleKind {
+        U1FusionRule.braiding_style()
+    }
+
+    fn vacuum(&self) -> SectorId {
+        U1FusionRule.vacuum()
+    }
+
+    fn dual(&self, sector: SectorId) -> SectorId {
+        U1FusionRule.dual(sector)
+    }
+
+    fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
+        U1FusionRule.fusion_channels(left, right)
+    }
+
+    fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        U1FusionRule.nsymbol(left, right, coupled)
+    }
+}
+
+#[test]
+fn fusion_tree_block_structure_proof_checks_each_shared_tree_once() {
+    let trees = [[1, -1], [0, 0], [2, -2]].map(|charges| {
+        FusionTreeKey::try_new_for_rule(
+            &U1FusionRule,
+            charges.map(u1),
+            u1(0),
+            [false; 2],
+            [],
+            [MultiplicityIndex::ONE],
+        )
+        .unwrap()
+    });
+    let blocks = trees.iter().flat_map(|codomain| {
+        trees
+            .iter()
+            .map(|domain| FusionTreePairKey::pair(codomain.clone(), domain.clone()))
+            .map(|pair| (pair, vec![1; 4]))
+    });
+    let structure = packed_fixture_structure(4, blocks).unwrap();
+    let rule = NsymbolCountingU1(Default::default());
+
+    LocallyValidatedFusionTreeBlockStructure::try_new(&rule, &structure).unwrap();
+
+    // What: the cost of the proof follows the trees, not their pairs. A
+    // two-leg tree has one vertex, and each side has its own trees.
+    assert_eq!(structure.block_count(), trees.len() * trees.len());
+    assert_eq!(rule.0.into_inner(), 2 * trees.len());
+}
+
+#[test]
+fn fusion_tree_block_structure_proof_reports_block_errors_before_tree_errors() {
+    let empty = || FusionTreeKey::new([], u1(0), [], [], []);
+    let malformed = FusionTreePairKey::pair(
+        FusionTreeKey::new(
+            [u1(1), u1(1)],
+            u1(0),
+            [false; 2],
+            [],
+            [MultiplicityIndex::ONE],
+        ),
+        empty(),
+    );
+    let short =
+        FusionTreePairKey::pair(FusionTreeKey::new([u1(0)], u1(0), [false], [], []), empty());
+    let structure = |keys: Vec<FusionTreePairKey>| {
+        packed_fixture_structure(2, keys.into_iter().map(|key| (key, vec![1, 1]))).unwrap()
+    };
+    let refusal = |structure: &BlockStructure| {
+        LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, structure)
+            .err()
+            .unwrap()
+    };
+
+    assert!(matches!(
+        refusal(&structure(vec![malformed.clone()])),
+        CoreError::MalformedFusionTree { .. }
+    ));
+    assert_eq!(
+        refusal(&structure(vec![malformed, short])),
+        CoreError::StructureRankMismatch {
+            expected: 2,
+            actual: 1,
+        }
+    );
+}
