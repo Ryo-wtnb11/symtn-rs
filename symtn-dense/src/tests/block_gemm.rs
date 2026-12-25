@@ -8,6 +8,7 @@
 
 use super::*;
 use tcontract_exec::{BatchPolicy, BatchStrategy};
+use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
 
 trait Scalar: Copy + PartialEq + std::fmt::Debug + 'static {
     const TOL: f64;
@@ -339,6 +340,17 @@ fn repeated_jobs(
     (products.chain(scaled).collect(), strides)
 }
 
+/// Blocks of the given extents filling a member, with the member strides.
+fn packed_jobs(blocks: &[(usize, usize, usize)]) -> (Vec<DenseGemmBatchJob>, [usize; 3]) {
+    let mut ends = [0; 3];
+    let jobs = blocks.iter().map(|&(m, k, n)| {
+        let [dst, lhs, rhs] = ends;
+        ends = [dst + m * n, lhs + m * k, rhs + k * n];
+        batch_job((m, k, n), (dst, lhs, rhs))
+    });
+    (jobs.collect(), ends)
+}
+
 /// What: a member batch is every member's own batch, whatever the kernel
 /// chooses: unequal blocks with gaps, zero extents and out-of-order
 /// destinations; equal blocks filling the member (the kernel's longer batch
@@ -389,11 +401,32 @@ fn members_match_the_dense_oracle() {
             );
         }
     }
-    // More lanes than two members have equal parts.
-    let wide = crate::Pool::builder().threads(8).build().unwrap();
-    let wide = CpuEngine::new(wide).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
-    let wide = ("8 threads Outer".to_string(), wide);
-    for (name, mut engine) in engines().into_iter().chain([wide]) {
+    // A dispatch costs as much as 60000 flops, on any host: the lane choice then
+    // depends on the blocks alone. Some stacks of the coarse blocks get lanes
+    // that end inside a member, which then run its blocks one by one, and the
+    // heavy blocks are placed beside the small one. The 8 lanes are more than
+    // two members have equal parts.
+    let coarse = packed_jobs(&[(40, 36, 40), (8, 8, 8), (24, 30, 20), (16, 16, 16)]);
+    let heavy = packed_jobs(&[(96, 96, 96), (90, 90, 90), (6, 6, 6)]);
+    let dispatch = 60_000.0 * tcontract::ns_per_flop() * 1e-9;
+    let row = WidthCosts::flat(std::time::Duration::from_secs_f64(dispatch));
+    let priced = [4, 8].map(|threads| {
+        let pool = crate::Pool::builder()
+            .threads(threads)
+            .dispatch_costs(DispatchCosts::new(row, row, row))
+            .build()
+            .unwrap();
+        let outer = BatchPolicy::new(BatchStrategy::Outer);
+        let engine = CpuEngine::new(pool).with_batch_policy(outer);
+        (format!("{threads} threads Outer, fixed dispatch"), engine)
+    });
+    for (name, mut engine) in engines().into_iter().chain(priced) {
+        for members in [3, 5] {
+            let label = format!("{name} coarse");
+            check::<f64>(&mut engine, &coarse, members, &label);
+            check::<Complex32>(&mut engine, &coarse, members, &label);
+        }
+        check::<f64>(&mut engine, &heavy, 2, &format!("{name} heavy"));
         for (fixture, jobs) in &fixtures {
             let label = format!("{name} {fixture}");
             for members in [0, 1, 2, 17] {
@@ -415,11 +448,12 @@ fn members_match_the_dense_oracle() {
 }
 
 /// What: a serial member batch inside one cache window (at most 30 kB here)
-/// is one provider call per job, a larger one batches members all the same,
-/// and at most two member axes are looked up per geometry.
+/// is one provider call per nonempty job, a larger one batches members all the
+/// same, and at most two member axes are looked up per geometry.
 #[test]
 fn a_member_batch_is_one_provider_call_per_job_and_window() {
     let (jobs, geometries) = mixed_jobs();
+    let nonempty = jobs.iter().filter(|job| job.rows * job.cols != 0).count();
     for members in [2, 17, 6007] {
         let mut stack = Stack::<f64>::new((jobs.clone(), [64, 77, 75]), members, false);
         let recording = crate::probe::record();
@@ -438,36 +472,10 @@ fn a_member_batch_is_one_provider_call_per_job_and_window() {
         );
         let calls = recording.get(crate::probe::Event::GemmCall);
         if members < 100 {
-            assert_eq!(calls, jobs.len(), "{members}");
+            assert_eq!(calls, nonempty, "{members}");
         } else {
-            assert!(calls * 10 < members * jobs.len(), "{members}: {calls}");
+            assert!(calls * 10 < members * nonempty, "{members}: {calls}");
         }
-    }
-}
-
-/// What: on 4 lanes, 5 members of several blocks leave a lane of whole
-/// members 60 % above the mean, so the blocks are placed one by one (one plan
-/// per geometry); 17 leave it 18 % above, within one part in
-/// 4, so they run in batches of 4 and 5 members (two plans per geometry).
-#[test]
-fn members_share_a_lane_only_where_whole_members_balance() {
-    let (jobs, geometries) = mixed_jobs();
-    let pool = crate::Pool::builder().threads(4).build().unwrap();
-    let mut engine = CpuEngine::new(pool).with_batch_policy(BatchPolicy::new(BatchStrategy::Outer));
-    for (members, axes) in [(5, 1), (17, 2)] {
-        let mut stack = Stack::<f64>::new((jobs.clone(), [64, 77, 75]), members, false);
-        let recording = crate::probe::record();
-        let scales = [c64(1.0, 0.0), c64(0.0, 0.0)];
-        stack
-            .submit(
-                &mut DefaultDenseExecutor::new(),
-                &mut engine,
-                [MatrixOp::Identity; 2],
-                scales,
-            )
-            .unwrap();
-        let looked_up = recording.get(crate::probe::Event::GemmPlanLookup);
-        assert_eq!(looked_up, axes * geometries, "{members}");
     }
 }
 
@@ -482,6 +490,13 @@ fn malformed_member_batches_write_nothing() {
         ("5 members of 4", vec![block(0)], 5, [4, 2, 2]),
         ("overlap", vec![block(0), block(3)], 2, [8, 2, 2]),
         ("overflow", vec![block(0)], usize::MAX, [4, 2, 2]),
+        // Refused though it leaves nothing to compute.
+        (
+            "empty output past isize",
+            vec![batch_job((0, 0, usize::MAX), (0, 0, 0))],
+            2,
+            [4, 2, 2],
+        ),
     ] {
         let mut stack = Stack::<f64>::new((jobs, [4, 2, 2]), 3, false);
         (stack.members, stack.strides) = (members, strides);
@@ -1090,7 +1105,6 @@ fn a_gemm_grant_is_the_plans_execution_width() {
     use crate::block_kernel::gemm::{grant, Geometry, MemberAxis};
     use tcontract::api::Scalar as PlanScalar;
     use tcontract::{OutputContract, Plan};
-    use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
 
     fn check<T: PlanScalar + Default>(
         exec: &tcontract_exec::Exec<'_>,

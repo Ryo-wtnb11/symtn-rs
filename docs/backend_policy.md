@@ -29,17 +29,24 @@ process-global structure cache `StructureCacheKind::GemmPlans`, shared by
 every call and engine: a warm call, of one tensor or of a stack of any
 member count, looks each geometry up once per member axis and prepares no
 plan. A stack submits one member's J jobs once, with the member count B and
-the three member strides; a tensor is the case of one member. The kernel cuts
-the members into chunks whose three operands fit one cache window (the lane
-products' tile, tcontract's cache hierarchy), and runs each job as one
-provider call with the chunk's members as its batch axis, so a plan's key
-also carries that axis (its length and strides, at most two lengths a call).
-A member made of r equal parts, as equal sectors make it, is planned as r
-members. The lanes take contiguous chunks of near-equal member counts, on the
-lane count of the batch rule below. Where whole members do
-not balance the lanes (the longest lane more than one part in L above the
-mean, as with fewer members than lanes; at most L^2 members), every block of
-every member is placed on its own, as a tensor's blocks are. An output block without a source is a job without a contracted
+the three member strides; a tensor is the case of one member. On the L lanes of
+the batch rule below, a lane takes a contiguous range of the members' blocks.
+The lanes hold whole members while the longest is at most one dispatch of the
+lanes, at the token's own price, above a lower bound for every placement of
+whole blocks (the mean, and the fewest blocks some lane must hold, at the
+lightest block's weight); else they are cut at any block. Each lane ends at the
+first cut that gives it an equal share of what the lanes before it left, so it
+exceeds the mean by less than one block. A lane's whole members run in windows
+whose three operands fit one cache tile (the lane products' tile, tcontract's
+cache hierarchy), each job as one provider call with the window's members as
+its batch axis, so a plan's key also carries that axis (its length and
+strides); the at most two members a lane holds in part run block by block. A
+member made of r equal parts, as equal sectors make it, is planned as r
+members. Every block is placed on its own for a tensor on several lanes, and
+for a stack where few coarse blocks, or one much heavier than the rest, leave
+even those lanes so uneven that placing pays, one dispatch priced for every L
+blocks: a placed block's lane gets slots by its weight, a contiguous lane an
+equal share. An output block without a source is a job without a contracted
 extent in the same batch, so the lane that owns a member also writes its
 `beta * D` (zero for an overwrite, nothing for `beta = 1`).
 
@@ -589,10 +596,10 @@ with the same placement. A forced batch policy (`Inner`, `Outer`,
 placed by the same largest-first baseline over its lanes and each block run
 on its lane's whole share (`Inner`: every block on the whole engine). A
 stacked `contract`, `contract_into` or `compose` runs its core batches on the
-same lane count, whole members per lane, and places its blocks the same way
-where whole members do not balance the lanes. A stacked Host factorization
-is one batch of one block per coupled sector, each the strided `[m, n, B]` input of
-all `B` members.
+same lane count, one contiguous range of the members' blocks per lane, and
+places its blocks the same way where those ranges are too uneven. A stacked
+Host factorization is one batch of one block per coupled sector, each the
+strided `[m, n, B]` input of all `B` members.
 
 A block of a destination batch whose input has a batch axis is divisible. Its
 serial time is the provider's estimate times its item count, and when the
@@ -968,15 +975,11 @@ and calibration, using the width-one sequence (the inline items, then each
 group whole); Inner keeps the whole token for inline kernels and products.
 A q-way split of member ranges runs `min(q, jobs)` leaves as one fork over the whole token,
 with nonzero leaf shares summing to p (differing by at most one, remainder to
-the first leaves). Job boundaries follow the jobs' payload elements, not
-their count (`lanes::split_leaves`, computed before the fork in O(q log jobs)
-from the phase's compiled cumulative counts): cut k is the job boundary
-nearest k/q of the phase's elements, kept far enough apart that each leaf
-holds a job, so a leaf moves at most 1/q of the elements plus its heaviest
-job. The width model prices exactly these leaves. The lane is cut left to
-right before any job runs, and a refused cut runs no job. A leaf stops at
-its first error; the lowest failing lane or job determines the replay's
-error.
+the first leaves). Every leaf holds an equal count of jobs, to within one
+(`lanes::split_leaves`). The width model prices exactly these leaves. The lane
+is cut left to right before any job runs, and a refused cut runs no job. A leaf
+stops at its first error; the lowest failing lane or job determines the
+replay's error.
 
 Movement constants are retained separately in the caller CPU engine's bounded
 extension store and fetched once per operation, before preparing all its
