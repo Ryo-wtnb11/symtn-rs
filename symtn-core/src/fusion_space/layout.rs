@@ -323,86 +323,59 @@ pub(crate) fn reconstructed_fusion_tree_layout_data_from_keys(
     ReconstructedFusionTreeHomSpaceLayoutData { keys, sectors }
 }
 
-fn fusion_tree_layout_capacities(
-    codomain: &[CoupledFusionTrees],
-    domain: &[CoupledFusionTrees],
-) -> Option<(usize, usize)> {
-    let mut key_count = 0usize;
-    let mut sector_count = 0usize;
-    let mut codomain_index = 0usize;
-    let mut domain_index = 0usize;
-    while codomain_index < codomain.len() && domain_index < domain.len() {
-        match codomain[codomain_index]
-            .coupled
-            .cmp(&domain[domain_index].coupled)
-        {
-            std::cmp::Ordering::Less => codomain_index += 1,
-            std::cmp::Ordering::Greater => domain_index += 1,
-            std::cmp::Ordering::Equal => {
-                let row_count = codomain[codomain_index].trees.len();
-                let col_count = domain[domain_index].trees.len();
-                if row_count != 0 && col_count != 0 {
-                    key_count = key_count.checked_add(row_count.checked_mul(col_count)?)?;
-                    sector_count = sector_count.checked_add(1)?;
-                }
-                codomain_index += 1;
-                domain_index += 1;
-            }
-        }
-    }
-    Some((key_count, sector_count))
-}
-
 pub(super) fn fusion_tree_layout_data_from_groups(
     rank: usize,
     codomain: &[CoupledFusionTrees],
     domain: &[CoupledFusionTrees],
 ) -> FusionTreeHomSpaceLayoutData {
-    let (key_capacity, sector_capacity) =
-        fusion_tree_layout_capacities(codomain, domain).unwrap_or((0, 0));
-    let mut keys = Vec::with_capacity(key_capacity);
-    let mut sectors = Vec::with_capacity(sector_capacity);
-    let mut codomain_index = 0usize;
-    let mut domain_index = 0usize;
-    while codomain_index < codomain.len() && domain_index < domain.len() {
-        match codomain[codomain_index]
-            .coupled
-            .cmp(&domain[domain_index].coupled)
-        {
-            std::cmp::Ordering::Less => codomain_index += 1,
-            std::cmp::Ordering::Greater => domain_index += 1,
-            std::cmp::Ordering::Equal => {
-                let codomain_trees = &codomain[codomain_index].trees;
-                let domain_trees = &domain[domain_index].trees;
-                let start = keys.len();
-                let row_count = codomain_trees.len();
-                let col_count = domain_trees.len();
-                if row_count == 0 || col_count == 0 {
-                    codomain_index += 1;
-                    domain_index += 1;
-                    continue;
-                }
-                for domain_tree in domain_trees {
-                    for codomain_tree in codomain_trees {
-                        keys.push(FusionTreePairKey::pair(
-                            codomain_tree.clone(),
-                            domain_tree.clone(),
-                        ));
-                    }
-                }
-                sectors.push(FusionTreeCoupledSectorLayout {
-                    start,
-                    row_count,
-                    col_count,
-                });
-                codomain_index += 1;
-                domain_index += 1;
+    // The trees of every coupled sector with trees on both sides, both
+    // sides ascending by coupled sector. A tree of any other sector is in no
+    // key, so it gets no arena row either.
+    let mut domain = domain.iter().peekable();
+    let shared = codomain
+        .iter()
+        .filter_map(|codomain| {
+            while domain
+                .next_if(|domain| domain.coupled < codomain.coupled)
+                .is_some()
+            {}
+            let domain = domain.next_if(|domain| domain.coupled == codomain.coupled)?;
+            (!codomain.trees.is_empty() && !domain.trees.is_empty())
+                .then_some((&codomain.trees, &domain.trees))
+        })
+        .collect::<Vec<_>>();
+    // Single-arena ownership: the layout keys and the sector structure share
+    // one canonical arena; the structure then takes it without a copy.
+    let mut trees = shared
+        .iter()
+        .flat_map(|&(codomain, _)| codomain)
+        .collect::<Vec<_>>();
+    let codomain_count = trees.len();
+    trees.extend(shared.iter().flat_map(|&(_, domain)| domain));
+    let (arena, rows) = canonical_arena(codomain_count, trees.len(), |tree| trees[tree].as_view());
+    let (mut codomain_rows, mut domain_rows) = rows.split_at(codomain_count);
+    let key_count = shared.iter().map(|(rows, cols)| rows.len() * cols.len());
+    let mut keys = Vec::with_capacity(key_count.sum());
+    let mut sectors = Vec::with_capacity(shared.len());
+    for (codomain, domain) in shared {
+        let (row_count, col_count) = (codomain.len(), domain.len());
+        sectors.push(FusionTreeCoupledSectorLayout {
+            start: keys.len(),
+            row_count,
+            col_count,
+        });
+        let (codomain, later_codomain) = codomain_rows.split_at(row_count);
+        let (domain, later_domain) = domain_rows.split_at(col_count);
+        for &domain_row in domain {
+            for &codomain_row in codomain {
+                keys.push(FusionTreePairKey::pair(
+                    arena.key(codomain_row),
+                    arena.key(domain_row),
+                ));
             }
         }
+        (codomain_rows, domain_rows) = (later_codomain, later_domain);
     }
-    // Single-arena ownership: the layout keys and the sector structure share one canonical
-    // arena; the structure then takes it without a copy.
-    rehome_canonical(&mut keys);
     let sector = SectorStructure::from_fusion_tree_keys(rank, &keys).map(Arc::new);
     FusionTreeHomSpaceLayoutData {
         keys: Arc::from(keys),
