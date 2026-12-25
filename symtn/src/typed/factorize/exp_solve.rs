@@ -39,7 +39,7 @@ where
 {
     /// The one body of the exponential: a compact diagonal exponentiates its
     /// entries, everything else takes the dense route.
-    pub(super) fn factor_exp(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
+    pub(in crate::typed) fn factor_exp(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         // TensorKit `exp!`: `domain == codomain` before anything else.
         symtn_matrixalgebra::seam::EndomorphismFamily::Exp
             .require_endomorphism(self.logical_space().space().homspace())

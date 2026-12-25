@@ -335,7 +335,7 @@ pub(super) fn cuda_products<D: CudaFactorizationPayload>(
 /// `len` elements for each of `members` members, zeroed but for the blocks
 /// `identities`, which one move launch writes for every member from one
 /// uploaded unit element.
-fn factor_members<D: CudaPayload>(
+pub(super) fn factor_members<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     len: usize,
     members: usize,

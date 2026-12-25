@@ -104,6 +104,10 @@ pub(crate) use lane::*;
 pub(crate) use model::*;
 pub(crate) use ops::*;
 pub(crate) use owned::*;
+#[cfg(feature = "cuda")]
+pub(crate) use pade::scale_for_exp;
+#[cfg(feature = "cuda")]
+pub use pade::PADE13_B;
 pub(super) use provider::*;
 pub(crate) use scalar::*;
 

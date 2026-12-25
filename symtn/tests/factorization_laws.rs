@@ -268,7 +268,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
             product(engine, what, t, &f[0], &one);
             product(engine, what, &f[0], t, &one);
         }),
-        row!(exp(), x => [x], Endomorphism, [], |engine, what, t, f| {
+        row!(exp(), x => [x], Endomorphism, [tensor stack], |engine, what, t, f| {
             let (rows, cols) = split(t);
             let minus = t.scale(engine, D::entry(-1.0, 0.0)).unwrap();
             let minus = minus.exp(engine, &rows, &cols).unwrap();
@@ -1175,6 +1175,11 @@ fn stacked_exp_of_hermitian_and_other_members() {
         }
     }
 
+    let members_overflow = overflowing(engine);
+    let stack = StackedTensorMap::pack(&members_overflow).unwrap();
+    let exp = stack.exp(engine, split.0, split.1).unwrap();
+    overflow_stays_in_its_block(engine, &members_overflow, &exp);
+
     // A member that is not finite is refused as it is alone, whatever the
     // others are.
     for bad in [[f64::INFINITY, 0.0, 0.0, 1.0], [f64::NAN, 1.0, 0.0, 1.0]] {
@@ -1184,6 +1189,212 @@ fn stacked_exp_of_hermitian_and_other_members() {
         let error = stack.unwrap().exp(engine, split.0, split.1).err();
         assert_eq!(error, Some(BatchError::Operation(own)));
     }
+}
+
+/// Members whose exponential overflows in the block of charge 0, between two
+/// whose does not.
+fn overflowing(engine: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 5] {
+    [
+        [0.1, 0.2, 0.3, 0.4],
+        [800.0, 1.0, 0.0, 1.0],
+        [2000.0, 1.0, 0.0, 1.0],
+        [800.0, 1.0, 1.0, 800.0],
+        [0.0, 0.5, 0.5, 0.0],
+    ]
+    .map(|block| square(engine, block))
+}
+
+/// An overflow reaches no other block and no other member of `exp`.
+fn overflow_stays_in_its_block(
+    engine: &mut CpuEngine,
+    members: &[TensorMap<U1FusionRule, f64>; 5],
+    exp: &StackedTensorMap<U1FusionRule, f64>,
+) {
+    for (i, t) in members.iter().enumerate() {
+        let what = format!("overflow, member {i}");
+        let actual = exp.member(engine, i).unwrap();
+        if [0, 4].contains(&i) {
+            let expected = t.exp(engine, &[0], &[1]).unwrap();
+            close(engine, &what, &actual, &expected);
+            continue;
+        }
+        let (overflowed, other) = actual.dense_data().unwrap().split_at(4);
+        assert!(overflowed.iter().any(|x| !x.is_finite()), "{what}");
+        assert!((other[0] - 1.0_f64.exp()).abs() < 1e-12, "{what}");
+    }
+}
+
+/// By entry, because the squares of the largest can overflow in a norm. An
+/// eigenvalue of 710 is exact to some `710 eps`, and so is the logarithm of the
+/// entries of its exponential.
+#[cfg(feature = "cuda")]
+fn near(
+    what: &str,
+    actual: &TensorMap<U1FusionRule, f64>,
+    expected: &TensorMap<U1FusionRule, f64>,
+) {
+    let [actual, expected] = [actual, expected].map(|t| t.dense_data().unwrap());
+    let largest = expected.iter().fold(0.0_f64, |max, x| max.max(x.abs()));
+    for (x, y) in actual.iter().zip(expected) {
+        assert!((x - y).abs() <= 1e-11 * largest, "{what}: {x:e} {y:e}");
+    }
+}
+
+/// Two blocks of order 2, `[a b; c d]` each, of charges 0 and 1.
+#[cfg(feature = "cuda")]
+fn two_squares(engine: &mut CpuEngine, blocks: [[f64; 4]; 2]) -> TensorMap<U1FusionRule, f64> {
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+        let block = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
+        blocks[block][2 * at[0] + at[1]]
+    })
+    .unwrap()
+}
+
+/// Blocks of one member, and members of one stack, that differ in their
+/// squarings, with an odd and an even largest count. The balancing changes none
+/// of them, so the transfers and solver calls are those of the largest count.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_exp_of_blocks_with_different_squarings() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (rows, cols): Split = (&[0], &[1]);
+    // `[1 x; -x 1]` has the 1-norm `1 + x`, and `s` is the least count with
+    // `(1 + x) / 2^s <= 5.37`: 1 for 9, 2 for 21, 3 for 41.
+    let turn = |x: f64| [1.0, x, -x, 1.0];
+    let [none, one, two, three] = [[0.1, 0.2, 0.3, 0.4], turn(8.0), turn(20.0), turn(40.0)];
+    let members = [[one, two], [none, two], [three, one]].map(|blocks| two_squares(engine, blocks));
+    for route_to_kernel in [true, false] {
+        route(cuda, route_to_kernel);
+        for (count, squarings) in [(1, 2), (2, 2), (3, 3)] {
+            let stack = StackedTensorMap::pack(&members[..count]).unwrap();
+            let stack = stack.place(cuda).unwrap();
+            let before = cuda_transfer_stats();
+            let exp = stack.exp(cuda, rows, cols).unwrap();
+            let after = cuda_transfer_stats();
+            let exp = exp.place(engine).unwrap();
+            for (i, t) in members[..count].iter().enumerate() {
+                let expected = t.exp(engine, rows, cols).unwrap();
+                let what = format!("{route_to_kernel} member {i} of {count}");
+                near(&what, &exp.member(engine, i).unwrap(), &expected);
+            }
+            // A product on the grouped route uploads its job table.
+            let products = if route_to_kernel { 6 + squarings } else { 0 };
+            let calls = [
+                after.h2d_calls - before.h2d_calls,
+                after.d2h_calls - before.d2h_calls,
+                after.solver_calls - before.solver_calls,
+            ];
+            assert_eq!(calls, [6 + products, 3, 2], "{route_to_kernel} {count}");
+        }
+        for (i, t) in members.iter().enumerate() {
+            let expected = t.exp(engine, rows, cols).unwrap();
+            let actual = t.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
+            let actual = actual.place(engine).unwrap();
+            near(&format!("tensor {i}"), &actual, &expected);
+        }
+    }
+}
+
+/// A stack with a non-finite entry and a 1-norm that overflows, in either
+/// order and in one or two members, gives the error of the Host.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_exp_reports_the_fault_of_the_host() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (rows, cols): Split = (&[0], &[1]);
+    let (zero, nan) = ([0.0; 4], [f64::NAN, 1.0, 0.0, 1.0]);
+    let over = [f64::MAX, f64::MAX / 2.0, 0.0, f64::MAX];
+    let [over_nan, over, nan] =
+        [[over, nan], [over, zero], [nan, zero]].map(|blocks| two_squares(engine, blocks));
+    for members in [
+        vec![over_nan],
+        vec![over.clone()],
+        vec![over.clone(), nan.clone()],
+        vec![nan, over],
+    ] {
+        let stack = StackedTensorMap::pack(&members).unwrap();
+        let expected = stack.exp(engine, rows, cols).err();
+        assert!(expected.is_some());
+        let actual = stack.place(cuda).unwrap().exp(cuda, rows, cols);
+        assert_eq!(actual.err(), expected);
+    }
+}
+
+/// On the device every member takes the Host's algorithm and stands in its
+/// place: Hermitian blocks, and blocks whose balancing is an exchange, a
+/// scaling or nothing, with different squarings. Members of these kinds change
+/// no number of transfers or solver calls, a refused call leaves the engine
+/// usable, and repeated calls allocate no more.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_exp_of_hermitian_and_other_members() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (rows, cols): Split = (&[0], &[1]);
+    let blocks = [
+        [0.0, 0.5, 0.5, 0.0],
+        [0.0, 0.0, 3.0, 0.0],
+        [0.0, 1e16, 1e-16, 0.0],
+        [355.0, 355.0, 355.0, 355.0],
+        [1.0, 20.0, -20.0, 1.0],
+        [0.1, 0.2, 0.3, 0.4],
+    ];
+    let members = blocks.map(|block| square(engine, block));
+    for route_to_kernel in [true, false] {
+        route(cuda, route_to_kernel);
+        let counts = [1, 3].map(|copies| {
+            let members = vec![members.clone(); copies].concat();
+            let stack = StackedTensorMap::pack(&members).unwrap();
+            let stack = stack.place(cuda).unwrap();
+            let calls: Vec<_> = (0..3)
+                .map(|round| {
+                    let before = cuda_transfer_stats();
+                    let exp = stack.exp(cuda, rows, cols).unwrap();
+                    let after = cuda_transfer_stats();
+                    let exp = exp.place(engine).unwrap();
+                    for (i, t) in members.iter().enumerate() {
+                        let what = format!("{route_to_kernel} round {round} member {i}");
+                        let expected = t.exp(engine, rows, cols).unwrap();
+                        let actual = exp.member(engine, i).unwrap();
+                        near(&what, &actual, &expected);
+                    }
+
+                    let bad = square(engine, [f64::NAN, 1.0, 0.0, 1.0]);
+                    let expected = bad.exp(engine, rows, cols).err();
+                    assert!(expected.is_some());
+                    let device = bad.place(cuda).unwrap();
+                    assert_eq!(device.exp(cuda, rows, cols).err(), expected);
+                    let bad = StackedTensorMap::pack(&[members[0].clone(), bad]).unwrap();
+                    let error = bad.place(cuda).unwrap().exp(cuda, rows, cols).err();
+                    assert_eq!(error, expected.map(BatchError::Operation));
+                    [
+                        after.device_allocs - before.device_allocs,
+                        after.d2h_calls - before.d2h_calls,
+                        after.h2d_calls - before.h2d_calls,
+                        after.solver_calls - before.solver_calls,
+                        after.small_factor_launches - before.small_factor_launches,
+                    ]
+                })
+                .collect();
+            assert_eq!(calls[1], calls[2], "{route_to_kernel}: a warm call");
+            calls[2]
+        });
+        assert_eq!(counts[0], counts[1], "{route_to_kernel}: submissions");
+    }
+    for (i, t) in members.iter().enumerate() {
+        let expected = t.exp(engine, rows, cols).unwrap();
+        let actual = t.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
+        let actual = actual.place(engine).unwrap();
+        near(&format!("tensor {i}"), &actual, &expected);
+    }
+    let members = overflowing(engine);
+    let stack = StackedTensorMap::pack(&members).unwrap();
+    let exp = stack.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
+    let exp = exp.place(engine).unwrap();
+    overflow_stays_in_its_block(engine, &members, &exp);
 }
 
 #[test]
@@ -1388,11 +1599,13 @@ fn cuda_tensor_laws() {
 }
 
 /// Every member meets the laws; where the kernels solve, it is also the device
-/// tensor's result. An inverse is cuBLAS's on both routes, which promises no
-/// equal bits for different batches: it is the tensor's to rounding. The member
-/// count changes no number of transfers, launches or calls there, nor for a
-/// compact QR or LQ, an SVD, a polar decomposition or a pseudo-inverse solved
-/// per block. The products of the last two follow the route.
+/// tensor's result. An inverse and an exponential take cuBLAS's batched LU on
+/// both routes, which promises no equal bits for different batches: they are the
+/// tensor's to rounding. But for the exponential, whose members can differ in
+/// their squarings, the member count changes no number of transfers, launches
+/// or calls there, nor for a compact QR or LQ, an SVD, a polar decomposition or
+/// a pseudo-inverse solved per block. The products of the last two follow the
+/// route.
 #[cfg(feature = "cuda")]
 fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -1422,13 +1635,13 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 for (i, (actual, t)) in factors.iter().zip(members).enumerate() {
                     let what = format!("{} {what} member {i} of {count}", row.name);
                     (row.law)(engine, &what, t, actual);
-                    let inverse = row.name == "inv";
-                    if !kernel && !inverse {
+                    let rounded = matches!(row.name, "inv" | "exp");
+                    if !kernel && !rounded {
                         continue;
                     }
                     let expected = tensor(engine, cuda, t, (&rows, &cols)).unwrap();
                     for (actual, expected) in actual.iter().zip(&expected) {
-                        if inverse {
+                        if rounded {
                             close(engine, &what, actual, expected);
                             continue;
                         }
@@ -1465,7 +1678,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 "pinv",
                 "inv",
             ];
-            if kernel || batched.contains(&row.name) {
+            if (kernel && row.name != "exp") || batched.contains(&row.name) {
                 assert_eq!(counts[0], counts[1], "{} {what}: submissions", row.name);
             }
         }

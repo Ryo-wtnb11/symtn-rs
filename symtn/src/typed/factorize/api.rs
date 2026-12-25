@@ -1747,11 +1747,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: AdvancedLinalgScalar,
+    S: ExpExec<R, D>,
 {
     /// The matrix exponential `exp(t) = Σ_k t^k / k!`, evaluated per coupled
     /// sector — TensorKit's `exp`, which copies and calls `exp!`: check
@@ -1799,6 +1800,14 @@ where
     ///   exponentiated; neither dense route (Hermitian or Padé) composes
     ///   tensors or raises them. Leg-role errors are those of [`Self::svd_compact`]'s *Leg roles*.
     ///
+    /// # Overflow
+    ///
+    /// An exponential of dense input too large for `D` is returned and not
+    /// refused, on every storage. In a coupled-sector block with an entry that
+    /// overflows, any entry can then be infinite or NaN, also one whose value
+    /// is representable: a later squaring multiplies an infinity by zero.
+    /// Every other block, and every other member of a stack, keeps its values.
+    ///
     /// # Complexity
     ///
     /// Dense input is `O(Σ_c n_c³)`: Hermitian blocks use one
@@ -1832,22 +1841,28 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// The Host's algorithm for each kind of block, on the device. One launch
+    /// and one download decide the kind of the tensor. A Hermitian one takes
+    /// the eigendecomposition of [`Self::eigh_full`], one more download and one
+    /// upload of the eigenvalues, and two products. For any other, all blocks
+    /// are downloaded, balanced and scaled by the Host's own code and uploaded
+    /// once, which is `O(Σ_c n_c²)` next to the `O(Σ_c n_c³)` of the solve; the
+    /// six products, the solve of [`Self::solve`] and the squarings run on the
+    /// device. The result agrees with the Host's to rounding, except in a block
+    /// that overflows (see *Overflow*).
+    ///
+    /// The errors are the Host's. A lazy adjoint is
+    /// [`Error::UnsupportedOnDevice`]; a compact diagonal is dense on a device
+    /// (see [`Self::place`]).
     pub fn exp(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, Error> {
-        let engines = &mut cx.engines();
-        self.exp_impl(engines, rows, cols)
-    }
-
-    fn exp_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Self, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_exp(engines))
+        S::exp(EXEC, &mut cx.engines(), self, rows, cols)
     }
 }

@@ -1033,6 +1033,57 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
     case::<Complex32>(cuda);
 }
 
+/// A Hermitian member takes the eigendecomposition, one whose rows are rotated
+/// scaling and squaring. The last is rotated and then scaled by a similarity of
+/// powers of 16, which the balancing removes and has to be undone.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_exp_matches_the_host_at_every_payload() {
+    /// The relative condition number of the exponential is about the norm of
+    /// the balanced block, at most `8 + 2 * |0.25 + 0.125i|` (Gershgorin).
+    const KAPPA: f64 = 8.6;
+
+    fn case<D: FactorPayload + AdvancedLinalgScalar>(cuda: &mut symtn::CudaEngine) {
+        let engine = &mut symtn::CpuEngine::serial();
+        let (rows, cols) = (&[0], &[1]);
+        let leg = u1_leg(&[(0, 2), (1, 3)]);
+        let members = [(0, 1.0), (1, 1.0), (0, 1.0), (1, 16.0_f64)].map(|(rotation, base)| {
+            TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+                let order = 2 + usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
+                let (re, im) = fixture_parts(&POSITIVE, (at[0] + rotation) % order, at[1]);
+                let scale = base.powi(at[1] as i32 - at[0] as i32);
+                D::entry(re * scale, im * scale)
+            })
+            .unwrap()
+        });
+        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = stack.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
+        let stack = stack.place(engine).unwrap();
+        for (i, t) in members.iter().enumerate() {
+            let expected = t.exp(engine, rows, cols).unwrap();
+            let scale = expected.norm(engine).map(Into::<f64>::into).unwrap();
+            let bound = tolerance::<D>(expected.dense_data().unwrap().len(), scale, KAPPA);
+            let own = t.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
+            let own = own.place(engine).unwrap();
+            assert_residual(engine, &own, &expected, bound, &format!("exp {i}"));
+            let member = stack.member(engine, i).unwrap();
+            assert_residual(
+                engine,
+                &member,
+                &expected,
+                bound,
+                &format!("exp member {i}"),
+            );
+        }
+    }
+
+    let cuda = &mut crate::common::cuda_engine();
+    case::<f64>(cuda);
+    case::<Complex64>(cuda);
+    case::<f32>(cuda);
+    case::<Complex32>(cuda);
+}
+
 // ---------------------------------------------------------------------------
 // Rejection order
 // ---------------------------------------------------------------------------

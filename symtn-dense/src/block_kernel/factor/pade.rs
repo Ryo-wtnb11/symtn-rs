@@ -29,12 +29,12 @@ fn real<T: Scalar>(value: f64) -> T {
 }
 
 /// The refusal of an input no exponential is computed for.
-fn refused(op: &'static str, message: &str) -> JobError {
-    JobError::Output(DenseError::NumericalFailure {
+fn refused(op: &'static str, message: &str) -> DenseError {
+    DenseError::NumericalFailure {
         backend: crate::DenseBackend::Tenferro,
         op,
         message: message.to_string(),
-    })
+    }
 }
 
 /// Higham's `theta_13`: the largest `||A||_1` for which the [13/13] Padé
@@ -47,7 +47,7 @@ const PADE13_THETA: f64 = 5.371_920_351_148_152;
 /// Padé [13/13] numerator/denominator coefficients `b_0 .. b_13`, the same
 /// table Julia's `LinearAlgebra.exp!` carries. `exp(A) ≈ (V - U)^-1 (V + U)`
 /// with `U = A (b13 A^6 + ... )` odd and `V` even in `A`.
-const PADE13_B: [f64; 14] = [
+pub const PADE13_B: [f64; 14] = [
     64_764_752_532_480_000.0,
     32_382_376_266_240_000.0,
     7_771_770_303_897_600.0,
@@ -101,12 +101,6 @@ pub(super) fn exp_in_place<T: Scalar>(
     scratch: &mut [T],
     mut run: impl FnMut(Step<'_, T>) -> Result<(), JobError>,
 ) -> Result<(), JobError> {
-    if !matrix.iter().all(|value| {
-        let value = value.widen();
-        value.re.is_finite() && value.im.is_finite()
-    }) {
-        return Err(refused(EXP_ENTRY_CHECK, "entries must be finite"));
-    }
     let elements = order * order;
     let (scaled, rest) = scratch.split_at_mut(elements);
     let (power2, rest) = rest.split_at_mut(elements);
@@ -116,30 +110,8 @@ pub(super) fn exp_in_place<T: Scalar>(
     let (even, rest) = rest.split_at_mut(elements);
     let balance = &mut rest[..order];
 
-    // Balanced before the norm is taken, so that a block that is merely badly
-    // scaled, `[0 1e16; 1e-16 0]`, costs no squarings instead of fifty-one,
-    // and does not lose the digits fifty-one squarings cost.
     scaled.copy_from_slice(matrix);
-    let (ilo, ihi) = balance_in_place(scaled, order, balance);
-    let norm1 = scaled.chunks_exact(order).fold(0.0_f64, |norm, column| {
-        norm.max(column.iter().map(|value| value.widen().norm()).sum())
-    });
-    // The squaring count is a saturating cast: an infinite norm would scale
-    // the block up and square it some 4e9 times.
-    if !norm1.is_finite() {
-        return Err(refused(EXP_NORM_CHECK, "the 1-norm must be finite"));
-    }
-    let squarings = if norm1 > PADE13_THETA {
-        (norm1 / PADE13_THETA).log2().ceil().max(0.0) as u32
-    } else {
-        0
-    };
-    // An exact power of two, so the scaling is exact and the squaring phase
-    // undoes it exactly.
-    let scale = real::<T>(2.0_f64.powi(-(squarings as i32)));
-    for value in scaled.iter_mut() {
-        *value = *value * scale;
-    }
+    let (window, squarings) = scale_in_place(scaled, order, balance).map_err(JobError::Output)?;
 
     run(Step::Product(scaled, scaled, power2))?;
     run(Step::Product(power2, power2, power4))?;
@@ -174,8 +146,89 @@ pub(super) fn exp_in_place<T: Scalar>(
     if squarings % 2 == 1 {
         square.copy_from_slice(image);
     }
-    unbalance_in_place(matrix, order, balance, ilo, ihi);
+    unbalance_rows(matrix, order, balance, window);
+    unbalance_columns(matrix, order, balance, window);
     Ok(())
+}
+
+/// Balances `matrix` and scales it by `2^-s` for the squaring count `s` of
+/// [`exp_in_place`]; returns the active window of [`balance_in_place`] and
+/// `s`.
+///
+/// # Errors
+///
+/// The refusals of [`exp_in_place`].
+fn scale_in_place<T: Scalar>(
+    matrix: &mut [T],
+    order: usize,
+    balance: &mut [T],
+) -> Result<((usize, usize), u32), DenseError> {
+    if !matrix.iter().all(|value| {
+        let value = value.widen();
+        value.re.is_finite() && value.im.is_finite()
+    }) {
+        return Err(refused(EXP_ENTRY_CHECK, "entries must be finite"));
+    }
+    // Balanced before the norm is taken, so that a block that is merely badly
+    // scaled, `[0 1e16; 1e-16 0]`, costs no squarings instead of fifty-one,
+    // and does not lose the digits fifty-one squarings cost.
+    let window = balance_in_place(matrix, order, balance);
+    let norm1 = matrix.chunks_exact(order).fold(0.0_f64, |norm, column| {
+        norm.max(column.iter().map(|value| value.widen().norm()).sum())
+    });
+    // The squaring count is a saturating cast: an infinite norm would scale
+    // the block up and square it some 4e9 times.
+    if !norm1.is_finite() {
+        return Err(refused(EXP_NORM_CHECK, "the 1-norm must be finite"));
+    }
+    let squarings = if norm1 > PADE13_THETA {
+        (norm1 / PADE13_THETA).log2().ceil().max(0.0) as u32
+    } else {
+        0
+    };
+    // An exact power of two, so the scaling is exact and the squaring phase
+    // undoes it exactly.
+    let scale = real::<T>(2.0_f64.powi(-(squarings as i32)));
+    for value in matrix.iter_mut() {
+        *value = *value * scale;
+    }
+    Ok((window, squarings))
+}
+
+/// Balances the compact `order x order` block `matrix` and scales it by
+/// `2^-s` as [`exp_in_place`] does, and returns `s`: for a backend that
+/// computes the rest. If the balancing changed the block, appends to `undo` the
+/// two compact matrices `l` and `r` with `exp(matrix) = l exp(balanced) r`.
+/// `balance` is scratch.
+///
+/// # Errors
+///
+/// The refusals of [`exp_in_place`].
+#[cfg(feature = "cuda")]
+pub(crate) fn scale_for_exp<T: Scalar>(
+    matrix: &mut [T],
+    order: usize,
+    balance: &mut Vec<T>,
+    undo: &mut Vec<T>,
+) -> Result<u32, DenseError> {
+    balance.clear();
+    balance.resize(order, T::ONE);
+    let (window, squarings) = scale_in_place(matrix, order, balance)?;
+    let (ilo, ihi) = window;
+    let unchanged = balance.iter().enumerate().all(|(at, value)| {
+        let own = if (ilo..=ihi).contains(&at) { 1 } else { at + 1 };
+        value.widen().re == own as f64
+    });
+    if !unchanged {
+        let start = undo.len();
+        undo.resize(start + 2 * order * order, T::ZERO);
+        let (left, right) = undo[start..].split_at_mut(order * order);
+        add_diagonal(left, order, 1.0);
+        add_diagonal(right, order, 1.0);
+        unbalance_rows(left, order, balance, window);
+        unbalance_columns(right, order, balance, window);
+    }
+    Ok(squarings)
 }
 
 /// `|Re z| + |Im z|`, LAPACK's `CABS1` — the magnitude `gebal` sums and
@@ -293,7 +346,7 @@ fn nrm2<T: Scalar>(values: impl Iterator<Item = T>) -> f64 {
 /// LAPACK's dual-purpose output: inside the window, the diagonal factor applied
 /// to that index; outside it, the **1-based** index the position was exchanged
 /// with. The 1-based encoding is LAPACK's and is kept because
-/// [`unbalance_in_place`] reads both meanings out of the one array — including
+/// [`unbalance_rows`] reads both meanings out of the one array — including
 /// the corner where a fully isolated block leaves `ilo = ihi = 0` and the lone
 /// window entry is the self-exchange `1`, which the undo then reads as the
 /// harmless scaling factor `1.0`, exactly as Julia does.
@@ -440,48 +493,62 @@ fn exchange<T: Copy>(
     }
 }
 
-/// Undoes [`balance_in_place`] on an exponentiated block, in the order Julia's
-/// `exp!` does it (stdlib v1.11 `dense.jl:769-780`): the diagonal similarity
-/// inside the window first, then the exchanges below it in reverse order and
-/// the ones above it in forward order — each the reverse of the order they were
-/// made in.
-fn unbalance_in_place<T: Scalar>(
+/// The row half of undoing [`balance_in_place`] on an exponentiated block, in
+/// the order Julia's `exp!` does it (stdlib v1.11 `dense.jl:769-780`): the
+/// diagonal similarity inside the window first, then the exchanges below it in
+/// reverse order and the ones above it in forward order — each the reverse of
+/// the order they were made in. With [`unbalance_columns`] it is the whole
+/// similarity: one multiplies from the left and the other from the right.
+fn unbalance_rows<T: Scalar>(
     matrix: &mut [T],
     order: usize,
     scale: &[T],
-    ilo: usize,
-    ihi: usize,
+    (ilo, ihi): (usize, usize),
 ) {
-    for j in ilo..=ihi {
-        // Powers of the radix again, so `1 / s` is exact.
-        let row_factor = scale[j];
-        let column_factor = real::<T>(1.0 / scale[j].widen().re);
-        for i in 0..order {
-            matrix[j + order * i] = matrix[j + order * i] * row_factor;
-        }
-        for i in 0..order {
-            matrix[i + order * j] = matrix[i + order * j] * column_factor;
+    for (j, &factor) in scale.iter().enumerate().take(ihi + 1).skip(ilo) {
+        for value in matrix[j..].iter_mut().step_by(order) {
+            *value = *value * factor;
         }
     }
-    for (j, &partner) in scale[..ilo].iter().enumerate().rev() {
-        row_column_swap(matrix, order, j, partner.widen().re as usize - 1);
-    }
-    for (j, &partner) in scale.iter().enumerate().skip(ihi + 1) {
-        row_column_swap(matrix, order, j, partner.widen().re as usize - 1);
+    for (i, j) in exchanges(scale, (ilo, ihi)) {
+        for column in matrix.chunks_exact_mut(order) {
+            column.swap(i, j);
+        }
     }
 }
 
-/// Julia's `rcswap!`: swap rows `i` and `j` and columns `i` and `j`.
-fn row_column_swap<T: Copy>(matrix: &mut [T], order: usize, i: usize, j: usize) {
-    if i == j {
-        return;
+/// The column half; see [`unbalance_rows`].
+fn unbalance_columns<T: Scalar>(
+    matrix: &mut [T],
+    order: usize,
+    scale: &[T],
+    (ilo, ihi): (usize, usize),
+) {
+    for (j, &factor) in scale.iter().enumerate().take(ihi + 1).skip(ilo) {
+        // A power of the radix again, so `1 / s` is exact.
+        let factor = real::<T>(1.0 / factor.widen().re);
+        for value in &mut matrix[order * j..][..order] {
+            *value = *value * factor;
+        }
     }
-    for k in 0..order {
-        matrix.swap(k + order * i, k + order * j);
+    for (i, j) in exchanges(scale, (ilo, ihi)).filter(|(i, j)| i != j) {
+        for row in 0..order {
+            matrix.swap(row + order * i, row + order * j);
+        }
     }
-    for k in 0..order {
-        matrix.swap(i + order * k, j + order * k);
-    }
+}
+
+/// The exchanges of a balancing with the window `ilo..=ihi`, in the order that
+/// undoes them.
+fn exchanges<T: Scalar>(
+    scale: &[T],
+    (ilo, ihi): (usize, usize),
+) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let below = (0..ilo).rev();
+    let above = ihi + 1..scale.len();
+    below
+        .chain(above)
+        .map(|j| (j, scale[j].widen().re as usize - 1))
 }
 
 /// `destination = Σ_k coefficient_k * term_k` entry by entry.

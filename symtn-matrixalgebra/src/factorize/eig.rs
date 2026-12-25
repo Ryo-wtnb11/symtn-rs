@@ -1445,6 +1445,12 @@ where
     exp_hermitian_regions(input.data(), regions.as_ref())
 }
 
+/// The relative tolerance to which `exp` takes a block of `D` for Hermitian.
+#[doc(hidden)]
+pub fn exp_hermitian_tol<D: FactorScalar>() -> f64 {
+    EXP_SPECTRAL_ROUTE_EPSILONS * D::epsilon()
+}
+
 /// [`is_hermitian_endomorphism_dyn`] of a payload on admitted square
 /// `regions`.
 #[doc(hidden)]
@@ -1452,7 +1458,7 @@ pub fn exp_hermitian_regions<D: FactorScalar>(
     data: &[D],
     regions: &[CoupledSectorRegion],
 ) -> Result<bool, OperationError> {
-    let tol = EXP_SPECTRAL_ROUTE_EPSILONS * D::epsilon();
+    let tol = exp_hermitian_tol::<D>();
     for region in regions {
         let matrix = data_region(data, &region.range())?;
         validate_hermitian_matrix_shape(matrix, region.rows(), region.cols())?;

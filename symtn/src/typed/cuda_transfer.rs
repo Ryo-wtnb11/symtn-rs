@@ -538,8 +538,7 @@ pub(super) fn cuda_unit_moves<D: CudaPayload>(
     items: &[symtn_dense::CudaMoveItem],
     operation: &'static str,
 ) -> Result<CudaStorage<D>, Error> {
-    let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
-    let host = unit_move_table(items, operation)?;
+    let table = unit_move_table(items, operation)?;
     // Zero-filled although, for a payload the items tile, the launch
     // overwrites every element: tenferro's uninitialized allocation
     // (`alloc_output_uninit`) yields an owned tensor only through `unsafe`
@@ -548,8 +547,21 @@ pub(super) fn cuda_unit_moves<D: CudaPayload>(
         None => CudaStorage::<D>::zeros(cuda, len)?,
         Some(members) => CudaStorage::<D>::zeros_members(cuda, len, members)?,
     };
-    let Some(table) = symtn_dense::CudaMoveTable::upload(cuda, &host).map_err(dense_err)? else {
-        return Ok(output);
+    launch_unit_moves(cuda, source, &mut output, &table)?;
+    Ok(output)
+}
+
+/// [`cuda_unit_moves`] with an uploaded `table`, into `output`, of which only
+/// the moves' destinations are written.
+pub(super) fn launch_unit_moves<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    source: &CudaStorage<D>,
+    output: &mut CudaStorage<D>,
+    table: &symtn_dense::CudaMoveTableHost,
+) -> Result<(), Error> {
+    let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
+    let Some(table) = symtn_dense::CudaMoveTable::upload(cuda, table).map_err(dense_err)? else {
+        return Ok(());
     };
     symtn_dense::cuda_move_launch::<D>(
         cuda,
@@ -566,8 +578,7 @@ pub(super) fn cuda_unit_moves<D: CudaPayload>(
         D::ONE,
         symtn_dense::CudaRegionBeta::Overwrite,
     )
-    .map_err(dense_err)?;
-    Ok(output)
+    .map_err(dense_err)
 }
 
 /// The adjoint blocks are the destinations of one move launch, whose items

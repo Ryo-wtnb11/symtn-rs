@@ -111,11 +111,50 @@ use factorization::{
 use gemm::{blas_operand, BlasOp};
 
 mod cuda_scalar_sealed {
-    pub trait Sealed {}
-    impl Sealed for f32 {}
-    impl Sealed for f64 {}
-    impl Sealed for num_complex::Complex32 {}
-    impl Sealed for num_complex::Complex64 {}
+    use crate::{block_kernel::factor, DenseError};
+
+    pub trait Sealed: Sized {
+        /// [`super::cuda_scale_for_exp`].
+        fn scale_for_exp(
+            matrix: &mut [Self],
+            order: usize,
+            balance: &mut Vec<Self>,
+            undo: &mut Vec<Self>,
+        ) -> Result<u32, DenseError>;
+    }
+    macro_rules! sealed {
+        ($($scalar:ty),+) => {$(
+            impl Sealed for $scalar {
+                fn scale_for_exp(
+                    matrix: &mut [Self],
+                    order: usize,
+                    balance: &mut Vec<Self>,
+                    undo: &mut Vec<Self>,
+                ) -> Result<u32, DenseError> {
+                    factor::scale_for_exp(matrix, order, balance, undo)
+                }
+            }
+        )+};
+    }
+    sealed!(f32, f64, num_complex::Complex32, num_complex::Complex64);
+}
+/// Balances the compact `order x order` block `matrix`, in Host memory, and
+/// scales it by `2^-s` as the Host exponential does; returns `s`. If the
+/// balancing changed the block, appends to `undo` the two compact matrices `l`
+/// and `r` with `exp(matrix) = l exp(balanced) r`. `balance` is scratch.
+///
+/// # Errors
+///
+/// [`DenseError::NumericalFailure`] of `EXP_ENTRY_CHECK` for a nonfinite entry
+/// and of `EXP_NORM_CHECK` for a 1-norm that overflows.
+#[doc(hidden)]
+pub fn cuda_scale_for_exp<D: CudaScalar>(
+    matrix: &mut [D],
+    order: usize,
+    balance: &mut Vec<D>,
+    undo: &mut Vec<D>,
+) -> Result<u32, DenseError> {
+    <D as cuda_scalar_sealed::Sealed>::scale_for_exp(matrix, order, balance, undo)
 }
 /// Payload dtypes a symtn CUDA buffer may own.
 ///

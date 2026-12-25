@@ -27,7 +27,7 @@
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `TraceExec`,
-//!   `TwistExec`, `FlipExec`, `FactorExec`, `RoutedExec`, `PinvExec`, `SolveExec`, `SpectraExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
+//!   `TwistExec`, `FlipExec`, `FactorExec`, `RoutedExec`, `PinvExec`, `SolveExec`, `ExpExec`, `SpectraExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
 //!   the shared body calls. `StackContractExec`, a subtrait of `ContractExec`,

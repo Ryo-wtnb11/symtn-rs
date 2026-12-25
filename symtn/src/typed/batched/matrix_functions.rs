@@ -33,6 +33,13 @@ where
     })
 }
 
+/// The routes of the exponential of every block of a member over `source`.
+pub(super) fn exp_routes<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+) -> Result<StackRoutes<R>, Error> {
+    block_routes(source, source.clone(), |from, to| from == to)
+}
+
 /// The left solve of every block of the right-hand sides by the divisor of
 /// the same sector.
 #[doc(hidden)]
@@ -196,7 +203,7 @@ where
     type Spectrum = RealOf<D>;
 
     fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
-        block_routes(source, source.clone(), |from, to| from == to)
+        exp_routes(source)
     }
 
     fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
@@ -447,26 +454,96 @@ where
     }
 }
 
-impl<R, D> StackedTensorMap<R, D>
+/// The exponential of tensors and stacks on one storage.
+#[doc(hidden)]
+pub trait ExpExec<R, D>: FactorExec<R, D> + StackExec<D>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
-    D: FactorizationScalar,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
 {
-    /// The one output of `op`, whose routes have exactly one.
-    fn image<O: StackOp<R, D, Factor = D>>(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
+    /// [`TensorMap::exp`].
+    fn exp(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: &O,
-    ) -> Result<Self, BatchError> {
-        let (routes, payloads) = self.solve_host(cx, rows, cols, op)?;
-        let output = routes.payload.into_iter().zip(payloads.payload).next();
-        let (output, storage) = output.ok_or_else(missing_factor)?;
-        Ok(self.with_space(output.space, storage)?)
+    ) -> Result<TensorMap<R, D, Self>, Error>;
+
+    /// The payload of the exponential of every member of `source`, whose
+    /// structure `routes` ([`exp_routes`]) admitted.
+    fn stack_exp(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+    ) -> Result<Self, BatchError>;
+}
+
+impl<R, D> ExpExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+    D: AdvancedLinalgScalar,
+{
+    fn exp(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<TensorMap<R, D>, Error> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| t.factor_exp(engines))
     }
 
+    fn stack_exp(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D>,
+        routes: &StackRoutes<R>,
+    ) -> Result<Self, BatchError> {
+        let len = source.member_len;
+        // The members of the two routes; those not Hermitian first, because
+        // only they can hold a non-finite entry.
+        let mut kinds = [Vec::new(), Vec::new()];
+        for member in 0..source.members {
+            let data = &source.storage[member * len..][..len];
+            let hermitian = exp_hermitian_regions(data, &routes.source_regions);
+            kinds[usize::from(hermitian.map_err(Error::from)?)].push(member);
+        }
+        let mut image = |source: &StackedTensorMap<R, D>, hermitian: bool| {
+            let mut solved = match hermitian {
+                true => factor_stack_host(engines, source, routes, &Exponential::<true>)?,
+                false => factor_stack_host(engines, source, routes, &Exponential::<false>)?,
+            };
+            Ok::<_, BatchError>(solved.payload.pop().ok_or_else(missing_factor)?)
+        };
+        if let Some(only) = kinds.iter().position(Vec::is_empty) {
+            return image(source, only == 0);
+        }
+        let mut storage = symtn_tensors::zeroed_payload(source.storage.len());
+        for (hermitian, members) in kinds.iter().enumerate() {
+            let mut part = Vec::with_capacity(members.len() * len);
+            for &member in members {
+                part.extend_from_slice(&source.storage[member * len..][..len]);
+            }
+            let part = image(&source.with_storage(part, members.len()), hermitian == 1)?;
+            for (&member, own) in members.iter().zip(part.chunks_exact(len.max(1))) {
+                storage[member * len..][..len].copy_from_slice(own);
+            }
+        }
+        Ok(storage)
+    }
+}
+
+impl<R, D, S> StackedTensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: AdvancedLinalgScalar,
+    S: ExpExec<R, D>,
+{
     /// The exponential of every member: member `i` of the result is
     /// [`TensorMap::exp`] of member `i`, on its space.
     ///
@@ -515,7 +592,12 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no exponential, so the call does not compile.
+    /// Each member is the device tensor's exponential, by one body with it:
+    /// see [`TensorMap::exp`], whose cost holds for the stack. Members of both
+    /// kinds add one gather launch and one copy launch for each kind. The
+    /// member count adds a cuBLAS GEMM only for a large block that is not
+    /// Hermitian and whose members differ in their squarings, or whose
+    /// balancing is undone.
     pub fn exp(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -530,35 +612,8 @@ where
         let regions = regions_of(&self.space)?;
         validate_endomorphism_region_stacking(&regions, family).map_err(Error::from)?;
 
-        // The members of the two routes; those not Hermitian first, because
-        // only they can hold a non-finite entry.
-        let mut routes = [Vec::new(), Vec::new()];
-        for member in 0..self.members {
-            let data = &self.storage[member * self.member_len..][..self.member_len];
-            let hermitian = exp_hermitian_regions(data, &regions).map_err(Error::from)?;
-            routes[usize::from(hermitian)].push(member);
-        }
-        match &routes {
-            [_, hermitian] if hermitian.is_empty() => {
-                return self.image(cx, rows, cols, &Exponential::<false>)
-            }
-            [others, _] if others.is_empty() => {
-                return self.image(cx, rows, cols, &Exponential::<true>)
-            }
-            _ => {}
-        }
-        let mut storage = symtn_tensors::zeroed_payload(self.storage.len());
-        for (hermitian, members) in routes.iter().enumerate() {
-            let part = self.select(cx, members)?;
-            let part = match hermitian == 1 {
-                true => part.image(cx, rows, cols, &Exponential::<true>)?,
-                false => part.image(cx, rows, cols, &Exponential::<false>)?,
-            };
-            let own = part.storage.chunks_exact(self.member_len.max(1));
-            for (&member, own) in members.iter().zip(own) {
-                storage[member * self.member_len..][..self.member_len].copy_from_slice(own);
-            }
-        }
+        let routes = exp_routes(&self.space)?;
+        let storage = S::stack_exp(EXEC, &mut cx.engines(), self, &routes)?;
         Ok(self.with_space(self.space.clone(), storage)?)
     }
 }

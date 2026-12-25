@@ -1,9 +1,8 @@
 //! The device products of a pseudo-inverse.
 
 use super::super::cuda_factor::{cuda_products, missing_factor, zeroed_members};
-use super::super::cuda_ops::cuda_diagonals;
+use super::super::cuda_ops::{cuda_diagonal_blocks, cuda_diagonals};
 use super::super::cuda_storage::CudaAdmission;
-use super::super::cuda_transfer::cuda_unit_moves;
 use super::factor::StackPayloads;
 use super::pinv::{pinv_plan, PinvExec, PinvPlan, PinvSvd};
 use super::*;
@@ -11,7 +10,7 @@ use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::factorize::admit_rcond;
 use crate::typed::inspection::dense_diagonals;
 use crate::typed::{ExecToken, EXEC};
-use symtn_dense::{CudaMoveItem, CudaMoveKind, DenseGemmBatchJob, MatrixOp};
+use symtn_dense::{DenseGemmBatchJob, MatrixOp};
 use symtn_matrixalgebra::seam::{pinv_cutoff, pinv_reciprocal};
 
 /// The entries of `s⁺` in the order of `spectra`, the singular values of
@@ -97,8 +96,6 @@ where
         if reciprocals.is_empty() {
             return zeroed_members(cuda, len, members);
         }
-        let mut start = 0;
-        let mut items = Vec::with_capacity(diagonals.len());
         let mut scalings = Vec::with_capacity(plan.jobs.len());
         for (diagonal, job) in diagonals.iter().zip(&plan.jobs) {
             if (diagonal.count, diagonal.step) != (job.contracted, job.contracted + 1) {
@@ -106,19 +103,6 @@ where
                     "the spectrum of a CUDA pseudo-inverse is not a compact square block",
                 ));
             }
-            items.push(CudaMoveItem {
-                kind: CudaMoveKind::Move,
-                dims: vec![diagonal.count, members],
-                dst_strides: vec![diagonal.step, s_len],
-                src_strides: vec![1, diagonal.count],
-                dst_offset: diagonal.offset,
-                src_offset: start,
-                coefficient: None,
-                theta_bits: None,
-                conjugate: false,
-                sources: None,
-            });
-            start += diagonal.count * members;
             scalings.push(DenseGemmBatchJob {
                 lhs_offset: diagonal.offset,
                 rhs_offset: job.lhs_offset,
@@ -128,9 +112,8 @@ where
                 cols: job.rows,
             });
         }
-        let inverse = CudaStorage::upload_owned(cuda, reciprocals)?;
-        let stacked = (members != 1).then_some(members);
-        let inverse = cuda_unit_moves(cuda, &inverse, s_len, stacked, &items, "pinv")?;
+        let layout = (s_len, members);
+        let inverse = cuda_diagonal_blocks(cuda, reciprocals, layout, &diagonals, "pinv")?;
         let operands = [(&inverse.0, s_len), (&vh.0, vh_len)];
         let scaled = cuda_products::<D>(
             cuda,
