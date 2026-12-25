@@ -380,7 +380,9 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
             .unwrap()
     };
     blocks.push(random(side(CudaEighForm::Full), 1.0, 9));
-    // The values form alone takes a larger one: eigenvalues 1, 2, ….
+    // The values form alone takes a larger one: eigenvalues 1, 2, …. This
+    // protects the kernel's layout: the routing sends no such block to it
+    // until the prices are fitted there.
     let largest = side(CudaEighForm::Values);
     let expected: Vec<f64> = (1..=largest).map(|i| i as f64).collect();
     let (solved, status) = values::<D>(ctx, &[with_spectrum::<D>(&expected)], None).remove(0);

@@ -1142,7 +1142,10 @@ orthonormally), the singular values ranked descending and the Host gauge
 applied in the kernel, `u`, `vh` and the diagonal of `s` written in place,
 one status word per block. The full form completes `u` or `vh` in the same
 launch, priced by the completed columns' own, unfitted operation counts. The
-other blocks keep tenferro's device SVD.
+other blocks keep tenferro's device SVD. The values forms of `eigh_vals` and
+`svd_vals` keep no vectors and take the prices of the forms with them, so a
+block goes to a values form only where the form with vectors fits, although the
+values form alone would fit larger ones.
 Each payload's prices come from the device's machine-profile entry when one
 matches, else from the built-in A100 table.
 

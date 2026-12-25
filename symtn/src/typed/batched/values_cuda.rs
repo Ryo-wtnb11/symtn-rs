@@ -15,19 +15,20 @@ use crate::typed::factorize::RealSpectra;
 use crate::typed::{require_finite_cuda_input, ExecToken};
 use symtn_dense::{
     cuda_copy_spectrum_into, cuda_eigh_values_region, cuda_svd_values_region, CudaDenseContext,
-    CudaEighForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm,
+    CudaEighForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm, DenseFactorization,
 };
 use symtn_matrixalgebra::seam::{
     op::{EighVals, SvdVals},
     order_eigh_values,
 };
 
-/// The kernel form of a values-only op: the ones that require a Hermitian
-/// input are eigenvalue problems.
-fn values_form(hermitian_tol: Option<HermitianTol>) -> CudaSmallFactorOp {
-    match hermitian_tol {
-        Some(_) => CudaSmallFactorOp::Eigh(CudaEighForm::Values),
-        None => CudaSmallFactorOp::Svd(CudaSvdForm::Values),
+/// The device form of the values-only solver `kernel`. Evaluated at compile
+/// time, so an op without one does not compile on CUDA storage.
+const fn values_form(kernel: DenseFactorization) -> CudaSmallFactorOp {
+    match kernel {
+        DenseFactorization::EighVals => CudaSmallFactorOp::Eigh(CudaEighForm::Values),
+        DenseFactorization::SvdVals => CudaSmallFactorOp::Svd(CudaSvdForm::Values),
+        _ => panic!("the solver has no values-only form on CUDA"),
     }
 }
 
@@ -80,7 +81,7 @@ where
         Ok(solve_values(
             &mut lease,
             storage,
-            values_form(op.hermitian_tol()),
+            const { values_form(O::KERNEL.0) },
             routes,
             (members, len),
         )?)
@@ -113,7 +114,7 @@ where
             if let Some(tol) = op.hermitian_tol() {
                 cuda_require_hermitian(cuda, source, &routes.source_regions, tol)?;
             }
-            let form = values_form(op.hermitian_tol());
+            let form = const { values_form(O::KERNEL.0) };
             solve_values(cuda, source, form, &routes, (1, source.len()))
                 .map_err(|fault| RegionError::from(fault).error)
         };
