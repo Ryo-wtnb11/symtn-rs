@@ -726,40 +726,41 @@ impl RawLayoutTable {
         Ok(())
     }
 
-    /// Bakes every replayed role into an exactly sized arena and returns the
-    /// retained table; the raw geometry is dropped with `self`.
+    /// Bakes every replayed role into the retained arena; the raw geometry is
+    /// dropped with `self`.
     ///
-    /// Why two normalization passes: the arena is charged by capacity, and
-    /// reserving `max(rank, 1)` per role charged 24N bytes even when a role
-    /// fuses to f < N axes. Counting first reserves exactly Σf without a
-    /// growth reallocation; the extra pass costs O(N²) compares per role at
-    /// compile and allocates nothing.
+    /// Each role is normalized once. The arena is reserved at the structure
+    /// rank per role, which no normalized role exceeds, and its spare capacity
+    /// is released at the end, because a retaining cache charges capacity and
+    /// a role fuses to fewer axes than the rank.
     pub(super) fn finish(
         mut self,
         blocks: &[TreeTransformBlock],
         inactive: &[usize],
     ) -> Result<TreeTransformLayoutTable, OperationError> {
         let mut scratch = FusedLayoutScratch::default();
-        let (mut two_sided, mut one_sided, mut planned) = (0usize, 0usize, 0usize);
-        let mut one_sided_rank = 0usize;
-        self.for_each_role(blocks, inactive, &mut scratch, |_, kind, fused| {
-            let total = if kind.is_paired() {
-                &mut two_sided
-            } else {
-                one_sided_rank = one_sided_rank.max(fused.dims().len());
-                &mut one_sided
-            };
-            *total = total.saturating_add(fused.dims().len());
-            planned += usize::from(kind.is_planned(fused));
-            Ok(())
-        })?;
-        let all = two_sided.saturating_add(one_sided);
+        let two_sided = blocks.iter().fold(0usize, |roles, block| {
+            roles.saturating_add(match *block {
+                TreeTransformBlock::Single { .. } => 1,
+                TreeTransformBlock::Multi {
+                    dst_count,
+                    src_count,
+                    ..
+                } => dst_count.saturating_add(src_count),
+            })
+        });
+        // A role of rank zero normalizes to one unit axis.
+        let axes = self.rank.max(1);
+        let all = two_sided
+            .saturating_add(inactive.len())
+            .saturating_mul(axes);
         let mut table = core::mem::take(&mut self.table);
         table.fused_dims.reserve_exact(all);
         table.fused_dst_strides.reserve_exact(all);
-        table.fused_src_strides.reserve_exact(two_sided);
-        table.plans.reserve_exact(planned);
-        table.zero_src_strides = vec![0; one_sided_rank];
+        table
+            .fused_src_strides
+            .reserve_exact(two_sided.saturating_mul(axes));
+        let mut one_sided_rank = 0usize;
         self.for_each_role(blocks, inactive, &mut scratch, |entry, kind, fused| {
             let paired = kind.is_paired();
             if paired {
@@ -796,14 +797,15 @@ impl RawLayoutTable {
                 table
                     .fused_src_strides
                     .extend_from_slice(fused.src_strides());
+            } else {
+                one_sided_rank = one_sided_rank.max(fused.dims().len());
             }
             table.max_fused_rank = table.max_fused_rank.max(rank as usize);
             table.entries[entry].role = RoleSlot { start, rank, plan };
             Ok(())
         })?;
-        debug_assert_eq!(table.fused_src_strides.len(), two_sided);
-        debug_assert_eq!(table.fused_dims.len(), all);
-        debug_assert_eq!(table.plans.len(), planned);
+        table.zero_src_strides = vec![0; one_sided_rank];
+        table.shrink_to_fit();
         Ok(table)
     }
 }
