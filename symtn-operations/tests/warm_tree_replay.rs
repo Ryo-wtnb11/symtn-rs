@@ -218,7 +218,8 @@ fn warm_parallel_tree_replay_allocates_nothing() {
 
     // One transposed block of `2 x 2^17` elements, above the size at which
     // any host class's default dispatch pays. Its two destination rows are
-    // each contiguous, so no lane splits it, and the leaf itself widens.
+    // each contiguous, so no lane splits it, and the leaf itself widens (the
+    // unit test `the_large_transposed_block_widens_at_default_costs`).
     const COLS: usize = 1 << 17;
     let block = BlockSpec::with_key(BlockKey::ordinal(0), vec![2, COLS], vec![COLS, 1], 0).unwrap();
     let rows = Arc::new(BlockStructure::from_blocks_with_rank(2, vec![block]).unwrap());

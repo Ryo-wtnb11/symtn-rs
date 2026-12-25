@@ -474,9 +474,8 @@ impl RoleKind {
 
     /// Whether a leaf gate may widen the role: a destination write (Single or
     /// scatter) whose copy Strided estimates above zero time, whose plan
-    /// allocates nothing. Its rank is within Strided's inline one, and its
-    /// destination axes are separated: each stride exceeds the span of the
-    /// axes below it.
+    /// allocates nothing: its rank is within Strided's inline one, and its
+    /// destination axes are separated.
     ///
     /// Why not a zero-estimate role: Strided's width rule can never widen it
     /// on any token. Why not an interleaved destination, which a canonical
@@ -488,26 +487,11 @@ impl RoleKind {
             && !crate::kernel_adapter::StridedCopy::new(fused.dims().iter().product())
                 .serial()
                 .is_zero()
-            && separated(fused.dims(), fused.dst_strides())
+            && crate::host_scalar_kernels::destination_axes_separated(
+                fused.dims(),
+                fused.dst_strides(),
+            )
     }
-}
-
-/// Whether each stride of a normalized layout, in ascending order, exceeds
-/// the span of the axes before it.
-fn separated(dims: &[usize], strides: &[isize]) -> bool {
-    let mut span = 0usize;
-    dims.iter().zip(strides).all(|(&extent, &stride)| {
-        let Ok(stride) = usize::try_from(stride) else {
-            return false;
-        };
-        let apart = stride > span;
-        let reach = stride.checked_mul(extent - 1);
-        match reach.and_then(|reach| span.checked_add(reach)) {
-            Some(end) => span = end,
-            None => return false,
-        }
-        apart
-    })
 }
 
 /// Compile-time layout table: the retained entries plus the raw

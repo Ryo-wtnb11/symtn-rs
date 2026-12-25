@@ -1038,7 +1038,7 @@ where
 /// and `CopyPlan::compile` then re-proves them with an allocating exact check.
 /// Separated layouts are the ones both decide in `O(rank²)` without
 /// allocating; interleaved layouts keep symtn's `O(n)` loop.
-fn destination_axes_separated(shape: &[usize], strides: &[isize]) -> bool {
+pub(crate) fn destination_axes_separated(shape: &[usize], strides: &[isize]) -> bool {
     if shape.contains(&0) {
         return true;
     }
