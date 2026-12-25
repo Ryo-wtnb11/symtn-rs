@@ -1,19 +1,23 @@
-//! The stacked pseudo-inverse: a compact SVD of the stack, the cutoff of each
-//! member, and one batch of products for all members.
+//! The pseudo-inverse `t⁺ = vh† s⁺ u†`: a compact SVD of the tensor or stack,
+//! the cutoff of each member on the Host, and one list of products for all
+//! members.
 
-use super::factor::missing_factor;
+use super::factor::{missing_factor, StackFactorExec, StackOutput, StackPayloads, StackRoutes};
 use super::routes::{regions_of, routed_op, FactorSpaces, ModeError, Read, RoutedOp};
 use super::*;
-use crate::typed::dispatch::TypedTensorTransformDispatch;
+use crate::typed::dispatch::{TypedAdjointSpace, TypedTensorTransformDispatch};
 use crate::typed::factorize::{admit_rcond, products, swapped_space};
-use crate::typed::{AdvancedLinalgScalar, ExecContext, Svd};
+use crate::typed::{AdvancedLinalgScalar, ExecContext, ExecToken, Svd, EXEC};
 use symtn_core::MultiplicityFreeAdmissionMode;
 use symtn_dense::{DenseFactorization, DenseGemmBatchJob, FactorGauge, MatrixOp};
-use symtn_matrixalgebra::seam::{apply_pinv_spectrum, op::SvdCompact, pinv_cutoff, FactorFamily};
+use symtn_matrixalgebra::seam::{
+    op::SvdCompact, pinv_cutoff, pinv_reciprocal, scale_rows, FactorFamily, MemberBlock,
+};
 
-/// The compact SVD a pseudo-inverse reads: no gauge is fixed, because the
+/// The compact SVD a pseudo-inverse reads: no gauge is asked for, because the
 /// result does not depend on it.
-struct PinvSvd;
+#[doc(hidden)]
+pub struct PinvSvd;
 
 routed_op!(
     PinvSvd,
@@ -31,7 +35,174 @@ routed_op!(
     },
 );
 
-impl<R, D> StackedTensorMap<R, D>
+/// What the products of a pseudo-inverse read and write in one member, for
+/// each of `members` members.
+#[doc(hidden)]
+pub struct PinvPlan<R> {
+    pub(super) members: usize,
+    /// `(s⁺ vh)† u†` of every coupled sector with entries, in sector order.
+    pub(super) jobs: Vec<DenseGemmBatchJob>,
+    /// Where the singular values of every job lie in `s`.
+    pub(super) s: StackOutput<R>,
+    /// The elements between two members of `u`, `vh` and the result.
+    pub(super) u_len: usize,
+    pub(super) vh_len: usize,
+    pub(super) len: usize,
+}
+
+/// The space of the pseudo-inverse of a tensor on `source` and its products
+/// on the factors that `routes` ([`PinvSvd`]'s) place.
+pub(super) fn pinv_plan<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    routes: StackRoutes<R>,
+    members: usize,
+) -> Result<(BoundDynamicFusionMapSpace<R>, PinvPlan<R>), Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    let ([u, vh], Some(s)) = (&routes.payload[..], routes.real) else {
+        return Err(missing_factor());
+    };
+
+    // Solved blocks and nonempty output blocks are both all sectors with
+    // entries, in sector order.
+    let space = swapped_space(source)?;
+    let targets = regions_of(&space)?;
+    let nonempty = |region: &&CoupledSectorRegion| !region.range().is_empty();
+    let mut jobs = Vec::with_capacity(routes.shapes.len());
+    for ((target, source), (u, vh)) in targets
+        .iter()
+        .filter(nonempty)
+        .zip(routes.source_regions.iter().filter(nonempty))
+        .zip(u.blocks.iter().zip(&vh.blocks))
+    {
+        if target.coupled() != source.coupled()
+            || target.row_trees() != source.col_trees()
+            || target.col_trees() != source.row_trees()
+        {
+            break;
+        }
+        jobs.push(DenseGemmBatchJob {
+            dst_offset: target.range().start,
+            lhs_offset: vh.offset,
+            rhs_offset: u.offset,
+            rows: source.cols(),
+            contracted: source.rows().min(source.cols()),
+            cols: source.rows(),
+        });
+    }
+    if jobs.len() != routes.shapes.len()
+        || jobs.len() != s.blocks.len()
+        || jobs.len() != targets.iter().filter(nonempty).count()
+    {
+        return Err(internal_layout_error(
+            "a pseudo-inverse block does not reproduce its source layout",
+        ));
+    }
+    let plan = PinvPlan {
+        members,
+        jobs,
+        s,
+        u_len: u.member_len(),
+        vh_len: vh.member_len(),
+        len: space.space().required_len(),
+    };
+    Ok((space, plan))
+}
+
+/// The pseudo-inverse of tensors and stacks on one storage.
+#[doc(hidden)]
+pub trait PinvExec<R, D>: StackFactorExec<R, D, PinvSvd>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+{
+    /// [`TensorMap::pinv`].
+    fn pinv(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        rcond: f64,
+    ) -> Result<TensorMap<R, D, Self>, Error>;
+
+    /// The payload `plan` describes, from the factors of the SVD.
+    fn pinv_products(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        plan: &PinvPlan<R>,
+        factors: StackPayloads<Self, Self::Spectrum>,
+        rcond: f64,
+    ) -> Result<Self, Error>;
+}
+
+impl<R, D> PinvExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+    D: AdvancedLinalgScalar,
+{
+    fn pinv(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+        rcond: f64,
+    ) -> Result<TensorMap<R, D>, Error> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_pinv(engines, rcond)
+        })
+    }
+
+    fn pinv_products(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        plan: &PinvPlan<R>,
+        factors: StackPayloads<Self, Self::Spectrum>,
+        rcond: f64,
+    ) -> Result<Self, Error> {
+        let (Ok([u, mut vh]), Some(s)) = (<[Self; 2]>::try_from(factors.payload), factors.real)
+        else {
+            return Err(missing_factor());
+        };
+        let members = plan.members;
+        let s_len = plan.s.member_len();
+        for member in 0..members {
+            let s = &s[member * s_len..][..s_len];
+            let values = |(job, block): (&DenseGemmBatchJob, &MemberBlock)| {
+                let entries = s[block.offset..].iter().step_by(block.strides[0]);
+                entries.take(job.contracted).copied()
+            };
+            let blocks = || plan.jobs.iter().zip(&plan.s.blocks);
+            let cutoff = pinv_cutoff(blocks().flat_map(values).map(Into::into), rcond)?;
+            let vh = &mut vh[member * plan.vh_len..][..plan.vh_len];
+            for (job, block) in blocks() {
+                let vh = &mut vh[job.lhs_offset..][..job.contracted * job.rows];
+                let values = values((job, block));
+                scale_rows(vh, values.map(|value| pinv_reciprocal(value, cutoff)));
+            }
+        }
+        drop(s);
+        let mut output = symtn_tensors::zeroed_payload(plan.len * members);
+        products(
+            crate::typed::host_engine(engines),
+            crate::engine_lease::lease_dense().dense(),
+            (&vh, &u),
+            [MatrixOp::Adjoint; 2],
+            &plan.jobs,
+            (members, [plan.len, plan.vh_len, plan.u_len]),
+            &mut output,
+        )
+        .map_err(OperationError::Dense)?;
+        Ok(output)
+    }
+}
+
+impl<R, D, S> StackedTensorMap<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -40,8 +211,8 @@ where
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
     D: AdvancedLinalgScalar,
+    S: PinvExec<R, D>,
 {
     /// The pseudo-inverse `t⁺ = vh† s⁺ u†` of every member:
     /// [`TensorMap::pinv`] of member `i`, on its space. The cutoff is that
@@ -88,7 +259,9 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no pseudo-inverse, so the call does not compile.
+    /// Each member is the device tensor's pseudo-inverse, by one body with it:
+    /// see [`TensorMap::pinv`]. The member count changes no launch, transfer or
+    /// solver call.
     pub fn pinv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -98,90 +271,9 @@ where
     ) -> Result<Self, BatchError> {
         self.admit_split("pinv", rows, cols)?;
         admit_rcond(rcond)?;
-        let (routes, payloads) = self.solve(cx, rows, cols, &PinvSvd)?;
-        let ([u_out, vh_out], Some(s_out)) = (&routes.payload[..], &routes.real) else {
-            return Err(missing_factor().into());
-        };
-        let (Ok([u, mut vh]), Some(s)) = (<[Vec<D>; 2]>::try_from(payloads.payload), payloads.real)
-        else {
-            return Err(missing_factor().into());
-        };
-
-        // Solved blocks and nonempty output blocks are both all sectors with
-        // entries, in sector order.
-        let space = swapped_space(&self.space)?;
-        let targets = regions_of(&space)?;
-        let nonempty = |region: &&CoupledSectorRegion| !region.range().is_empty();
-        let mut jobs = Vec::with_capacity(routes.shapes.len());
-        for (target, source) in targets
-            .iter()
-            .filter(nonempty)
-            .zip(routes.source_regions.iter().filter(nonempty))
-        {
-            if target.coupled() != source.coupled()
-                || target.row_trees() != source.col_trees()
-                || target.col_trees() != source.row_trees()
-            {
-                break;
-            }
-            let (Some(u), Some(vh)) = (u_out.blocks.get(jobs.len()), vh_out.blocks.get(jobs.len()))
-            else {
-                break;
-            };
-            jobs.push(DenseGemmBatchJob {
-                dst_offset: target.range().start,
-                lhs_offset: vh.offset,
-                rhs_offset: u.offset,
-                rows: source.cols(),
-                contracted: source.rows().min(source.cols()),
-                cols: source.rows(),
-            });
-        }
-        if jobs.len() != routes.shapes.len()
-            || jobs.len() != targets.iter().filter(nonempty).count()
-        {
-            return Err(internal_layout_error(
-                "a pseudo-inverse block does not reproduce its source layout",
-            )
-            .into());
-        }
-
-        let (s_len, u_len, vh_len) = (s_out.member_len(), u_out.member_len(), vh_out.member_len());
-        let mut values = Vec::new();
-        for member in 0..self.members {
-            let s = &s[member * s_len..][..s_len];
-            // The values of every block, one after another.
-            values.clear();
-            for (job, diagonal) in jobs.iter().zip(&s_out.blocks) {
-                let entries = s[diagonal.offset..].iter().step_by(diagonal.strides[0]);
-                values.extend(entries.take(job.contracted).copied());
-            }
-            let cutoff = pinv_cutoff(values.iter().map(|&value| value.into()), rcond)
-                .map_err(Error::from)?;
-            let vh = &mut vh[member * vh_len..][..vh_len];
-            let mut rest = values.as_slice();
-            for job in &jobs {
-                let (block_values, others) = rest.split_at(job.contracted);
-                let block = &mut vh[job.lhs_offset..][..job.contracted * job.rows];
-                apply_pinv_spectrum(block, block_values, cutoff);
-                rest = others;
-            }
-        }
-        drop(s);
-
-        let member_len = space.space().required_len();
-        let mut storage = symtn_tensors::zeroed_payload(member_len * self.members);
-        // `(s⁺ vh)† u†`.
-        products(
-            crate::typed::host_engine(&mut cx.engines()),
-            crate::engine_lease::lease_dense().dense(),
-            (&vh, &u),
-            [MatrixOp::Adjoint; 2],
-            &jobs,
-            (self.members, [member_len, vh_len, u_len]),
-            &mut storage,
-        )
-        .map_err(|error| Error::from(OperationError::Dense(error)))?;
+        let (routes, factors) = self.solve(cx, rows, cols, &PinvSvd)?;
+        let (space, plan) = pinv_plan(&self.space, routes, self.members)?;
+        let storage = S::pinv_products(EXEC, &mut cx.engines(), &plan, factors, rcond)?;
         Ok(self.with_space(space, storage)?)
     }
 }

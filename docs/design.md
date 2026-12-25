@@ -145,12 +145,12 @@ CUDA stacks have `eigh_full` in the same form: it derives its routes per call,
 as eager does, and returns the stacks `d` and `v`; `diagview` reads the
 eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
 `qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
-`svd_full`, `svd_trunc`, `left_polar` and `right_polar`. Host stacks alone have
-`pinv`: calling it on a CUDA stack is a compile error. The products of a polar
-decomposition are part of its solver job on the Host, so they run on the
+`svd_full`, `svd_trunc`, `left_polar`, `right_polar` and `pinv`. The products of
+a polar decomposition are part of its solver job on the Host, so they run on the
 solver's lanes; on CUDA they follow the solves, split between grouped and
 vendor GEMMs as a contraction's core step is. Those of `pinv` are one GEMM
-batch with the member count and strides. `svd_trunc` decides every member alone
+batch with the member count and strides on the Host, and split the same way on
+CUDA. `svd_trunc` decides every member alone
 and cuts all of them to one bond, the union of the kept states: members with
 different bonds would not be a stack. On CUDA an eager factorization is the
 stacked one of a single member: both run one device core over a list of

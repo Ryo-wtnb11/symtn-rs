@@ -85,7 +85,11 @@ where
     /// The one body of the pseudo-inverse: a lazy adjoint `A^H` is read
     /// through its parent's SVD, `(A^H)^+ = U S^+ Vh`; a compact diagonal
     /// inverts its retained entries.
-    pub(super) fn factor_pinv(&self, engines: &mut Engines<'_>, rcond: f64) -> Result<Self, Error> {
+    pub(in crate::typed) fn factor_pinv(
+        &self,
+        engines: &mut Engines<'_>,
+        rcond: f64,
+    ) -> Result<Self, Error> {
         // Ahead of every arm, so all of them answer alike: the dense arms of
         // the seam repeat this check for their own expert callers, but its
         // compact arm relies on this one, as on the compact admission below.

@@ -85,7 +85,7 @@ pub use diagonal::admit_compact_diagonal;
 use diagonal::*;
 pub(crate) use eig::*;
 pub(crate) use inverse::*;
-pub use inverse::{apply_pinv_spectrum, pinv_cutoff};
+pub use inverse::{pinv_cutoff, pinv_reciprocal, scale_rows};
 use landing::*;
 pub(crate) use matricize::*;
 use publish_checked::*;

@@ -288,7 +288,7 @@ mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 twist, contraction, trace, elementwise operations, inner/norm, materialize,
 `restrict_leg`/`embed_leg`, the factorizations `qr_compact`, `qr_full`,
 `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`, `svd_full`,
-`left_polar`, `right_polar` and `eigh_full`, and network contraction;
+`left_polar`, `right_polar`, `pinv` and `eigh_full`, and network contraction;
 `planar_contract` is Host-only for them, and a stack of them neither contracts
 nor has a factorization on either backend. Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
@@ -334,6 +334,14 @@ move kernel for `(P + Pᴴ)/2`, Hermitian bit for bit. Each product is split as 
 contraction's core step is: one grouped launch, and one member-strided cuBLAS
 GEMM for each sector the launch would run slower. No launch, transfer or
 allocation of the four grows with `B`.
+
+`pinv` is the compact SVD, one gather and one download of the singular values
+of all members, and the Host's cutoff rule, one cutoff per member. `S⁺` is one
+upload that one move launch lays out in the blocks of `S`, and `S⁺ Vh` and
+`(S⁺ Vh)ᴴ Uᴴ` are two products split as those of a polar decomposition. Why a
+product for the diagonal `S⁺`: no device kernel scales the rows of many blocks
+in one launch, and the product costs less than the SVD before it. Nothing here
+grows with `B` either.
 
 ## Parallel execution
 

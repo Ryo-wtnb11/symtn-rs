@@ -1,6 +1,6 @@
-//! Allocation contract of a stacked Host `eigh_full` and `diagview` on a warm
-//! serial engine: neither the member count nor members times sectors adds an
-//! allocation, and the engine's limit bounds the scratch it keeps. The
+//! Allocation contract of a stacked Host `eigh_full`, `pinv` and `diagview` on
+//! a warm serial engine: neither the member count nor members times sectors
+//! adds an allocation, and the engine's limit bounds the scratch it keeps. The
 //! allocation target shares one counting allocator; every dense kernel runs
 //! on the caller thread, so the counter sees all of them.
 
@@ -53,6 +53,21 @@ fn warm_allocations_do_not_grow_with_members() {
         warm(8),
         "(calls, bytes beyond the outputs, diagview calls) at B = 2 and B = 8"
     );
+}
+
+/// The factors that `pinv` keeps until its products grow with the members;
+/// the number of allocations does not.
+#[test]
+fn warm_pinv_calls_do_not_grow_with_members() {
+    let _serial = counting_alloc::serial();
+    let calls = [2, 8, 64].map(|count| {
+        let engine = &mut CpuEngine::serial();
+        let stack = stack(count);
+        let mut pinv = || stack.pinv(engine, &[0, 1], &[2, 3], 1e-12).unwrap();
+        pinv();
+        counting_alloc::measure(|| black_box(pinv())).1.calls
+    });
+    assert_eq!(calls, [calls[0]; 3], "calls at B = 2, 8 and 64");
 }
 
 #[test]

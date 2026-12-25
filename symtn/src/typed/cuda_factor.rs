@@ -1,7 +1,9 @@
 use super::*;
 use symtn_dense::{
-    CudaQrColumns, CudaQrForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSpectrum, DenseError,
+    CudaGemmMembers, CudaQrColumns, CudaQrForm, CudaSmallFactorJob, CudaSmallFactorOp,
+    CudaSpectrum, DenseError, DenseGemmBatchJob, MatrixOp,
 };
+use symtn_operations::{cuda_products_into, CudaProducts};
 
 pub(crate) fn dense_err(err: symtn_dense::DenseError) -> Error {
     Error::from(symtn_tensors::OperationError::Dense(err))
@@ -293,6 +295,41 @@ pub(super) fn zeroed_members<D: CudaPayload>(
         1 => CudaStorage::zeros(cuda, len)?,
         _ => CudaStorage::zeros_members(cuda, len, members)?,
     })
+}
+
+/// The products `jobs` of blocks of two factors, `ops` applied to `operands`
+/// (each with its member length), for every member into zeroed members of
+/// `len` elements. The jobs write blocks of distinct coupled sectors.
+pub(super) fn cuda_products<D: CudaFactorizationPayload>(
+    cuda: &mut CudaDenseContext,
+    members: usize,
+    ops: [MatrixOp; 2],
+    [(lhs, lhs_len), (rhs, rhs_len)]: [(&CudaDenseStorage, usize); 2],
+    len: usize,
+    jobs: &[DenseGemmBatchJob],
+) -> Result<CudaStorage<D>, Error> {
+    let mut output = zeroed_members::<D>(cuda, len, members)?;
+    // Distinct coupled sectors have disjoint regions.
+    let products = CudaProducts {
+        ops,
+        jobs,
+        coefficients: &vec![1.0; jobs.len()],
+    };
+    let members = (members != 1).then_some(CudaGemmMembers {
+        count: members,
+        strides: [lhs_len, rhs_len, len],
+    });
+    cuda_products_into::<D, f64>(
+        cuda,
+        products,
+        &mut output.0,
+        lhs,
+        rhs,
+        members,
+        <D as symtn_dense::CudaScalar>::ONE,
+        <D as symtn_dense::CudaScalar>::ZERO,
+    )?;
+    Ok(output)
 }
 
 /// `len` elements for each of `members` members, zeroed but for the blocks
