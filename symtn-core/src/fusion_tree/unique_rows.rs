@@ -3,8 +3,9 @@
 //! A Unique tree is fixed by its legs, and a bend reads only the tree whose
 //! leg it moves (`duality_manipulations.jl:33-54`), so the bend factors and
 //! the duals of moved legs belong to a tree, not to the tree pair. They are
-//! computed once per arena row; a block is left with its crossings and the
-//! search of its destination.
+//! computed once per arena row. A crossing depends on two leg sectors, so it
+//! is asked for once per pair of them. A block is left with table reads, one
+//! product per crossing and the search of its destination.
 
 use super::*;
 
@@ -21,20 +22,46 @@ pub struct UniqueBlockMoves<'a, R: MultiplicityFreeRigidSymbols> {
     rows: Option<RowMoves<R::Scalar>>,
 }
 
-/// Axes are linearized: the codomain legs, then the domain legs reversed.
+/// A leg of a source tree pair: its side (0 codomain, 1 domain) and its
+/// position in that side's tree.
+#[derive(Clone, Copy)]
+struct SourceLeg {
+    side: usize,
+    leg: usize,
+}
+
+/// The rows of both structures, and the crossings between them.
 struct RowMoves<S> {
-    /// The source axis at each output position.
-    axes: SmallVec<[usize; 8]>,
-    /// The inverted source pairs, earlier axis first.
-    crossings: SmallVec<[(usize, usize); 28]>,
-    source: Vec<Option<S>>,
-    /// Per source row, `axes.len()` wide: the dual of each leg that bends,
-    /// and the leg itself where it keeps its side.
-    duals: Vec<SectorId>,
-    destination: Vec<Option<S>>,
-    /// The all-codomain legs of the current block, and its output legs.
-    legs: SmallVec<[(SectorId, bool); 8]>,
+    rank: usize,
+    /// The source leg at each output leg, codomain then domain.
+    output: SmallVec<[SourceLeg; 8]>,
+    /// The inverted source pairs, earlier all-codomain axis first.
+    crossings: SmallVec<[(SourceLeg, SourceLeg); 28]>,
+    /// The side whose trees have the bends over, and per row of it their
+    /// factors.
+    bent_side: usize,
+    over: Vec<Option<S>>,
+    /// Per source row, `rank` wide: each leg as the output has it.
+    legs: Vec<(SectorId, bool)>,
+    /// Per source row, `rank` wide: the number of each leg's all-codomain
+    /// sector in `table`; empty without crossings.
+    numbers: Vec<usize>,
+    table: CrossingTable<S>,
+    /// Per destination row: the factors of the bends back.
+    back: Vec<Option<S>>,
+    /// The output legs of the current block.
     moved: (SmallVec<[SectorId; 8]>, SmallVec<[bool; 8]>),
+}
+
+/// `R(first, second)` of the numbered sectors, asked for once per ordered
+/// pair that occurs.
+struct CrossingTable<S> {
+    /// Number 0 is the vacuum.
+    sectors: Vec<SectorId>,
+    /// `first * sectors.len() + second`; empty when there are more pairs of
+    /// sectors than crossings to look up, so that the table is never larger
+    /// than the work it replaces.
+    values: Vec<Option<S>>,
 }
 
 impl<'a, R> UniqueBlockMoves<'a, R>
@@ -50,24 +77,9 @@ where
         orientation: FusionTreePairOrientation,
     ) -> Result<Self, CoreError> {
         operation.validate_unique_rule(source.rule)?;
-        let rows = operation.unique_row_axes(source.rule).map(|axes| {
-            let rank = axes.len();
-            let crossings = (0..rank)
-                .flat_map(|right| (0..right).map(move |left| (left, right)))
-                .map(|(left, right)| (axes[right], axes[left]))
-                .filter(|&(first, second)| first < second)
-                .collect();
-            let source_rows = source.structure().sector_structure().tree_rows();
-            RowMoves {
-                axes,
-                crossings,
-                source: vec![None; source_rows],
-                duals: vec![source.rule.vacuum(); source_rows * rank],
-                destination: vec![None; destination.structure().sector_structure().tree_rows()],
-                legs: SmallVec::new(),
-                moved: Default::default(),
-            }
-        });
+        let rows = operation
+            .unique_row_axes(source.rule)
+            .map(|axes| RowMoves::new(&operation, &axes, source, destination, orientation));
         Ok(Self {
             operation,
             source,
@@ -92,13 +104,11 @@ where
             };
             self.operation
                 .validate_source_split(codomain.uncoupled().len(), domain.uncoupled().len())?;
-            let target = self.operation.target_codomain_rank;
             let moved = rows.move_pair(
                 self.source.rule,
                 self.destination.structure().sector_structure(),
-                target,
-                codomain,
-                domain,
+                self.operation.target_codomain_rank,
+                [codomain.index, domain.index],
             )?;
             if let Some(moved) = moved {
                 return Ok(moved);
@@ -133,83 +143,147 @@ where
 }
 
 impl<S: CategoricalScalar + Clone + Mul<Output = S>> RowMoves<S> {
+    /// `axes` is the source axis at each output position; axes are
+    /// linearized: the codomain legs, then the domain legs reversed.
+    fn new<R>(
+        operation: &PreparedTreePairOperation<'_>,
+        axes: &[usize],
+        source: &LocallyValidatedFusionTreeBlockStructure<'_, '_, R>,
+        destination: &LocallyValidatedFusionTreeBlockStructure<'_, '_, R>,
+        orientation: FusionTreePairOrientation,
+    ) -> Self
+    where
+        R: MultiplicityFreeRigidSymbols<Scalar = S>,
+    {
+        let rule = source.rule;
+        let rank = axes.len();
+        let (split, target) = (
+            operation.source_codomain_rank,
+            operation.target_codomain_rank,
+        );
+        let leg = |axis: usize| {
+            if axis < split {
+                SourceLeg { side: 0, leg: axis }
+            } else {
+                SourceLeg {
+                    side: 1,
+                    leg: rank - 1 - axis,
+                }
+            }
+        };
+        let crossings = (0..rank)
+            .flat_map(|right| (0..right).map(move |left| (left, right)))
+            .map(|(left, right)| (axes[right], axes[left]))
+            .filter(|&(first, second)| first < second)
+            .map(|(first, second)| (leg(first), leg(second)))
+            .collect::<SmallVec<[_; 28]>>();
+        let output = axes[..target]
+            .iter()
+            .chain(axes[target..].iter().rev())
+            .map(|&axis| leg(axis))
+            .collect::<SmallVec<[SourceLeg; 8]>>();
+        // A braid bends every domain leg over and the output's domain legs
+        // back; a repartition bends only the legs that change side.
+        let braids = !crossings.is_empty();
+        let (bent_side, bends) = if braids {
+            (1, rank - split)
+        } else if split > target {
+            (0, split - target)
+        } else {
+            (1, target - split)
+        };
+        let structure = source.structure().sector_structure();
+        let row_count = structure.tree_rows();
+        let mut rows = Self {
+            rank,
+            output,
+            crossings,
+            bent_side,
+            over: vec![None; row_count],
+            legs: vec![(rule.vacuum(), false); row_count * rank],
+            numbers: vec![0; if braids { row_count * rank } else { 0 }],
+            table: CrossingTable {
+                sectors: vec![rule.vacuum()],
+                values: Vec::new(),
+            },
+            back: vec![None; destination.structure().sector_structure().tree_rows()],
+            moved: Default::default(),
+        };
+        let Some(arena) = &structure.trees else {
+            return rows;
+        };
+        let codomain_rows = arena.codomain_rows().unwrap_or(0);
+        let mut sides = [0..codomain_rows, codomain_rows..row_count];
+        if orientation == FusionTreePairOrientation::Adjoint {
+            sides.swap(0, 1);
+        }
+        let mut number_of = FxHashMap::from_iter([(rule.vacuum(), 0)]);
+        for (side, tree_rows) in sides.into_iter().enumerate() {
+            let side_rank = if side == 0 { split } else { rank - split };
+            for row in tree_rows {
+                let tree = arena.view(row);
+                // A row of a block of another split is in no pair moved here.
+                if tree.uncoupled().len() != side_rank {
+                    continue;
+                }
+                if side == bent_side {
+                    rows.over[row] = Some(bent_legs(rule, tree, bends, |factor| {
+                        if side == 0 {
+                            factor
+                        } else {
+                            factor.conj()
+                        }
+                    }));
+                }
+                for (position, source) in rows.output.iter().enumerate() {
+                    if source.side != side {
+                        continue;
+                    }
+                    let slot = row * rank + source.leg;
+                    let (sector, is_dual) =
+                        (tree.uncoupled()[source.leg], tree.is_dual()[source.leg]);
+                    rows.legs[slot] = if (position < target) == (side == 0) {
+                        (sector, is_dual)
+                    } else {
+                        (rule.dual(sector), !is_dual)
+                    };
+                    if braids {
+                        let all_codomain = if side == 0 { sector } else { rule.dual(sector) };
+                        let sectors = &mut rows.table.sectors;
+                        rows.numbers[slot] = *number_of.entry(all_codomain).or_insert_with(|| {
+                            sectors.push(all_codomain);
+                            sectors.len() - 1
+                        });
+                    }
+                }
+            }
+        }
+        let sector_pairs = rows.table.sectors.len().pow(2);
+        if sector_pairs <= source.structure().block_count() * rows.crossings.len() {
+            rows.table.values = vec![None; sector_pairs];
+        }
+        rows
+    }
+
     /// `None` when `destination` has no block for the moved pair.
     fn move_pair<R>(
         &mut self,
         rule: &R,
         destination: &SectorStructure,
         target: usize,
-        codomain: &FusionTreeKey,
-        domain: &FusionTreeKey,
+        rows: [usize; 2],
     ) -> Result<Option<(usize, S)>, CoreError>
     where
         R: MultiplicityFreeRigidSymbols<Scalar = S>,
     {
-        let rank = self.axes.len();
-        let split = codomain.uncoupled().len();
-        let braids = !self.crossings.is_empty();
-        // A braid bends every domain leg over and the output's domain legs
-        // back; a repartition bends only the legs that change side.
-        let (right_bends, left_bends) = if braids {
-            (0, rank - split)
-        } else {
-            (split.saturating_sub(target), target.saturating_sub(split))
-        };
-        if self.source[codomain.index].is_none() {
-            let duals = &mut self.duals[codomain.index * rank..][..split];
-            duals.copy_from_slice(codomain.uncoupled());
-            for &axis in &self.axes[target..] {
-                if axis < split {
-                    duals[axis] = rule.dual(duals[axis]);
-                }
-            }
-            self.source[codomain.index] =
-                Some(bent_legs(rule, codomain.as_view(), right_bends, |factor| {
-                    factor
-                }));
-        }
-        if self.source[domain.index].is_none() {
-            let duals = &mut self.duals[domain.index * rank..][..rank - split];
-            duals.copy_from_slice(domain.uncoupled());
-            for dual in duals.iter_mut().rev().take(left_bends) {
-                *dual = rule.dual(*dual);
-            }
-            self.source[domain.index] =
-                Some(bent_legs(rule, domain.as_view(), left_bends, |factor| {
-                    factor.conj()
-                }));
-        }
-
-        self.legs.clear();
-        self.legs.extend(
-            codomain
-                .uncoupled()
-                .iter()
-                .copied()
-                .zip(codomain.is_dual().iter().copied()),
-        );
-        let duals = &self.duals[domain.index * rank..][..rank - split];
-        self.legs.extend(
-            duals
-                .iter()
-                .zip(domain.is_dual())
-                .rev()
-                .map(|(&dual, &is_dual)| (dual, !is_dual)),
-        );
+        let slot = |source: &SourceLeg| rows[source.side] * self.rank + source.leg;
         let (sectors, flags) = &mut self.moved;
         sectors.clear();
         flags.clear();
-        for &axis in &self.axes[..target] {
-            sectors.push(self.legs[axis].0);
-            flags.push(self.legs[axis].1);
-        }
-        for &axis in self.axes[target..].iter().rev() {
-            sectors.push(if axis < split {
-                self.duals[codomain.index * rank + axis]
-            } else {
-                domain.uncoupled()[rank - 1 - axis]
-            });
-            flags.push(!self.legs[axis].1);
+        for source in &self.output {
+            let (sector, is_dual) = self.legs[slot(source)];
+            sectors.push(sector);
+            flags.push(is_dual);
         }
         let Some((block, row)) = destination.find_unique_tree_pair(
             (&sectors[..target], &flags[..target]),
@@ -218,23 +292,21 @@ impl<S: CategoricalScalar + Clone + Mul<Output = S>> RowMoves<S> {
             return Ok(None);
         };
 
-        let filled = "the rows of this block were filled above";
-        if !braids {
-            let row = if right_bends > 0 { codomain } else { domain };
-            return Ok(Some((block, self.source[row.index].clone().expect(filled))));
+        let over = self.over[rows[self.bent_side]]
+            .clone()
+            .expect("the bends of every row of this split are known");
+        if self.crossings.is_empty() {
+            return Ok(Some((block, over)));
         }
         let mut braid = S::one();
-        for &(first, second) in &self.crossings {
-            // `R(first, second)` in source order, and no unit crossing: see
-            // `unique_direct_braid`.
-            let (first, second) = (self.legs[first].0, self.legs[second].0);
-            if first == rule.vacuum() || second == rule.vacuum() {
-                continue;
+        for (first, second) in &self.crossings {
+            let (first, second) = (self.numbers[slot(first)], self.numbers[slot(second)]);
+            // No unit crossing: see `unique_direct_braid`.
+            if first != 0 && second != 0 {
+                braid = braid * self.table.get(rule, first, second)?;
             }
-            let coupled = only_fusion_channel(rule, first, second)?;
-            braid = braid * rule.r_symbol_scalar(first, second, coupled);
         }
-        let back = self.destination[row].get_or_insert_with(|| {
+        let back = self.back[row].get_or_insert_with(|| {
             let tree = destination
                 .trees
                 .as_ref()
@@ -256,8 +328,30 @@ impl<S: CategoricalScalar + Clone + Mul<Output = S>> RowMoves<S> {
                     )
             })
         });
-        let over = self.source[domain.index].clone().expect(filled);
         Ok(Some((block, over * braid * back.clone())))
+    }
+}
+
+impl<S: CategoricalScalar + Clone> CrossingTable<S> {
+    /// `R(first, second)`, the pair in source order as in
+    /// `unique_direct_braid`. Filled by the first block that needs the pair,
+    /// so that a pair without one fusion channel fails the blocks that cross
+    /// it and no other.
+    fn get<R>(&mut self, rule: &R, first: usize, second: usize) -> Result<S, CoreError>
+    where
+        R: MultiplicityFreeRigidSymbols<Scalar = S>,
+    {
+        let mut value = self.values.get_mut(first * self.sectors.len() + second);
+        if let Some(Some(known)) = &value {
+            return Ok(known.clone());
+        }
+        let (first, second) = (self.sectors[first], self.sectors[second]);
+        let coupled = only_fusion_channel(rule, first, second)?;
+        let crossing = rule.r_symbol_scalar(first, second, coupled);
+        if let Some(value) = &mut value {
+            **value = Some(crossing.clone());
+        }
+        Ok(crossing)
     }
 }
 
