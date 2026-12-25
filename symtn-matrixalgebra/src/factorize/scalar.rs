@@ -6,7 +6,7 @@ use super::*;
 /// real and complex scalars, and sealed by its dense-executor I/O.
 pub trait FactorScalar: DenseRecouplingScalar + ZeroBytes + sealed::DenseIo {
     /// Output scalar of the general (non-Hermitian) eigendecomposition.
-    type Eig: FactorScalar;
+    type Eig: FactorScalar<Real = Self::Real>;
     /// Real scalar used by singular-value/eigenvalue outputs.
     type Real: FactorScalar<Real = Self::Real> + SpectrumMagnitude + Into<f64>;
 

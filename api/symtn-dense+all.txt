@@ -551,6 +551,8 @@ impl core::cmp::Eq for symtn_dense::DenseError
 pub fn symtn_dense::DenseError::assert_fields_are_eq(&self)
 impl core::cmp::PartialEq for symtn_dense::DenseError
 pub fn symtn_dense::DenseError::eq(&self, &symtn_dense::DenseError) -> bool
+impl core::convert::From<symtn_dense::DenseError> for symtn_dense::CudaEigFault
+pub fn symtn_dense::CudaEigFault::from(symtn_dense::DenseError) -> Self
 impl core::error::Error for symtn_dense::DenseError
 impl core::fmt::Debug for symtn_dense::DenseError
 pub fn symtn_dense::DenseError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -819,6 +821,18 @@ pub fn symtn_dense::CudaDenseStorage::zeros<D: symtn_dense::CudaScalar>(&mut sym
 pub fn symtn_dense::CudaDenseStorage::zeros_members<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
 impl core::fmt::Debug for symtn_dense::CudaDenseStorage
 pub fn symtn_dense::CudaDenseStorage::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_dense::CudaEigFault
+pub symtn_dense::CudaEigFault::block: core::option::Option<usize>
+pub symtn_dense::CudaEigFault::error: symtn_dense::DenseError
+impl core::cmp::PartialEq for symtn_dense::CudaEigFault
+pub fn symtn_dense::CudaEigFault::eq(&self, &symtn_dense::CudaEigFault) -> bool
+impl core::convert::From<symtn_dense::DenseError> for symtn_dense::CudaEigFault
+pub fn symtn_dense::CudaEigFault::from(symtn_dense::DenseError) -> Self
+impl core::fmt::Debug for symtn_dense::CudaEigFault
+pub fn symtn_dense::CudaEigFault::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::CudaEigFault
+pub struct symtn_dense::CudaEigSolution<D: symtn_dense::CudaScalar>
+pub symtn_dense::CudaEigSolution::values: alloc::vec::Vec<num_complex::Complex64>
 pub struct symtn_dense::CudaGemmBounds
 pub symtn_dense::CudaGemmBounds::dst: usize
 pub symtn_dense::CudaGemmBounds::lhs: usize
@@ -1353,6 +1367,8 @@ pub fn symtn_dense::cuda_copy_region_into<D: symtn_dense::CudaScalar>(&mut symtn
 pub fn symtn_dense::cuda_copy_spectrum_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, symtn_dense::CudaSpectrum, &mut symtn_dense::CudaDenseStorage, usize, usize, usize) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_copy_strided_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_download_spectra<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &[symtn_dense::CudaSpectrum]) -> core::result::Result<alloc::vec::Vec<alloc::vec::Vec<<D as tenferro_tensor::types::TensorScalar>::Real>>, symtn_dense::DenseError>
+pub fn symtn_dense::cuda_eig_solve<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &[symtn_dense::CudaSmallFactorJob], usize, (&symtn_dense::CudaDenseStorage, usize), bool) -> core::result::Result<symtn_dense::CudaEigSolution<D>, symtn_dense::CudaEigFault>
+pub fn symtn_dense::cuda_eig_vectors<D: symtn_dense::CudaScalar, E: symtn_dense::CudaScalar<Real = <D as tenferro_tensor::types::TensorScalar>::Real>>(&mut symtn_dense::CudaDenseContext<'_>, &[symtn_dense::CudaSmallFactorJob], usize, (&symtn_dense::CudaDenseStorage, usize), &symtn_dense::CudaEigSolution<D>, &[usize], (&mut symtn_dense::CudaDenseStorage, usize), (&mut symtn_dense::CudaDenseStorage, usize)) -> core::result::Result<(), symtn_dense::CudaEigFault>
 pub fn symtn_dense::cuda_eigh_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize) -> core::result::Result<(symtn_dense::CudaSpectrum, symtn_dense::CudaDenseStorage), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_eigh_values_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize, usize) -> core::result::Result<symtn_dense::CudaSpectrum, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_gather_columns_batched_into<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, usize, usize, usize, &symtn_dense::CudaDenseStorage, usize, usize, &[usize], &[(usize, usize, usize)]) -> core::result::Result<(), symtn_dense::DenseError>

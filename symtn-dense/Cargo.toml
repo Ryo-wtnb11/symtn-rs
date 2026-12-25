@@ -22,6 +22,7 @@ cpu-faer = []
 # measurements; production code never uses it.
 testing = []
 cuda = [
+    "dep:cudarc",
     "dep:tenferro-gpu",
     "tenferro-gpu/cuda",
     "tenferro-linalg/cuda",
@@ -57,6 +58,10 @@ tenferro-runtime = "=0.14.0"
 # The `Engine` trait every numerical entry takes.
 tenferro-tensor = { version = "0.14.0", default-features = false }
 tenferro-gpu = { version = "0.14.0", default-features = false, optional = true }
+# The CUDA bindings tenferro-gpu 0.14.0 resolves, with its version and loading
+# features, for the one library it does not enable: cuSOLVER, whose `Xgeev`
+# neither tenferro nor tlinalg binds. Moves together with tenferro-gpu.
+cudarc = { version = "=0.19.10", default-features = false, features = ["cusolver", "cuda-12080", "dynamic-loading"], optional = true }
 
 [[test]]
 name = "integration"

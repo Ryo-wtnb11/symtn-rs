@@ -39,6 +39,8 @@ mod contract_batch;
 pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
 mod eig;
+#[cfg(feature = "cuda")]
+mod eig_cuda;
 mod eigh;
 #[cfg(feature = "cuda")]
 mod exp_cuda;
@@ -57,6 +59,7 @@ mod svd;
 mod values;
 #[cfg(feature = "cuda")]
 pub(super) mod values_cuda;
+pub use eig::EigExec;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use factor::{StackPayloads, StackRoutes};
 #[cfg(feature = "cuda")]

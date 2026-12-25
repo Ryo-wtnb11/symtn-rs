@@ -488,7 +488,9 @@ impl<'e> CudaDenseContext<'e> {
     /// warm-up does both, so the first transform, contraction or
     /// factorization does not. That adds no transfer and no counter delta:
     /// the modules live in the engine's vendor-resource store, not in device
-    /// buffers.
+    /// buffers. The first general eigendecomposition still pays for its
+    /// cuSOLVER handle and kernel ([`cuda_eig_solve`]): a library without that
+    /// solver must not fail here.
     ///
     /// Every device buffer created here is dropped before returning.
     pub fn warm_up(&mut self) -> Result<(), DenseError> {

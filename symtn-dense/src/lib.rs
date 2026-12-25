@@ -1,7 +1,8 @@
 // Denied, not forbidden, for two exemptions: symtn's own CUDA resources (the
 // kernel modules and launches of `cuda_adapter::nvrtc_module` and its kernels,
-// the driver calls of `cuda_adapter::raw_session`, and the cuBLAS handle,
-// submissions and device zero fill of `cuda_adapter::gemm`) and, in tests,
+// the driver calls of `cuda_adapter::raw_session`, the cuBLAS handle,
+// submissions and device zero fill of `cuda_adapter::gemm`, and the cuSOLVER
+// handle and calls of `cuda_adapter::cusolver`) and, in tests,
 // the counting allocator in `tests::counting_alloc`.
 #![deny(unsafe_code)]
 
@@ -149,11 +150,12 @@ pub use cuda_adapter::{
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use cuda_adapter::{
-    cuda_batched_lu, cuda_block_dots, cuda_block_norms, cuda_cast, cuda_grouped_gemm_launch,
-    cuda_move_launch, cuda_scale_for_exp, cuda_small_eigh_launch, cuda_small_factor_costs,
-    cuda_small_factor_device, cuda_small_factor_statuses, cuda_small_qr_launch,
-    cuda_small_svd_launch, CudaBlockDotTables, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
-    CudaLuBlock, CudaLuPlan, CudaMoveMembers, CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
+    cuda_batched_lu, cuda_block_dots, cuda_block_norms, cuda_cast, cuda_eig_solve,
+    cuda_eig_vectors, cuda_grouped_gemm_launch, cuda_move_launch, cuda_scale_for_exp,
+    cuda_small_eigh_launch, cuda_small_factor_costs, cuda_small_factor_device,
+    cuda_small_factor_statuses, cuda_small_qr_launch, cuda_small_svd_launch, CudaBlockDotTables,
+    CudaEigFault, CudaEigSolution, CudaGemmMembers, CudaGemmOperands, CudaGemmTable, CudaLuBlock,
+    CudaLuPlan, CudaMoveMembers, CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
     CudaSmallFactorTable,
 };
 #[cfg(feature = "cuda")]

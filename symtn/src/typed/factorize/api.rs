@@ -1236,14 +1236,15 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: AdvancedLinalgScalar,
     // Carried across the whole eig row even though this member builds no
     // factor: the three are one API surface.
     <D as FactorScalar>::Eig: TensorScalar,
+    S: EigExec<R, D>,
 {
     /// Returns only the general eigenvalues as `Complex64` at every payload
     /// dtype, grouped by
@@ -1262,6 +1263,11 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// [`Self::eig_full`]'s *CUDA storage* without its eigenvectors and their
+    /// check.
     pub fn eig_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1271,36 +1277,9 @@ where
         Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
         Error,
     > {
-        let engines = &mut cx.engines();
-        self.eig_vals_impl(engines, rows, cols)
+        S::eig_vals(EXEC, &mut cx.engines(), self, rows, cols)
     }
 
-    fn eig_vals_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<
-        Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
-        Error,
-    > {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_values(
-                engines,
-                FactorOp::EigVals,
-                symtn_matrixalgebra::seam::op::EigVals,
-            )
-        })
-    }
-}
-
-impl<R, D> TensorMap<R, D>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
-    D: AdvancedLinalgScalar,
-    <D as FactorScalar>::Eig: TensorScalar,
-{
     /// Returns the general eigendecomposition `self * v = v * d` as an
     /// [`Eig`] of complex factors.
     ///
@@ -1354,17 +1333,67 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// The solver is cuSOLVER's `Xgeev`, of CUDA 12.6 or newer; without it the
+    /// call returns [`Error::Operation`] (a `DenseError::Unsupported`), as for
+    /// a block above order 46340. The factors have the Host's order,
+    /// normalization and gauge, and `d` is dense. A lazy adjoint is refused
+    /// with [`Error::UnsupportedOnDevice`].
+    ///
+    /// **A block that the Host solves can be refused here.** `Xgeev` reports
+    /// success for some blocks with a repeated eigenvalue whose vectors it got
+    /// wrong or not finite; `s 1 + low rank` is such a block. So every
+    /// eigenpair is checked on the device, and one with
+    /// `|A v - v d| > 32 n eps |A|_F` (`n` the block's order, `eps` of the
+    /// payload) fails the call with a `DenseError::NumericalFailure`. The
+    /// check bounds the residual of each column; as on the Host, it does not
+    /// say that the columns are independent. A block so small that its
+    /// eigenvalues are subnormal can be refused too. Nothing is solved on the Host in
+    /// its place: to do that, [`Self::place`] the tensor on a
+    /// [`CpuEngine`], and the factors back.
+    ///
+    /// cuSOLVER solves one block at a time and part of it on the Host, and the
+    /// call waits for each. Many small blocks are therefore slow, and the Host
+    /// may well be the faster place for them.
+    #[allow(clippy::type_complexity)]
     pub fn eig_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, Error> {
-        let engines = &mut cx.engines();
-        self.eig_full_impl(engines, rows, cols)
+    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig, S::Factor>>, Error> {
+        S::eig_full(EXEC, &mut cx.engines(), self, rows, cols)
+    }
+}
+
+impl<R, D> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: AdvancedLinalgScalar,
+    <D as FactorScalar>::Eig: TensorScalar,
+{
+    pub(in crate::typed) fn eig_vals_host(
+        &self,
+        engines: &mut Engines<'_>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<
+        Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
+        Error,
+    > {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_values(
+                engines,
+                FactorOp::EigVals,
+                symtn_matrixalgebra::seam::op::EigVals,
+            )
+        })
     }
 
-    fn eig_full_impl(
+    pub(in crate::typed) fn eig_full_host(
         &self,
         engines: &mut Engines<'_>,
         rows: &[usize],

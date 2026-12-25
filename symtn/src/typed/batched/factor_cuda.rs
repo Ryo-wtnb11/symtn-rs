@@ -20,7 +20,7 @@ use symtn_matrixalgebra::seam::MemberBlock;
 /// factor is the second of the routes: the device's only LQ is the QR of the
 /// transpose, whose `Q` is the LQ's right factor. A polar's jobs are the
 /// compact SVD in its factors' places ([`cuda_polar`]).
-fn routed_jobs<R>(
+pub(super) fn routed_jobs<R>(
     kernel: DenseFactorization,
     routes: &StackRoutes<R>,
     (members, source_len): (usize, usize),

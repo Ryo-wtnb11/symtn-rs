@@ -21,6 +21,13 @@ pub(super) fn runtime_error(op: &'static str, message: String) -> tenferro_tenso
 }
 
 /// Runs `f` inside the raw session of the context's CUDA engine.
+///
+/// The session holds the runtime's one submission lock from start to end, and
+/// that lock is not reentrant. So `f` must work through the session alone: a
+/// call on a [`CudaRuntime`], such as `PinnedHostBuffer::new`, an upload, a
+/// download or `synchronize`, waits for its own thread forever. Whatever needs
+/// the runtime is made before the session, by a function that takes the
+/// context: it cannot be called from `f`, which has borrowed it.
 pub(super) fn in_session<R>(
     ctx: &mut CudaDenseContext,
     op: &'static str,

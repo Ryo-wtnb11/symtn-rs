@@ -1,4 +1,5 @@
 use super::batched::{factor_routed, routes, RoutedOp, StackPayloads, StackRoutes};
+use super::cuda_eig::{cuda_eig_pairs, eig_error};
 use super::cuda_factor::{cuda_factor, missing_factor, CudaFactors, FactorJobs};
 use super::cuda_storage::CudaAdmission;
 use super::*;
@@ -251,7 +252,7 @@ where
             if let Some(family) = endomorphism {
                 if regions.iter().any(|region| region.rows() != region.cols()) {
                     return Err(internal_layout_error(
-                        "CUDA EIGH source contains a non-square coupled-sector region",
+                        "CUDA eigendecomposition source contains a non-square coupled-sector region",
                     ));
                 }
                 symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&regions, family)?;
@@ -391,6 +392,43 @@ where
         Ok(Eigh {
             d: TensorMap::published(middle_space, diagonal_data),
             v: TensorMap::published(left_space, vector_data),
+        })
+    }
+
+    /// [`TensorMap::eig_full`] on the current split.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn eig_full_matrix(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<Eig<TensorMap<R, D::Eig, CudaStorage<D::Eig>>>, Error>
+    where
+        D: FactorScalar<Eig: CudaPayload>,
+    {
+        let (source, plan) = self.cuda_factor_preflight(
+            engines,
+            "eig_full",
+            Some(symtn_matrixalgebra::seam::EndomorphismFamily::EigFull),
+        )?;
+        let left_space = self.left_factor_space(&plan)?;
+        let middle_space = self.bond_factor_space(&plan)?;
+        let middle = middle_space.space();
+        let middle_regions = sector_regions(middle.structure(), middle.nout())?;
+        // The factors of an EIGH lie in the same places.
+        let jobs = FactorJobs::of_plan(
+            CudaSmallFactorOp::Eigh(CudaEighForm::Full),
+            &plan,
+            source.len(),
+            Some((&middle_regions, middle.required_len())),
+        )?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
+        let family = symtn_matrixalgebra::seam::FactorFamily::Eig;
+        let (d, v) = require_finite_cuda_input::<D>(&mut lease, &source.0, family)
+            .and_then(|()| cuda_eig_pairs(&mut lease, source, &jobs).map_err(eig_error))
+            .map_err(device_error::<R>)?;
+        drop(lease);
+        Ok(Eig {
+            d: TensorMap::published(middle_space, d),
+            v: TensorMap::published(left_space, v),
         })
     }
 }

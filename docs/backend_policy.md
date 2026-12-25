@@ -288,7 +288,7 @@ mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 twist, contraction, trace, elementwise operations, inner/norm, materialize,
 `restrict_leg`/`embed_leg`, the factorizations `qr_compact`, `qr_full`,
 `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`, `svd_full`,
-`left_polar`, `right_polar`, `pinv` and `eigh_full`, and network contraction;
+`left_polar`, `right_polar`, `pinv`, `eigh_full` and `eig_full`, and network contraction;
 `planar_contract` is Host-only for them, and a stack of them neither contracts
 nor has a factorization on either backend. Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
@@ -375,6 +375,27 @@ through: that a NaN pivot is not reported as a zero one is observed on an A100
 and not documented by NVIDIA. A large block takes the same routines, which
 cuBLAS intends for small matrices; the order from which cuSOLVER's `getrf` is
 faster is not measured.
+
+`eig_full` and `eig_vals` call cuSOLVER's `Xgeev` directly, which cuSOLVER has
+from 11.7.1 (CUDA 12.6); an older library, and a block above order 46340, is a
+typed `Unsupported`. `Xgeev` takes one matrix and does part of its work on the
+Host, so the number of solver calls is blocks times members, each on a copy of
+its block, and the call waits for the device after each: a stack saves nothing
+there. One process-wide lock covers a solve and its wait. The Host orders the
+downloaded values as its own route does. One launch then writes every
+eigenvector of the call from cuSOLVER's packed real pairs with unit 2-norm and
+the Host gauge, and `d`, and one download brings its verdict. The kernel also
+forms `A v - v d` against the untouched input and refuses a column whose
+2-norm exceeds `32 n eps |A|_F`, or a vector without a finite norm. Why a check
+no other factorization has: `Xgeev` was observed to return vectors that are not
+finite with a success status, on a block `s 1 + low rank`. Why no second attempt
+and no Host fallback: solving a shifted block is what produced such vectors,
+and a Host solve would be a hidden transfer; the error is a
+`NumericalFailure`, and the caller can place the tensor on a `CpuEngine`. The
+bound is on each column's residual only: nearly dependent eigenvectors of a
+repeated eigenvalue pass, as they do on the Host. A block so small that its
+eigenvalues are subnormal can be refused too, because their rounding error is
+then not relative to `|A|_F`.
 
 `exp` decides per member, by one launch and one download over all blocks, whether
 it is Hermitian to the Host's tolerance, and gathers the members of each kind if

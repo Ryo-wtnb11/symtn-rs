@@ -8,7 +8,7 @@
 //! the scalar-admission traits every child uses; `context`, `storage`,
 //! `gemm`, `elementwise`, `hermitian` and `factorization` each own one
 //! device-boundary concern, `raw_session` what symtn's own device
-//! resources (the kernel modules, the cuBLAS handle) share, and
+//! resources (the kernel modules, the cuBLAS and cuSOLVER handles) share, and
 //! `nvrtc_module` the compile, load and launch of symtn's own kernels.
 
 use std::cell::Cell;
@@ -34,6 +34,8 @@ use crate::tensor::dense_dtype_from_tenferro;
 mod batched_lu;
 mod block_dot;
 mod context;
+mod cusolver;
+mod eig;
 mod elementwise;
 mod factor_gauge;
 mod factorization;
@@ -45,6 +47,7 @@ mod move_kernel;
 mod nvrtc_module;
 mod raw_session;
 mod small_factor;
+mod span;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -55,6 +58,7 @@ mod tests;
 pub use batched_lu::{cuda_batched_lu, CudaLuBlock, CudaLuPlan};
 pub use block_dot::{cuda_block_dots, cuda_block_norms, CudaBlockDotTables};
 pub use context::{CudaDenseContext, CudaScalarOperands};
+pub use eig::{cuda_eig_solve, cuda_eig_vectors, CudaEigFault, CudaEigSolution};
 pub use elementwise::{
     cuda_cast, cuda_copy_region_into, cuda_copy_strided_into, cuda_gather_members,
     cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate, CudaRegionBeta,
@@ -396,9 +400,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   successful `dot_general` submissions of the contraction route of the region
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
-/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH) and the batched
-///   cuBLAS calls of [`cuda_batched_lu`]; a block the small-factor kernel
-///   solves is not one.
+/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH), one per block and
+///   member of [`cuda_eig_solve`], and the batched cuBLAS calls of
+///   [`cuda_batched_lu`]; a block the small-factor kernel solves is not one.
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
 ///   copy route of [`cuda_region_axpby`], the zero-`beta` fill of
 ///   [`cuda_region_scale`] and the
@@ -420,7 +424,8 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   ([`cuda_small_factor_statuses`]) one `d2h_calls`.
 /// - `gauge_ops`: launches of symtn's column gauge kernel
 ///   ([`cuda_column_gauge`]) on an SVD's `U` and `Vh` and Hermitian
-///   eigenvectors, one per gauged factor or stacked factor.
+///   eigenvectors, one per gauged factor or stacked factor; and of the kernel
+///   of [`cuda_eig_vectors`].
 ///
 /// The counters are per thread: they count the work this module performs on
 /// the thread that reads them, and never work submitted by another thread. A

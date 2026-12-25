@@ -145,8 +145,7 @@ as eager does, and returns the stacks `d` and `v`; `diagview` reads the
 eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
 `qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
 `svd_full`, `svd_trunc`, `left_polar`, `right_polar`, `pinv`, `svd_vals`,
-`eigh_vals`, `inv`, `solve` and `exp`. Host stacks alone have `eig_full` and
-`eig_vals`: calling one on a CUDA stack is a compile error. The values-only methods
+`eigh_vals`, `inv`, `solve`, `exp`, `eig_full` and `eig_vals`. The values-only methods
 form no vectors and return flat spectra as `diagview` does; on CUDA one
 download brings the values of all sectors and members. The products of a polar
 decomposition are part of its solver job on the Host, so they run on the
