@@ -1121,7 +1121,6 @@ impl<'rule, 'structure, R> symtn_core::LocallyValidatedFusionTreeBlockStructure<
 pub fn symtn_core::LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>::execute_multiplicity_free_braid_ordered_for_block_indices_borrowed<I>(&self, I, &symtn_core::PreparedTreePairOperation<'_>) -> core::result::Result<symtn_core::OrderedBlockLinearMap<symtn_core::FusionTreePairKey, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>, symtn_core::CoreError> where I: core::iter::traits::collect::IntoIterator<Item = usize>
 pub fn symtn_core::LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>::execute_multiplicity_free_for_block_index(&self, usize, &symtn_core::PreparedTreePairOperation<'_>) -> core::result::Result<alloc::vec::Vec<(symtn_core::FusionTreePairKey, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar)>, symtn_core::CoreError>
 pub fn symtn_core::LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>::execute_multiplicity_free_transpose_ordered_for_block_indices_borrowed<I>(&self, I, &symtn_core::PreparedTreePairOperation<'_>) -> core::result::Result<symtn_core::OrderedBlockLinearMap<symtn_core::FusionTreePairKey, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>, symtn_core::CoreError> where I: core::iter::traits::collect::IntoIterator<Item = usize>
-pub fn symtn_core::LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>::execute_unique_rigid_for_block_index_into(&self, usize, &symtn_core::PreparedTreePairOperation<'_>, &mut symtn_core::UniqueTreePairScratch) -> core::result::Result<<R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar, symtn_core::CoreError>
 #[repr(transparent)] pub struct symtn_core::MultiplicityIndex(_)
 impl symtn_core::MultiplicityIndex
 pub const symtn_core::MultiplicityIndex::ONE: Self
@@ -1381,6 +1380,10 @@ pub fn symtn_core::TreeScratch::view(&self, usize) -> symtn_core::FusionTreeRef<
 pub fn symtn_core::TreeScratch::with_rank(usize) -> Self
 impl core::default::Default for symtn_core::TreeScratch
 pub fn symtn_core::TreeScratch::default() -> symtn_core::TreeScratch
+pub struct symtn_core::UniqueBlockMoves<'a, R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols>
+impl<'a, R> symtn_core::UniqueBlockMoves<'a, R> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar: core::clone::Clone + core::ops::arith::Mul<Output = <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>
+pub fn symtn_core::UniqueBlockMoves<'a, R>::move_block(&mut self, usize, &mut symtn_core::UniqueTreePairScratch) -> core::result::Result<(usize, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar), symtn_core::CoreError>
+pub fn symtn_core::UniqueBlockMoves<'a, R>::new(symtn_core::PreparedTreePairOperation<'a>, &'a symtn_core::LocallyValidatedFusionTreeBlockStructure<'a, 'a, R>, &'a symtn_core::LocallyValidatedFusionTreeBlockStructure<'a, 'a, R>, symtn_core::FusionTreePairOrientation) -> core::result::Result<Self, symtn_core::CoreError>
 pub struct symtn_core::UniqueTreePairScratch
 impl symtn_core::UniqueTreePairScratch
 pub fn symtn_core::UniqueTreePairScratch::pair_view(&self) -> symtn_core::FusionTreePairRef<'_>

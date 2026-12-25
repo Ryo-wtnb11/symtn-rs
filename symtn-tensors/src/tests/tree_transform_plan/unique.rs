@@ -824,3 +824,63 @@ fn unique_production_preserves_generic_noncategorical_error_precedence() {
         );
     }
 }
+
+#[test]
+fn unique_production_refuses_a_malformed_destination_in_both_orientations() {
+    let rule = FermionParityFusionRule;
+    let (even, odd) = (SectorId::new(0), SectorId::new(1));
+    let pair = |coupled: SectorId| {
+        FusionTreePairKey::try_pair_from_sector_ids(
+            [1, 1],
+            [],
+            coupled.id(),
+            [false; 2],
+            [],
+            [],
+            [],
+            [1],
+            [],
+        )
+        .unwrap()
+    };
+    let one_block =
+        |key| Arc::new(packed_fixture_structure(2, [(BlockKey::from(key), vec![1, 1])]).unwrap());
+    let operation = TreeTransformOperation::permute([1, 0], []);
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut planning = crate::tree_transform::TreeTransformPlanning::default();
+    let logical = [pair(even)];
+    for (orientation, source) in [
+        (symtn_core::FusionTreePairOrientation::Direct, pair(even)),
+        (
+            symtn_core::FusionTreePairOrientation::Adjoint,
+            pair(even).adjoint(),
+        ),
+    ] {
+        let source = one_block(source);
+        let mut compile = |destination| {
+            planning.resolve_tree_pair_oriented(
+                engine,
+                &rule,
+                &operation,
+                &one_block(destination),
+                &logical,
+                || Ok(&[0]),
+                &source,
+                orientation,
+                crate::tree_transform::OrientedBasisOrder::Canonical,
+                2,
+                Ok,
+            )
+        };
+
+        // What: a destination block with the legs of the moved pair but
+        // another coupled sector is refused, not written to.
+        assert!(matches!(
+            compile(pair(odd)),
+            Err(OperationError::Core(CoreError::MalformedFusionTree { .. }))
+        ));
+        // What: the next compile is unaffected, and two odd legs cross as -1.
+        let structure = compile(pair(even)).unwrap();
+        assert_eq!(structure.single_coefficient(0), Some(-1.0));
+    }
+}

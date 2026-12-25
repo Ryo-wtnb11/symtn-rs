@@ -1533,7 +1533,18 @@ impl FusionRule for NsymbolCountingU1 {
 
 #[test]
 fn fusion_tree_block_structure_proof_checks_each_shared_tree_once() {
-    let trees = [[1, -1], [0, 0], [2, -2]].map(|charges| {
+    let codomain = [[1, -1, 0], [0, 2, -2], [2, -1, -1]].map(|charges| {
+        FusionTreeKey::try_new_for_rule(
+            &U1FusionRule,
+            charges.map(u1),
+            u1(0),
+            [false; 3],
+            [u1(charges[0] + charges[1])],
+            [MultiplicityIndex::ONE; 2],
+        )
+        .unwrap()
+    });
+    let domain = [[1, -1], [0, 0], [2, -2]].map(|charges| {
         FusionTreeKey::try_new_for_rule(
             &U1FusionRule,
             charges.map(u1),
@@ -1544,21 +1555,21 @@ fn fusion_tree_block_structure_proof_checks_each_shared_tree_once() {
         )
         .unwrap()
     });
-    let blocks = trees.iter().flat_map(|codomain| {
-        trees
+    let blocks = codomain.iter().flat_map(|codomain| {
+        domain
             .iter()
             .map(|domain| FusionTreePairKey::pair(codomain.clone(), domain.clone()))
-            .map(|pair| (pair, vec![1; 4]))
+            .map(|pair| (pair, vec![1; 5]))
     });
-    let structure = packed_fixture_structure(4, blocks).unwrap();
+    let structure = packed_fixture_structure(5, blocks).unwrap();
     let rule = NsymbolCountingU1(Default::default());
 
     LocallyValidatedFusionTreeBlockStructure::try_new(&rule, &structure).unwrap();
 
-    // What: the cost of the proof follows the trees, not their pairs. A
-    // two-leg tree has one vertex, and each side has its own trees.
-    assert_eq!(structure.block_count(), trees.len() * trees.len());
-    assert_eq!(rule.0.into_inner(), 2 * trees.len());
+    // What: the cost of the proof follows the trees, not their pairs: one
+    // question per vertex of each tree, two on three legs and one on two.
+    assert_eq!(structure.block_count(), codomain.len() * domain.len());
+    assert_eq!(rule.0.into_inner(), 2 * codomain.len() + domain.len());
 }
 
 #[test]
@@ -1596,4 +1607,64 @@ fn fusion_tree_block_structure_proof_reports_block_errors_before_tree_errors() {
             actual: 1,
         }
     );
+}
+
+#[test]
+fn fusion_tree_block_structure_proof_reports_the_first_malformed_tree_of_the_arena() {
+    // What: of two malformed trees the reported one is first in the arena's
+    // order, a codomain tree before a domain tree, whichever block comes first.
+    let valid = FusionTreeKey::new(
+        [u1(1), u1(-1)],
+        u1(0),
+        [false; 2],
+        [],
+        [MultiplicityIndex::ONE],
+    );
+    let inadmissible = FusionTreeKey::new(
+        [u1(1), u1(1)],
+        u1(0),
+        [false; 2],
+        [],
+        [MultiplicityIndex::ONE],
+    );
+    let bad_label = FusionTreeKey::new(
+        [u1(1), u1(-1)],
+        u1(0),
+        [false; 2],
+        [],
+        [MultiplicityIndex::new(2).unwrap()],
+    );
+    for (codomain, domain, message) in [
+        (
+            &inadmissible,
+            &bad_label,
+            "fusion tree contains an inadmissible fusion vertex",
+        ),
+        (
+            &bad_label,
+            &inadmissible,
+            "fusion tree vertex label exceeds its fusion multiplicity",
+        ),
+    ] {
+        let structure = packed_fixture_structure(
+            4,
+            [
+                (
+                    FusionTreePairKey::pair(valid.clone(), domain.clone()),
+                    vec![1; 4],
+                ),
+                (
+                    FusionTreePairKey::pair(codomain.clone(), valid.clone()),
+                    vec![1; 4],
+                ),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, &structure)
+                .err()
+                .unwrap(),
+            CoreError::MalformedFusionTree { message }
+        );
+    }
 }

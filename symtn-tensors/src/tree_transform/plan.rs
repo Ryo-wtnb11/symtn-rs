@@ -21,7 +21,7 @@ use symtn_core::{
     FusionRule, FusionTreeBlockGroup, FusionTreeGroupKey, FusionTreePairKey,
     FusionTreePairOrientation, LocallyValidatedFusionTreeBlockStructure,
     MultiplicityFreeRigidSymbols, OrderedBlockLinearMap, OrderedBlockLinearStorage,
-    PreparedTreePairOperation, RuleIdentity, UniqueTreePairScratch,
+    PreparedTreePairOperation, RuleIdentity, UniqueBlockMoves, UniqueTreePairScratch,
 };
 
 use crate::OperationError;
@@ -214,7 +214,12 @@ where
     R: FusionRule,
 {
     validate_multiplicity_free_tree_transform_capability(rule, operation)?;
-    validate_multiplicity_free_tree_pair_preflight_after_capability(rule, operation, src_structure)
+    validate_multiplicity_free_tree_pair_preflight_after_capability(
+        rule,
+        operation,
+        src_structure,
+        FusionTreePairOrientation::Direct,
+    )
 }
 
 pub(crate) fn validate_multiplicity_free_tree_pair_preflight_after_capability<
@@ -225,13 +230,14 @@ pub(crate) fn validate_multiplicity_free_tree_pair_preflight_after_capability<
     rule: &'rule R,
     operation: &TreeTransformOperation,
     src_structure: &'structure BlockStructure,
+    orientation: FusionTreePairOrientation,
 ) -> Result<LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>, OperationError>
 where
     R: FusionRule,
 {
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
-    validate_tree_transform_operation_syntax(operation, src_structure)?;
+    validate_tree_transform_operation_syntax(operation, src_structure, orientation)?;
     LocallyValidatedFusionTreeBlockStructure::try_new(rule, src_structure)
         .map_err(OperationError::from_core_preserving_context)
 }
@@ -254,7 +260,11 @@ where
     admit_tree_transform_braiding(operation, rule.braiding_style())?;
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
-    validate_tree_transform_operation_syntax(operation, src_structure)?;
+    validate_tree_transform_operation_syntax(
+        operation,
+        src_structure,
+        FusionTreePairOrientation::Direct,
+    )?;
     LocallyValidatedFusionTreeBlockStructure::try_new(rule, src_structure)
         .map_err(OperationError::from_core_preserving_context)
 }
@@ -296,7 +306,11 @@ where
         .map_err(CheckedGenericPlanError::Operation)?;
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
-    validate_tree_transform_operation_syntax(operation, src_structure)?;
+    validate_tree_transform_operation_syntax(
+        operation,
+        src_structure,
+        FusionTreePairOrientation::Direct,
+    )?;
     let admitted = match identity {
         Some(identity) => CheckedGenericAdmittedFusionTreeBlockStructure::try_new_once(
             provider,
@@ -329,6 +343,7 @@ where
 fn validate_tree_transform_operation_syntax(
     operation: &TreeTransformOperation,
     src_structure: &BlockStructure,
+    orientation: FusionTreePairOrientation,
 ) -> Result<(), OperationError> {
     let mut prepared_splits = SmallVec::<[(usize, usize); 4]>::new();
     for index in 0..src_structure.block_count() {
@@ -336,7 +351,7 @@ fn validate_tree_transform_operation_syntax(
         let BlockKey::FusionTree(key) = block.key() else {
             continue;
         };
-        let split = tree_pair_split(key);
+        let split = oriented_split(key, orientation);
         if prepared_splits.contains(&split) {
             continue;
         }
@@ -438,6 +453,7 @@ where
         rule,
         operation,
         src_structure,
+        FusionTreePairOrientation::Direct,
     )?;
     LocallyValidatedFusionTreeBlockStructure::try_new(rule, dst_structure)
         .map_err(OperationError::from_core_preserving_context)?;
@@ -469,67 +485,96 @@ where
     .map(ComposedPlan::into_owned)
 }
 
+/// The source of a Unique compile: storage blocks read in `orientation`.
+pub(crate) struct UniqueTreePairSource<'a> {
+    pub(crate) structure: &'a Arc<BlockStructure>,
+    pub(crate) orientation: FusionTreePairOrientation,
+    pub(crate) storage_conjugate: bool,
+    /// The spec order as storage blocks, or the order of the storage groups.
+    pub(crate) order: Option<&'a [usize]>,
+}
+
 /// The Unique tree-pair transformer of a completed-transformer miss, uncached
-/// as TensorKit 0.17.0 (cfaa073) `NoCache` `fsbraid`/`fstranspose`
-/// (`braiding_manipulations.jl:338-339`, `duality_manipulations.jl:566-569`)
-/// under its `AbelianTreeTransformer` (`treetransformers.jl:10-12`): each
-/// source block moves on one reused scratch, its destination is found by view,
-/// and the spec stores block indices, so the compile allocates nothing per
-/// block at any rank. `scratch` is the execution context's, reused across
-/// compiles.
-///
-/// Specs follow the source groups, as the cached builder emitted them.
+/// as TensorKit 0.17.5 `NoCache` `fusiontreebraid`/`fusiontreetranspose`
+/// (`braiding_manipulations.jl:378-379`, `duality_manipulations.jl:550-551`)
+/// under its `UniqueTreeTransformer` (`treetransformers.jl:91-114`): one
+/// coefficient and one destination per source block ([`UniqueBlockMoves`]).
+/// The spec stores block indices, so the compile allocates nothing per block
+/// at any rank. `scratch` is the execution context's, reused across compiles.
 pub(crate) fn compile_unique_tree_pair_structure<R>(
     rule: &R,
     operation: &TreeTransformOperation,
     dst_structure: &Arc<BlockStructure>,
-    src_structure: &Arc<BlockStructure>,
-    storage_conjugate: bool,
+    source: UniqueTreePairSource<'_>,
+    logical_to_storage_axis: impl Fn(usize) -> Result<usize, OperationError>,
     scratch: &mut UniqueTreePairScratch,
 ) -> Result<symtn_operations::TreeTransformStructure<R::Scalar>, OperationError>
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: Copy + Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
 {
+    let UniqueTreePairSource {
+        structure: src_structure,
+        orientation,
+        storage_conjugate,
+        order,
+    } = source;
     let source_proof = validate_multiplicity_free_tree_pair_preflight_after_capability(
         rule,
         operation,
         src_structure,
+        orientation,
     )?;
-    LocallyValidatedFusionTreeBlockStructure::try_new(rule, dst_structure)
+    let destination_proof = LocallyValidatedFusionTreeBlockStructure::try_new(rule, dst_structure)
         .map_err(OperationError::from_core_preserving_context)?;
-    let source_axes = operation_source_axes(operation);
-    let mut primary_prepared = None;
-    let mut additional_prepared = None::<FxHashMap<(usize, usize), PreparedTreePairOperation<'_>>>;
+    let source_axes = operation
+        .codomain_permutation()
+        .iter()
+        .chain(operation.domain_permutation())
+        .map(|&axis| logical_to_storage_axis(axis))
+        .collect::<Result<Arc<[usize]>, _>>()?;
+    let mut moves_by_split = SmallVec::<[((usize, usize), UniqueBlockMoves<'_, R>); 1]>::new();
     scratch.reserve_rank(src_structure.rank());
     let mut specs = Vec::with_capacity(src_structure.block_count());
-    for group in src_structure.fusion_tree_group_slice() {
-        for &index in group.block_indices() {
-            let Some(src_key) = source_proof.fusion_tree_pair_key(index)? else {
-                return Err(OperationError::ExpectedFusionTreeBlock {
-                    tensor: "src",
-                    index,
-                });
-            };
-            let prepared = prepared_tree_pair_operation_for_split(
-                &mut primary_prepared,
-                &mut additional_prepared,
-                rule,
-                operation,
-                tree_pair_split(src_key),
-            )?;
-            let coefficient = source_proof
-                .execute_unique_rigid_for_block_index_into(index, prepared, scratch)
-                .map_err(OperationError::from_core_preserving_context)?;
-            specs.push(
-                TreeTransformBlockSpec::single(
-                    unique_destination_block(dst_structure, scratch)?,
-                    index,
-                    coefficient,
+    let mut push = |index: usize| -> Result<(), OperationError> {
+        let Some(key) = source_proof.fusion_tree_pair_key(index)? else {
+            return Err(OperationError::ExpectedFusionTreeBlock {
+                tensor: "src",
+                index,
+            });
+        };
+        let split = oriented_split(key, orientation);
+        let position = match moves_by_split.iter().position(|(known, _)| *known == split) {
+            Some(position) => position,
+            None => {
+                let moves = UniqueBlockMoves::new(
+                    prepare_tree_pair_operation(rule, operation, split)?,
+                    &source_proof,
+                    &destination_proof,
+                    orientation,
                 )
+                .map_err(OperationError::from_core_preserving_context)?;
+                moves_by_split.push((split, moves));
+                moves_by_split.len() - 1
+            }
+        };
+        let (destination, coefficient) = moves_by_split[position]
+            .1
+            .move_block(index, scratch)
+            .map_err(OperationError::from_core_preserving_context)?;
+        specs.push(
+            TreeTransformBlockSpec::single(destination, index, coefficient)
                 .with_shared_source_axes(Arc::clone(&source_axes)),
-            );
-        }
+        );
+        Ok(())
+    };
+    match order {
+        Some(order) => order.iter().try_for_each(|&index| push(index))?,
+        None => src_structure
+            .fusion_tree_group_slice()
+            .iter()
+            .flat_map(FusionTreeBlockGroup::block_indices)
+            .try_for_each(|&index| push(index))?,
     }
     symtn_operations::TreeTransformStructure::compile_indexed_shared_structures(
         Arc::clone(dst_structure),
@@ -539,101 +584,16 @@ where
     )
 }
 
-/// [`compile_unique_tree_pair_structure`] for a source read through its
-/// parent's storage blocks in `orientation` (a lazy adjoint). Each block moves
-/// as the logical pair its storage block reads in `orientation`; the spec
-/// sources are storage blocks and its axes the storage axes, shared.
-///
-/// Specs follow the order the cached oriented builder emitted: the parent's
-/// groups for [`OrientedBasisOrder::Storage`], the logical keys otherwise
-/// (a Unique group holds one tree pair, so first group appearance is key
-/// order).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compile_unique_oriented_tree_pair_structure<R, FAxis>(
-    rule: &R,
-    operation: &TreeTransformOperation,
-    dst_structure: &Arc<BlockStructure>,
-    logical_keys: &[FusionTreePairKey],
-    storage_structure: &Arc<BlockStructure>,
+/// The split of the pair `orientation` reads from storage pair `key`.
+fn oriented_split(
+    key: &FusionTreePairKey,
     orientation: FusionTreePairOrientation,
-    basis_order: OrientedBasisOrder,
-    logical_rank: usize,
-    storage_projection: &FxHashMap<&FusionTreePairKey, usize>,
-    logical_to_storage_axis: FAxis,
-    scratch: &mut UniqueTreePairScratch,
-) -> Result<symtn_operations::TreeTransformStructure<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Copy + Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
-    FAxis: Fn(usize) -> Result<usize, OperationError>,
-{
-    validate_tree_transform_rank_syntax(operation, logical_rank)?;
-    let storage_axes = operation
-        .codomain_permutation()
-        .iter()
-        .chain(operation.domain_permutation())
-        .map(|&axis| logical_to_storage_axis(axis))
-        .collect::<Result<Arc<[usize]>, _>>()?;
-    let mut primary_prepared = None;
-    let mut additional_prepared = None::<FxHashMap<(usize, usize), PreparedTreePairOperation<'_>>>;
-    scratch.reserve_rank(logical_rank);
-    let mut specs = Vec::with_capacity(logical_keys.len());
-    let mut push = |storage_index: usize| -> Result<(), OperationError> {
-        let BlockKey::FusionTree(storage_key) = storage_structure.block(storage_index)?.key()
-        else {
-            return Err(OperationError::ExpectedFusionTreeBlock {
-                tensor: "src",
-                index: storage_index,
-            });
-        };
-        // Two handle clones, no allocation: the pair the oriented block reads.
-        let source = match orientation {
-            FusionTreePairOrientation::Direct => storage_key.clone(),
-            FusionTreePairOrientation::Adjoint => storage_key.adjoint(),
-        };
-        let prepared = prepared_tree_pair_operation_for_split(
-            &mut primary_prepared,
-            &mut additional_prepared,
-            rule,
-            operation,
-            tree_pair_split(&source),
-        )?;
-        let coefficient = prepared
-            .execute_unique_rigid_into(rule, &source, scratch)
-            .map_err(OperationError::from_core_preserving_context)?;
-        specs.push(
-            TreeTransformBlockSpec::single(
-                unique_destination_block(dst_structure, scratch)?,
-                storage_index,
-                coefficient,
-            )
-            .with_shared_source_axes(Arc::clone(&storage_axes)),
-        );
-        Ok(())
-    };
-    if basis_order == OrientedBasisOrder::Storage {
-        for group in storage_structure.fusion_tree_group_slice() {
-            for &index in group.block_indices() {
-                push(index)?;
-            }
-        }
-    } else {
-        for key in logical_keys {
-            push(
-                *storage_projection
-                    .get(key)
-                    .ok_or(OperationError::StructureMismatch {
-                        tensor: "oriented source projection",
-                    })?,
-            )?;
-        }
+) -> (usize, usize) {
+    let (codomain, domain) = tree_pair_split(key);
+    match orientation {
+        FusionTreePairOrientation::Direct => (codomain, domain),
+        FusionTreePairOrientation::Adjoint => (domain, codomain),
     }
-    symtn_operations::TreeTransformStructure::compile_indexed_shared_structures(
-        Arc::clone(dst_structure),
-        Arc::clone(storage_structure),
-        &specs,
-        orientation == FusionTreePairOrientation::Adjoint,
-    )
 }
 
 fn tree_pair_split(key: &FusionTreePairKey) -> (usize, usize) {
@@ -641,19 +601,6 @@ fn tree_pair_split(key: &FusionTreePairKey) -> (usize, usize) {
         key.codomain_tree().uncoupled().len(),
         key.domain_tree().uncoupled().len(),
     )
-}
-
-/// The destination block of the pair a Unique move left in `scratch`.
-fn unique_destination_block(
-    dst_structure: &BlockStructure,
-    scratch: &UniqueTreePairScratch,
-) -> Result<usize, OperationError> {
-    let pair = scratch.pair_view();
-    dst_structure
-        .find_block_index_by_fusion_tree_pair_view(pair)
-        .ok_or_else(|| OperationError::MissingBlockKey {
-            key: Box::new(BlockKey::FusionTree(pair.to_key())),
-        })
 }
 
 /// Source fusion-tree pair keys of `structure`, flattened in group order.

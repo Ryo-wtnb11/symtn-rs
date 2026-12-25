@@ -10,5 +10,6 @@ mod tree_key;
 mod tree_pair_operations;
 mod tree_validation;
 mod unique_braid;
+mod unique_rows;
 
 use unique_braid::*;

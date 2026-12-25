@@ -119,6 +119,13 @@ where
     unique_tree_braid_steps_in_place(rule, tree, steps)
 }
 
+/// Whether a braid of canonical Unique trees is the product of its crossings.
+/// Neither half implies it: a gauged associator adds F-symbols to the
+/// product, and an anyonic braiding tells over from under.
+pub(super) fn braids_by_crossings<R: MultiplicityFreeFusionSymbols>(rule: &R) -> bool {
+    rule.braiding_style().is_symmetric() && rule.has_trivial_associator_gauge()
+}
+
 /// Symmetric-braiding unique-fusion braid in one step: TensorKit
 /// `braid(f::FusionTree, p, levels)` `SymmetricBraiding` branch
 /// (`braiding_manipulations.jl:217-234`) structure: the product over every
@@ -142,10 +149,7 @@ where
     // Why not rebuild every Unique key directly: symtn's public checked
     // constructor still accepts noncanonical innerline data, whose given
     // Artin behavior must not be silently normalized into a different key.
-    if !(rule.braiding_style().is_symmetric()
-        && rule.has_trivial_associator_gauge()
-        && is_unique_direct_braid_source(rule, tree.view()))
-    {
+    if !(braids_by_crossings(rule) && is_unique_direct_braid_source(rule, tree.view())) {
         return Ok(None);
     }
     let rank = tree.rank();

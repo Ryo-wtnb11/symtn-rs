@@ -412,6 +412,38 @@ impl SectorStructure {
         ))
     }
 
+    /// The block whose trees have the given `(uncoupled, is_dual)` legs, with
+    /// its domain row, in a structure validated for a Unique rule.
+    ///
+    /// Why validated: rows are ordered by uncoupled legs, coupled sector and
+    /// duality before their inner lines. Legs that fix the coupled sector and
+    /// the lines make that the order of the legs alone; other rows are not
+    /// sorted by them.
+    pub(crate) fn find_unique_tree_pair(
+        &self,
+        codomain: (&[SectorId], &[bool]),
+        domain: (&[SectorId], &[bool]),
+    ) -> Option<(usize, usize)> {
+        let arena = self.trees.as_ref()?;
+        let n_codomain = arena.codomain_rows()?;
+        let find = |rows, (uncoupled, is_dual): (&[SectorId], &[bool])| {
+            search_tree_rows(rows, |row| {
+                arena
+                    .uncoupled(row)
+                    .cmp(uncoupled)
+                    .then_with(|| arena.is_dual(row).cmp(is_dual))
+            })
+        };
+        let codomain = find(0..n_codomain, codomain)?;
+        let domain = find(n_codomain..arena.len(), domain)?;
+        Some((self.block_at_tree_rows((codomain, domain))?, domain))
+    }
+
+    /// Distinct trees of the blocks, both sides.
+    pub(crate) fn tree_rows(&self) -> usize {
+        self.trees.as_ref().map_or(0, |arena| arena.len())
+    }
+
     fn block_at_tree_rows(&self, rows: (usize, usize)) -> Option<usize> {
         self.sorted_indices
             .binary_search_by_key(&rows, |&index| fusion_tree_rows(&self.blocks[index]))
@@ -570,20 +602,28 @@ fn fusion_tree_rows(block: &SectorBlock) -> (usize, usize) {
 }
 
 /// The row in `rows` of `arena` equal to `tree` (`Ord`, then stored hash:
-/// the canonical row order), by binary search.
+/// the canonical row order).
 fn find_tree_row(
     arena: &TreeArena,
     rows: core::ops::Range<usize>,
     tree: FusionTreeRef<'_>,
 ) -> Option<usize> {
+    search_tree_rows(rows, |row| {
+        let row = arena.view(row);
+        row.cmp(&tree)
+            .then_with(|| row.stored_hash().cmp(&tree.stored_hash()))
+    })
+}
+
+/// Binary search of `rows`, which `order` compares with the wanted tree.
+fn search_tree_rows(
+    rows: core::ops::Range<usize>,
+    order: impl Fn(usize) -> std::cmp::Ordering,
+) -> Option<usize> {
     let (mut low, mut high) = (rows.start, rows.end);
     while low < high {
         let middle = low + (high - low) / 2;
-        let row = arena.view(middle);
-        match row
-            .cmp(&tree)
-            .then_with(|| row.stored_hash().cmp(&tree.stored_hash()))
-        {
+        match order(middle) {
             std::cmp::Ordering::Less => low = middle + 1,
             std::cmp::Ordering::Greater => high = middle,
             std::cmp::Ordering::Equal => return Some(middle),
