@@ -276,6 +276,8 @@ fn every_non_hermitian_or_non_finite_member_is_named() {
     let got = rejected_members(stack.eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT));
     let fault = MemberFault::NotHermitian;
     assert_eq!(got, vec![(1, fault), (4, fault), (5, fault)]);
+    let values = stack.eigh_vals(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT);
+    assert_eq!(rejected_members(values), got);
 }
 
 #[test]
@@ -305,6 +307,19 @@ fn a_non_finite_eigenvalue_rejects_its_members() {
     let stack = StackedTensorMap::pack(&inputs).unwrap();
     assert_eq!(
         rejected_members(stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)),
+        expected
+    );
+    assert_eq!(
+        rejected_members(stack.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)),
+        expected
+    );
+    // The general solver overflows on the same eigenvalue.
+    assert_eq!(
+        rejected_members(stack.eig_full(engine, &[0], &[1])),
+        expected
+    );
+    assert_eq!(
+        rejected_members(stack.eig_vals(engine, &[0], &[1])),
         expected
     );
 }

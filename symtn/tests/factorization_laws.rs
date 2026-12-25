@@ -19,7 +19,7 @@ use symtn::sector::{
 #[cfg(feature = "cuda")]
 use symtn::{expert::cuda_transfer_stats, CudaEngine};
 use symtn::{
-    CpuEngine, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
+    CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
     StackedTensorMap, Svd, TensorMap, Truncation,
 };
 #[cfg(feature = "cuda")]
@@ -54,12 +54,16 @@ use symtn::bounds::CudaFactorizationPayload as DeviceScalar;
 #[cfg(not(feature = "cuda"))]
 use symtn::bounds::FactorizationScalar as DeviceScalar;
 
-trait Scalar: Payload + AdvancedLinalgScalar + DeviceScalar + FactorScalar<Real = f64> {
+trait Scalar:
+    Payload + AdvancedLinalgScalar + DeviceScalar + FactorScalar<Real = f64, Eig = Complex64>
+{
     /// A spectrum factor as a tensor of the payload's scalar.
     fn spectrum<R: Rule>(
         engine: &mut CpuEngine,
         s: TensorMap<R, f64>,
     ) -> Result<TensorMap<R, Self>, Error>;
+    /// The tensor in the scalar of its general eigendecomposition.
+    fn widen<R: Rule>(engine: &mut CpuEngine, t: &TensorMap<R, Self>) -> TensorMap<R, Complex64>;
 }
 macro_rules! scalar {
     ($($d:ty),+) => {$(
@@ -70,30 +74,38 @@ macro_rules! scalar {
             ) -> Result<TensorMap<R, Self>, Error> {
                 s.convert(engine)
             }
+            fn widen<R: Rule>(
+                engine: &mut CpuEngine,
+                t: &TensorMap<R, Self>,
+            ) -> TensorMap<R, Complex64> {
+                t.convert(engine).unwrap()
+            }
         }
     )+};
 }
 scalar!(f64, Complex64);
 
-/// The factors of one tensor, dense and of the payload's scalar.
-type Factors<R, D> = Vec<TensorMap<R, D>>;
+/// The factors of one tensor, dense and of scalar `F`.
+type Factors<R, F> = Vec<TensorMap<R, F>>;
 type Split<'a> = (&'a [usize], &'a [usize]);
 
 /// The tensors an operation is defined on.
 #[derive(Clone, Copy, PartialEq)]
 enum Domain {
     Any,
+    Endomorphism,
     Hermitian,
     /// At least as many rows as columns in every coupled sector.
     Tall,
     Wide,
 }
 
-struct Row<R: Rule, D: Scalar> {
+/// An operation on a payload `D` with factors of `F`.
+struct Row<R: Rule, D: Scalar, F: Scalar = D> {
     name: &'static str,
     on: Domain,
     #[allow(clippy::type_complexity)]
-    tensor: Option<fn(&mut CpuEngine, &TensorMap<R, D>, Split) -> Result<Factors<R, D>, Error>>,
+    tensor: Option<fn(&mut CpuEngine, &TensorMap<R, D>, Split) -> Result<Factors<R, F>, Error>>,
     /// The factors of every member.
     #[allow(clippy::type_complexity)]
     stack: Option<
@@ -101,7 +113,7 @@ struct Row<R: Rule, D: Scalar> {
             &mut CpuEngine,
             &StackedTensorMap<R, D>,
             Split,
-        ) -> Result<Vec<Factors<R, D>>, BatchError>,
+        ) -> Result<Vec<Factors<R, F>>, BatchError>,
     >,
     /// `tensor` on the tensor's copy on the device.
     #[cfg(feature = "cuda")]
@@ -112,7 +124,7 @@ struct Row<R: Rule, D: Scalar> {
             &mut CudaEngine,
             &TensorMap<R, D>,
             Split,
-        ) -> Result<Factors<R, D>, Error>,
+        ) -> Result<Factors<R, F>, Error>,
     >,
     /// `stack` on the stack's copy on the device.
     #[cfg(feature = "cuda")]
@@ -123,10 +135,10 @@ struct Row<R: Rule, D: Scalar> {
             &mut CudaEngine,
             &StackedTensorMap<R, D>,
             Split,
-        ) -> Result<Vec<Factors<R, D>>, BatchError>,
+        ) -> Result<Vec<Factors<R, F>>, BatchError>,
     >,
     #[allow(clippy::type_complexity)]
-    law: fn(&mut CpuEngine, &str, &TensorMap<R, D>, &[TensorMap<R, D>]),
+    law: fn(&mut CpuEngine, &str, &TensorMap<R, D>, &[TensorMap<R, F>]),
 }
 
 macro_rules! dense {
@@ -252,6 +264,26 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
             }
         }),
         row!(pinv(RCOND), p => [p], Any, [tensor stack], |engine, what, t, f| moore_penrose(engine, what, t, &f[0])),
+    ]
+}
+
+/// The operations with complex factors whatever the payload.
+fn general_table<R: Rule, D: Scalar>() -> Vec<Row<R, D, Complex64>> {
+    vec![
+        row!(eig_full(), Eig { d, v } => [d, v], Endomorphism, [], |engine, what, t, f| {
+            let (d, v) = (&f[0], &f[1]);
+            let tv = D::widen(engine, t).compose(engine, v).unwrap();
+            product(engine, what, v, d, &tv);
+            let gram = dagger(engine, v).compose(engine, v).unwrap();
+            for (sector, gram) in sector_matrices!(engine, &gram) {
+                let unit = (0..gram.rows).all(|i| (gram.at(i, i) - 1.0).norm() < 1e-12);
+                assert!(unit, "{what} {sector:?}: unit eigenvectors");
+            }
+            for (sector, d) in sector_matrices!(engine, d) {
+                let values: Vec<_> = (0..d.rows).map(|i| (d.at(i, i).re, d.at(i, i).im)).collect();
+                assert!(values.is_sorted(), "{what} {sector:?}: order {values:?}");
+            }
+        }),
     ]
 }
 
@@ -530,6 +562,7 @@ fn defined<R: Rule, D: Scalar>(on: Domain, hermitian: bool, t: &TensorMap<R, D>)
     };
     match on {
         Domain::Any => true,
+        Domain::Endomorphism => t.codomain() == t.domain(),
         Domain::Hermitian => hermitian,
         Domain::Tall => covers(&rows, &cols),
         Domain::Wide => covers(&cols, &rows),
@@ -537,9 +570,19 @@ fn defined<R: Rule, D: Scalar>(on: Domain, hermitian: bool, t: &TensorMap<R, D>)
 }
 
 fn check_laws<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+    check_rows_laws(table(), what, hermitian, members);
+    check_rows_laws(general_table(), what, hermitian, members);
+}
+
+fn check_rows_laws<R: Rule, D: Scalar, F: Scalar>(
+    table: Vec<Row<R, D, F>>,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
-    for row in table::<R, D>() {
+    for row in table {
         let Some(tensor) = row.tensor else { continue };
         if !defined(row.on, hermitian, &members[0]) {
             continue;
@@ -557,10 +600,20 @@ fn host_tensor_laws() {
 }
 
 fn check_members<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+    check_rows_members(table(), what, hermitian, members);
+    check_rows_members(general_table(), what, hermitian, members);
+}
+
+fn check_rows_members<R: Rule, D: Scalar, F: Scalar>(
+    table: Vec<Row<R, D, F>>,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
     // One engine, whose scratch a larger or smaller stack used before.
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
-    for row in table::<R, D>() {
+    for row in table {
         let (Some(tensor), Some(stack)) = (row.tensor, row.stack) else {
             continue;
         };
@@ -613,6 +666,58 @@ fn route(cuda: &mut CudaEngine, kernel: bool) {
     };
     set_cuda_small_factor_costs(cuda, Some(solve));
     symtn_operations::set_cuda_grouped_gemm_costs(cuda, Some(multiply));
+}
+
+/// `$vals` of a stack holds the values of each member's own `$vals`, one
+/// member after the other, and to rounding the diagonal of the factor `$d` of
+/// `$full`.
+macro_rules! check_values {
+    ($what:ident, $members:ident, $vals:ident, $full:ident . $d:ident $(, $arg:expr)?) => {{
+        let engine = &mut CpuEngine::serial();
+        let (rows, cols) = split(&$members[0]);
+        for count in [1, $members.len(), 3] {
+            let what = format!("{} {} of {count}", stringify!($vals), $what);
+            let stack = StackedTensorMap::pack(&$members[..count]).unwrap();
+            let spectra = stack.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
+            for (i, t) in $members[..count].iter().enumerate() {
+                let own = t.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
+                assert_eq!(spectra.len(), own.len(), "{what}: sectors");
+                for (all, own) in spectra.iter().zip(&own) {
+                    let n = own.values.len();
+                    assert!(all.sector == own.sector, "{what}: sector");
+                    assert_eq!(all.values.len(), n * count, "{what}: length");
+                    assert!(all.values[i * n..][..n] == own.values, "{what} member {i}: bits");
+                }
+            }
+            let full = stack.$full(engine, &rows, &cols $(, $arg)?).unwrap();
+            let full = full.$d.diagview(engine).unwrap();
+            for all in &spectra {
+                let expected = full.iter().find(|full| full.sector == all.sector);
+                let expected = expected.map_or(&[][..], |full| &full.values);
+                assert_eq!(all.values.len(), expected.len(), "{what}: length");
+                for (&value, &expected) in all.values.iter().zip(expected) {
+                    let error = (Complex64::from(value) - Complex64::from(expected)).norm();
+                    assert!(error < 1e-10, "{what}: {value} {expected}");
+                }
+            }
+        }
+    }};
+}
+
+fn check_spectra<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+    check_values!(what, members, svd_vals, svd_compact.s);
+    if hermitian {
+        let tol = HermitianTol::DEFAULT;
+        check_values!(what, members, eigh_vals, eigh_full.d, tol);
+    }
+    if defined(Domain::Endomorphism, hermitian, &members[0]) {
+        check_values!(what, members, eig_vals, eig_full.d);
+    }
+}
+
+#[test]
+fn stacked_spectra() {
+    for_each_group!(check_spectra);
 }
 
 #[cfg(feature = "cuda")]
@@ -916,15 +1021,30 @@ fn stack_refuses_another_split() {
     let (v, _) = u1_legs();
     let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
     let stack = StackedTensorMap::pack(&[t]).unwrap();
+    let swapped: Split = (&[1], &[0]);
+    let mut results = Vec::new();
     for row in table() {
-        let result = row.stack.unwrap()(engine, &stack, (&[1], &[0]));
-        refused_split(row.name, result.err());
+        results.push((row.name, row.stack.unwrap()(engine, &stack, swapped).err()));
+    }
+    for row in general_table() {
+        results.push((row.name, row.stack.unwrap()(engine, &stack, swapped).err()));
+    }
+    let (rows, cols) = swapped;
+    results.push(("svd_vals", stack.svd_vals(engine, rows, cols).err()));
+    results.push(("eig_vals", stack.eig_vals(engine, rows, cols).err()));
+    for (name, result) in results {
+        refused_split(name, result);
     }
     let result = stack.svd_trunc(engine, &[1], &[0], &Truncation::rank(1));
     refused_split("svd_trunc", result.err());
-    // The leg roles come before the cutoff, as for a tensor.
+    // The leg roles come before the cutoff and the tolerance, as for a tensor.
     let result = stack.pinv(engine, &[1], &[0], f64::NAN);
     refused_split("pinv", result.err());
+    let malformed = HermitianTol::relative(f64::NAN);
+    let result = stack.eigh_full(engine, &[1], &[0], malformed);
+    refused_split("eigh_full", result.err());
+    let result = stack.eigh_vals(engine, &[1], &[0], malformed);
+    refused_split("eigh_vals", result.err());
 }
 
 /// The refusal names the called method.
@@ -939,8 +1059,8 @@ fn refused_split(name: &str, error: Option<BatchError>) {
     );
 }
 
-/// The error of the tensor form on the non-finite member. `eigh_full` names
-/// the member instead (`stacked_eigh`).
+/// The error of the tensor form on the non-finite member. `eigh_full` and
+/// `eigh_vals` name the member instead (`stacked_eigh`).
 #[test]
 fn stack_with_a_non_finite_member_fails_as_that_member() {
     let engine = &mut CpuEngine::serial();
@@ -949,14 +1069,31 @@ fn stack_with_a_non_finite_member_fails_as_that_member() {
     let bad = t.scale(engine, f64::NAN).unwrap();
     let stack = StackedTensorMap::pack(&[t, bad.clone()]).unwrap();
     let split: Split = (&[0], &[1]);
+    let mut cases = Vec::new();
     for row in table()
         .into_iter()
         .filter(|row| row.on != Domain::Hermitian)
     {
-        let expected = row.tensor.unwrap()(engine, &bad, split).err().unwrap();
-        assert!(matches!(expected, Error::Operation(_)), "{}", row.name);
-        let actual = row.stack.unwrap()(engine, &stack, split).err().unwrap();
-        assert_eq!(actual, BatchError::Operation(expected), "{}", row.name);
+        let expected = row.tensor.unwrap()(engine, &bad, split).err();
+        let actual = row.stack.unwrap()(engine, &stack, split).err();
+        cases.push((row.name, expected, actual));
+    }
+    for row in general_table() {
+        let expected = row.tensor.unwrap()(engine, &bad, split).err();
+        let actual = row.stack.unwrap()(engine, &stack, split).err();
+        cases.push((row.name, expected, actual));
+    }
+    let (rows, cols) = split;
+    let expected = bad.svd_vals(engine, rows, cols).err();
+    let actual = stack.svd_vals(engine, rows, cols).err();
+    cases.push(("svd_vals", expected, actual));
+    let expected = bad.eig_vals(engine, rows, cols).err();
+    let actual = stack.eig_vals(engine, rows, cols).err();
+    cases.push(("eig_vals", expected, actual));
+    for (name, expected, actual) in cases {
+        let expected = expected.unwrap();
+        assert!(matches!(expected, Error::Operation(_)), "{name}");
+        assert_eq!(actual, Some(BatchError::Operation(expected)), "{name}");
     }
 }
 

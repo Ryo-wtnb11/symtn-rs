@@ -15,22 +15,22 @@ pub struct MemberBlock {
 }
 
 /// What a solver writes for one block of consecutive members: its factors in
-/// [`FactorDest`]'s output order and its real spectrum. Each slice holds the
-/// members' compact column-major outputs one after the other, and is empty
-/// for an absent output.
+/// [`FactorDest`]'s output order, of scalar `F`, and its spectrum, of scalar
+/// `V`. Each slice holds the members' compact column-major outputs one after
+/// the other, and is empty for an absent output.
 #[doc(hidden)]
-pub struct Solved<'a, D: FactorScalar> {
-    pub payload: [&'a mut [D]; 2],
+pub struct Solved<'a, F, V> {
+    pub payload: [&'a mut [F]; 2],
     /// The `[rows, cols]` of one member's factors, zero for an absent one.
     pub shapes: [[usize; 2]; 2],
-    pub real: &'a mut [D::Real],
+    pub spectra: &'a mut [V],
     /// The length of one member's spectrum.
     pub spectrum: usize,
 }
 
-impl<'a, D: FactorScalar> Solved<'a, D> {
+impl<'a, F, V> Solved<'a, F, V> {
     /// The `outputs` of one block of `members` members, cut off the front of
-    /// the slabs `payload` and `real`.
+    /// the slabs `payload` and `spectra`.
     ///
     /// # Panics
     ///
@@ -40,8 +40,8 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
     pub fn cut(
         outputs: &[Option<DestinationOutput>; 3],
         members: usize,
-        payload: &mut &'a mut [D],
-        real: &mut &'a mut [D::Real],
+        payload: &mut &'a mut [F],
+        spectra: &mut &'a mut [V],
     ) -> Self {
         fn front<'a, T>(slab: &mut &'a mut [T], len: usize) -> &'a mut [T] {
             let (front, rest) = std::mem::take(slab).split_at_mut(len);
@@ -51,14 +51,14 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
         let mut solved = Self {
             payload: [&mut [], &mut []],
             shapes: [[0; 2]; 2],
-            real: &mut [],
+            spectra: &mut [],
             spectrum: 0,
         };
         let mut factors = solved.payload.iter_mut().zip(&mut solved.shapes);
         for output in outputs.iter().flatten() {
             match *output {
                 DestinationOutput::Spectrum(len) => {
-                    solved.real = front(real, len * members);
+                    solved.spectra = front(spectra, len * members);
                     solved.spectrum = len;
                 }
                 DestinationOutput::Factor(shape) => {
@@ -78,7 +78,7 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
     ///
     /// If the block has no such member.
     #[inline]
-    pub fn member(&mut self, member: usize) -> Solved<'_, D> {
+    pub fn member(&mut self, member: usize) -> Solved<'_, F, V> {
         fn part<T>(slab: &mut [T], member: usize, len: usize) -> &mut [T] {
             &mut slab[member * len..][..len]
         }
@@ -90,7 +90,7 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
                 part(second, member, b[0] * b[1]),
             ],
             shapes: self.shapes,
-            real: part(self.real, member, self.spectrum),
+            spectra: part(self.spectra, member, self.spectrum),
             spectrum: self.spectrum,
         }
     }
@@ -101,7 +101,8 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
 /// `sources[i]`, of all `members` is one strided batch input whose batch
 /// stride is `member_len`, solved into item `i` of `solved` and brought to `gauge`
 /// where it was solved. `outputs[i]` is [`destination_outputs`] of block `i`.
-/// The input must already be admitted.
+/// `F` and `V` are the scalars `op` writes for an input of `D`. The input
+/// must already be admitted.
 ///
 /// `sources`, `outputs` and `solved` must have one entry per shape, else the
 /// call is an [`OperationError::ElementCountMismatch`] before any solve.
@@ -115,7 +116,7 @@ impl<'a, D: FactorScalar> Solved<'a, D> {
 /// blocks interleave, which disjoint mutable views cannot express.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn factor_stack_into<'a, E, D>(
+pub fn factor_stack_into<'a, E, D, F, V>(
     engine: &mut dyn Engine,
     dense: &mut E,
     (op, gauge): (DenseFactorization, FactorGauge),
@@ -124,12 +125,14 @@ pub fn factor_stack_into<'a, E, D>(
     shapes: &[[usize; 2]],
     sources: &[MemberBlock],
     outputs: &[[Option<DestinationOutput>; 3]],
-    mut solved: impl Iterator<Item = Solved<'a, D>>,
+    mut solved: impl Iterator<Item = Solved<'a, F, V>>,
     mut failed: impl FnMut(usize, OperationError) -> Result<(), OperationError>,
 ) -> Result<(), OperationError>
 where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
+    F: FactorScalar,
+    V: FactorScalar,
 {
     let same_count = |actual: usize| {
         if actual == shapes.len() {
@@ -175,19 +178,18 @@ where
                 .map_err(OperationError::Dense)?,
         );
         let mut factors = solved.payload.into_iter();
-        let mut spectrum = Some(solved.real);
+        let mut spectrum = Some(solved.spectra);
         let mut writes = [None, None, None];
         for (write, output) in writes.iter_mut().zip(outputs) {
             let Some(output) = output else { continue };
             let (shape, strides) = next()?;
             *write = match output {
                 DestinationOutput::Spectrum(_) => spectrum.take().map(|slab| {
-                    DenseViewMut::new(slab, &shape[..2], &strides[..2], 0)
-                        .map(<D::Real as DenseBlockScalar>::dense_write)
+                    DenseViewMut::new(slab, &shape[..2], &strides[..2], 0).map(V::dense_write)
                 }),
                 DestinationOutput::Factor(_) => factors
                     .next()
-                    .map(|slab| DenseViewMut::new(slab, shape, strides, 0).map(D::dense_write)),
+                    .map(|slab| DenseViewMut::new(slab, shape, strides, 0).map(F::dense_write)),
             }
             .transpose()
             .map_err(OperationError::Dense)?;

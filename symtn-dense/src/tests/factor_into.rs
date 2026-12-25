@@ -13,6 +13,8 @@ use crate::{FactorDest, FactorFailure, FactorPlacement};
 /// widening for bit comparisons.
 trait Elem: Copy + std::fmt::Debug + 'static {
     type Real: Elem;
+    /// The dtype of a general eigendecomposition's outputs.
+    type Eig: Elem;
     fn make(value: Complex64) -> Self;
     fn to_c64(self) -> Complex64;
     fn read(view: DenseView<'_, Self>) -> DenseRead<'_>;
@@ -21,9 +23,10 @@ trait Elem: Copy + std::fmt::Debug + 'static {
 }
 
 macro_rules! elem {
-    ($ty:ty, $real:ty, $variant:ident, $slice:ident, |$v:ident| $make:expr, |$w:ident| $widen:expr) => {
+    ($ty:ty, $real:ty, $eig:ty, $variant:ident, $slice:ident, |$v:ident| $make:expr, |$w:ident| $widen:expr) => {
         impl Elem for $ty {
             type Real = $real;
+            type Eig = $eig;
             fn make($v: Complex64) -> Self {
                 $make
             }
@@ -44,21 +47,28 @@ macro_rules! elem {
     };
 }
 
-elem!(f32, f32, F32, as_f32_slice, |v| v.re as f32, |w| {
-    Complex64::new(w as f64, 0.0)
+elem!(
+    f32,
+    f32,
+    Complex32,
+    F32,
+    as_f32_slice,
+    |v| v.re as f32,
+    |w| Complex64::from(f64::from(w))
+);
+elem!(f64, f64, Complex64, F64, as_f64_slice, |v| v.re, |w| {
+    Complex64::from(w)
 });
-elem!(f64, f64, F64, as_f64_slice, |v| v.re, |w| Complex64::new(
-    w, 0.0
-));
 elem!(
     Complex32,
     f32,
+    Complex32,
     C32,
     as_c32_slice,
     |v| Complex32::new(v.re as f32, v.im as f32),
     |w| Complex64::new(w.re as f64, w.im as f64)
 );
-elem!(Complex64, f64, C64, as_c64_slice, |v| v, |w| w);
+elem!(Complex64, f64, Complex64, C64, as_c64_slice, |v| v, |w| w);
 
 /// Column-major strides of `shape`.
 fn strides(shape: &[usize]) -> Vec<usize> {
@@ -100,19 +110,21 @@ fn dest_shapes(
         DenseFactorization::Svd => [with(&[m, k]), with(&[k]), with(&[k, n])],
         DenseFactorization::SvdFull if adjoint => [with(&[n, n]), with(&[k]), with(&[m, m])],
         DenseFactorization::SvdFull => [with(&[m, m]), with(&[k]), with(&[n, n])],
-        DenseFactorization::Eigh => [with(&[m]), with(&[m, m]), vec![]],
+        DenseFactorization::Eigh | DenseFactorization::Eig => [with(&[m]), with(&[m, m]), vec![]],
+        DenseFactorization::EighVals | DenseFactorization::EigVals => [with(&[m]), vec![], vec![]],
+        DenseFactorization::SvdVals => [with(&[k]), vec![], vec![]],
         DenseFactorization::QrFull => [with(&[m, m]), with(&[m, n]), vec![]],
         DenseFactorization::QrNull => [with(&[m, m - k]), vec![], vec![]],
         DenseFactorization::LeftPolar => [with(&[m, n]), with(&[n, n]), vec![]],
         DenseFactorization::RightPolar => [with(&[m, m]), with(&[m, n]), vec![]],
         DenseFactorization::ExpViaEigh | DenseFactorization::Inv => [with(&[m, m]), vec![], vec![]],
-        _ => unreachable!(),
     }
 }
 
 impl<T: Elem> Buffers<T> {
     /// Sentinel-filled buffers of the shapes `shapes`, in the op's output
-    /// order (the spectrum is output 1 for SVD, 0 for eigh).
+    /// order (the spectrum is output 1 for SVD, 0 for eigh and the real
+    /// values-only ops; a general eigendecomposition has only outputs of `T`).
     fn new(op: DenseFactorization, shapes: [Vec<usize>; 3], sentinel: f64) -> Self {
         let len = |shape: &Vec<usize>| shape.iter().product::<usize>();
         let fill = Complex64::new(sentinel, 0.0);
@@ -120,7 +132,9 @@ impl<T: Elem> Buffers<T> {
             DenseFactorization::Svd | DenseFactorization::SvdFull => {
                 ([&shapes[0], &shapes[2]], &shapes[1])
             }
-            DenseFactorization::Eigh => ([&shapes[1], &shapes[2]], &shapes[0]),
+            DenseFactorization::Eigh
+            | DenseFactorization::EighVals
+            | DenseFactorization::SvdVals => ([&shapes[1], &shapes[2]], &shapes[0]),
             _ => ([&shapes[0], &shapes[1]], &shapes[2]),
         };
         Self {
@@ -128,17 +142,7 @@ impl<T: Elem> Buffers<T> {
             offset: 0,
             spectrum: vec![
                 T::Real::make(fill);
-                if matches!(
-                    op,
-                    DenseFactorization::Qr
-                        | DenseFactorization::Lq
-                        | DenseFactorization::QrFull
-                        | DenseFactorization::QrNull
-                        | DenseFactorization::LeftPolar
-                        | DenseFactorization::RightPolar
-                        | DenseFactorization::ExpViaEigh
-                        | DenseFactorization::Inv
-                ) {
+                if spectrum_shape.is_empty() {
                     0
                 } else {
                     len(spectrum_shape)
@@ -167,15 +171,18 @@ impl<T: Elem> Buffers<T> {
                 )),
                 Some(T::write(view(b, 2, 0))),
             ],
-            DenseFactorization::Eigh => [
+            DenseFactorization::Eigh
+            | DenseFactorization::EighVals
+            | DenseFactorization::SvdVals => [
                 Some(T::Real::write(
                     DenseViewMut::new(&mut self.spectrum, &self.shapes[0], &self.strides[0], 0)
                         .unwrap(),
                 )),
-                Some(T::write(view(a, 1, self.offset))),
+                (op == DenseFactorization::Eigh).then(|| T::write(view(a, 1, self.offset))),
                 None,
             ],
-            DenseFactorization::QrNull
+            DenseFactorization::EigVals
+            | DenseFactorization::QrNull
             | DenseFactorization::ExpViaEigh
             | DenseFactorization::Inv => [Some(T::write(view(a, 0, self.offset))), None, None],
             _ => [
@@ -200,7 +207,9 @@ impl<T: Elem> Buffers<T> {
                 ]
             }
             DenseFactorization::Eigh => vec![spectrum, factor(&self.factors[0][self.offset..])],
-            DenseFactorization::QrNull
+            DenseFactorization::EighVals | DenseFactorization::SvdVals => vec![spectrum],
+            DenseFactorization::EigVals
+            | DenseFactorization::QrNull
             | DenseFactorization::ExpViaEigh
             | DenseFactorization::Inv => {
                 vec![factor(&self.factors[0][self.offset..])]
@@ -298,9 +307,7 @@ mod native {
     /// `executor`, so a destination LQ whose transpose conjugated fails here
     /// for complex scalars.
     fn destinations_match_owned<T: Elem>() {
-        let shapes: &[&[usize]] = &[&[5, 3], &[2, 4], &[3, 2, 2], &[4, 4], &[2, 0], &[3, 2, 0]];
-        let square: &[&[usize]] = &[&[4, 4], &[2, 2], &[3, 3, 2], &[1, 1], &[0, 0], &[2, 2, 0]];
-        let cases = [
+        destinations_match_owned_in::<T, T>(&[
             (DenseFactorization::Qr, FactorPlacement::AsComputed),
             (DenseFactorization::Qr, FactorPlacement::Adjoint),
             (DenseFactorization::Lq, FactorPlacement::AsComputed),
@@ -310,12 +317,29 @@ mod native {
             (DenseFactorization::Svd, FactorPlacement::Adjoint),
             (DenseFactorization::SvdFull, FactorPlacement::AsComputed),
             (DenseFactorization::SvdFull, FactorPlacement::Adjoint),
+            (DenseFactorization::SvdVals, FactorPlacement::AsComputed),
             (DenseFactorization::Eigh, FactorPlacement::AsComputed),
-        ];
+            (DenseFactorization::EighVals, FactorPlacement::AsComputed),
+        ]);
+        destinations_match_owned_in::<T, T::Eig>(&[
+            (DenseFactorization::Eig, FactorPlacement::AsComputed),
+            (DenseFactorization::EigVals, FactorPlacement::AsComputed),
+        ]);
+    }
+
+    /// [`destinations_match_owned`] for the `cases` whose factors have the
+    /// scalar `F`.
+    fn destinations_match_owned_in<T: Elem, F: Elem>(
+        cases: &[(DenseFactorization, FactorPlacement)],
+    ) {
+        let shapes: &[&[usize]] = &[&[5, 3], &[2, 4], &[3, 2, 2], &[4, 4], &[2, 0], &[3, 2, 0]];
+        let square: &[&[usize]] = &[&[4, 4], &[2, 2], &[3, 3, 2], &[1, 1], &[0, 0], &[2, 2, 0]];
         for (threads, policy) in policies() {
             let mut engine = engine(threads, policy);
-            for (op, placement) in cases {
-                let shapes = if op == DenseFactorization::Eigh {
+            for &(op, placement) in cases {
+                use DenseFactorization::{Eig, EigVals, Eigh, EighVals};
+                let hermitian = matches!(op, Eigh | EighVals);
+                let shapes = if hermitian || matches!(op, Eig | EigVals) {
                     square
                 } else {
                     shapes
@@ -323,9 +347,7 @@ mod native {
                 let data: Vec<Vec<T>> = shapes
                     .iter()
                     .enumerate()
-                    .map(|(seed, shape)| {
-                        input_data::<T>(shape, op == DenseFactorization::Eigh, seed)
-                    })
+                    .map(|(seed, shape)| input_data::<T>(shape, hermitian, seed))
                     .collect();
                 let layouts: Vec<_> = shapes.iter().map(|shape| strides(shape)).collect();
                 let inputs: Vec<_> = data
@@ -339,7 +361,7 @@ mod native {
                 let owned =
                     factorize_all(&mut DefaultDenseExecutor::new(), &mut engine, op, &inputs)
                         .unwrap();
-                let mut buffers: Vec<Buffers<T>> = shapes
+                let mut buffers: Vec<Buffers<F>> = shapes
                     .iter()
                     .map(|shape| Buffers::new(op, dest_shapes(op, shape, placement), 7.0))
                     .collect();
@@ -1071,10 +1093,9 @@ fn qr_inputs(data: &[f64]) -> [DenseRead<'_>; 2] {
 
 /// Purpose: a batch is validated whole before any input is solved or any
 /// destination written: a valid first destination followed by an invalid
-/// one (count, missing output, dtype, shape, non-compact layout, adjoint
-/// eigh, LQ, full QR or null basis, an op without a destination form) is
-/// refused with its typed variant, every destination keeps its sentinel,
-/// and the native lanes never run.
+/// one (count, missing output, dtype, shape, non-compact layout, an adjoint
+/// placement the op does not have) is refused with its typed variant, every
+/// destination keeps its sentinel, and the native lanes never run.
 #[test]
 fn destinations_are_validated_whole_before_any_solve() {
     for op in [
@@ -1086,7 +1107,8 @@ fn destinations_are_validated_whole_before_any_solve() {
     ] {
         refuses_invalid_destinations(op);
     }
-    no_destination_form();
+    no_adjoint_placement();
+    real_destinations_of_general_eig();
 }
 
 /// [`destinations_are_validated_whole_before_any_solve`] for the QR-family
@@ -1165,35 +1187,43 @@ fn refuses_invalid_destinations(op: DenseFactorization) {
     }
 }
 
-/// Ops and placements without a destination form: adjoint eigh, LQ, full
-/// QR, null basis, polar and the Hermitian exponential, and values-only
-/// eigh.
-fn no_destination_form() {
+/// The outputs of a general eigendecomposition are complex, whatever the
+/// input: destinations of a real input's own dtype are refused.
+fn real_destinations_of_general_eig() {
     let engine = &mut CpuEngine::serial();
     let square = [2.0_f64, 0.0, 0.0, 3.0];
-    let eigh_input = [DenseRead::F64(
+    let input = [DenseRead::F64(
         DenseView::new(&square, &[2, 2], &[1, 2], 0).unwrap(),
     )];
-    let eigh = DenseFactorization::Eigh;
-    let mut buffers: Buffers<f64> = Buffers::new(
-        eigh,
-        dest_shapes(eigh, &[2, 2], FactorPlacement::AsComputed),
-        7.0,
-    );
-    let mut dests = vec![buffers.dest(eigh, FactorPlacement::Adjoint)];
-    for op in [eigh, DenseFactorization::EighVals] {
+    for op in [DenseFactorization::Eig, DenseFactorization::EigVals] {
+        let shapes = dest_shapes(op, &[2, 2], FactorPlacement::AsComputed);
+        let mut buffers: Buffers<f64> = Buffers::new(op, shapes, 7.0);
+        let mut dests = vec![buffers.dest(op, FactorPlacement::AsComputed)];
         let error = DefaultDenseExecutor::new()
-            .factorize_batch_into(engine, op, &eigh_input, &mut dests, &mut |_, _, _| Ok(()))
+            .factorize_batch_into(engine, op, &input, &mut dests, &mut |_, _, _| Ok(()))
             .unwrap_err();
         assert!(
-            matches!(error, DenseError::Unsupported { .. }),
+            matches!(error, DenseError::DTypeMismatch { .. }),
             "{op:?}: {error:?}"
         );
+        drop(dests);
+        assert!(buffers.factors.iter().flatten().all(|&value| value == 7.0));
     }
-    drop(dests);
-    assert!(buffers.factors.iter().flatten().all(|&value| value == 7.0));
+}
 
+/// Every op but QR and SVD refuses the adjoint placement.
+fn no_adjoint_placement() {
+    let engine = &mut CpuEngine::serial();
+    let square = [2.0_f64, 0.0, 0.0, 3.0];
+    let input = [DenseRead::F64(
+        DenseView::new(&square, &[2, 2], &[1, 2], 0).unwrap(),
+    )];
     for op in [
+        DenseFactorization::Eigh,
+        DenseFactorization::EighVals,
+        DenseFactorization::SvdVals,
+        DenseFactorization::Eig,
+        DenseFactorization::EigVals,
         DenseFactorization::Lq,
         DenseFactorization::QrFull,
         DenseFactorization::QrNull,
@@ -1209,7 +1239,7 @@ fn no_destination_form() {
         );
         let mut dests = vec![buffers.dest(op, FactorPlacement::Adjoint)];
         let error = DefaultDenseExecutor::new()
-            .factorize_batch_into(engine, op, &eigh_input, &mut dests, &mut |_, _, _| Ok(()))
+            .factorize_batch_into(engine, op, &input, &mut dests, &mut |_, _, _| Ok(()))
             .unwrap_err();
         assert!(
             matches!(error, DenseError::Unsupported { .. }),

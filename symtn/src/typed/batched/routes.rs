@@ -1,10 +1,9 @@
 //! The routes of a factorization whose factors each keep the trees of one side
 //! of the source, and the operations that are nothing but them.
 
-use super::factor::{StackFactors, StackOp, StackOutput, StackRoutes};
+use super::factor::{StackOp, StackOutput, StackRoutes};
 use super::*;
 use crate::typed::EXEC;
-use std::cell::RefCell;
 use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
 use symtn_matrixalgebra::seam::{FactorFamily, FactorMode, MemberBlock};
 
@@ -92,7 +91,6 @@ pub(super) fn factor_routes<R>(
             };
             let extents = [region.rows(), region.cols()];
             let written = destination_outputs(kernel, shapes[block])
-                .map_err(OperationError::Dense)?
                 .into_iter()
                 .flatten()
                 .filter(|output| matches!(output, DestinationOutput::Factor(_)))
@@ -121,7 +119,7 @@ pub(super) fn factor_routes<R>(
             identities,
         });
     }
-    let real = match spectrum {
+    let spectrum = match spectrum {
         Some(space) => {
             let diagonals =
                 crate::typed::inspection::dense_diagonals(&space, "a factorization spectrum")?;
@@ -158,7 +156,34 @@ pub(super) fn factor_routes<R>(
         read,
         sources,
         payload,
-        real,
+        spectrum,
+    })
+}
+
+/// The routes of an operation that keeps only spectra: every source block with
+/// entries is solved, and no factor is written.
+pub(super) fn values_routes<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+) -> Result<StackRoutes<R>, Error> {
+    let source_regions = regions_of(source)?;
+    let (shapes, sources) = source_regions
+        .iter()
+        .filter(|region| !region.range().is_empty())
+        .map(|region| {
+            let block = MemberBlock {
+                offset: region.range().start,
+                strides: [1, region.rows()],
+            };
+            ([region.rows(), region.cols()], block)
+        })
+        .unzip();
+    Ok(StackRoutes {
+        source_regions,
+        shapes,
+        read: Read::Block,
+        sources,
+        payload: Vec::new(),
+        spectrum: None,
     })
 }
 
@@ -223,22 +248,11 @@ where
     const NAME: &'static str = O::NAME;
     const KERNEL: (DenseFactorization, FactorGauge) = O::KERNEL;
     const FAMILY: FactorFamily = O::FAMILY;
-    type Output<S: FactorExec<R, D>> =
-        O::Output<StackedTensorMap<R, D, S>, StackedTensorMap<R, RealOf<D>, S::Spectrum>>;
+    type Factor = D;
+    type Spectrum = RealOf<D>;
 
     fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
         routes::<R, O>(source)
-    }
-
-    fn finish<S: FactorExec<R, D>>(
-        &self,
-        factors: StackFactors<'_, R, D, S>,
-    ) -> Result<Self::Output<S>, Error> {
-        let factors = RefCell::new(factors);
-        O::output(
-            || factors.borrow_mut().payload(),
-            || factors.borrow_mut().real(),
-        )
     }
 }
 

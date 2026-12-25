@@ -516,7 +516,7 @@ outcome, the failure of its lowest failing piece. With several batch axes the
 outermost one of more than one entry is cut. On a pooled engine the solver may
 give a piece another thread width than the whole input, which can change the
 last ULPs; the result is fixed for a given engine. Owned batches (the
-values-only forms and the general eigendecomposition) have no destination to
+values-only forms and the general eigendecomposition of one tensor) have no destination to
 divide, so there tlinalg splits an input's items over the threads its lane
 holds.
 
@@ -642,12 +642,12 @@ system unwinds after the lanes join and leaves the engine broken, even
 where a lower lane system already failed. This is TensorKit's `\` per
 block (`copy!(b, block(t1, c) \ block(t2, c))`, LU and a solve, `O(n^3 +
 n^2 k)`), with the solution written straight into the output block.
-Values-only SVD and EIGH
-and the general eigendecomposition (values only or with vectors) keep one
-provider workspace and fresh outputs per block (tlinalg has no initialized
-destination form for them); the full one normalizes each block's
-eigenvector columns in place with Tenferro's exported
-`normalize_eig_vectors`, the gauge and failure tenferro's per-matrix `eig` reports. The
+Values-only SVD and EIGH and the general eigendecomposition (values only or
+with vectors) keep one provider workspace and fresh outputs per block (tlinalg
+has no initialized destination form for them; a stack's destinations take a
+copy of these outputs); the full one normalizes each block's eigenvector
+columns in place with Tenferro's exported `normalize_eig_vectors`, the gauge
+and failure tenferro's per-matrix `eig` reports. The
 pseudo-inverse's SVD keeps the owned batch, one provider workspace and
 fresh factors per block, which it holds until its global cutoff is known and
 then reads in place in its reconstruction GEMMs: a destination needs the

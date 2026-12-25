@@ -38,6 +38,7 @@ mod contract_batch;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
+mod eig;
 mod eigh;
 mod factor;
 #[cfg(feature = "cuda")]

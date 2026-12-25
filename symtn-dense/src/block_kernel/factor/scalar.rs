@@ -11,7 +11,7 @@ pub(crate) trait Scalar:
 {
     /// The complex counterpart, in which the general eigenvalues are
     /// published.
-    type EigScalar: TensorScalar;
+    type EigScalar: TensorScalar + Element;
 
     /// Zero and one, for identity targets and zeroed scratch.
     const ZERO: Self;

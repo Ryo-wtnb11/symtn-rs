@@ -1,16 +1,16 @@
 //! Stacked SVD and polar decompositions.
 
-use super::factor::StackFactorExec;
-use super::routes::{routed_op, FactorSpaces, ModeError, Read, RoutedOp};
+use super::factor::{StackFactorExec, StackOp, StackRoutes};
+use super::routes::{routed_op, values_routes, FactorSpaces, ModeError, Read, RoutedOp};
 use super::*;
-use crate::typed::dispatch::TypedTruncationDispatch;
-use crate::typed::factorize::svd_bond_legs;
+use crate::typed::dispatch::{TypedTensorTransformDispatch, TypedTruncationDispatch};
+use crate::typed::factorize::{svd_bond_legs, RealSpectra};
 use crate::typed::{ExecContext, LeftPolar, RightPolar, Svd, Truncation};
 use symtn_core::MultiplicityFreeAdmissionMode;
 use symtn_dense::{DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     compact_factor_routes, full_svd_spaces,
-    op::{LeftPolar as PolarLeft, RightPolar as PolarRight, SvdCompact, SvdFull},
+    op::{LeftPolar as PolarLeft, RightPolar as PolarRight, SvdCompact, SvdFull, SvdVals},
     polar_factor_spaces, FactorFamily,
 };
 
@@ -327,6 +327,93 @@ where
         S: StackFactorExec<R, D, PolarRight>,
     {
         self.factor(cx, rows, cols, &PolarRight)
+    }
+}
+
+impl<R, D> StackedTensorMap<R, D>
+where
+    R: TypedSectorAdmission<
+            Sector = <R as SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    R::Mode: TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    /// The singular values of every member, without singular vectors:
+    /// [`TensorMap::svd_vals`] of member `i`, descending within each sector.
+    ///
+    /// One entry per coupled sector, in that method's order. As in
+    /// [`Self::diagview`], its `values` hold every member's singular values in
+    /// member order: with `k = values.len() / self.len()`, member `i` has
+    /// `values[i * k..(i + 1) * k]`.
+    ///
+    /// `rows` and `cols` must be the members' current split. On a serial
+    /// engine the values are the eager ones bit for bit. They agree with the
+    /// `s` of [`Self::svd_compact`] to rounding only: the solver takes another
+    /// path without vectors.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let mut member = |values: [f64; 2]| {
+    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///         if at[0] == at[1] { values[at[0]] } else { 0.0 }
+    ///     })
+    /// };
+    /// let stack = StackedTensorMap::pack(&[member([3.0, -4.0])?, member([2.0, 1.0])?])?;
+    ///
+    /// let spectra = stack.svd_vals(engine, &[0], &[1])?;
+    /// let expected: [f64; 4] = [4.0, 3.0, 2.0, 1.0];
+    /// for (got, want) in spectra[0].values.iter().zip(expected) {
+    ///     assert!((got - want).abs() < 1e-12);
+    /// }
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// # Cost
+    ///
+    /// One executor batch with one strided `[m, n, B]` input per nonempty
+    /// coupled sector, read in place, and one allocation per sector for the
+    /// result, whatever the member count `B`. No singular vector is computed.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::svd_compact`].
+    ///
+    /// # CUDA storage
+    ///
+    /// A device stack has no values-only SVD, so the call does not compile.
+    pub fn svd_vals(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<RealSpectra<R, D>, BatchError> {
+        self.values(cx, rows, cols, &SvdVals, |value| value)
+    }
+}
+
+impl<R, D> StackOp<R, D> for SvdVals
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+{
+    const NAME: &'static str = "svd_vals";
+    const KERNEL: (DenseFactorization, FactorGauge) =
+        (DenseFactorization::SvdVals, FactorGauge::AsSolved);
+    const FAMILY: FactorFamily = FactorFamily::Svd;
+    type Factor = D;
+    type Spectrum = RealOf<D>;
+
+    fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
+        values_routes(source)
     }
 }
 

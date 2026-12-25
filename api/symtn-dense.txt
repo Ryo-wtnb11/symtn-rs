@@ -1060,7 +1060,7 @@ pub fn symtn_dense::DefaultDenseExecutor::triangular_solve_batch_into(&mut self,
 pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut symtn_dense::DenseLinalgScopeBody<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::DenseError
 pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usize]) -> core::result::Result<usize, symtn_dense::DenseError>
-pub fn symtn_dense::destination_outputs(symtn_dense::DenseFactorization, [usize; 2]) -> core::result::Result<[core::option::Option<symtn_dense::DestinationOutput>; 3], symtn_dense::DenseError>
+pub fn symtn_dense::destination_outputs(symtn_dense::DenseFactorization, [usize; 2]) -> [core::option::Option<symtn_dense::DestinationOutput>; 3]
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::first_largest_row(impl core::iter::traits::collect::IntoIterator<Item = num_complex::Complex64>) -> core::option::Option<usize>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>

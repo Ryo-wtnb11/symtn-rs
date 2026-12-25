@@ -1,9 +1,14 @@
-use super::factor::{StackFactorExec, StackFactors, StackOp, StackRoutes};
-use super::routes::{factor_routes, Read};
+use super::factor::{missing_factor, StackFactorExec, StackOp, StackRoutes};
+use super::routes::{factor_routes, regions_of, values_routes, Read};
 use super::*;
+use crate::typed::dispatch::TypedTensorTransformDispatch;
+use crate::typed::factorize::RealSpectra;
 use crate::typed::{Eigh, ExecContext};
 use symtn_dense::{DenseFactorization, FactorGauge};
-use symtn_matrixalgebra::seam::{op::EighFull, EighScratch, FactorFamily, Solved};
+use symtn_matrixalgebra::seam::{
+    op::{EighFull, EighVals},
+    order_eigh_sector, order_eigh_values, EigenScratch, EndomorphismFamily, FactorFamily, Solved,
+};
 
 impl<R, D, S> StackedTensorMap<R, D, S>
 where
@@ -114,10 +119,90 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self, StackedTensorMap<R, RealOf<D>, S::Spectrum>>, BatchError> {
+        self.admit_split("eigh_full", rows, cols)?;
         // Checked before the admission of a member, which reads every
         // `InvalidArgument` of the region check as a non-Hermitian member.
         hermitian_tol.validate().map_err(Error::from)?;
-        self.factor(cx, rows, cols, &EighFull { hermitian_tol })
+        let solved = self.solve(cx, rows, cols, &EighFull { hermitian_tol })?;
+        let (mut factors, spectrum) = self.stacks(solved)?;
+        Ok(Eigh {
+            d: spectrum.ok_or_else(missing_factor)?,
+            v: factors.next().ok_or_else(missing_factor)?,
+        })
+    }
+}
+
+impl<R, D> StackedTensorMap<R, D>
+where
+    R: TypedSectorAdmission<
+            Sector = <R as SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    R::Mode: TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    /// The Hermitian eigenvalues of every member, without eigenvectors:
+    /// [`TensorMap::eigh_vals`] of member `i`, ascending within each sector.
+    ///
+    /// One entry per coupled sector, in that method's order. As in
+    /// [`Self::diagview`], its `values` hold every member's eigenvalues in
+    /// member order: with `n = values.len() / self.len()`, member `i` has
+    /// `values[i * n..(i + 1) * n]`.
+    ///
+    /// The members are admitted as by [`Self::eigh_full`]. `rows` and `cols`
+    /// must be their current split. On a serial engine the values are the
+    /// eager ones bit for bit. They agree with the `d` of `eigh_full` to
+    /// rounding only: the solver takes another path without vectors.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::{GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// // Eigenvalues `x - 1` and `x + 1`.
+    /// let mut member = |x: f64| {
+    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///         if at[0] == at[1] { x } else { 1.0 }
+    ///     })
+    /// };
+    /// let rho = StackedTensorMap::pack(&[member(1.0)?, member(5.0)?])?;
+    ///
+    /// let spectra = rho.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)?;
+    /// let expected: [f64; 4] = [0.0, 2.0, 4.0, 6.0];
+    /// for (got, want) in spectra[0].values.iter().zip(expected) {
+    ///     assert!((got - want).abs() < 1e-12);
+    /// }
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// # Cost
+    ///
+    /// One executor batch with one strided `[n, n, B]` input per nonempty
+    /// coupled sector, read in place, and one allocation per sector for the
+    /// result, whatever the member count `B`. No eigenvector is computed.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::eigh_full`] on Host.
+    ///
+    /// # CUDA storage
+    ///
+    /// A device stack has no values-only eigensolver, so the call does not
+    /// compile.
+    pub fn eigh_vals(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+    ) -> Result<RealSpectra<R, D>, BatchError> {
+        self.admit_split("eigh_vals", rows, cols)?;
+        hermitian_tol.validate().map_err(Error::from)?;
+        self.values(cx, rows, cols, &EighVals { hermitian_tol }, |value| value)
     }
 }
 
@@ -138,54 +223,21 @@ where
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::Eigh, FactorGauge::LargestInLeft);
     const FAMILY: FactorFamily = FactorFamily::Eigh;
-    type Output<S: FactorExec<R, D>> =
-        Eigh<StackedTensorMap<R, D, S>, StackedTensorMap<R, RealOf<D>, S::Spectrum>>;
+    type Factor = D;
+    type Spectrum = RealOf<D>;
 
-    /// Eager's routes: each coupled sector's rank is its full `n`.
     fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
-        let space = source.space();
-        symtn_matrixalgebra::seam::EndomorphismFamily::EighFull
-            .require_endomorphism(space.homspace())?;
-        let regions = space
-            .structure()
-            .coupled_sector_regions(space.nout())?
-            .ok_or(OperationError::Internal {
-                message: "a stacked eigh_full needs packed coupled-sector regions",
-            })?;
-        if regions.iter().any(|region| region.rows() != region.cols()) {
-            return Err(OperationError::SpaceMismatch {
-                message: symtn_matrixalgebra::seam::EIGH_NOT_SQUARE,
-            }
-            .into());
-        }
-        symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(
-            &regions,
-            symtn_matrixalgebra::seam::EndomorphismFamily::EighFull,
-        )?;
-        let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
-            symtn_core::MultiplicityFreeAdmissionMode,
-            R,
-        >(source)?;
-        let middle = plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(source)?;
-        let kernel = DenseFactorization::Eigh;
-        let vectors = [plan.left_space(source)?];
-        factor_routes(source, kernel, Read::Block, vectors, Some(middle))
+        eigen_routes(
+            source,
+            DenseFactorization::Eigh,
+            EndomorphismFamily::EighFull,
+        )
     }
 
     /// The Hermitian rule also rejects every non-finite entry, so there is no
     /// separate finite-input scan.
     fn admit(&self, member: &[D], routes: &StackRoutes<R>) -> Result<Option<MemberFault>, Error> {
-        match symtn_matrixalgebra::seam::validate_hermitian_regions(
-            member,
-            &routes.source_regions,
-            self.hermitian_tol,
-        ) {
-            Ok(()) => Ok(None),
-            // The routes admitted the shapes, so this is the content rule,
-            // the only other error the check reports.
-            Err(OperationError::InvalidArgument { .. }) => Ok(Some(MemberFault::NotHermitian)),
-            Err(other) => Err(other.into()),
-        }
+        admit_hermitian(member, routes, self.hermitian_tol)
     }
 
     fn hermitian_tol(&self) -> Option<HermitianTol> {
@@ -195,23 +247,100 @@ where
     fn settle(
         &self,
         shapes: &[[usize; 2]],
-    ) -> impl FnMut([usize; 2], &mut Solved<'_, D>) -> Result<(), MemberFault> + Send {
+    ) -> impl FnMut(&mut Solved<'_, D, RealOf<D>>) -> Result<(), MemberFault> + Send {
         let max_n = shapes.iter().map(|shape| shape[0]).max().unwrap_or(0);
-        let mut scratch = EighScratch::<D>::for_order(max_n);
-        move |[n, _], solved| {
+        let mut scratch = EigenScratch::for_order(max_n);
+        move |solved| {
             let [vectors, _] = &mut solved.payload;
-            symtn_matrixalgebra::seam::order_eigh_sector(solved.real, vectors, n, &mut scratch)
+            order_eigh_sector(solved.spectra, vectors, &mut scratch)
                 .map_err(|_| MemberFault::NonFiniteEigenvalue)
         }
     }
+}
 
-    fn finish<S: FactorExec<R, D>>(
+impl<R, D> StackOp<R, D> for EighVals
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+{
+    const NAME: &'static str = "eigh_vals";
+    const KERNEL: (DenseFactorization, FactorGauge) =
+        (DenseFactorization::EighVals, FactorGauge::AsSolved);
+    const FAMILY: FactorFamily = FactorFamily::Eigh;
+    type Factor = D;
+    type Spectrum = RealOf<D>;
+
+    fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error> {
+        require_endomorphism(source, EndomorphismFamily::EighVals)?;
+        values_routes(source)
+    }
+
+    fn admit(&self, member: &[D], routes: &StackRoutes<R>) -> Result<Option<MemberFault>, Error> {
+        admit_hermitian(member, routes, self.hermitian_tol)
+    }
+
+    fn hermitian_tol(&self) -> Option<HermitianTol> {
+        Some(self.hermitian_tol)
+    }
+
+    fn settle(
         &self,
-        mut factors: StackFactors<'_, R, D, S>,
-    ) -> Result<Self::Output<S>, Error> {
-        Ok(Eigh {
-            d: factors.real()?,
-            v: factors.payload()?,
-        })
+        _: &[[usize; 2]],
+    ) -> impl FnMut(&mut Solved<'_, D, RealOf<D>>) -> Result<(), MemberFault> + Send {
+        |solved| order_eigh_values(solved.spectra).map_err(|_| MemberFault::NonFiniteEigenvalue)
+    }
+}
+
+/// Eager's structural admission of an eigenvalue problem: an endomorphism
+/// whose blocks stack rows and columns alike.
+pub(super) fn require_endomorphism<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    family: EndomorphismFamily,
+) -> Result<(), Error> {
+    family.require_endomorphism(source.space().homspace())?;
+    let regions = regions_of(source)?;
+    symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&regions, family)?;
+    Ok(())
+}
+
+/// The routes of the eigendecomposition `kernel`: each coupled sector's rank
+/// is its full `n`.
+pub(super) fn eigen_routes<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    kernel: DenseFactorization,
+    family: EndomorphismFamily,
+) -> Result<StackRoutes<R>, Error>
+where
+    R: TypedSectorAdmission<
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols
+        + CheckedFusionAlgebra,
+{
+    require_endomorphism(source, family)?;
+    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
+        symtn_core::MultiplicityFreeAdmissionMode,
+        R,
+    >(source)?;
+    let middle = plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(source)?;
+    let vectors = [plan.left_space(source)?];
+    factor_routes(source, kernel, Read::Block, vectors, Some(middle))
+}
+
+/// Eager's Hermitian rule on one member, which also refuses every non-finite
+/// entry.
+fn admit_hermitian<R, D: FactorScalar>(
+    member: &[D],
+    routes: &StackRoutes<R>,
+    hermitian_tol: HermitianTol,
+) -> Result<Option<MemberFault>, Error> {
+    let regions = &routes.source_regions;
+    match symtn_matrixalgebra::seam::validate_hermitian_regions(member, regions, hermitian_tol) {
+        Ok(()) => Ok(None),
+        // The routes admitted the shapes, so this is the content rule,
+        // the only other error the check reports.
+        Err(OperationError::InvalidArgument { .. }) => Ok(Some(MemberFault::NotHermitian)),
+        Err(other) => Err(other.into()),
     }
 }

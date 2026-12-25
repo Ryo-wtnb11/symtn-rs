@@ -321,8 +321,7 @@ pub(super) fn endomorphism_tree_stacking_is_identical<M: SectorGeometry>(matrice
 pub const EIGH_NOT_HERMITIAN: &str = "eigh requires Hermitian coupled-sector blocks";
 
 /// `eigh` refusal of a non-square coupled-sector block.
-#[doc(hidden)]
-pub const EIGH_NOT_SQUARE: &str = "eigh requires square coupled-sector matrices";
+pub(super) const EIGH_NOT_SQUARE: &str = "eigh requires square coupled-sector matrices";
 
 /// An operation defined only on endomorphisms. The one owner of its
 /// endomorphism refusal and stacking-invariant texts, for every storage.

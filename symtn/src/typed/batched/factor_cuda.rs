@@ -56,7 +56,7 @@ fn routed_jobs<R>(
     let spectrum = match kernel {
         DenseFactorization::LeftPolar => right,
         DenseFactorization::RightPolar => Some(left),
-        _ => routes.real.as_ref(),
+        _ => routes.spectrum.as_ref(),
     };
     let compact = |block: &MemberBlock, [rows, cols]: [usize; 2]| {
         block.strides
@@ -76,7 +76,7 @@ fn routed_jobs<R>(
             true => [extent.cols(), extent.rows()],
             false => [extent.rows(), extent.cols()],
         };
-        let outputs = destination_outputs(kernel, [rows, cols]).map_err(OperationError::Dense)?;
+        let outputs = destination_outputs(kernel, [rows, cols]);
         let factors = outputs.iter().flatten().filter_map(|output| match *output {
             DestinationOutput::Factor(extents) => Some(extents),
             DestinationOutput::Spectrum(_) => None,
@@ -93,7 +93,7 @@ fn routed_jobs<R>(
                 .zip(factors)
                 .all(|(output, extents)| compact(&output.blocks[index], extents))
             || !routes
-                .real
+                .spectrum
                 .as_ref()
                 .is_none_or(|real| real.blocks[index].strides[0] == step)
         {
@@ -160,7 +160,7 @@ where
     }
     Ok(StackPayloads {
         payload,
-        real: middle,
+        spectrum: middle,
     })
 }
 
