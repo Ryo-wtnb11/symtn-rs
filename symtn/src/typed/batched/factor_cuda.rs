@@ -184,11 +184,12 @@ where
         crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, &source.storage))?;
     let cuda = &mut *lease;
     ensure_cuda_owns(cuda, O::NAME, &[&source.storage.0])?;
-    match op.hermitian_tol() {
+    match (op.hermitian_tol(), O::FAMILY) {
+        (Some(tol), _) => require_hermitian_members(cuda, source, routes, tol)?,
         // Eager's refusal names no member, so one scan of the whole stack
         // decides it.
-        None => require_finite_cuda_input::<D>(cuda, &source.storage.0, O::FAMILY)?,
-        Some(tol) => require_hermitian_members(cuda, source, routes, tol)?,
+        (None, Some(family)) => require_finite_cuda_input::<D>(cuda, &source.storage.0, family)?,
+        (None, None) => {}
     }
     let layout = (members, len);
     Ok(factor_routed(

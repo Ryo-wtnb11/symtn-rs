@@ -555,19 +555,6 @@ impl DenseExecutor for DefaultDenseExecutor {
         crate::block_kernel::factor::factorize_into(engine, op, inputs, dests, sink)
     }
 
-    // The native provider solves the valid compact rank-two systems on the
-    // lanes.
-    fn solve_batch_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: &[DenseRead<'_>],
-        b: &[DenseRead<'_>],
-        x: &mut [DenseWrite<'_>],
-    ) -> Result<(), DenseError> {
-        crate::executor::check_solve_batch(a, b, x)?;
-        crate::block_kernel::solve::solve_batch_into(engine, a, b, x)
-    }
-
     // One public tenferro triangular solve per system, in order, each
     // writing its destination in place (a complex adjoint is solved into an
     // owned result first and copied in, tenferro's own contract).
@@ -1097,8 +1084,9 @@ fn host_cpu<R>(
     })
 }
 
-/// One linear solve `a * x = b` into `x` on the whole engine: the native
-/// batch's route for a system the lanes do not admit.
+/// One linear solve `a * x = b` into `x` by tenferro's per-matrix entry, the
+/// reference of the native solve jobs.
+#[cfg(test)]
 pub(crate) fn solve_into(
     engine: &mut dyn Engine,
     a: DenseRead<'_>,

@@ -548,6 +548,7 @@ pub symtn_dense::DenseFactorization::EigVals
 pub symtn_dense::DenseFactorization::Eigh
 pub symtn_dense::DenseFactorization::EighVals
 pub symtn_dense::DenseFactorization::ExpViaEigh
+pub symtn_dense::DenseFactorization::ExpViaPade
 pub symtn_dense::DenseFactorization::Inv
 pub symtn_dense::DenseFactorization::LeftPolar
 pub symtn_dense::DenseFactorization::Lq
@@ -555,6 +556,7 @@ pub symtn_dense::DenseFactorization::Qr
 pub symtn_dense::DenseFactorization::QrFull
 pub symtn_dense::DenseFactorization::QrNull
 pub symtn_dense::DenseFactorization::RightPolar
+pub symtn_dense::DenseFactorization::Solve
 pub symtn_dense::DenseFactorization::Svd
 pub symtn_dense::DenseFactorization::SvdFull
 pub symtn_dense::DenseFactorization::SvdVals
@@ -1111,7 +1113,6 @@ pub fn symtn_dense::DefaultDenseExecutor::factorize_batch_into(&mut self, &mut d
 pub fn symtn_dense::DefaultDenseExecutor::honors_forced_batch_policy(&self) -> bool
 pub fn symtn_dense::DefaultDenseExecutor::matmul_batch_axpby_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::DenseWrite<'_>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>, &[symtn_dense::DenseGemmBatchJob], &[usize], usize, [usize; 3], [symtn_dense::MatrixOp; 2], symtn_dense::DenseScalar, symtn_dense::DenseScalar) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DefaultDenseExecutor::matmul_batch_fresh<'a>(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::DenseFreshSegments<'_, 'a>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>, &[symtn_dense::DenseGemmBatchJob], [symtn_dense::MatrixOp; 2], symtn_dense::DenseScalar) -> core::result::Result<(), symtn_dense::DenseError>
-pub fn symtn_dense::DefaultDenseExecutor::solve_batch_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, &[symtn_dense::DenseRead<'_>], &[symtn_dense::DenseRead<'_>], &mut [symtn_dense::DenseWrite<'_>]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DefaultDenseExecutor::triangular_solve_batch_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::MatrixOp, &[symtn_dense::DenseRead<'_>], &[symtn_dense::DenseRead<'_>], &mut [symtn_dense::DenseWrite<'_>]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut symtn_dense::DenseLinalgScopeBody<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub struct symtn_dense::DenseDotConfig
@@ -1189,11 +1190,13 @@ impl<'a, T: core::fmt::Debug> core::fmt::Debug for symtn_dense::DenseViewMut<'a,
 pub fn symtn_dense::DenseViewMut<'a, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::FactorDest<'a>
 impl<'a> symtn_dense::FactorDest<'a>
+pub fn symtn_dense::FactorDest<'a>::divisor(&self) -> core::option::Option<symtn_dense::DenseRead<'a>>
 pub fn symtn_dense::FactorDest<'a>::eigenbasis_mut(&mut self) -> core::option::Option<&mut [symtn_dense::DenseWrite<'a>; 2]>
 pub fn symtn_dense::FactorDest<'a>::gauge(&self) -> symtn_dense::FactorGauge
 pub fn symtn_dense::FactorDest<'a>::new([core::option::Option<symtn_dense::DenseWrite<'a>>; 3], symtn_dense::FactorPlacement) -> Self
 pub fn symtn_dense::FactorDest<'a>::outputs_mut(&mut self) -> &mut [core::option::Option<symtn_dense::DenseWrite<'a>>; 3]
 pub fn symtn_dense::FactorDest<'a>::placement(&self) -> symtn_dense::FactorPlacement
+pub fn symtn_dense::FactorDest<'a>::with_divisor(self, symtn_dense::DenseRead<'a>) -> Self
 pub fn symtn_dense::FactorDest<'a>::with_eigenbasis(self, symtn_dense::DenseWrite<'a>, symtn_dense::DenseWrite<'a>) -> Self
 pub fn symtn_dense::FactorDest<'a>::with_gauge(self, symtn_dense::FactorGauge) -> Self
 impl<'a> core::fmt::Debug for symtn_dense::FactorDest<'a>
@@ -1211,6 +1214,8 @@ pub fn symtn_dense::LaneGemm::clone(&self) -> symtn_dense::LaneGemm
 impl core::fmt::Debug for symtn_dense::LaneGemm
 pub fn symtn_dense::LaneGemm::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const symtn_dense::EIGH_EIGENVALUE_CHECK: &str
+pub const symtn_dense::EXP_ENTRY_CHECK: &str
+pub const symtn_dense::EXP_NORM_CHECK: &str
 pub const symtn_dense::RECOUPLE_MAX_RANK: usize
 pub const symtn_dense::STATUS_CONVERGED: i64
 pub const symtn_dense::STATUS_NONFINITE: i64
@@ -1287,7 +1292,6 @@ pub fn symtn_dense::DenseExecutor::factorize_batch_into(&mut self, &mut dyn tenf
 pub fn symtn_dense::DenseExecutor::honors_forced_batch_policy(&self) -> bool
 pub fn symtn_dense::DenseExecutor::matmul_batch_axpby_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::DenseWrite<'_>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>, &[symtn_dense::DenseGemmBatchJob], &[usize], usize, [usize; 3], [symtn_dense::MatrixOp; 2], symtn_dense::DenseScalar, symtn_dense::DenseScalar) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DenseExecutor::matmul_batch_fresh<'a>(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::DenseFreshSegments<'_, 'a>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>, &[symtn_dense::DenseGemmBatchJob], [symtn_dense::MatrixOp; 2], symtn_dense::DenseScalar) -> core::result::Result<(), symtn_dense::DenseError>
-pub fn symtn_dense::DenseExecutor::solve_batch_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, &[symtn_dense::DenseRead<'_>], &[symtn_dense::DenseRead<'_>], &mut [symtn_dense::DenseWrite<'_>]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DenseExecutor::triangular_solve_batch_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::MatrixOp, &[symtn_dense::DenseRead<'_>], &[symtn_dense::DenseRead<'_>], &mut [symtn_dense::DenseWrite<'_>]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DenseExecutor::with_linalg_scope(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut symtn_dense::DenseLinalgScopeBody<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 impl symtn_dense::DenseExecutor for symtn_dense::DefaultDenseExecutor
@@ -1297,7 +1301,6 @@ pub fn symtn_dense::DefaultDenseExecutor::factorize_batch_into(&mut self, &mut d
 pub fn symtn_dense::DefaultDenseExecutor::honors_forced_batch_policy(&self) -> bool
 pub fn symtn_dense::DefaultDenseExecutor::matmul_batch_axpby_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::DenseWrite<'_>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>, &[symtn_dense::DenseGemmBatchJob], &[usize], usize, [usize; 3], [symtn_dense::MatrixOp; 2], symtn_dense::DenseScalar, symtn_dense::DenseScalar) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DefaultDenseExecutor::matmul_batch_fresh<'a>(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::DenseFreshSegments<'_, 'a>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>, &[symtn_dense::DenseGemmBatchJob], [symtn_dense::MatrixOp; 2], symtn_dense::DenseScalar) -> core::result::Result<(), symtn_dense::DenseError>
-pub fn symtn_dense::DefaultDenseExecutor::solve_batch_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, &[symtn_dense::DenseRead<'_>], &[symtn_dense::DenseRead<'_>], &mut [symtn_dense::DenseWrite<'_>]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DefaultDenseExecutor::triangular_solve_batch_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, symtn_dense::MatrixOp, &[symtn_dense::DenseRead<'_>], &[symtn_dense::DenseRead<'_>], &mut [symtn_dense::DenseWrite<'_>]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut symtn_dense::DenseLinalgScopeBody<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::DenseError

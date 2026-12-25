@@ -68,15 +68,14 @@ pub(crate) trait FactorInto: Factor {
         Ok([None, None])
     }
 
-    /// Solves one input into `outputs` (validated destinations of `T`),
-    /// with the plans of [`Self::geometries`] at `T`.
+    /// Solves one input into the validated `dest`, with the plans of
+    /// [`Self::geometries`] at `T`.
     #[allow(clippy::too_many_arguments)]
     fn factor_into<T: Scalar>(
         raw: RawStridedRef<'_, T>,
         dims: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        placement: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         spectrum: &mut [<T as Element>::Spectrum],
@@ -84,29 +83,6 @@ pub(crate) trait FactorInto: Factor {
         plans: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError>;
-
-    /// [`Self::factor_into`] also writing the eigenbasis destination of
-    /// [`crate::FactorDest::with_eigenbasis`]. Validation admits one only for
-    /// the polar decompositions, so every other op never receives one.
-    #[allow(clippy::too_many_arguments)]
-    fn factor_into_with_eigenbasis<T: Scalar>(
-        raw: RawStridedRef<'_, T>,
-        dims: [usize; 2],
-        batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _eigenbasis: Option<&mut [DenseWrite<'_>; 2]>,
-        placement: FactorPlacement,
-        workspace: &mut [MaybeUninit<u8>],
-        scratch: &mut [T],
-        spectrum: &mut [<T as Element>::Spectrum],
-        coeff: &mut Vec<T>,
-        plans: &Plans,
-        exec: &mut Exec<'_>,
-    ) -> Result<(), JobError> {
-        Self::factor_into(
-            raw, dims, batch, outputs, placement, workspace, scratch, spectrum, coeff, plans, exec,
-        )
-    }
 }
 
 /// The resolved product plans of one job ([`FactorInto::geometries`]).
@@ -190,8 +166,7 @@ impl FactorInto for Qr {
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        placement: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -199,7 +174,8 @@ impl FactorInto for Qr {
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let [first, second, _] = outputs;
+        let placement = dest.placement();
+        let [first, second, _] = &mut dest.outputs;
         match placement {
             FactorPlacement::AsComputed => Ok(tlinalg::qr::qr_into_init(
                 Self::OP,
@@ -243,8 +219,7 @@ impl FactorInto for Lq {
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -252,7 +227,7 @@ impl FactorInto for Lq {
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let [first, second, _] = outputs;
+        let [first, second, _] = &mut dest.outputs;
         let k = m.min(n);
         let (q, rest) = scratch.split_at_mut(n * k * batch);
         let r = &mut rest[..k * m * batch];
@@ -295,8 +270,7 @@ impl FactorInto for QrFull {
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        placement: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -309,8 +283,7 @@ impl FactorInto for QrFull {
                 raw,
                 [m, n],
                 batch,
-                outputs,
-                placement,
+                dest,
                 workspace,
                 scratch,
                 &mut [],
@@ -319,7 +292,7 @@ impl FactorInto for QrFull {
                 exec,
             );
         }
-        let [first, second, _] = outputs;
+        let [first, second, _] = &mut dest.outputs;
         let (q, r) = (slot::<T>(first), slot::<T>(second));
         compact_copy(raw, r);
         householder_into(r, [m, n], batch, coeff, q, 0, workspace, exec)?;
@@ -372,8 +345,7 @@ impl FactorInto for QrNull {
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -386,7 +358,7 @@ impl FactorInto for QrNull {
         }
         let state = &mut scratch[..m * n * batch];
         compact_copy(raw, state);
-        let basis = slot::<T>(&mut outputs[0]);
+        let basis = slot::<T>(&mut dest.outputs[0]);
         Ok(householder_into(
             state,
             [m, n],
@@ -438,8 +410,7 @@ impl<const FULL: bool> FactorInto for SvdJob<FULL> {
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        placement: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -447,7 +418,8 @@ impl<const FULL: bool> FactorInto for SvdJob<FULL> {
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let [first, values, third] = outputs;
+        let placement = dest.placement();
+        let [first, values, third] = &mut dest.outputs;
         let s = spectrum::<T>(values);
         match placement {
             FactorPlacement::AsComputed => {
@@ -489,8 +461,7 @@ impl FactorInto for Eigh {
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -498,7 +469,7 @@ impl FactorInto for Eigh {
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let [values, second, _] = outputs;
+        let [values, second, _] = &mut dest.outputs;
         let (w, vectors) = (spectrum::<T>(values), slot::<T>(second));
         Ok(tlinalg::eigh::eigh_into_init(
             Self::OP,
@@ -521,8 +492,7 @@ impl FactorInto for EighVals {
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         _: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -531,7 +501,7 @@ impl FactorInto for EighVals {
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
         let values = Self::solve::<T>(raw, exec)?;
-        spectrum::<T>(&mut outputs[0]).copy_from_slice(&values);
+        spectrum::<T>(&mut dest.outputs[0]).copy_from_slice(&values);
         Ok(())
     }
 }
@@ -541,8 +511,7 @@ impl FactorInto for SvdVals {
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         _: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -551,7 +520,7 @@ impl FactorInto for SvdVals {
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
         let values = Self::solve::<T>(raw, exec)?;
-        spectrum::<T>(&mut outputs[0]).copy_from_slice(&values);
+        spectrum::<T>(&mut dest.outputs[0]).copy_from_slice(&values);
         Ok(())
     }
 }
@@ -561,8 +530,7 @@ impl FactorInto for EigVals {
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         _: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -571,7 +539,7 @@ impl FactorInto for EigVals {
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
         let values = Self::solve::<T>(raw, exec)?;
-        eig_slot::<T>(&mut outputs[0]).copy_from_slice(&values);
+        eig_slot::<T>(&mut dest.outputs[0]).copy_from_slice(&values);
         Ok(())
     }
 }
@@ -581,8 +549,7 @@ impl FactorInto for Eig {
         raw: RawStridedRef<'_, T>,
         [n, _]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         _: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -591,8 +558,8 @@ impl FactorInto for Eig {
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
         let (values, vectors) = Self::solve::<T>(raw, n, batch, exec)?;
-        eig_slot::<T>(&mut outputs[0]).copy_from_slice(&values);
-        eig_slot::<T>(&mut outputs[1]).copy_from_slice(&vectors);
+        eig_slot::<T>(&mut dest.outputs[0]).copy_from_slice(&values);
+        eig_slot::<T>(&mut dest.outputs[1]).copy_from_slice(&vectors);
         Ok(())
     }
 }
@@ -659,35 +626,14 @@ impl<const LEFT: bool> FactorInto for Polar<LEFT> {
         Ok([Some(w), Some(p)])
     }
 
-    fn factor_into<T: Scalar>(
-        raw: RawStridedRef<'_, T>,
-        dims: [usize; 2],
-        batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        placement: FactorPlacement,
-        workspace: &mut [MaybeUninit<u8>],
-        scratch: &mut [T],
-        spectrum: &mut [<T as Element>::Spectrum],
-        coeff: &mut Vec<T>,
-        plans: &Plans,
-        exec: &mut Exec<'_>,
-    ) -> Result<(), JobError> {
-        Self::factor_into_with_eigenbasis(
-            raw, dims, batch, outputs, None, placement, workspace, scratch, spectrum, coeff, plans,
-            exec,
-        )
-    }
-
     // The products read the scaled factor in lane scratch only after `W`
     // and the eigenbasis read it unscaled; the destinations receive `W`,
     // `P` and, when requested, `P`'s eigenbasis.
-    fn factor_into_with_eigenbasis<T: Scalar>(
+    fn factor_into<T: Scalar>(
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        eigenbasis: Option<&mut [DenseWrite<'_>; 2]>,
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         spectrum: &mut [<T as Element>::Spectrum],
@@ -703,7 +649,7 @@ impl<const LEFT: bool> FactorInto for Polar<LEFT> {
         let [Some(w_plan), Some(p_plan)] = plans else {
             unreachable!("the batch resolved every admitted job's plans")
         };
-        let [first, second, _] = outputs;
+        let [first, second, _] = &mut dest.outputs;
         let (w, p) = if LEFT {
             (first, second)
         } else {
@@ -724,7 +670,7 @@ impl<const LEFT: bool> FactorInto for Polar<LEFT> {
             .map_err(JobError::Gemm)?;
         }
         // `P = Vh^H S Vh` (left) or `U S U^H` (right): `Vh`, or `U^H`, and `S`.
-        if let Some([basis, values]) = eigenbasis {
+        if let Extra::Eigenbasis([basis, values]) = &mut dest.extra {
             let basis = <T as Element>::compact(basis).expect("validation checked the dtype");
             if LEFT {
                 basis.copy_from_slice(vh);
@@ -800,8 +746,7 @@ impl FactorInto for ExpViaEigh {
         raw: RawStridedRef<'_, T>,
         [n, _]: [usize; 2],
         batch: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         spectrum: &mut [<T as Element>::Spectrum],
@@ -819,7 +764,7 @@ impl FactorInto for ExpViaEigh {
         crate::factor_dest::finite_eigenvalues((0..n * batch).map(lambda))
             .map_err(JobError::Output)?;
         scale_exp_factor(n, batch, lambda, vectors);
-        let out = slot::<T>(&mut outputs[0]);
+        let out = slot::<T>(&mut dest.outputs[0]);
         for item in 0..batch {
             let y = &vectors[item * n * n..][..n * n];
             let out = &mut out[item * n * n..][..n * n];
@@ -844,8 +789,7 @@ impl FactorInto for Inv {
         raw: RawStridedRef<'_, T>,
         [n, _]: [usize; 2],
         _: usize,
-        outputs: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        dest: &mut FactorDest<'_>,
         workspace: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
@@ -853,34 +797,162 @@ impl FactorInto for Inv {
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let out = slot::<T>(&mut outputs[0]);
+        let out = slot::<T>(&mut dest.outputs[0]);
         identity_columns(out, n, n, 0);
-        let mut step = 1usize;
-        // The destination is a compact allocation, so every stride fits.
-        let strides: StrideVec = raw
-            .dims()
-            .iter()
-            .map(|&extent| {
-                let stride = step as isize;
-                step = step.saturating_mul(extent);
-                stride
+        solve_lu(raw, None, out, raw.dims(), workspace, exec)
+    }
+}
+
+impl FactorInto for Solve {
+    fn workspace<T: Scalar>(
+        [n, k]: [usize; 2],
+        batch: usize,
+        exec: &Exec<'_>,
+    ) -> tlinalg::Result<usize> {
+        tlinalg::lu::lu_solve_workspace::<T>(n, k, false, batch, exec)
+    }
+
+    // The provider copies each right-hand side into its destination item
+    // after that item's factorization, so a singular item's destination is
+    // left as it was.
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        _: [usize; 2],
+        _: usize,
+        dest: &mut FactorDest<'_>,
+        workspace: &mut [MaybeUninit<u8>],
+        _: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        _: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        let divisor = dest
+            .divisor()
+            .and_then(T::view)
+            .expect("validation checked the divisor");
+        let strides = strides_to_isize(divisor.strides()).map_err(JobError::Output)?;
+        let offset = isize::try_from(divisor.offset()).map_err(|_| {
+            JobError::Output(DenseError::OffsetOverflow {
+                value: divisor.offset(),
             })
-            .collect();
-        let out = RawStridedMut::new(out, raw.dims(), &strides, 0).map_err(|err| {
-            JobError::Output(tenferro_error(
-                Self::ENTRY,
-                tenferro_tensor::Error::invalid_argument(Self::VALIDATION, "out", err.to_string()),
-            ))
         })?;
-        Ok(tlinalg::lu::solve_into(
-            Self::OP,
-            raw,
-            None,
-            out,
-            false,
-            workspace,
-            exec,
-        )?)
+        let divisor = RawStridedRef::new(divisor.data(), divisor.shape(), &strides, offset)
+            .map_err(|error| layout("a", error))?;
+        let x = slot::<T>(&mut dest.outputs[0]);
+        solve_lu(divisor, Some(raw), x, raw.dims(), workspace, exec)
+    }
+}
+
+/// The refusal of an operand of an LU solve the provider cannot view.
+fn layout(role: &'static str, error: strided_view::StridedError) -> JobError {
+    JobError::Output(tenferro_error(
+        Inv::ENTRY,
+        tenferro_tensor::Error::invalid_argument(Inv::VALIDATION, role, error.to_string()),
+    ))
+}
+
+/// The one LU solve `a x = rhs` of every item into the compact `x` of shape
+/// `dims`, which holds the right-hand sides itself when `rhs` is `None`.
+fn solve_lu<T: Scalar>(
+    a: RawStridedRef<'_, T>,
+    rhs: Option<RawStridedRef<'_, T>>,
+    x: &mut [T],
+    dims: &[usize],
+    workspace: &mut [MaybeUninit<u8>],
+    exec: &mut Exec<'_>,
+) -> Result<(), JobError> {
+    let mut step = 1usize;
+    // `x` is a compact allocation, so every stride fits.
+    let strides: StrideVec = dims
+        .iter()
+        .map(|&extent| {
+            let stride = step as isize;
+            step = step.saturating_mul(extent);
+            stride
+        })
+        .collect();
+    let x = RawStridedMut::new(x, dims, &strides, 0).map_err(|error| layout("out", error))?;
+    Ok(tlinalg::lu::solve_into(
+        Inv::OP,
+        a,
+        rhs,
+        x,
+        false,
+        workspace,
+        exec,
+    )?)
+}
+
+impl FactorInto for ExpViaPade {
+    const COMPOSITE: u64 = 4;
+
+    // The solve and the products of one `n x n` item without its squarings,
+    // whose number only the content of the item fixes.
+    fn stage_works<T: tlinalg::FaerScalar>(n: usize, _: usize) -> Option<([f64; 2], [f64; 2])> {
+        let solve = Solve::estimates::<T>(n, n);
+        let n = n as f64;
+        let products = pade::PRODUCTS * T::COMPLEX_WEIGHT * n * n * n;
+        Some((solve, [products, 0.0]))
+    }
+
+    fn workspace<T: Scalar>(
+        [n, _]: [usize; 2],
+        _: usize,
+        exec: &Exec<'_>,
+    ) -> tlinalg::Result<usize> {
+        tlinalg::lu::lu_solve_workspace::<T>(n, n, false, 1, exec)
+    }
+
+    // One item at a time, whatever the batch.
+    fn scratch_len<T: Scalar>([n, _]: [usize; 2], _: usize, _: FactorPlacement) -> usize {
+        pade::scratch_len(n)
+    }
+
+    fn geometries([n, _]: [usize; 2]) -> Result<[Option<Geometry>; 2], DenseError> {
+        let job = DenseGemmBatchJob {
+            dst_offset: 0,
+            lhs_offset: 0,
+            rhs_offset: 0,
+            rows: n,
+            contracted: n,
+            cols: n,
+        };
+        Ok([Some(Geometry::new(&job, [MatrixOp::Identity; 2])?), None])
+    }
+
+    fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        [n, _]: [usize; 2],
+        batch: usize,
+        dest: &mut FactorDest<'_>,
+        workspace: &mut [MaybeUninit<u8>],
+        scratch: &mut [T],
+        _: &mut [<T as Element>::Spectrum],
+        _: &mut Vec<T>,
+        plans: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        let [Some(plan), None] = plans else {
+            unreachable!("the batch resolved every admitted job's plan")
+        };
+        let out = &mut slot::<T>(&mut dest.outputs[0])[..n * n * batch];
+        // Every item is exponentiated in its place in the destination.
+        compact_copy(raw, out);
+        let (shape, strides) = ([n, n], [1, n as isize]);
+        for item in out.chunks_exact_mut(n * n) {
+            pade::exp_in_place(item, n, scratch, |step| match step {
+                pade::Step::Product(a, b, d) => {
+                    product(|| T::gemm(plan.as_ref(), exec, a, b, d)).map_err(JobError::Gemm)
+                }
+                pade::Step::Solve(a, x) => {
+                    let a = RawStridedRef::new(a, &shape, &strides, 0)
+                        .map_err(|error| layout("a", error))?;
+                    solve_lu(a, None, x, &shape, workspace, exec)
+                }
+            })?;
+        }
+        Ok(())
     }
 }
 

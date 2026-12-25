@@ -117,7 +117,10 @@ fn dest_shapes(
         DenseFactorization::QrNull => [with(&[m, m - k]), vec![], vec![]],
         DenseFactorization::LeftPolar => [with(&[m, n]), with(&[n, n]), vec![]],
         DenseFactorization::RightPolar => [with(&[m, m]), with(&[m, n]), vec![]],
-        DenseFactorization::ExpViaEigh | DenseFactorization::Inv => [with(&[m, m]), vec![], vec![]],
+        DenseFactorization::ExpViaEigh
+        | DenseFactorization::ExpViaPade
+        | DenseFactorization::Inv => [with(&[m, m]), vec![], vec![]],
+        DenseFactorization::Solve => [with(&[m, n]), vec![], vec![]],
     }
 }
 
@@ -184,7 +187,9 @@ impl<T: Elem> Buffers<T> {
             DenseFactorization::EigVals
             | DenseFactorization::QrNull
             | DenseFactorization::ExpViaEigh
-            | DenseFactorization::Inv => [Some(T::write(view(a, 0, self.offset))), None, None],
+            | DenseFactorization::ExpViaPade
+            | DenseFactorization::Inv
+            | DenseFactorization::Solve => [Some(T::write(view(a, 0, self.offset))), None, None],
             _ => [
                 Some(T::write(view(a, 0, self.offset))),
                 Some(T::write(view(b, 1, 0))),
@@ -211,7 +216,9 @@ impl<T: Elem> Buffers<T> {
             DenseFactorization::EigVals
             | DenseFactorization::QrNull
             | DenseFactorization::ExpViaEigh
-            | DenseFactorization::Inv => {
+            | DenseFactorization::ExpViaPade
+            | DenseFactorization::Inv
+            | DenseFactorization::Solve => {
                 vec![factor(&self.factors[0][self.offset..])]
             }
             _ => vec![
@@ -874,6 +881,13 @@ mod native {
             .map(|_| Buffers::new(op, dest_shapes(op, &shape, placement), 0.0))
             .collect();
         let mut dests: Vec<_> = buffers.iter_mut().map(|b| b.dest(op, placement)).collect();
+        if op == DenseFactorization::Solve {
+            // Every block solved against itself.
+            for (dest, &a) in dests.iter_mut().zip(&inputs) {
+                *dest = std::mem::replace(dest, FactorDest::new([None, None, None], placement))
+                    .with_divisor(a);
+            }
+        }
         let mark = owners::mark();
         DefaultDenseExecutor::new()
             .factorize_batch_into(
@@ -921,7 +935,9 @@ mod native {
             (DenseFactorization::LeftPolar, FactorPlacement::AsComputed),
             (DenseFactorization::RightPolar, FactorPlacement::AsComputed),
             (DenseFactorization::ExpViaEigh, FactorPlacement::AsComputed),
+            (DenseFactorization::ExpViaPade, FactorPlacement::AsComputed),
             (DenseFactorization::Inv, FactorPlacement::AsComputed),
+            (DenseFactorization::Solve, FactorPlacement::AsComputed),
         ];
         for (op, placement) in cases {
             let (small_lanes, small_setup, small_solves, small_products) =
@@ -1230,6 +1246,7 @@ fn no_adjoint_placement() {
         DenseFactorization::LeftPolar,
         DenseFactorization::RightPolar,
         DenseFactorization::ExpViaEigh,
+        DenseFactorization::ExpViaPade,
         DenseFactorization::Inv,
     ] {
         let mut buffers: Buffers<f64> = Buffers::new(
@@ -1849,6 +1866,83 @@ fn exp_is_finite_where_only_the_eigenvalue_exponential_overflows() {
     let (delivered, buffers) = run_batch_into(engine, op, &shapes, &data);
     assert_eq!(delivered, vec![(0, Ok(()))]);
     assert_matrix_close(&buffers[0].widened(op)[0], &expected, 1.0e-12, "exp");
+}
+
+/// Purpose: the general exponential of every item of a batch input on lanes:
+/// `[[0, x], [0, 0]]` is nilpotent, so its exponential is `[[1, x], [0, 1]]`;
+/// `x = 100` takes squarings. A nonfinite entry, and finite entries whose
+/// 1-norm overflows, are their own input's `Output` failure.
+fn pade_closed_form<T: Elem>(tol: f64) {
+    let op = DenseFactorization::ExpViaPade;
+    let real = |value: f64| T::make(Complex64::new(value, 0.0));
+    let (zero, one) = (real(0.0), Complex64::new(1.0, 0.0));
+    let xs: Vec<f64> = (0..9).map(|item| [0.0, 0.5, 100.0][item % 3]).collect();
+    let items: Vec<T> = xs
+        .iter()
+        .flat_map(|&x| [zero, zero, real(x), zero])
+        .collect();
+    let want: Vec<Complex64> = xs
+        .iter()
+        .flat_map(|&x| [one, zero.to_c64(), Complex64::new(x, 0.0), one])
+        .collect();
+    let max = if std::mem::size_of::<T::Real>() == 4 {
+        f64::from(f32::MAX)
+    } else {
+        f64::MAX
+    };
+    let (delivered, buffers) = run_batch_into(
+        &mut outer_engine(4),
+        op,
+        &[vec![2, 2, 9], vec![2, 2], vec![2, 2]],
+        &[
+            items,
+            vec![real(1.0), real(0.5), real(f64::NAN), real(2.0)],
+            vec![real(max); 4],
+        ],
+    );
+    assert_matrix_close(&buffers[0].widened(op)[0], &want, tol, "exp");
+    assert_eq!(delivered[0], (0, Ok(())));
+    for (outcome, check) in delivered[1..]
+        .iter()
+        .zip([crate::EXP_ENTRY_CHECK, crate::EXP_NORM_CHECK])
+    {
+        assert!(
+            matches!(
+                &outcome.1,
+                Err(FactorFailure::Output(DenseError::NumericalFailure { op, .. })) if *op == check
+            ),
+            "{outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn pade_destinations_hold_the_closed_form() {
+    pade_closed_form::<f64>(1.0e-13);
+    pade_closed_form::<Complex64>(1.0e-13);
+}
+
+/// Purpose: the products of a `c64` job above `2^17` multiply-adds
+/// (`64^3 = 2^18`) run faer on a serial engine and tcontract's packed driver
+/// on a wider one.
+#[test]
+fn a_serial_engine_plans_no_packed_product() {
+    let shape = vec![64, 64];
+    let data = [vec![Complex64::new(0.0, 0.0); 64 * 64]];
+    for op in [
+        DenseFactorization::ExpViaPade,
+        DenseFactorization::ExpViaEigh,
+        DenseFactorization::LeftPolar,
+    ] {
+        for (mut engine, packed) in [(CpuEngine::serial(), false), (outer_engine(2), true)] {
+            let recording = crate::probe::record();
+            let (delivered, _) =
+                run_batch_into(&mut engine, op, std::slice::from_ref(&shape), &data);
+            assert_eq!(delivered, [(0, Ok(()))], "{op:?}");
+            let plans = recording.get(crate::probe::Event::FactorPlanPacked);
+            assert_eq!(plans > 0, packed, "{op:?}");
+        }
+    }
 }
 
 /// Purpose: the Hermitian exponential has only a destination form, and each

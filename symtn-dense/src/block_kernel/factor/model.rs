@@ -20,8 +20,8 @@ pub(super) fn solvable<F: FactorInto>(shape: &[usize]) -> Option<([usize; 2], us
 /// Resolves the product plans of every job that reaches its solve (a
 /// nonempty input of rank two or more that `F` admits) before the lanes,
 /// once per distinct scalar and geometry, from the geometry-plan cache; a
-/// failure is that job's own outcome.
-pub(super) fn resolve_plans<F: FactorInto>(jobs: &mut [IntoJob<'_, '_, '_>]) {
+/// failure is that job's own outcome. `serial` tells a serial engine.
+pub(super) fn resolve_plans<F: FactorInto>(jobs: &mut [IntoJob<'_, '_, '_>], serial: bool) {
     let mut resolved: HashMap<(u8, Geometry), Arc<ErasedPlan>> = HashMap::new();
     for job in jobs {
         let Some((dims, _)) = solvable::<F>(job.input.shape()) else {
@@ -45,6 +45,7 @@ pub(super) fn resolve_plans<F: FactorInto>(jobs: &mut [IntoJob<'_, '_, '_>]) {
             let Some(geometry) = geometry else {
                 continue;
             };
+            let geometry = geometry.on_serial_engine(serial);
             let found = match resolved.entry((tag, geometry)) {
                 std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.get().clone()),
                 std::collections::hash_map::Entry::Vacant(entry) => {

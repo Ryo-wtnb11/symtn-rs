@@ -4,10 +4,11 @@ use super::*;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::factorize::RealSpectra;
 use crate::typed::{Eigh, ExecContext};
-use symtn_dense::{DenseFactorization, FactorGauge};
+use symtn_dense::{DenseError, DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     op::{EighFull, EighVals},
     order_eigh_sector, order_eigh_values, EigenScratch, EndomorphismFamily, FactorFamily, Solved,
+    EIGH_EIGENVALUE_CHECK, EIG_EIGENVALUE_CHECK,
 };
 
 impl<R, D, S> StackedTensorMap<R, D, S>
@@ -123,7 +124,7 @@ where
         // Checked before the admission of a member, which reads every
         // `InvalidArgument` of the region check as a non-Hermitian member.
         hermitian_tol.validate().map_err(Error::from)?;
-        let solved = self.solve(cx, rows, cols, &EighFull { hermitian_tol })?;
+        let solved = self.solve_blocks(cx, rows, cols, &EighFull { hermitian_tol })?;
         let (mut factors, spectrum) = self.stacks(solved)?;
         Ok(Eigh {
             d: spectrum.ok_or_else(missing_factor)?,
@@ -222,7 +223,7 @@ where
     const NAME: &'static str = "eigh_full";
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::Eigh, FactorGauge::LargestInLeft);
-    const FAMILY: FactorFamily = FactorFamily::Eigh;
+    const FAMILY: Option<FactorFamily> = Some(FactorFamily::Eigh);
     type Factor = D;
     type Spectrum = RealOf<D>;
 
@@ -244,16 +245,19 @@ where
         Some(self.hermitian_tol)
     }
 
+    fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
+        non_finite_eigenvalue(error)
+    }
+
     fn settle(
         &self,
         shapes: &[[usize; 2]],
-    ) -> impl FnMut(&mut Solved<'_, D, RealOf<D>>) -> Result<(), MemberFault> + Send {
+    ) -> impl FnMut(&mut Solved<'_, D, RealOf<D>>) -> Result<(), OperationError> + Send {
         let max_n = shapes.iter().map(|shape| shape[0]).max().unwrap_or(0);
         let mut scratch = EigenScratch::for_order(max_n);
         move |solved| {
             let [vectors, _] = &mut solved.payload;
             order_eigh_sector(solved.spectra, vectors, &mut scratch)
-                .map_err(|_| MemberFault::NonFiniteEigenvalue)
         }
     }
 }
@@ -267,7 +271,7 @@ where
     const NAME: &'static str = "eigh_vals";
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::EighVals, FactorGauge::AsSolved);
-    const FAMILY: FactorFamily = FactorFamily::Eigh;
+    const FAMILY: Option<FactorFamily> = Some(FactorFamily::Eigh);
     type Factor = D;
     type Spectrum = RealOf<D>;
 
@@ -284,11 +288,15 @@ where
         Some(self.hermitian_tol)
     }
 
+    fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
+        non_finite_eigenvalue(error)
+    }
+
     fn settle(
         &self,
         _: &[[usize; 2]],
-    ) -> impl FnMut(&mut Solved<'_, D, RealOf<D>>) -> Result<(), MemberFault> + Send {
-        |solved| order_eigh_values(solved.spectra).map_err(|_| MemberFault::NonFiniteEigenvalue)
+    ) -> impl FnMut(&mut Solved<'_, D, RealOf<D>>) -> Result<(), OperationError> + Send {
+        |solved| order_eigh_values(solved.spectra)
     }
 }
 
@@ -326,6 +334,18 @@ where
     let middle = plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(source)?;
     let vectors = [plan.left_space(source)?];
     factor_routes(source, kernel, Read::Block, vectors, Some(middle))
+}
+
+/// symtn's own eigenvalue checks fail for the member they ran on; any other
+/// error is the whole call's.
+pub(super) fn non_finite_eigenvalue(error: OperationError) -> Result<MemberFault, OperationError> {
+    match error {
+        OperationError::Dense(DenseError::NumericalFailure {
+            op: EIGH_EIGENVALUE_CHECK | EIG_EIGENVALUE_CHECK,
+            ..
+        }) => Ok(MemberFault::NonFiniteEigenvalue),
+        error => Err(error),
+    }
 }
 
 /// Eager's Hermitian rule on one member, which also refuses every non-finite

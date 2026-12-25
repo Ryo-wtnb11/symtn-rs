@@ -1,7 +1,7 @@
 //! Stacked general eigendecompositions: complex factors and spectra whatever
 //! the payload.
 
-use super::eigh::{eigen_routes, require_endomorphism};
+use super::eigh::{eigen_routes, non_finite_eigenvalue, require_endomorphism};
 use super::factor::{missing_factor, StackOp, StackRoutes};
 use super::routes::values_routes;
 use super::*;
@@ -194,7 +194,7 @@ where
     /// [`StackOp::settle`].
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::Eig, FactorGauge::AsSolved);
-    const FAMILY: FactorFamily = FactorFamily::Eig;
+    const FAMILY: Option<FactorFamily> = Some(FactorFamily::Eig);
     type Factor = EigOf<D>;
     type Spectrum = EigOf<D>;
 
@@ -202,18 +202,19 @@ where
         eigen_routes(source, DenseFactorization::Eig, EndomorphismFamily::EigFull)
     }
 
+    fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
+        non_finite_eigenvalue(error)
+    }
+
     fn settle(
         &self,
         shapes: &[[usize; 2]],
-    ) -> impl FnMut(&mut Solved<'_, EigOf<D>, EigOf<D>>) -> Result<(), MemberFault> + Send {
+    ) -> impl FnMut(&mut Solved<'_, EigOf<D>, EigOf<D>>) -> Result<(), OperationError> + Send {
         let max_n = shapes.iter().map(|shape| shape[0]).max().unwrap_or(0);
         let mut scratch = EigenScratch::for_order(max_n);
         move |solved| {
             let [vectors, _] = &mut solved.payload;
-            // The kernel has already refused a non-finite vector, which it
-            // cannot normalize, so an eigenvalue is at fault.
             order_eig_sector(solved.spectra, vectors, &mut scratch)
-                .map_err(|_| MemberFault::NonFiniteEigenvalue)
         }
     }
 }
@@ -227,7 +228,7 @@ where
     const NAME: &'static str = "eig_vals";
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::EigVals, FactorGauge::AsSolved);
-    const FAMILY: FactorFamily = FactorFamily::Eig;
+    const FAMILY: Option<FactorFamily> = Some(FactorFamily::Eig);
     type Factor = EigOf<D>;
     type Spectrum = EigOf<D>;
 
@@ -236,10 +237,14 @@ where
         values_routes(source)
     }
 
+    fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
+        non_finite_eigenvalue(error)
+    }
+
     fn settle(
         &self,
         _: &[[usize; 2]],
-    ) -> impl FnMut(&mut Solved<'_, EigOf<D>, EigOf<D>>) -> Result<(), MemberFault> + Send {
-        |solved| order_eig_values(solved.spectra).map_err(|_| MemberFault::NonFiniteEigenvalue)
+    ) -> impl FnMut(&mut Solved<'_, EigOf<D>, EigOf<D>>) -> Result<(), OperationError> + Send {
+        |solved| order_eig_values(solved.spectra)
     }
 }

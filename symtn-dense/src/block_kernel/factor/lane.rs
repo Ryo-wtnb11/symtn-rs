@@ -445,13 +445,11 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
         let scratch = T::scratch(&mut lane.typed);
         let factor_len = F::scratch_len::<T>([*m, *n], items, placement);
         let (values, multipliers) = scratch.values.split_at_mut(factor_len);
-        let solved = F::factor_into_with_eigenbasis::<T>(
+        let solved = F::factor_into::<T>(
             raw,
             [*m, *n],
             items,
-            &mut dest.outputs,
-            dest.eigenbasis.as_mut(),
-            placement,
+            dest,
             &mut lane.workspace,
             values,
             &mut scratch.spectrum,
@@ -493,7 +491,9 @@ pub(crate) fn factorize_into(
         Op::LeftPolar => factorize_into_batch::<Polar<true>>(engine, op, inputs, dests, sink),
         Op::RightPolar => factorize_into_batch::<Polar<false>>(engine, op, inputs, dests, sink),
         Op::ExpViaEigh => factorize_into_batch::<ExpViaEigh>(engine, op, inputs, dests, sink),
+        Op::ExpViaPade => factorize_into_batch::<ExpViaPade>(engine, op, inputs, dests, sink),
         Op::Inv => factorize_into_batch::<Inv>(engine, op, inputs, dests, sink),
+        Op::Solve => factorize_into_batch::<Solve>(engine, op, inputs, dests, sink),
         Op::EighVals => factorize_into_batch::<EighVals>(engine, op, inputs, dests, sink),
         Op::SvdVals => factorize_into_batch::<SvdVals>(engine, op, inputs, dests, sink),
         Op::Eig => factorize_into_batch::<Eig>(engine, op, inputs, dests, sink),
@@ -551,7 +551,7 @@ fn batch_into_on<F: FactorInto>(
             }
         }
     }
-    resolve_plans::<F>(&mut jobs);
+    resolve_plans::<F>(&mut jobs, cpu.num_threads() == 1);
     if !jobs.is_empty() {
         driver::drive(
             cpu,

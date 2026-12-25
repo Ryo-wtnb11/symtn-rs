@@ -440,6 +440,7 @@ pub fn symtn::error::EncodeError<C, P>::fmt(&self, &mut core::fmt::Formatter<'_>
 #[non_exhaustive] pub enum symtn::error::MemberFault
 pub symtn::error::MemberFault::NonFiniteEigenvalue
 pub symtn::error::MemberFault::NotHermitian
+pub symtn::error::MemberFault::Singular
 impl core::clone::Clone for symtn::error::MemberFault
 pub fn symtn::error::MemberFault::clone(&self) -> symtn::error::MemberFault
 impl core::clone::TrivialClone for symtn::error::MemberFault
@@ -1158,6 +1159,10 @@ pub fn symtn::StackedTensorMap<R, D, S>::len(&self) -> usize
 pub fn symtn::StackedTensorMap<R, D, S>::signature(&self) -> &symtn::StructureSignature
 impl<R, D, S> symtn::StackedTensorMap<R, D, S>
 pub fn symtn::StackedTensorMap<R, D, S>::place<E>(&self, &mut E) -> core::result::Result<symtn::StackedTensorMap<R, D, <S as symtn::typed::place::PlaceExec>::Dest>, symtn::Error> where S: symtn::typed::place::PlaceExec<D, E>
+impl<R, D> symtn::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::factorize::mode::FusionMode<R> + symtn::__network::TypedTensorTransformDispatch<R, D> + symtn::__network::TypedTensorRootDispatch<R>, D: symtn::bounds::FactorizationScalar
+pub fn symtn::StackedTensorMap<R, D>::exp(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[usize], &[usize]) -> core::result::Result<Self, symtn::error::BatchError>
+pub fn symtn::StackedTensorMap<R, D>::inv(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[usize], &[usize]) -> core::result::Result<Self, symtn::error::BatchError>
+pub fn symtn::StackedTensorMap<R, D>::solve(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &[usize], &[usize], &Self, &[usize], &[usize]) -> core::result::Result<Self, symtn::error::BatchError>
 impl<R, D> symtn::StackedTensorMap<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, D: core::marker::Copy
 pub fn symtn::StackedTensorMap<R, D>::member(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, usize) -> core::result::Result<symtn::TensorMap<R, D>, symtn::Error>
 pub fn symtn::StackedTensorMap<R, D>::pack<T: core::convert::AsRef<symtn::TensorMap<R, D>>>(&[T]) -> core::result::Result<Self, symtn::Error>

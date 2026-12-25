@@ -8,6 +8,7 @@ pub(crate) trait Scalar:
     + TensorScalar<Real = <Self as Element>::Spectrum>
     + Element
     + GaugeScalar
+    + core::ops::Add<Output = Self>
 {
     /// The complex counterpart, in which the general eigenvalues are
     /// published.
@@ -16,6 +17,14 @@ pub(crate) trait Scalar:
     /// Zero and one, for identity targets and zeroed scratch.
     const ZERO: Self;
     const ONE: Self;
+
+    /// The spacing of one and the smallest positive normal number of the real
+    /// component (LAPACK's `xLAMCH('P')` and `xLAMCH('S')`).
+    const SPACING: f64;
+    const SAFE_MINIMUM: f64;
+
+    /// The view of a read of this scalar, `None` for another dtype.
+    fn view(read: DenseRead<'_>) -> Option<DenseView<'_, Self>>;
 
     /// The lane's typed scratch of this scalar.
     fn scratch(lane: &mut TypedScratch) -> &mut ScalarScratch<Self>;
@@ -70,11 +79,20 @@ pub(crate) trait Scalar:
 // associated type of a trait it does not export, so it equals `EigScalar`
 // only once the scalar is concrete.
 macro_rules! scalar {
-    ($ty:ty, $complex:ty, $real_variant:ident, $slot:ident, $zero:expr, $one:expr) => {
+    ($ty:ty, $complex:ty, $real:ident, $variant:ident, $real_variant:ident, $slot:ident, $zero:expr, $one:expr) => {
         impl Scalar for $ty {
             const ZERO: Self = $zero;
             const ONE: Self = $one;
+            const SPACING: f64 = $real::EPSILON as f64;
+            const SAFE_MINIMUM: f64 = $real::MIN_POSITIVE as f64;
             type EigScalar = $complex;
+
+            fn view(read: DenseRead<'_>) -> Option<DenseView<'_, Self>> {
+                match read {
+                    DenseRead::$variant(view) => Some(view),
+                    _ => None,
+                }
+            }
 
             fn scratch(lane: &mut TypedScratch) -> &mut ScalarScratch<Self> {
                 &mut lane.$slot
@@ -136,11 +154,13 @@ macro_rules! scalar {
     };
 }
 
-scalar!(f32, Complex32, F32, f32, 0.0, 1.0);
-scalar!(f64, Complex64, F64, f64, 0.0, 1.0);
+scalar!(f32, Complex32, f32, F32, F32, f32, 0.0, 1.0);
+scalar!(f64, Complex64, f64, F64, F64, f64, 0.0, 1.0);
 scalar!(
     Complex32,
     Complex32,
+    f32,
+    C32,
     F32,
     c32,
     Complex32::new(0.0, 0.0),
@@ -149,6 +169,8 @@ scalar!(
 scalar!(
     Complex64,
     Complex64,
+    f64,
+    C64,
     F64,
     c64,
     Complex64::new(0.0, 0.0),

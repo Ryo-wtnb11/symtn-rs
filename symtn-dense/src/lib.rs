@@ -62,8 +62,6 @@ mod block_kernel {
     pub(crate) mod driver;
     // The native provider's block factorizations.
     pub(crate) mod factor;
-    // The native provider's batch of linear solves.
-    pub(crate) mod solve;
 }
 // The arithmetic the width and time decisions of the lanes, the block
 // kernels and the tree replays share.
@@ -112,6 +110,7 @@ pub use executor::{
 #[doc(hidden)]
 pub use factor_dest::{
     destination_outputs, finite_eigenvalues, DestinationOutput, EIGH_EIGENVALUE_CHECK,
+    EXP_ENTRY_CHECK, EXP_NORM_CHECK,
 };
 pub use factor_dest::{FactorDest, FactorFailure, FactorGauge, FactorPlacement};
 #[doc(hidden)]

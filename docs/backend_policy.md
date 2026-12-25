@@ -415,8 +415,8 @@ contraction; a tree transform's own recoupling runs as lane products) and its
 block factorizations over a tensor's sector blocks (compact and full SVD,
 values-only SVD, the pseudo-inverse's SVD, compact QR and LQ, full QR and LQ, the QR
 null bases of `left_null` and `right_null`, Hermitian and general
-eigendecomposition full and values-only, the polar decompositions, the
-Hermitian `exp` and the inverse) are placed by one routine and run by one lane runner (the factorizations inside the
+eigendecomposition full and values-only, the polar decompositions,
+`exp`, the inverse and the left solve) are placed by one routine and run by one lane runner (the factorizations inside the
 engine's guarded linalg entry, the GEMMs inside its contraction entry).
 Each block is one provider job whose cost is the provider's work estimate:
 tcontract's per-flop rate over the block's `2 m k n` flops (four times that
@@ -424,8 +424,9 @@ for complex scalars) for a GEMM, tlinalg's work estimate under the engine's
 work model for a factorization (SVD `m n min(m, n)`, QR `m n k - k^3/3` with
 `k = min(m, n)`, LQ that of its transpose's QR, a tall full QR or null basis
 tlinalg's Householder factor plus its reflector application, EIGH and EIG,
-full and values-only, `n^3`; a polar decomposition or Hermitian `exp` adds its products;
-an inverse its LU factorization and solve against `I_n`, `n^3/3 + n^3`).
+full and values-only, `n^3`; a polar decomposition or `exp` adds its products,
+without the squarings, whose number depends on the entries; a solve is its LU
+factorization and substitution, `n^3/3 + n^2 k`, with `k = n` for an inverse).
 The call takes its thread count from the engine's cost rule over the batch's
 estimated serial time, and its lane count is at most the engine's batch
 decision, so the work model's fan-out limits are never exceeded. Each lane
@@ -455,8 +456,8 @@ as placed, since a block below the target can still finish above it. The
 model charges a block its serial time where the provider would run it on
 one thread in that lane, otherwise its time over the provider's granted
 width plus the engine's dispatch cost at that width. A composite block (a
-polar decomposition or a Hermitian `exp`) is charged per sequential stage:
-its factorization (SVD or eigh) and each product, each its own serial time
+polar decomposition or an `exp`) is charged per sequential stage:
+its factorization (SVD, eigh or LU solve) and each product, each its own serial time
 (the factorization's under the engine's work model, a product's at
 tcontract's GEMM rate) over its own provider's width plus its own dispatch
 cost, summed; its serial time is the stages' sum. On a one-thread context
@@ -541,8 +542,8 @@ and are accepted: blocks after a failing one are still solved, and a
 provider panic in such a later block unwinds and leaves the engine broken
 where the loop would have returned the earlier error. Compact QR, compact
 LQ, full QR and LQ, the `left_null` and `right_null` bases, compact and
-full SVD, full EIGH, the left and right polar decompositions, the Hermitian `exp`
-and the inverse run through
+full SVD, full EIGH, the left and right polar decompositions, `exp`,
+the inverse and the left solve run through
 `DenseExecutor::factorize_batch_into`: the
 operation allocates each output once (the final packed factor) and one
 packed real spectrum, and
@@ -626,28 +627,22 @@ per-matrix `solve_into` makes from a copied right-hand side, with the same
 singularity check (an exactly zero pivot) and errors. This is TensorKit's
 `inv` per block (`one!` on the output block, then `ldiv!(lu(b), ·)`, LAPACK
 `getrf` + `getrs`), `O(n^3)`.
-The left solve `A \ B` submits every nonempty coupled sector as one
-`DenseExecutor::solve_batch_into` batch. On the native provider each system
-in the valid compact rank-two subset of tenferro's direct route (one
-floating dtype, `A` `[n, n]`, `B` and `X` `[n, k]` with `n, k > 0`, `X`
-strided `[1, n]`; every sector the solve builds) runs on the lanes as
-tlinalg's partial-pivot LU `solve_into` with `B` passed as its right-hand
-side, which the provider copies into `X` only after that system's
-factorization and singularity check succeed, so the copy runs on the lane
-and a singular system's `X` is left as it was; one provider workspace per
-lane, no typed scratch. `A` and `B` are read through their own strides and
-offsets. Every other system (a vector right-hand side, a padded `X`, other
-ranks, zero extents, malformed or mixed-dtype inputs) is solved by
-tenferro's per-matrix `solve_into` on the caller, never inside a lane, so
-its result is that entry's. The error is the lowest original index's: the
-per-matrix systems below the first lane system run first and stop at their
-first error; a wrong engine, a refused engine entry or a refused lane fork
-is the outcome of that first lane system; the per-matrix systems after it
-run only below the lowest failing lane system. A provider panic in a lane
-system unwinds after the lanes join and leaves the engine broken, even
-where a lower lane system already failed. This is TensorKit's `\` per
-block (`copy!(b, block(t1, c) \ block(t2, c))`, LU and a solve, `O(n^3 +
-n^2 k)`), with the solution written straight into the output block.
+A left solve `A \ B` is the same job with a right-hand side of its own: the
+input is `B` (`[n, k]`), the divisor `A` (`[n, n]`) is read next to it through
+its own strides and offsets, and the provider copies `B` into the destination
+only after the factorization and singularity check succeed. A singular block
+is that block's error. This is TensorKit's `\` per block (`copy!(b,
+block(t1, c) \ block(t2, c))`, LU and a solve, `O(n^3 + n^2 k)`), with the
+solution written straight into the output block.
+A tensor with a block that is not Hermitian is exponentiated by scaling and
+squaring with the [13/13] Padé approximant: each block is balanced as LAPACK's
+`gebal` does, then costs six products, the LU solve above and one product per
+squaring, all on its lane's context, in `6 n^2 + n` elements of the lane's
+typed scratch, reused from block to block.
+The products inside a factorization job run faer at every volume on a serial
+engine; on a wider engine a `c64` product above `2^17` multiply-adds takes
+tcontract's packed driver, on a one-thread lane too. The engine's thread count
+decides here, the token's thread budget in Tenferro's own contractions.
 Values-only SVD and EIGH and the general eigendecomposition (values only or
 with vectors) keep one provider workspace and fresh outputs per block (tlinalg
 has no initialized destination form for them; a stack's destinations take a
@@ -660,11 +655,10 @@ then reads in place in its reconstruction GEMMs: a destination needs the
 whole transient zero-initialized first, a serial pass the owned outputs do
 not pay and that a caller which never scatters or publishes the factors
 does not recover (TensorKit's `pinv` also solves each block into its own
-temporaries). The polar decompositions, the Hermitian `exp` and the inverse
-have no owned form (`factorize_batch` refuses them). `DenseExecutor` has no
+temporaries). The polar decompositions, `exp`, the inverse and the
+left solve have no owned form (`factorize_batch` refuses them). `DenseExecutor` has no
 per-matrix entries: a single matrix is a batch of one, and a custom executor
-implements the batches it supports; the factorization and solve batches it
-leaves out report `DenseError::Unsupported`.
+implements the batches it supports; the batches it leaves out report `DenseError::Unsupported`.
 The other dense problems still run block after block on the whole engine.
 Callers can still give each GEMM the whole pool with
 `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`

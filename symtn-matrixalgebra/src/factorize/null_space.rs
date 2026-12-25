@@ -370,7 +370,7 @@ where
         long * (long - short)
     }));
     // Why allocator zeroing rather than uninitialized outputs: see
-    // `exp_via_eigh_dyn_into`.
+    // `exp_by_sector_dyn_into`.
     let mut basis = zeroed_payload::<D>(ranges.last().map_or(0, |range| range.end));
     let mut read_layouts = Vec::new();
     let inputs = block_reads(&blocks, &mut read_layouts, side == FactorSide::Right)?;

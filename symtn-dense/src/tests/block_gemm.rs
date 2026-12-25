@@ -867,7 +867,8 @@ mod plan_cache {
     fn every_reachable_strategy_is_covered_by_the_cases() {
         // What: the lowered GEMM always has nonempty m, n and k roles, so
         // tcontract never plans it Elementwise (all-batch); small geometries
-        // plan Faer, and `Complex64` above the Faer volume limit Packed.
+        // plan Faer, and `Complex64` above the Faer volume limit Packed unless
+        // the engine is serial.
         let algorithm = |at: Geometry| {
             at.plan::<Complex64>(MemberAxis::ONE)
                 .unwrap()
@@ -881,6 +882,8 @@ mod plan_cache {
                 Algorithm::Faer
             };
             assert_eq!(algorithm(at), want, "{at:?}");
+            let serial = algorithm(at.on_serial_engine(true));
+            assert_eq!(serial, Algorithm::Faer, "{at:?} on a serial engine");
             assert_eq!(
                 at.plan::<f64>(MemberAxis::ONE).unwrap().report().algorithm,
                 Algorithm::Faer

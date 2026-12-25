@@ -527,18 +527,26 @@ where
             .iter()
             .map(|route| output_regions[route.output].range())
             .collect();
-        let mut outputs = split_ranges(&mut output_data, &ranges)?
+        let mut dests = split_ranges(&mut output_data, &ranges)?
             .into_iter()
             .zip(&layouts)
-            .map(|(slice, (_, shape, strides))| {
-                DenseViewMut::new(slice, shape, strides, 0)
+            .zip(divisors)
+            .map(|((slice, (_, shape, strides)), divisor)| {
+                let x = DenseViewMut::new(slice, shape, strides, 0)
                     .map(D::dense_write)
-                    .map_err(OperationError::Dense)
+                    .map_err(OperationError::Dense)?;
+                let outputs = [Some(x), None, None];
+                Ok(FactorDest::new(outputs, FactorPlacement::AsComputed).with_divisor(divisor))
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        dense
-            .solve_batch_into(engine, &divisors, &rhs_reads, &mut outputs)
-            .map_err(OperationError::Dense)?;
+            .collect::<Result<Vec<_>, OperationError>>()?;
+        factorize_batch_into_staged(
+            engine,
+            dense,
+            DenseFactorization::Solve,
+            &rhs_reads,
+            &mut dests,
+            |_, _, outcome| outcome.map_err(|failure| OperationError::Dense(failure.into_error())),
+        )?;
     }
 
     BoundDynFactor::from_bound(
@@ -606,86 +614,6 @@ pub(super) fn compile_solve_left_region_routes(
         });
     }
     Ok(routes)
-}
-
-/// Walks the coupled-sector matricization of an endomorphism and replaces each
-/// square block by `apply`'s image of it, writing into `output_space`.
-///
-/// This is the block-data half of a per-sector matrix function — the caller
-/// supplies only the dense `n x n -> n x n` kernel and never sees the layout.
-/// `init` is handed the largest block order once, before the loop, so a
-/// kernel can size its scratch to `O(max_c n_c²)` and allocate nothing per
-/// sector.
-///
-/// That bound is the kernel's own. It is also the whole of the scratch: the
-/// blocks of the canonical region layout are read and written in place.
-///
-/// `apply(dense, state, source, n, out)` reads the column-major `n x n` block at
-/// `source` and writes its image into the column-major `n x n` `out`; one
-/// admitted dense scope spans every sector.
-///
-/// Publication is atomic: the result tensor is built only after every sector
-/// has succeeded, so a failure in the last block leaves no half-written tensor
-/// behind and never mutates the input.
-///
-/// Refusing a non-endomorphism is the caller's job, so that the message
-/// names the function the user called (`exp`) rather than whichever helper
-/// noticed first.
-pub(crate) fn map_square_sectors_dyn_into<E, R, D, S, I, F>(
-    engine: &mut dyn Engine,
-    dense: &mut E,
-    input: &BoundDynamicTensorRef<'_, R, D>,
-    output_space: BoundDynamicFusionMapSpace<R>,
-    init: I,
-    mut apply: F,
-) -> Result<BoundDynFactor<R, D>, OperationError>
-where
-    E: DenseExecutor + ?Sized,
-    D: FactorScalar,
-    S: Send,
-    I: FnOnce(usize) -> Result<S, OperationError>,
-    F: FnMut(
-            &mut dyn DenseExecutor,
-            &mut dyn Engine,
-            &mut S,
-            &[D],
-            usize,
-            &mut [D],
-        ) -> Result<(), OperationError>
-        + Send,
-{
-    let source_space = input.space().space();
-    let SquareSectorRoutes {
-        output_regions,
-        output_len,
-        matrices,
-        landings,
-    } = square_sector_routes(input, &output_space)?;
-    let max_order = (0..matrices.len())
-        .map(|index| matrices.get(index).map(|matrix| matrix.rows))
-        .try_fold(0, |largest, rows| rows.map(|rows| largest.max(rows)))?;
-    let mut state = init(max_order)?;
-    // One admitted dense scope spans every sector's kernel.
-    let output_data = in_linalg_scope(engine, dense, |dense, engine| {
-        let mut output_data = zeroed_payload::<D>(output_len);
-        for (index, landing) in landings.iter().enumerate() {
-            let matrix = matrices.get(index)?;
-            let order = matrix.rows;
-            if order == 0 {
-                continue;
-            }
-            let output = &mut output_data[output_regions[landing.output].range()];
-            apply(dense, engine, &mut state, matrix.data, order, output)?;
-        }
-        Ok(output_data)
-    })?;
-
-    BoundDynFactor::from_bound(
-        output_space,
-        output_data,
-        source_space.nout(),
-        source_space.nin(),
-    )
 }
 
 /// One destination batch over the square sectors of positive order in
@@ -789,18 +717,48 @@ fn square_sector_routes<'a, R, D: FactorScalar>(
     })
 }
 
-/// The exponential of a Hermitian endomorphism (MatrixAlgebraKit
-/// `exponential!` via `MatrixFunctionViaEigh`), every coupled sector of
-/// nonzero order one input of a [`DenseFactorization::ExpViaEigh`]
-/// destination batch writing the output region in place. One scope spans the
-/// batch, and the first failure in sector order is the error.
+/// The solver of an exponential whose blocks are all Hermitian, or not:
+/// MatrixAlgebraKit's `MatrixFunctionViaEigh`, else scaling and squaring.
+#[doc(hidden)]
+pub const fn exp_route(hermitian: bool) -> DenseFactorization {
+    match hermitian {
+        true => DenseFactorization::ExpViaEigh,
+        false => DenseFactorization::ExpViaPade,
+    }
+}
+
+/// The operation error of a failed exponential solve: the refusals of an
+/// input are arguments, everything else is the solver's failure.
+#[doc(hidden)]
+pub fn exp_error(error: DenseError) -> OperationError {
+    match error {
+        DenseError::NumericalFailure {
+            op: symtn_dense::EXP_ENTRY_CHECK,
+            ..
+        } => nonfinite_factor_input(FactorFamily::Exp),
+        DenseError::NumericalFailure {
+            op: symtn_dense::EXP_NORM_CHECK,
+            ..
+        } => OperationError::InvalidArgument {
+            message: "exp requires coupled-sector blocks with a finite 1-norm",
+        },
+        error => OperationError::Dense(error),
+    }
+}
+
+/// The exponential of an endomorphism, every coupled sector of nonzero order
+/// one input of a destination batch of `route` ([`exp_route`]) writing the
+/// output region in place. One scope spans the batch, and the first failure
+/// in sector order is the error.
 ///
-/// The caller admits the endomorphism and its Hermiticity.
-pub(crate) fn exp_via_eigh_dyn_into<E, R, D>(
+/// The caller admits the endomorphism and picks the route by its
+/// Hermiticity.
+pub(crate) fn exp_by_sector_dyn_into<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
     output_space: BoundDynamicFusionMapSpace<R>,
+    route: DenseFactorization,
 ) -> Result<BoundDynFactor<R, D>, OperationError>
 where
     E: DenseExecutor + ?Sized,
@@ -821,17 +779,9 @@ where
         output_len,
         |inputs, dests| {
             in_linalg_scope(engine, dense, |dense, engine| {
-                factorize_batch_into_staged(
-                    engine,
-                    dense,
-                    DenseFactorization::ExpViaEigh,
-                    inputs,
-                    dests,
-                    |_, _, outcome| {
-                        outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
-                        Ok(())
-                    },
-                )
+                factorize_batch_into_staged(engine, dense, route, inputs, dests, |_, _, outcome| {
+                    outcome.map_err(|failure| exp_error(failure.into_error()))
+                })
             })
         },
     )?;

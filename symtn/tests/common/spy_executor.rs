@@ -63,7 +63,9 @@ impl Kernel {
             DenseFactorization::EighVals => Kernel::EighVals,
             DenseFactorization::Eig => Kernel::Eig,
             DenseFactorization::EigVals => Kernel::EigVals,
-            DenseFactorization::Inv => Kernel::Solve,
+            DenseFactorization::Inv
+            | DenseFactorization::Solve
+            | DenseFactorization::ExpViaPade => Kernel::Solve,
             _ => Kernel::Qr,
         }
     }
@@ -411,24 +413,6 @@ impl DenseExecutor for SpyExecutor {
                 }
             };
             sink(index, dest, outcome)?;
-        }
-        Ok(())
-    }
-    fn solve_batch_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: &[DenseRead<'_>],
-        b: &[DenseRead<'_>],
-        x: &mut [DenseWrite<'_>],
-    ) -> Result<(), DenseError> {
-        for ((a, b), x) in a.iter().zip(b).zip(x.iter_mut()) {
-            self.enter(Kernel::Solve)?;
-            self.inner.solve_batch_into(
-                engine,
-                std::slice::from_ref(a),
-                std::slice::from_ref(b),
-                std::slice::from_mut(x),
-            )?;
         }
         Ok(())
     }

@@ -10,7 +10,7 @@ use crate::typed::dispatch::{TypedTensorRootDispatch, TypedTensorTransformDispat
 use crate::typed::{ExecContext, ExecToken, EXEC};
 use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
 use symtn_matrixalgebra::seam::{
-    factor_stack_into, require_finite_factor_input, FactorFamily, MemberBlock, Solved,
+    factor_stack_into, require_finite_factor_input, FactorFamily, MemberBlock, Solved, StackSource,
 };
 
 /// One factor of a stacked factorization: its members' space, and where each
@@ -78,8 +78,9 @@ where
     const NAME: &'static str;
     /// The solver of each block and the gauge of its factors.
     const KERNEL: (DenseFactorization, FactorGauge);
-    /// The family a refused input is reported as.
-    const FAMILY: FactorFamily;
+    /// The family a non-finite input is refused as, or `None` for an
+    /// operation that solves it.
+    const FAMILY: Option<FactorFamily>;
     /// The scalar of the factors the solver writes.
     type Factor: FactorScalar;
     /// The scalar of the spectrum the solver writes.
@@ -90,11 +91,13 @@ where
     fn routes(&self, source: &BoundDynamicFusionMapSpace<R>) -> Result<StackRoutes<R>, Error>;
 
     /// The content admission of one member, before any member is solved: its
-    /// fault, or the error of the whole call. By default eager's finite-input
-    /// rule; an operation that overrides it must still refuse every
-    /// non-finite entry.
+    /// fault, or the error of the whole call. By default the finite-input
+    /// rule; an operation overrides it to follow another rule of its eager
+    /// form.
     fn admit(&self, member: &[D], _: &StackRoutes<R>) -> Result<Option<MemberFault>, Error> {
-        require_finite_factor_input(member, Self::FAMILY)?;
+        if let Some(family) = Self::FAMILY {
+            require_finite_factor_input(member, family)?;
+        }
         Ok(None)
     }
 
@@ -105,6 +108,20 @@ where
         None
     }
 
+    /// The divisors `a` of an operation that solves `a x = b` for the blocks
+    /// `b` of the source: per solved block its square matrix, in a stack of
+    /// as many members.
+    fn divisor(&self) -> Option<StackSource<'_, D>> {
+        None
+    }
+
+    /// What an error of a solve or of [`Self::settle`] is: the fault of the
+    /// member it was run for, or the error of the whole call. By default no
+    /// member's fault.
+    fn failure(&self, error: OperationError) -> Result<MemberFault, OperationError> {
+        Err(error)
+    }
+
     /// The post-pass of the solved blocks, one call per block and member:
     /// checks and reorders in place. `shapes`
     /// lists every block's extents, to size scratch once per call. By default
@@ -112,7 +129,7 @@ where
     fn settle(
         &self,
         _: &[[usize; 2]],
-    ) -> impl FnMut(&mut Solved<'_, Self::Factor, Self::Spectrum>) -> Result<(), MemberFault> + Send
+    ) -> impl FnMut(&mut Solved<'_, Self::Factor, Self::Spectrum>) -> Result<(), OperationError> + Send
     {
         |_: &mut Solved<'_, Self::Factor, Self::Spectrum>| Ok(())
     }
@@ -199,7 +216,7 @@ where
         O: RoutedOp,
         S: StackFactorExec<R, D, O>,
     {
-        let solved = self.solve(cx, rows, cols, op)?;
+        let solved = self.solve_blocks(cx, rows, cols, op)?;
         let (mut factors, spectrum) = self.stacks(solved)?;
         Ok(O::output(
             || factors.next().ok_or_else(missing_factor),
@@ -210,7 +227,7 @@ where
     /// The payloads [`Self::factor`] builds its result from, with their
     /// routes, for an operation that has more to do with them.
     #[allow(clippy::type_complexity)]
-    pub(super) fn solve<O>(
+    pub(super) fn solve_blocks<O>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
@@ -291,7 +308,7 @@ where
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
-    /// [`Self::solve`] on the Host, whatever the scalars of `op`'s outputs.
+    /// [`Self::solve_blocks`] on the Host, whatever the scalars of `op`'s outputs.
     #[allow(clippy::type_complexity)]
     pub(super) fn solve_host<O: StackOp<R, D>>(
         &self,
@@ -501,8 +518,13 @@ where
     }
     // The scope body is `Send`; the bound spaces are not, so it borrows only
     // the tables.
-    let storage = source.storage.as_slice();
-    let (shapes, sources) = (routes.shapes.as_slice(), routes.sources.as_slice());
+    let shapes = routes.shapes.as_slice();
+    let source = StackSource {
+        storage: source.storage.as_slice(),
+        member_len: len,
+        blocks: &routes.sources,
+    };
+    let divisor = op.divisor();
     let mut settle = op.settle(shapes);
     let mut dense = crate::engine_lease::lease_dense();
     let faults = StackFactorScratch::<O::Factor, O::Spectrum>::with_engine(
@@ -520,10 +542,10 @@ where
                     engine,
                     dense,
                     O::KERNEL,
-                    storage,
-                    (len, members),
+                    members,
+                    source,
+                    divisor,
                     shapes,
-                    sources,
                     &outputs,
                     outputs
                         .iter()
@@ -543,42 +565,44 @@ where
                     let mut solved = Solved::cut(outputs, members, &mut payload, &mut spectra);
                     let failure = failures.next_if(|&(block, _)| block == index);
                     let resolve = failure.is_some();
-                    // The solver's own failure is the operation's error, not a
-                    // member fault. It names no member: with no member
-                    // rejected yet it is final; otherwise a rejected member
-                    // may have caused it, and the others are solved again one
-                    // by one.
+                    // A failure names no member. One that is no member's
+                    // fault is final with no member rejected yet; otherwise
+                    // a rejected member may have caused it. In every other
+                    // case the members are solved again one by one.
                     if let Some((_, error)) = failure
                         && faults.is_empty()
                     {
-                        return Err(error);
+                        op.failure(error)?;
                     }
                     for member in 0..members {
                         let Err(at) = faults.binary_search_by_key(&member, |fault| fault.0) else {
                             continue;
                         };
                         let mut block = solved.member(member);
+                        let mut fault = None;
                         if resolve {
-                            let MemberBlock { offset, strides } = sources[index];
                             factor_stack_into(
                                 engine,
                                 dense,
                                 O::KERNEL,
-                                storage,
-                                (len, 1),
+                                1,
+                                source.at(member, index),
+                                divisor.map(|divisor| divisor.at(member, index)),
                                 &shapes[index..=index],
-                                &[MemberBlock {
-                                    offset: member * len + offset,
-                                    strides,
-                                }],
                                 std::slice::from_ref(outputs),
                                 std::iter::once(block.member(0)),
-                                |_, error| Err(error),
+                                |_, error| {
+                                    fault = Some(op.failure(error)?);
+                                    Ok(())
+                                },
                             )?;
                         }
-                        if let Err(fault) = settle(&mut block) {
-                            faults.insert(at, (member, fault));
+                        if fault.is_none()
+                            && let Err(error) = settle(&mut block)
+                        {
+                            fault = Some(op.failure(error)?);
                         }
+                        faults.splice(at..at, fault.map(|fault| (member, fault)));
                     }
                     if faults.is_empty() {
                         land(index, &solved);

@@ -469,7 +469,7 @@ fn into_jobs<'a, 'd, 'w, F: FactorInto>(
             lane_seen: None,
         })
         .collect();
-    resolve_plans::<F>(&mut jobs);
+    resolve_plans::<F>(&mut jobs, false);
     jobs
 }
 
@@ -1094,8 +1094,7 @@ impl FactorInto for FailsOnNonzero {
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
-        _: &mut [Option<DenseWrite<'_>>; 3],
-        _: FactorPlacement,
+        _: &mut FactorDest<'_>,
         _: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
         _: &mut [<T as Element>::Spectrum],

@@ -58,7 +58,8 @@ pub enum FactorFailure {
     Solver(DenseError),
     /// The solver returned, but its outputs fail the op's own output check
     /// (the Hermitian exponential's finite-eigenvalue check,
-    /// [`EIGH_EIGENVALUE_CHECK`]) or, for a custom executor, do not fit the
+    /// [`EIGH_EIGENVALUE_CHECK`]), or its input fails a check only the solve
+    /// can make ([`EXP_ENTRY_CHECK`], [`EXP_NORM_CHECK`]), or, for a custom executor, do not fit the
     /// destination.
     Output(DenseError),
 }
@@ -67,6 +68,14 @@ pub enum FactorFailure {
 /// it from an executor's `NumericalFailure` by matching it exactly.
 #[doc(hidden)]
 pub const EIGH_EIGENVALUE_CHECK: &str = "eigh eigenvalue check";
+
+/// The `op`s of the refusals of a scaling-and-squaring exponential
+/// ([`DenseFactorization::ExpViaPade`]): a nonfinite entry, and finite entries
+/// whose balanced 1-norm overflows.
+#[doc(hidden)]
+pub const EXP_ENTRY_CHECK: &str = "exp entry check";
+#[doc(hidden)]
+pub const EXP_NORM_CHECK: &str = "exp 1-norm check";
 
 /// The finite-eigenvalue check of an admitted finite input's Hermitian
 /// eigendecomposition: a nonfinite eigenvalue is the eigensolver's numerical
@@ -98,7 +107,7 @@ impl FactorFailure {
 /// owned output order: `Qr` and `QrFull` `[q, r, -]`, `QrNull` `[n, -, -]`,
 /// `Lq` `[l, q, -]`, `Svd` and `SvdFull` `[u, s, vt]`, `Eigh` `[values, vectors, -]`,
 /// `LeftPolar` `[w, p, -]`, `RightPolar` `[p, wh, -]`, `ExpViaEigh`
-/// `[exp, -, -]`, `Inv` `[inv, -, -]`, `Eig` `[values, vectors, -]`,
+/// and `ExpViaPade` `[exp, -, -]`, `Inv` `[inv, -, -]`, `Solve` `[x, -, -]`, `Eig` `[values, vectors, -]`,
 /// `SvdVals`, `EighVals` and `EigVals` `[values, -, -]` (`-` is `None`).
 ///
 /// Each factor view has the input's dtype and each spectrum (`s`, eigh
@@ -115,24 +124,35 @@ impl FactorFailure {
 /// `[n, n, b..]` (`Adjoint`: `[n, n, b..]`, `[k, b..]`, `[m, m, b..]`); eigh and eig of `n x n` are `[n, b..]`, `[n, n, b..]`; a
 /// values-only op has its full form's spectrum alone;
 /// left polar is `[m, n, b..]`, `[n, n, b..]`, right polar
-/// `[m, m, b..]`, `[m, n, b..]` and the Hermitian exponential and the
-/// inverse of `n x n` `[n, n, b..]`.
+/// `[m, m, b..]`, `[m, n, b..]` and the exponentials and the
+/// inverse of `n x n` `[n, n, b..]`; the solution of a solve has its
+/// right-hand side's `[n, k, b..]`.
 ///
 /// A polar destination may also receive the eigendecomposition of its `P`
 /// from the same SVD ([`Self::with_eigenbasis`]).
 #[derive(Debug)]
 pub struct FactorDest<'a> {
     pub(crate) outputs: [Option<DenseWrite<'a>>; 3],
-    pub(crate) eigenbasis: Option<[DenseWrite<'a>; 2]>,
+    pub(crate) extra: Extra<'a>,
     placement: FactorPlacement,
     gauge: FactorGauge,
+}
+
+/// What an op has besides its outputs. No op has both.
+#[derive(Debug)]
+pub(crate) enum Extra<'a> {
+    None,
+    /// The `[vh, s]` of [`FactorDest::with_eigenbasis`].
+    Eigenbasis([DenseWrite<'a>; 2]),
+    /// The `a` of [`FactorDest::with_divisor`].
+    Divisor(DenseRead<'a>),
 }
 
 impl<'a> FactorDest<'a> {
     pub fn new(outputs: [Option<DenseWrite<'a>>; 3], placement: FactorPlacement) -> Self {
         Self {
             outputs,
-            eigenbasis: None,
+            extra: Extra::None,
             placement,
             gauge: FactorGauge::AsSolved,
         }
@@ -148,8 +168,27 @@ impl<'a> FactorDest<'a> {
     /// executor that cannot write it must refuse it likewise.
     pub fn with_eigenbasis(self, vh: DenseWrite<'a>, s: DenseWrite<'a>) -> Self {
         Self {
-            eigenbasis: Some([vh, s]),
+            extra: Extra::Eigenbasis([vh, s]),
             ..self
+        }
+    }
+
+    /// This `Solve` destination with the divisor `a` of its system `a x = b`,
+    /// whose right-hand side `b` is the input: `[n, n, b..]` for an input
+    /// `[n, k, b..]`, of the input's dtype and read through its own strides.
+    /// Validation refuses a `Solve` without it and any other op with it.
+    pub fn with_divisor(self, a: DenseRead<'a>) -> Self {
+        Self {
+            extra: Extra::Divisor(a),
+            ..self
+        }
+    }
+
+    /// The divisor of [`Self::with_divisor`].
+    pub fn divisor(&self) -> Option<DenseRead<'a>> {
+        match self.extra {
+            Extra::Divisor(a) => Some(a),
+            _ => None,
         }
     }
 
@@ -179,10 +218,13 @@ impl<'a> FactorDest<'a> {
                 .outputs
                 .each_mut()
                 .map(|output| output.as_mut().map(DenseWrite::reborrow)),
-            eigenbasis: self
-                .eigenbasis
-                .as_mut()
-                .map(|basis| basis.each_mut().map(DenseWrite::reborrow)),
+            extra: match &mut self.extra {
+                Extra::None => Extra::None,
+                Extra::Eigenbasis(basis) => {
+                    Extra::Eigenbasis(basis.each_mut().map(DenseWrite::reborrow))
+                }
+                Extra::Divisor(a) => Extra::Divisor(*a),
+            },
             placement: self.placement,
             gauge: self.gauge,
         }
@@ -193,7 +235,7 @@ impl<'a> FactorDest<'a> {
         self.outputs
             .iter()
             .flatten()
-            .chain(self.eigenbasis.iter().flatten())
+            .chain(self.eigenbasis().into_iter().flatten())
     }
 
     /// Splits the leading `shapes` entries (one shape per [`Self::views`]) off
@@ -208,10 +250,11 @@ impl<'a> FactorDest<'a> {
                 .outputs
                 .each_mut()
                 .map(|output| output.as_mut().map(&mut split)),
-            eigenbasis: self
-                .eigenbasis
-                .as_mut()
-                .map(|basis| basis.each_mut().map(&mut split)),
+            extra: match &mut self.extra {
+                Extra::None => Extra::None,
+                Extra::Eigenbasis(basis) => Extra::Eigenbasis(basis.each_mut().map(split)),
+                Extra::Divisor(a) => Extra::Divisor(*a),
+            },
             placement: self.placement,
             gauge: self.gauge,
         }
@@ -219,7 +262,18 @@ impl<'a> FactorDest<'a> {
 
     /// The `[vh, s]` of [`Self::with_eigenbasis`], if requested.
     pub fn eigenbasis_mut(&mut self) -> Option<&mut [DenseWrite<'a>; 2]> {
-        self.eigenbasis.as_mut()
+        match &mut self.extra {
+            Extra::Eigenbasis(basis) => Some(basis),
+            _ => None,
+        }
+    }
+
+    /// [`Self::eigenbasis_mut`], shared.
+    fn eigenbasis(&self) -> Option<&[DenseWrite<'a>; 2]> {
+        match &self.extra {
+            Extra::Eigenbasis(basis) => Some(basis),
+            _ => None,
+        }
     }
 }
 
@@ -231,7 +285,9 @@ fn arity(op: DenseFactorization) -> usize {
     match op {
         DenseFactorization::QrNull
         | DenseFactorization::ExpViaEigh
+        | DenseFactorization::ExpViaPade
         | DenseFactorization::Inv
+        | DenseFactorization::Solve
         | DenseFactorization::SvdVals
         | DenseFactorization::EighVals
         | DenseFactorization::EigVals => 1,
@@ -293,7 +349,14 @@ fn head(
         (DenseFactorization::LeftPolar, _, _) => ([n, n], 2),
         (DenseFactorization::RightPolar, 0, _) => ([m, m], 2),
         (DenseFactorization::RightPolar, _, _) => ([m, n], 2),
-        (DenseFactorization::ExpViaEigh | DenseFactorization::Inv, _, _) => ([m, m], 2),
+        (
+            DenseFactorization::ExpViaEigh
+            | DenseFactorization::ExpViaPade
+            | DenseFactorization::Inv,
+            _,
+            _,
+        ) => ([m, m], 2),
+        (DenseFactorization::Solve, _, _) => ([m, n], 2),
         (_, 0, false) => ([m, k], 2),
         (_, 0, true) => ([n, k], 2),
         (_, _, false) => ([k, n], 2),
@@ -434,10 +497,19 @@ pub(crate) fn validate(
             op,
             DenseFactorization::LeftPolar | DenseFactorization::RightPolar
         );
-        if dest.eigenbasis.is_some() && !polar {
+        if dest.eigenbasis().is_some() && !polar {
             return Err(DenseError::Unsupported {
                 op: ENTRY,
                 message: format!("{op:?} has no eigenbasis output"),
+            });
+        }
+        if dest.divisor().is_some() != (op == DenseFactorization::Solve) {
+            return Err(DenseError::Unsupported {
+                op: ENTRY,
+                message: match dest.divisor() {
+                    Some(_) => format!("{op:?} takes no divisor"),
+                    None => format!("{op:?} needs a divisor"),
+                },
             });
         }
         let dtype = input.dtype();
@@ -454,10 +526,21 @@ pub(crate) fn validate(
                 | DenseFactorization::Eig
                 | DenseFactorization::EigVals
                 | DenseFactorization::ExpViaEigh
+                | DenseFactorization::ExpViaPade
                 | DenseFactorization::Inv
         ) && m != n
         {
             continue;
+        }
+        if let Some(divisor) = dest.divisor() {
+            if divisor.dtype() != dtype {
+                return Err(DenseError::DTypeMismatch {
+                    op: ENTRY,
+                    expected: dtype,
+                    actual: divisor.dtype(),
+                });
+            }
+            check_shape(divisor.shape(), &[*m, *m], batch)?;
         }
         for (index, output) in dest.outputs[..arity].iter().enumerate() {
             let output = output.as_ref().expect("the pattern was checked");
@@ -477,7 +560,7 @@ pub(crate) fn validate(
             check_shape(output.shape(), &dims[..rank], batch)?;
             check_compact(output.shape(), write_strides(output).0)?;
         }
-        if let Some([vh, s]) = &dest.eigenbasis {
+        if let Some([vh, s]) = dest.eigenbasis() {
             // The order of `P`: `n` for the left polar, `m` for the right.
             let order = if op == DenseFactorization::LeftPolar {
                 *n
