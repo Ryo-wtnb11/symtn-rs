@@ -12,7 +12,7 @@ use crate::cuda_small_factor_table::{CudaQrColumns, CudaSmallFactorJob};
 use crate::factor_gauge::GaugeScalar;
 use crate::tests::cuda_engine as engine;
 
-pub(super) trait Lane:
+pub(in crate::cuda_adapter) trait Lane:
     CudaScalar<Real: CudaScalar + Into<f64>> + GaugeScalar + std::fmt::Debug
 {
 }
@@ -21,7 +21,7 @@ impl Lane for f64 {}
 impl Lane for Complex32 {}
 impl Lane for Complex64 {}
 
-pub(super) fn epsilon<D: Lane>() -> f64 {
+pub(in crate::cuda_adapter) fn epsilon<D: Lane>() -> f64 {
     if std::mem::size_of::<<D as TenferroScalar>::Real>() == 4 {
         f32::EPSILON as f64
     } else {
@@ -95,7 +95,7 @@ pub(super) fn values_only<D: Lane>(
 }
 
 /// A deterministic entry in [-1, 1) (imaginary part too when complex).
-fn entry(seed: &mut u64) -> Complex64 {
+pub(in crate::cuda_adapter) fn entry(seed: &mut u64) -> Complex64 {
     let mut next = || {
         *seed = seed
             .wrapping_mul(6_364_136_223_846_793_005)

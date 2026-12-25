@@ -335,6 +335,7 @@ pub fn symtn_matrixalgebra::seam::factor_stack_into<'a, E, D, F, V>(&mut dyn ten
 pub fn symtn_matrixalgebra::seam::full_factor_spaces<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, bool) -> core::result::Result<[symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>; 2], <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::full_svd_spaces<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<[symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>; 3], <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::in_linalg_scope<E, T>(&mut dyn tenferro_tensor::backend::Engine, &mut E, impl core::ops::function::FnOnce(&mut dyn symtn_dense::executor::DenseExecutor, &mut dyn tenferro_tensor::backend::Engine) -> core::result::Result<T, symtn_operations::error::OperationError> + core::marker::Send) -> core::result::Result<T, symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, T: core::marker::Send
+pub fn symtn_matrixalgebra::seam::lexicographic_eig_order(&[num_complex::Complex64], &mut [usize]) -> bool
 pub fn symtn_matrixalgebra::seam::matrix_function<O, L, R, D>(&mut dyn tenferro_tensor::backend::Engine, L, O, symtn_matrixalgebra::seam::MatrixFunctionSource<'_, R, D>) -> core::result::Result<<O as symtn_matrixalgebra::seam::MatrixFunctionOp>::Output, symtn_operations::error::OperationError> where O: symtn_matrixalgebra::seam::MatrixFunctionOp<R, D>, L: symtn_matrixalgebra::seam::ExecutorLease, D: symtn_matrixalgebra::FactorScalar
 pub fn symtn_matrixalgebra::seam::nonfinite_factor_input(symtn_matrixalgebra::seam::FactorFamily) -> symtn_operations::error::OperationError
 pub fn symtn_matrixalgebra::seam::null_factor_space<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, bool) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
@@ -589,7 +590,7 @@ impl<'a> core::fmt::Debug for symtn_matrixalgebra::truncation::WeightedSpectrum<
 pub fn symtn_matrixalgebra::truncation::WeightedSpectrum<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for symtn_matrixalgebra::truncation::WeightedSpectrum<'a>
 pub trait symtn_matrixalgebra::FactorScalar: symtn_operations::scalar::DenseRecouplingScalar + symtn_operations::owned_overwrite_buffer::ZeroBytes + symtn_matrixalgebra::factorize::scalar::sealed::DenseIo
-pub type symtn_matrixalgebra::FactorScalar::Eig: symtn_matrixalgebra::FactorScalar
+pub type symtn_matrixalgebra::FactorScalar::Eig: symtn_matrixalgebra::FactorScalar<Real = Self::Real>
 pub type symtn_matrixalgebra::FactorScalar::Real: symtn_matrixalgebra::FactorScalar<Real = Self::Real> + symtn_matrixalgebra::SpectrumMagnitude + core::convert::Into<f64>
 pub fn symtn_matrixalgebra::FactorScalar::adjoint(self) -> Self
 pub fn symtn_matrixalgebra::FactorScalar::epsilon() -> f64

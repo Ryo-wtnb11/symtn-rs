@@ -1,13 +1,14 @@
-//! Stacked general eigendecompositions: complex factors and spectra whatever
-//! the payload.
+//! General eigendecompositions: complex factors and spectra whatever the
+//! payload.
 
 use super::eigh::{eigen_routes, non_finite_eigenvalue, require_endomorphism};
+use super::factor::{factor_stack_host, StackPayloads};
 use super::factor::{missing_factor, StackOp, StackRoutes};
 use super::routes::values_routes;
-use super::values::{sector_spectra, stack_values_host};
+use super::values::{sector_spectra, stack_values_host, SolvedValues};
 use super::*;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
-use crate::typed::{AdvancedLinalgScalar, Eig, ExecContext};
+use crate::typed::{AdvancedLinalgScalar, Eig, ExecContext, ExecToken, TypedStorage, EXEC};
 use num_complex::Complex64;
 use symtn_core::MultiplicityFreeAdmissionMode;
 use symtn_dense::{DenseFactorization, FactorGauge};
@@ -17,9 +18,114 @@ use symtn_matrixalgebra::seam::{
 };
 
 /// The scalar of a general eigendecomposition of a payload `D`.
-type EigOf<D> = <D as FactorScalar>::Eig;
+pub(super) type EigOf<D> = <D as FactorScalar>::Eig;
 
-impl<R, D> StackedTensorMap<R, D>
+/// The general eigendecompositions of tensors and stacks on one storage.
+#[doc(hidden)]
+pub trait EigExec<R, D>: FactorExec<R, D> + StackExec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+    D: FactorScalar,
+{
+    /// The storage of the complex factors.
+    type Factor: TypedStorage<R, EigOf<D>> + StackExec<EigOf<D>>;
+
+    /// [`TensorMap::eig_full`].
+    #[allow(clippy::type_complexity)]
+    fn eig_full(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<Eig<TensorMap<R, EigOf<D>, Self::Factor>>, Error>;
+
+    /// [`TensorMap::eig_vals`].
+    fn eig_vals(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<Vec<SectorSpectrum<R::Sector, Complex64>>, Error>;
+
+    /// The payloads of `op`, a decomposition with eigenvectors, on every member
+    /// of `source`, whose structure `routes` admitted.
+    fn stack_eig_full<O: StackOp<R, D, Factor = EigOf<D>, Spectrum = EigOf<D>>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+        op: &O,
+    ) -> Result<StackPayloads<Self::Factor, Self::Factor>, BatchError>;
+
+    /// The eigenvalues of every member of `source`, whose structure `routes`
+    /// admitted.
+    fn stack_eig_vals(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D, Self>,
+        routes: &StackRoutes<R>,
+    ) -> Result<SolvedValues<Complex64>, BatchError>;
+}
+
+impl<R, D> EigExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: AdvancedLinalgScalar,
+    EigOf<D>: TensorScalar,
+{
+    type Factor = Vec<EigOf<D>>;
+
+    fn eig_full(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<Eig<TensorMap<R, EigOf<D>>>, Error> {
+        t.eig_full_host(engines, rows, cols)
+    }
+
+    fn eig_vals(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<Vec<SectorSpectrum<R::Sector, Complex64>>, Error> {
+        t.eig_vals_host(engines, rows, cols)
+    }
+
+    fn stack_eig_full<O: StackOp<R, D, Factor = EigOf<D>, Spectrum = EigOf<D>>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D>,
+        routes: &StackRoutes<R>,
+        op: &O,
+    ) -> Result<StackPayloads<Vec<EigOf<D>>, Vec<EigOf<D>>>, BatchError> {
+        factor_stack_host(engines, source, routes, op)
+    }
+
+    fn stack_eig_vals(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        source: &StackedTensorMap<R, D>,
+        routes: &StackRoutes<R>,
+    ) -> Result<SolvedValues<Complex64>, BatchError> {
+        stack_values_host(
+            engines,
+            source,
+            routes,
+            &EigVals,
+            FactorScalar::widen_complex,
+        )
+    }
+}
+
+impl<R, D, S> StackedTensorMap<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -28,9 +134,9 @@ where
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
-    R::Mode: TypedTensorTransformDispatch<R, D>,
     D: AdvancedLinalgScalar,
     EigOf<D>: TensorScalar,
+    S: EigExec<R, D>,
 {
     /// The general eigendecomposition `t v = v d` of every member: member `i`
     /// of `d` and `v` is [`TensorMap::eig_full`] of member `i`, complex for a
@@ -39,8 +145,8 @@ where
     /// read its eigenvalues with [`Self::diagview`].
     ///
     /// `rows` and `cols` must be the members' current split (`0..nout` and
-    /// `nout..rank`). On a serial engine the factors are the eager ones bit
-    /// for bit.
+    /// `nout..rank`). On a serial Host engine the factors are the eager ones
+    /// bit for bit.
     ///
     /// ```
     /// use num_complex::Complex64;
@@ -68,7 +174,7 @@ where
     ///
     /// # Cost
     ///
-    /// The solve of [`Self::eigh_full`] on Host with a general eigensolver;
+    /// **Host**: the solve of [`Self::eigh_full`] with a general eigensolver;
     /// order, normalization and gauge of the eigenvectors run on the calling
     /// thread.
     ///
@@ -87,31 +193,21 @@ where
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no general eigensolver, so the call does not
-    /// compile.
-    #[cfg_attr(
-        feature = "cuda",
-        doc = "
-```compile_fail,E0599
-use symtn::sector::U1FusionRule;
-use symtn::{CudaEngine, CudaStorage, StackedTensorMap};
-fn factor(
-    cx: &mut CudaEngine,
-    stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
-) {
-    let _ = stack.eig_full(cx, &[0], &[1]);
-}
-```"
-    )]
+    /// Each block of each member is solved, checked and refused as by the
+    /// device's [`TensorMap::eig_full`], one after the other: a stack saves the
+    /// scans, downloads and the launch that writes the eigenvectors, one each
+    /// whatever `B`, but no solver call. A failed solve or check is a
+    /// [`BatchError::Solver`], which names the block and not the member.
     #[allow(clippy::type_complexity)]
     pub fn eig_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<StackedTensorMap<R, <D as FactorScalar>::Eig>>, BatchError> {
-        let solved = self.solve_host(cx, rows, cols, &EigFull)?;
-        let (mut factors, spectrum) = self.stacks(solved)?;
+    ) -> Result<Eig<StackedTensorMap<R, <D as FactorScalar>::Eig, S::Factor>>, BatchError> {
+        let routes = self.routes(rows, cols, &EigFull)?;
+        let payloads = S::stack_eig_full(EXEC, &mut cx.engines(), self, &routes, &EigFull)?;
+        let (mut factors, spectrum) = self.stacks((routes, payloads))?;
         Ok(Eig {
             d: spectrum.ok_or_else(missing_factor)?,
             v: factors.next().ok_or_else(missing_factor)?,
@@ -127,7 +223,7 @@ fn factor(
     /// member order: with `n = values.len() / self.len()`, member `i` has
     /// `values[i * n..(i + 1) * n]`.
     ///
-    /// `rows` and `cols` must be the members' current split. On a serial
+    /// `rows` and `cols` must be the members' current split. On a serial Host
     /// engine the values are the eager ones bit for bit. They agree with the
     /// `d` of [`Self::eig_full`] to rounding only: the solver takes another
     /// path without vectors.
@@ -156,9 +252,10 @@ fn factor(
     ///
     /// # Cost
     ///
-    /// One executor batch with one strided `[n, n, B]` input per nonempty
-    /// coupled sector, read in place, and one allocation per sector for the
-    /// result, whatever the member count `B`. No eigenvector is computed.
+    /// **Host**: one executor batch with one strided `[n, n, B]` input per
+    /// nonempty coupled sector, read in place, and one allocation per sector
+    /// for the result, whatever the member count `B`. No eigenvector is
+    /// computed.
     ///
     /// # Errors
     ///
@@ -166,22 +263,7 @@ fn factor(
     ///
     /// # CUDA storage
     ///
-    /// A device stack has no general eigensolver, so the call does not
-    /// compile.
-    #[cfg_attr(
-        feature = "cuda",
-        doc = "
-```compile_fail,E0599
-use symtn::sector::U1FusionRule;
-use symtn::{CudaEngine, CudaStorage, StackedTensorMap};
-fn factor(
-    cx: &mut CudaEngine,
-    stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
-) {
-    let _ = stack.eig_vals(cx, &[0], &[1]);
-}
-```"
-    )]
+    /// [`Self::eig_full`]'s without its eigenvectors and their check.
     pub fn eig_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -190,8 +272,7 @@ fn factor(
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, Complex64>>, BatchError>
     {
         let routes = self.routes(rows, cols, &EigVals)?;
-        let publish = FactorScalar::widen_complex;
-        let solved = stack_values_host(&mut cx.engines(), self, &routes, &EigVals, publish)?;
+        let solved = S::stack_eig_vals(EXEC, &mut cx.engines(), self, &routes)?;
         Ok(sector_spectra(&self.space, &routes, solved)?)
     }
 }

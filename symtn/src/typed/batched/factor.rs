@@ -6,7 +6,7 @@
 use super::routes::{Read, RoutedOp};
 use super::*;
 use crate::engine_lease::StackFactorScratch;
-use crate::typed::dispatch::{TypedTensorRootDispatch, TypedTensorTransformDispatch};
+use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::{ExecContext, ExecToken, EXEC};
 use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
 use symtn_matrixalgebra::seam::{
@@ -299,27 +299,6 @@ where
     ) -> Result<StackRoutes<R>, Error> {
         self.admit_split(O::NAME, rows, cols)?;
         op.routes(&self.space)
-    }
-}
-
-impl<R, D> StackedTensorMap<R, D>
-where
-    R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D> + TypedTensorRootDispatch<R>,
-    D: FactorizationScalar,
-{
-    /// [`Self::solve_blocks`] on the Host, whatever the scalars of `op`'s outputs.
-    #[allow(clippy::type_complexity)]
-    pub(super) fn solve_host<O: StackOp<R, D>>(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        rows: &[usize],
-        cols: &[usize],
-        op: &O,
-    ) -> Result<(StackRoutes<R>, HostPayloads<R, D, O>), BatchError> {
-        let routes = self.routes(rows, cols, op)?;
-        let payloads = factor_stack_host(&mut cx.engines(), self, &routes, op)?;
-        Ok((routes, payloads))
     }
 }
 

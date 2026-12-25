@@ -76,8 +76,8 @@ pub struct Eigh<T, V> {
 /// General eigendecomposition `t * v = v * d` of an endomorphism, with
 /// complex factors.
 ///
-/// Returned by the facade's Host `eig_full` (multiplicity-free and
-/// checked-Generic providers).
+/// Returned by the facade's `eig_full` (multiplicity-free and checked-Generic
+/// providers).
 ///
 /// # Order
 ///
@@ -95,7 +95,8 @@ pub struct Eigh<T, V> {
 ///
 /// Independently of the mathematics, the facade's Host `eig_full` stores `d`
 /// as compact diagonal data (`sum_c n_c` values) for both multiplicity-free
-/// and checked-Generic providers.
+/// and checked-Generic providers. On CUDA storage, and in a stack, `d` is
+/// dense.
 #[derive(Clone, Debug)]
 pub struct Eig<T> {
     /// Complex eigenvalues, `W <- W`.

@@ -1,6 +1,6 @@
 //! Real-device gates for checked-Generic Lie rules (`LieGroupFusionRule`) on
 //! CUDA: transforms, contraction, trace, elementwise, inner/norm,
-//! materialize and the compact factorizations (QR, SVD, Hermitian eigh) for
+//! materialize and the factorizations (compact QR and SVD, eigh, eig) for
 //! every group of `lie_groups::device_matrix` (SU(3), SU(4), Sp(4), G2,
 //! SU(2)×U(1), SU(3)×U(1)), each fixture holding an outer-multiplicity
 //! vertex where its group has one; on SU(3) also the fermionic twist and the
@@ -35,7 +35,9 @@ use crate::numerics::{self, Numeric};
 use crate::truncation_oracle::multi_indices;
 use fusion_symbols::category::FusionCategory;
 use num_complex::{Complex32, Complex64};
-use symtn::bounds::{CudaFactorizationPayload, CudaPayload, FactorScalar, TensorScalar};
+use symtn::bounds::{
+    AdvancedLinalgScalar, CudaFactorizationPayload, CudaPayload, FactorScalar, TensorScalar,
+};
 use symtn::error::CheckedGenericPlanError;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{
@@ -43,8 +45,8 @@ use symtn::sector::{
     ProductFusionRule, ProductSector,
 };
 use symtn::{
-    ContractSpec, CudaStorage, Dest, Direction, Eigh, Engine, GradedSpace, HermitianTol, Qr, Svd,
-    TensorMap, Truncation,
+    ContractSpec, CudaStorage, Dest, Direction, Eig, Eigh, Engine, GradedSpace, HermitianTol, Qr,
+    Svd, TensorMap, Truncation,
 };
 
 type Lie = LieGroupFusionRule;
@@ -914,11 +916,17 @@ fn finite_scan_only<D, T>(what: &str, reports_status: bool, body: impl FnOnce() 
 }
 
 trait FactorPayload:
-    Payload + CudaFactorizationPayload + FactorScalar<Real: crate::common::Payload>
+    Payload
+    + CudaFactorizationPayload
+    + AdvancedLinalgScalar
+    + FactorScalar<Real: crate::common::Payload, Eig: Payload>
 {
 }
 impl<D> FactorPayload for D where
-    D: Payload + CudaFactorizationPayload + FactorScalar<Real: crate::common::Payload>
+    D: Payload
+        + CudaFactorizationPayload
+        + AdvancedLinalgScalar
+        + FactorScalar<Real: crate::common::Payload, Eig: Payload>
 {
 }
 
@@ -1291,6 +1299,42 @@ fn factorizations<D: FactorPayload>(
         format!("{host_error:?}"),
         "{what}: non-Hermitian eigh"
     );
+
+    // Its general eigendecomposition: `a v = v d`, unit columns, the gauge,
+    // and the sum of the eigenvalues is the trace.
+    let Eig { d, v } = skew
+        .place(cuda)
+        .unwrap()
+        .eig_full(cuda, &[0, 1], &[2, 3])
+        .unwrap();
+    let (d, v) = (download(&d), download(&v));
+    let host = skew.eig_full(cpu, &[0, 1], &[2, 3]).unwrap();
+    assert_eq!(v.codomain(), host.v.codomain(), "{what}: eig v codomain");
+    assert_eq!(v.domain(), host.v.domain(), "{what}: eig v domain");
+    assert_eq!(d.domain(), host.d.domain(), "{what}: eig bond");
+    let (db, vb) = (wide_blocks(&d), wide_blocks(&v));
+    for (sector, a_c) in &wide_blocks(&skew) {
+        let (d_c, v_c) = (block_of(&db, sector), block_of(&vb, sector));
+        let case = format!("{what}: eig {sector:?}");
+        let n = a_c.rows;
+        assert_block_close::<D>(&case, &a_c.times(v_c), &v_c.times(d_c), terms * terms);
+        assert_column_gauge::<D>(&case, v_c);
+        let trace = |block: &Block| (0..n).map(|k| block.at(k, k)).sum::<Complex64>();
+        let error = (trace(a_c) - trace(d_c)).norm();
+        assert!(
+            error <= numerics::tolerance::<D>(terms * terms, n as f64),
+            "{case}: trace differs by {error:e}"
+        );
+        for column in 0..n {
+            let norm = (0..n)
+                .map(|row| v_c.at(row, column).norm_sqr())
+                .sum::<f64>();
+            assert!(
+                (norm - 1.0).abs() <= numerics::tolerance::<D>(n, 1.0),
+                "{case}: column {column} has squared norm {norm}"
+            );
+        }
+    }
 }
 
 fn truncation<D: FactorPayload>(

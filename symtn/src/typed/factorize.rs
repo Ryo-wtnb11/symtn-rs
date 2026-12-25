@@ -1,4 +1,4 @@
-use super::batched::{ExpExec, PinvExec, RoutedOp, SolveExec, SpectraExec};
+use super::batched::{EigExec, ExpExec, PinvExec, RoutedOp, SolveExec, SpectraExec};
 use super::*;
 use symtn_matrixalgebra::seam::{op, FactorOutput, FactorSource};
 

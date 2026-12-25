@@ -598,4 +598,4 @@ mod eigh_tests;
 #[cfg(test)]
 mod svd_tests;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

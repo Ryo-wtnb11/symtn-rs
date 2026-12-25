@@ -373,6 +373,36 @@ fn disjoint(mut ranges: Vec<(usize, usize)>) -> Result<(), CudaSmallFactorTableE
     Ok(())
 }
 
+/// One past the last element that `jobs` read of the source and write of each
+/// factor, once the jobs' extents are `op`'s and the ranges that distinct jobs
+/// write are disjoint in each factor.
+pub(crate) fn checked_bounds(
+    op: CudaSmallFactorOp,
+    jobs: &[CudaSmallFactorJob],
+) -> Result<CudaSmallFactorBounds, CudaSmallFactorTableError> {
+    let mut bounds = CudaSmallFactorBounds::default();
+    let mut written: [Vec<(usize, usize)>; 3] = Default::default();
+    for job in jobs {
+        let len = job.rows.checked_mul(job.cols);
+        let src = range(
+            job.src_offset,
+            len.ok_or(CudaSmallFactorTableError::Overflow)?,
+        )?;
+        let destinations = op.destinations(job)?;
+        bounds.src = bounds.src.max(src.1);
+        bounds.left = bounds.left.max(destinations[0].1);
+        bounds.right = bounds.right.max(destinations[1].1);
+        bounds.middle = bounds.middle.max(destinations[2].1);
+        for (ranges, own) in written.iter_mut().zip(destinations) {
+            ranges.push(own);
+        }
+    }
+    for ranges in written {
+        disjoint(ranges)?;
+    }
+    Ok(bounds)
+}
+
 impl CudaSmallFactorTableHost {
     /// Encodes `jobs` of `op` for a payload of `payload_bytes` per element
     /// (real lane `real_bytes`) on a device whose CTAs may take
@@ -391,9 +421,7 @@ impl CudaSmallFactorTableHost {
         shared_limit: usize,
     ) -> Result<Self, CudaSmallFactorTableError> {
         let overflow = CudaSmallFactorTableError::Overflow;
-        let mut bounds = CudaSmallFactorBounds::default();
         let mut footprints = Vec::with_capacity(jobs.len());
-        let mut written: [Vec<(usize, usize)>; 3] = Default::default();
         let mut words = Vec::with_capacity(HEADER_WORDS + jobs.len() * (JOB_WORDS + 2));
         let form = match op {
             CudaSmallFactorOp::Qr(form) => form.header_word(),
@@ -414,15 +442,6 @@ impl CudaSmallFactorTableHost {
                 return Err(CudaSmallFactorTableError::OverShared { job: index });
             }
             footprints.push(footprint);
-            let src = range(job.src_offset, m.checked_mul(n).ok_or(overflow)?)?;
-            let [left, right, middle] = op.destinations(job)?;
-            bounds.src = bounds.src.max(src.1);
-            bounds.left = bounds.left.max(left.1);
-            bounds.right = bounds.right.max(right.1);
-            bounds.middle = bounds.middle.max(middle.1);
-            for (ranges, written_range) in written.iter_mut().zip([left, right, middle]) {
-                ranges.push(written_range);
-            }
             let (diagonal, stride) = match op {
                 CudaSmallFactorOp::Qr(_) => (0, 0),
                 _ if op.is_values_only() => (word(job.diagonal_offset)?, 1),
@@ -442,9 +461,7 @@ impl CudaSmallFactorTableHost {
                 0,
             ]);
         }
-        for ranges in written {
-            disjoint(ranges)?;
-        }
+        let bounds = checked_bounds(op, jobs)?;
         // The largest working sets start first, so the last wave is short.
         let mut order: Vec<usize> = (0..jobs.len()).collect();
         order.sort_by_key(|&job| std::cmp::Reverse(footprints[job]));
