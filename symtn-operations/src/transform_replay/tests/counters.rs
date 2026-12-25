@@ -60,8 +60,8 @@ fn overwrite_counts(
     watch.take()
 }
 
-/// `groups` Multi groups of two planned `[7, 11]` columns each.
-fn planned_groups(groups: usize) -> (Arc<BlockStructure>, TreeTransformStructure<f64>) {
+/// `groups` Multi groups of two wide `[7, 11]` columns each.
+fn wide_groups(groups: usize) -> (Arc<BlockStructure>, TreeTransformStructure<f64>) {
     let structure =
         Arc::new(BlockStructure::packed_column_major(2, vec![vec![7, 11]; 2 * groups]).unwrap());
     let specs = (0..groups)
@@ -75,18 +75,18 @@ fn planned_groups(groups: usize) -> (Arc<BlockStructure>, TreeTransformStructure
         .collect::<Vec<_>>();
     let transform =
         TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
-    assert_eq!(transform.layouts().retained_plan_count(), 2 * groups);
+    assert_eq!(transform.layouts().wide_role_count(), 2 * groups);
     (structure, transform)
 }
 
-/// What (caller-scan trace): `G` Multi groups of planned `[7, 11]` columns
+/// What (caller-scan trace): `G` Multi groups of wide `[7, 11]` columns
 /// on a four-worker engine whose dispatch never pays replay serially, and
 /// the engine's own costs reject every role before any token exists, so no
 /// gate scans, for `G` 8, 32 and 128.
 #[test]
 fn a_never_paying_engine_scans_no_gate_whatever_the_group_count() {
     for groups in [8, 32, 128] {
-        let (structure, transform) = planned_groups(groups);
+        let (structure, transform) = wide_groups(groups);
         let mut engine = flat_engine(4, 1_000_000_000, CpuBatchStrategy::Auto);
         let counts = overwrite_counts(&mut engine, &transform, &structure, &structure);
         assert_eq!(counts, Counts::default(), "{groups} groups");
@@ -94,13 +94,13 @@ fn a_never_paying_engine_scans_no_gate_whatever_the_group_count() {
 }
 
 /// Purpose: movement that cannot fork takes no token. On a four-worker
-/// engine whose dispatch never pays, a planned multi-group overwrite and a
+/// engine whose dispatch never pays, a wide multi-group overwrite and a
 /// two-member pack of it enter no host-pool region, and every recorded
 /// item is offered one slot; free dispatch is the control whose calls enter
 /// regions on the whole token.
 #[test]
 fn movement_that_cannot_fork_takes_no_token() {
-    let (structure, transform) = planned_groups(8);
+    let (structure, transform) = wide_groups(8);
     let len = structure.required_len();
     let source = (0..2 * len).map(|v| v as f64).collect::<Vec<_>>();
     let observed = |engine: &mut CpuEngine, op: &dyn Fn(&mut CpuEngine)| {
@@ -155,7 +155,7 @@ fn movement_that_cannot_fork_takes_no_token() {
 /// that never pays).
 #[test]
 fn the_engine_view_and_the_token_share_one_decision() {
-    let (structure, transform) = planned_groups(8);
+    let (structure, transform) = wide_groups(8);
     let source = (0..structure.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
@@ -257,9 +257,9 @@ fn a_replay_without_a_token_writes_what_width_one_writes() {
     );
 }
 
-/// What (serial token): one planned `[2, m]` transposing Single replays on
+/// What (serial token): one wide `[2, m]` transposing Single replays on
 /// one worker (one runnable part) on the caller's whole token: under `Auto`
-/// on eight workers it is offered all eight and its plan is admitted (one
+/// on eight workers it is offered all eight and the leaf widens (one
 /// width search); under a forced `Sequential` it is offered one slot and
 /// the gate does not scan.
 #[test]
@@ -286,6 +286,39 @@ fn an_unsplit_move_gets_the_whole_caller_token() {
             assert_eq!(counts, Counts::default());
         }
     }
+}
+
+/// What: a Single whose destination axes interleave (strides 3 and 5, each
+/// offset reached once) stays on one worker, since Strided could prove its
+/// layout injective only by a search, and writes the source's values.
+#[test]
+fn an_interleaved_destination_stays_narrow() {
+    let dst = blocks(&[([5, 3], [3, 5], 0)]);
+    let src = Arc::new(BlockStructure::packed_column_major(2, vec![vec![5, 3]]).unwrap());
+    let specs = [TreeTransformBlockSpec::single(0, 0, 2.0)];
+    let transform = TreeTransformStructure::compile_structures(&dst, &src, &specs).unwrap();
+    assert_eq!(transform.layouts().wide_role_count(), 0);
+    let source = (0..15).map(f64::from).collect::<Vec<_>>();
+    let mut out = vec![-1.0; dst.required_len()];
+    tree_transform_structure_overwrite_with_structural_recoupling_raw(
+        &mut flat_engine(4, 0, CpuBatchStrategy::Auto),
+        &mut StridedHostKernelAdapter::default(),
+        &mut DefaultDenseExecutor::new(),
+        &mut TreeTransformWorkspace::default(),
+        &transform,
+        &dst,
+        &src,
+        &mut out,
+        &source,
+        1.0,
+        &[],
+    )
+    .unwrap();
+    let mut expected = vec![-1.0; out.len()];
+    for (i, j) in (0..5).flat_map(|i| (0..3).map(move |j| (i, j))) {
+        expected[3 * i + 5 * j] = 2.0 * (i + 5 * j) as f64;
+    }
+    assert_eq!(out, expected);
 }
 
 /// A custom executor that records each grouped submission's jobs and runs
@@ -636,7 +669,7 @@ fn split_keeps_empty_groups_and_inactive_zeros() {
 }
 
 /// Purpose: an Auto engine whose calibration failed fails closed in
-/// execution without a token: a planned Single is offered one slot, and
+/// execution without a token: a wide Single is offered one slot, and
 /// neither it nor a canonical destination with groups on a zero-cost
 /// engine (whose lanes would fork) widens a plan or enters a host-pool
 /// region; the same engines with calibrated constants are the control that

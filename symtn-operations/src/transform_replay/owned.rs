@@ -81,8 +81,8 @@ where
     Ok(Some(output))
 }
 
-/// Writes one role into uninitialized memory: its compiled plan across
-/// `exec` when [`admitted_plan`] admits one, the span leaf otherwise.
+/// Writes one role into uninitialized memory: a Strided plan across
+/// `exec` when [`leaf_widens`] admits it, the span leaf otherwise.
 #[allow(clippy::too_many_arguments)]
 // Measured per-item call overhead requires inlining into serial and leaf loops.
 #[inline(always)]
@@ -102,8 +102,8 @@ where
     D: Copy + Send + Sync + Mul<D, Output = D> + One + PartialEq,
     F: Fn(D) -> D + Send + Sync,
 {
-    if let Some(plan) = admitted_plan(role, elements, &exec, gate) {
-        return planned_write_uninit(plan, role, dst, src, dst_offset, src_offset, exec, map);
+    if leaf_widens(role, elements, &exec, gate) {
+        return wide_write_uninit(role, dst, src, dst_offset, src_offset, exec, map);
     }
     let Some(index) = fused_index.get_mut(..role.dims().len()) else {
         return Err(OperationError::InvalidArgument {

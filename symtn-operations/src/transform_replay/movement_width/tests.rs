@@ -82,7 +82,7 @@ fn memo_key(constants: &Constants) -> DecisionKey {
         strategy: tenferro_cpu::CpuBatchStrategy::Auto,
         bytes: core::mem::size_of::<f64>(),
         reads_destination: false,
-        replays_plans: true,
+        widens_leaves: true,
         members: 1,
     }
 }
@@ -292,7 +292,7 @@ fn memo_invalidates_every_other_decision_input() {
             ..base
         },
         DecisionKey {
-            replays_plans: false,
+            widens_leaves: false,
             ..base
         },
         DecisionKey { members: 2, ..base },

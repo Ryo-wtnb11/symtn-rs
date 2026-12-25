@@ -179,10 +179,6 @@ impl<T> TreeTransformReplay<T> {
                 self.layouts.zero_src_strides.capacity(),
                 core::mem::size_of::<isize>(),
             ))
-            .saturating_add(vector_bytes(
-                self.layouts.plans.capacity(),
-                core::mem::size_of::<strided_kernel::UpdatePlan>(),
-            ))
             .saturating_add(self.coefficients.charged_bytes())
             .saturating_add(vector_bytes(
                 self.inactive_dst_layouts.capacity(),

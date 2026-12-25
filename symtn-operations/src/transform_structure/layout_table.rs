@@ -1,5 +1,4 @@
 use smallvec::SmallVec;
-use strided_kernel::UpdatePlan;
 
 use super::*;
 
@@ -14,8 +13,8 @@ use super::*;
 pub(super) struct RoleSlot {
     start: u32,
     rank: u32,
-    /// One plus the index of this role's compiled plan; zero for none.
-    plan: u32,
+    /// Whether a leaf gate may widen the role ([`RoleKind::may_widen`]).
+    may_widen: bool,
 }
 
 /// The retained layout authority of a completed tree transform: per entry its
@@ -43,16 +42,10 @@ pub(super) struct RoleSlot {
 /// The raw (pre-normalization, source-permuted) table lives only during
 /// compilation, where every structural proof runs on it.
 ///
-/// Every role a Single block or a Multi scatter writes, up to Strided's
-/// inline fused rank (`RAW_FUSED_RANK_LIMIT`) and with a nonzero Strided copy
-/// estimate, also retains Strided's compiled
-/// replay of that normalized layout (a fixed inline size per role), so a leaf
-/// that a wide token widens replays it without planning. TensorKit has no
-/// counterpart: Strided.jl plans each `tensoradd!` on every call. Pack roles
-/// keep none,
-/// because pack columns stay on the baked walk; roles above the inline rank
-/// keep none, because Strided's spilled replay allocates per worker range.
-#[derive(Clone, Debug, Default)]
+/// No Strided plan is retained: a leaf that a wide token widens compiles its
+/// plan on the stack, as Strided.jl plans each `tensoradd!`. The table marks
+/// the roles such a leaf may ask for.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TreeTransformLayoutTable {
     pub(super) entries: Vec<TreeTransformLayout>,
     pub(super) fused_dims: Vec<usize>,
@@ -66,27 +59,9 @@ pub struct TreeTransformLayoutTable {
     /// Zero source strides of the largest one-sided role: an inactive
     /// role's source is one zero element.
     pub(super) zero_src_strides: Vec<isize>,
-    /// Compiled replays of the planned roles, in role order; inline plans
-    /// own no heap storage, so the charge is the vector's capacity.
-    pub(super) plans: Vec<UpdatePlan>,
-    /// The largest element count of a planned role: the range a leaf gate
-    /// searches for the smallest paying size.
-    pub(super) max_planned_elements: usize,
-}
-
-/// Why not compare `plans`: each is a pure function of the role geometry the
-/// other fields already compare, and Strided's plan type has no equality.
-impl PartialEq for TreeTransformLayoutTable {
-    fn eq(&self, other: &Self) -> bool {
-        self.entries == other.entries
-            && self.fused_dims == other.fused_dims
-            && self.fused_dst_strides == other.fused_dst_strides
-            && self.fused_src_strides == other.fused_src_strides
-            && self.max_fused_rank == other.max_fused_rank
-            && self.zero_src_strides == other.zero_src_strides
-            && self.plans.len() == other.plans.len()
-            && self.max_planned_elements == other.max_planned_elements
-    }
+    /// The largest element count of a role a leaf gate may widen: the range
+    /// the gate searches for the smallest paying size.
+    pub(super) max_wide_elements: usize,
 }
 
 impl TreeTransformLayoutTable {
@@ -98,8 +73,8 @@ impl TreeTransformLayoutTable {
         self.max_fused_rank
     }
 
-    pub(crate) fn max_planned_elements(&self) -> usize {
-        self.max_planned_elements
+    pub(crate) fn max_wide_elements(&self) -> usize {
+        self.max_wide_elements
     }
 
     /// `rank` zero source strides for a one-sided (inactive) role of at most
@@ -108,11 +83,12 @@ impl TreeTransformLayoutTable {
         self.zero_src_strides.get(..rank).ok_or_else(missing_role)
     }
 
-    /// Roles that retain a compiled plan; tests use it to prove a fixture
-    /// reaches the planned leaf on every host class.
+    /// Roles a leaf gate may widen; tests use it to prove a fixture reaches
+    /// the wide leaf on every host class.
     #[cfg(test)]
-    pub(crate) fn retained_plan_count(&self) -> usize {
-        self.plans.len()
+    pub(crate) fn wide_role_count(&self) -> usize {
+        let wide = |entry: &&TreeTransformLayout| entry.role.may_widen;
+        self.entries.iter().filter(wide).count()
     }
 
     fn slot_range(&self, entry_index: usize) -> Option<Range<usize>> {
@@ -133,17 +109,14 @@ impl TreeTransformLayoutTable {
     #[inline]
     pub(crate) fn role(&self, entry_index: usize) -> Result<BakedFusedLayout<'_>, OperationError> {
         match self.slot_range(entry_index) {
-            Some(range) if range.end <= self.fused_src_strides.len() => {
-                let plan = (self.entries[entry_index].role.plan as usize)
-                    .checked_sub(1)
-                    .and_then(|plan| self.plans.get(plan));
-                Ok(BakedFusedLayout::from_compiled_normalized_slices(
+            Some(range) if range.end <= self.fused_src_strides.len() => Ok(BakedFusedLayout {
+                may_widen: self.entries[entry_index].role.may_widen,
+                ..BakedFusedLayout::from_compiled_normalized_slices(
                     &self.fused_dims[range.clone()],
                     &self.fused_dst_strides[range.clone()],
                     &self.fused_src_strides[range],
-                    plan,
-                ))
-            }
+                )
+            }),
             _ => Err(missing_role()),
         }
     }
@@ -205,7 +178,7 @@ impl TreeTransformLayoutTable {
     }
 
     /// Appends a copy of `from`'s entry `index` at `offset`, with its
-    /// compiled role and plan, and returns the new entry's index. Every
+    /// compiled role, and returns the new entry's index. Every
     /// two-sided role must be copied before the first one-sided one, as
     /// [`RawLayoutTable::finish`] lays them out.
     pub(super) fn push_copy(
@@ -236,20 +209,13 @@ impl TreeTransformLayoutTable {
                 }
             }
             self.max_fused_rank = self.max_fused_rank.max(dims.len());
-            let mut plan = 0;
-            if let Some(compiled) = (source.role.plan as usize)
-                .checked_sub(1)
-                .and_then(|plan| from.plans.get(plan))
-            {
-                self.plans.push(compiled.clone());
-                plan = u32::try_from(self.plans.len())
-                    .map_err(|_| OperationError::ElementCountOverflow)?;
-                self.max_planned_elements = self.max_planned_elements.max(dims.iter().product());
+            if source.role.may_widen {
+                self.max_wide_elements = self.max_wide_elements.max(source.element_count);
             }
             role = RoleSlot {
                 start,
                 rank: source.role.rank,
-                plan,
+                may_widen: source.role.may_widen,
             };
         }
         self.entries.push(TreeTransformLayout {
@@ -268,7 +234,6 @@ impl TreeTransformLayoutTable {
         self.fused_dst_strides.shrink_to_fit();
         self.fused_src_strides.shrink_to_fit();
         self.zero_src_strides.shrink_to_fit();
-        self.plans.shrink_to_fit();
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -507,21 +472,42 @@ impl RoleKind {
         !matches!(self, Self::Inactive)
     }
 
-    /// Whether the role retains a compiled plan: a destination write (Single
-    /// or scatter) within Strided's inline fused rank whose copy Strided
-    /// estimates above zero time.
+    /// Whether a leaf gate may widen the role: a destination write (Single or
+    /// scatter) whose copy Strided estimates above zero time, whose plan
+    /// allocates nothing. Its rank is within Strided's inline one, and its
+    /// destination axes are separated: each stride exceeds the span of the
+    /// axes below it.
     ///
-    /// Why not plan a zero-estimate role: Strided's width rule can never
-    /// widen it on any token, so its plan would only cost retained bytes and
-    /// a width search per replay.
-    fn is_planned(self, fused: &FusedLayoutScratch) -> bool {
-        let planned = matches!(self, Self::Single { .. } | Self::Scatter)
+    /// Why not a zero-estimate role: Strided's width rule can never widen it
+    /// on any token. Why not an interleaved destination, which a canonical
+    /// layout never has: Strided proves it injective by a search, which can
+    /// allocate or give up on a layout that compile proved valid.
+    fn may_widen(self, fused: &FusedLayoutScratch) -> bool {
+        matches!(self, Self::Single { .. } | Self::Scatter)
             && fused.dims().len() <= strided_kernel::RAW_FUSED_RANK_LIMIT
             && !crate::kernel_adapter::StridedCopy::new(fused.dims().iter().product())
                 .serial()
-                .is_zero();
-        planned
+                .is_zero()
+            && separated(fused.dims(), fused.dst_strides())
     }
+}
+
+/// Whether each stride of a normalized layout, in ascending order, exceeds
+/// the span of the axes before it.
+fn separated(dims: &[usize], strides: &[isize]) -> bool {
+    let mut span = 0usize;
+    dims.iter().zip(strides).all(|(&extent, &stride)| {
+        let Ok(stride) = usize::try_from(stride) else {
+            return false;
+        };
+        let apart = stride > span;
+        let reach = stride.checked_mul(extent - 1);
+        match reach.and_then(|reach| span.checked_add(reach)) {
+            Some(end) => span = end,
+            None => return false,
+        }
+        apart
+    })
 }
 
 /// Compile-time layout table: the retained entries plus the raw
@@ -770,17 +756,10 @@ impl RawLayoutTable {
                     fused.src_strides(),
                 )?;
             }
-            let mut plan = 0;
-            if kind.is_planned(fused) {
-                table.plans.push(
-                    UpdatePlan::compile(fused.dims(), fused.dst_strides(), fused.src_strides())
-                        .map_err(crate::strided::error)?,
-                );
-                plan = u32::try_from(table.plans.len())
-                    .map_err(|_| OperationError::ElementCountOverflow)?;
-                table.max_planned_elements = table
-                    .max_planned_elements
-                    .max(fused.dims().iter().product());
+            let may_widen = kind.may_widen(fused);
+            if may_widen {
+                let elements = table.entries[entry].element_count;
+                table.max_wide_elements = table.max_wide_elements.max(elements);
             }
             let start = u32::try_from(table.fused_dims.len())
                 .map_err(|_| OperationError::ElementCountOverflow)?;
@@ -801,7 +780,11 @@ impl RawLayoutTable {
                 one_sided_rank = one_sided_rank.max(fused.dims().len());
             }
             table.max_fused_rank = table.max_fused_rank.max(rank as usize);
-            table.entries[entry].role = RoleSlot { start, rank, plan };
+            table.entries[entry].role = RoleSlot {
+                start,
+                rank,
+                may_widen,
+            };
             Ok(())
         })?;
         table.zero_src_strides = vec![0; one_sided_rank];

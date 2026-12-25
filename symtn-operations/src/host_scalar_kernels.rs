@@ -890,7 +890,7 @@ fn walk_fused_layout<T>(
         conjugate,
         dst_data,
         src_data,
-        BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides, None),
+        BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides),
         dst_offset,
         src_offset,
         index,

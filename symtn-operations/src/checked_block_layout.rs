@@ -325,7 +325,7 @@ impl CheckedBlockLayout {
         } = self;
         index.resize(dims.len(), 0);
         let layout =
-            BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, lhs_strides, None);
+            BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, lhs_strides);
         if alpha.is_one() {
             with_conjugation!(T, source_conjugate, |map| span::<Uninit, _, T>(
                 dst_data,
@@ -448,7 +448,7 @@ impl CheckedBlockLayout {
             source_conjugate,
             dst_data,
             src_data,
-            BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides, None),
+            BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides),
             dst_offset,
             src_offset,
             index,

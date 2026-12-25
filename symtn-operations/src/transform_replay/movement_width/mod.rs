@@ -245,7 +245,7 @@ pub(super) struct DecisionKey {
     pub strategy: tenferro_cpu::CpuBatchStrategy,
     pub bytes: usize,
     pub reads_destination: bool,
-    pub replays_plans: bool,
+    pub widens_leaves: bool,
     pub members: usize,
 }
 
@@ -267,7 +267,7 @@ pub(super) struct WidthDecision {
     /// Whether the decision [`fails_closed`]: then every modeled phase's
     /// movement runs on one slot.
     pub serial: bool,
-    /// Whether a leaf gate of the call can widen a planned role
+    /// Whether a leaf gate of the call can widen a role
     /// ([`GateKeys::widens`](crate::kernel_adapter::sealed::GateKeys::widens)):
     /// a phase at width one still forks when it can.
     pub widens: bool,
@@ -286,7 +286,7 @@ pub(super) struct WidthDecision {
 
 impl WidthDecision {
     /// Whether the replay's region forks: a lane width above one, or a
-    /// planned role its gate may widen.
+    /// role its gate may widen.
     pub fn direct_forks(&self) -> bool {
         !self.serial && (self.widths[0] > 1 || self.widens)
     }
@@ -387,12 +387,12 @@ impl WidthMemo {
     }
 }
 
-/// Whether a caller gate at `place` can widen a planned role of at most
+/// Whether a caller gate at `place` can widen a role of at most
 /// `bound` elements. A token without team authority has no cost key, so it
 /// is assumed to.
-pub(super) fn widens(place: &Place<'_>, replays_plans: bool, bound: usize) -> bool {
+pub(super) fn widens(place: &Place<'_>, widens_leaves: bool, bound: usize) -> bool {
     let (budget, team) = (place.budget(), place.carries_team());
-    replays_plans
+    widens_leaves
         && bound > 0
         && budget > 1
         && (!team || crate::kernel_adapter::sealed::GateKeys::new(*place, bound).widens())
@@ -402,7 +402,7 @@ pub(super) fn decision_key<D>(
     pricing: &Place<'_>,
     constants: Option<&Constants>,
     reads_destination: bool,
-    replays_plans: bool,
+    widens_leaves: bool,
     members: usize,
 ) -> DecisionKey {
     DecisionKey {
@@ -412,7 +412,7 @@ pub(super) fn decision_key<D>(
         strategy: pricing.strategy(),
         bytes: core::mem::size_of::<D>(),
         reads_destination,
-        replays_plans,
+        widens_leaves,
         members,
     }
 }
@@ -725,7 +725,7 @@ pub(super) fn components(counts: &[Counts; CLASSES], costs: &Costs) -> (f64, f64
         })
 }
 
-/// Member ranges fuse each role into one serial walk; no retained plan executes.
+/// Member ranges fuse each role into one serial walk; no leaf widens.
 pub(super) fn member_phase(
     phase: &Summary,
     costs: &Costs,
@@ -738,7 +738,7 @@ pub(super) fn member_phase(
 /// Whether the model is unavailable to an `Auto` region of more than one
 /// slot (no calibrated constants). Such a region fails closed: every modeled
 /// phase takes width one, and its movement runs on one slot, so
-/// no planned role fans out inside it either. Forced policies keep their
+/// no role fans out inside it either. Forced policies keep their
 /// widths and whole tokens.
 pub(super) fn fails_closed(pricing: &Place<'_>, constants: Option<&Constants>) -> bool {
     pricing.strategy() == tenferro_cpu::CpuBatchStrategy::Auto

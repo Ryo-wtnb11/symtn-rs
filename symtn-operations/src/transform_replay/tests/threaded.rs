@@ -329,7 +329,7 @@ where
 /// `(axpby, overwrite)`. A fresh workspace sizes its fused-index scratch per
 /// worker, so its length shows the driver used. The pool has two workers per
 /// replay worker and declares free dispatch, so every block an overwrite
-/// visits is widened onto its compiled plan.
+/// visits is widened onto its Strided plan.
 fn replay_recoupling_fixture<D>(
     threads: usize,
     src: &[D],
@@ -344,9 +344,9 @@ where
     let (dst_structure, src_structure, replay) = recoupling_fixture();
     let fused_rank = replay.layouts().max_fused_rank();
     assert!(fused_rank > 0);
-    // Precondition: both Single roles and the three scatter columns retain a
-    // plan, so a wide pool reaches the planned leaf on every host class.
-    assert_eq!(replay.layouts().retained_plan_count(), 5);
+    // Precondition: both Single roles and the three scatter columns may
+    // widen, so a wide pool reaches the wide leaf on every host class.
+    assert_eq!(replay.layouts().wide_role_count(), 5);
     let mut pool = crate::host_pool::eager_test_pool(2 * threads);
     pool.install(|engine| {
         let mut axpby = dst.to_vec();
