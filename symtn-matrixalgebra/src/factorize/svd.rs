@@ -863,7 +863,7 @@ where
     let s_ranges = packed_ranges((0..blocks.len()).map(rank_of));
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
     // Why allocator zeroing rather than uninitialized outputs: see
-    // `exp_via_eigh_dyn_into`.
+    // `exp_by_sector_dyn_into`.
     let mut u = zeroed_payload::<D>(end(&u_ranges));
     let mut vt = zeroed_payload::<D>(end(&vt_ranges));
     let mut s = vec![D::Real::zero(); end(&s_ranges)];

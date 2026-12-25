@@ -1,5 +1,35 @@
+use super::inverse::SOLVE_NOT_ISOMORPHIC;
 use super::*;
 use symtn_matrixalgebra::seam::FactorSpaceAuthority;
+
+/// The space checks of `divisor \ rhs`, after that of the rule: equal
+/// codomains, then an isomorphic divisor.
+pub(in crate::typed) fn admit_solve<R>(
+    divisor: &BoundDynamicFusionMapSpace<R>,
+    rhs: &BoundDynamicFusionMapSpace<R>,
+) -> Result<(), Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    if divisor.space().homspace().codomain() != rhs.space().homspace().codomain() {
+        return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
+            message: "solve requires equal divisor and right-hand-side codomains",
+        }));
+    }
+    require_isomorphic(divisor, SOLVE_NOT_ISOMORPHIC)
+}
+
+/// `domain(divisor) <- domain(rhs)`, the space of `divisor \ rhs`.
+pub(in crate::typed) fn solve_homspace<R>(
+    divisor: &BoundDynamicFusionMapSpace<R>,
+    rhs: &BoundDynamicFusionMapSpace<R>,
+) -> FusionTreeHomSpace {
+    FusionTreeHomSpace::new(
+        divisor.space().homspace().domain().clone(),
+        rhs.space().homspace().domain().clone(),
+    )
+}
 
 impl<R, D> TensorMap<R, D>
 where
@@ -67,18 +97,12 @@ where
         engines: &mut Engines<'_>,
         rhs: &Self,
     ) -> Result<Self, Error> {
-        if self.logical_space().space().homspace().codomain()
-            != rhs.logical_space().space().homspace().codomain()
-        {
-            return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
-                message: "solve requires equal divisor and right-hand-side codomains",
-            }));
-        }
-        self.require_isomorphic("solve requires an isomorphic divisor codomain and domain")?;
+        admit_solve(self.logical_space(), rhs.logical_space())?;
         let Some(spectrum) = self.spectrum() else {
             // Only a compact divisor reads a lazy `rhs` in place; the dense
             // route materializes both operands.
-            let output = self.factor_output_space(self.solve_homspace(rhs))?;
+            let output = self
+                .factor_output_space(solve_homspace(self.logical_space(), rhs.logical_space()))?;
             return self.dense_solve(engines, rhs, output);
         };
         self.admit_compact(spectrum)?;
@@ -131,14 +155,6 @@ where
         Ok(wrap_factor(factor))
     }
 
-    /// `domain(self) <- domain(rhs)`, the space of `self \ rhs`.
-    fn solve_homspace(&self, rhs: &Self) -> FusionTreeHomSpace {
-        FusionTreeHomSpace::new(
-            self.logical_space().space().homspace().domain().clone(),
-            rhs.logical_space().space().homspace().domain().clone(),
-        )
-    }
-
     /// TensorKit `D \ t` on an admitted, nonsingular `DiagonalTensorMap`
     /// divisor: `D \ D'` divides the spectra and stays compact on `D`'s own
     /// space (`d1.domain`); any other `t` — dense, a mismatched compact
@@ -174,7 +190,8 @@ where
                 return Ok(self.with_spectrum(quotient));
             }
         }
-        let output = self.factor_output_space(self.solve_homspace(rhs))?;
+        let output =
+            self.factor_output_space(solve_homspace(self.logical_space(), rhs.logical_space()))?;
         // The scaled payload is the result's own buffer: a dense `rhs` laid
         // out as the output is copied, anything else is read into it.
         let mut data = match &rhs.repr {

@@ -160,6 +160,44 @@ pub(super) fn factor_routes<R>(
     })
 }
 
+/// The routes of an operation with one output per block, the whole block of
+/// `space` with the same coupled sector; `lands(from, to)` is whether its rows
+/// and columns are what the solve of block `from` leaves in block `to`.
+pub(super) fn block_routes<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    space: BoundDynamicFusionMapSpace<R>,
+    mut lands: impl FnMut(&CoupledSectorRegion, &CoupledSectorRegion) -> bool,
+) -> Result<StackRoutes<R>, Error> {
+    let mut routes = values_routes(source)?;
+    let targets = regions_of(&space)?;
+    let nonempty = |region: &&CoupledSectorRegion| !region.range().is_empty();
+    let mut blocks = Vec::with_capacity(routes.shapes.len());
+    let mut sources = routes.source_regions.iter().filter(nonempty);
+    for to in targets.iter().filter(nonempty) {
+        if !sources
+            .next()
+            .is_some_and(|from| from.coupled() == to.coupled() && lands(from, to))
+        {
+            return Err(internal_layout_error(
+                "a solved block does not reproduce its source layout",
+            ));
+        }
+        blocks.push(MemberBlock {
+            offset: to.range().start,
+            strides: [1, to.rows()],
+        });
+    }
+    if sources.next().is_some() {
+        return Err(internal_layout_error("a solved block has no output block"));
+    }
+    routes.payload.push(StackOutput {
+        space,
+        blocks,
+        identities: Vec::new(),
+    });
+    Ok(routes)
+}
+
 /// The routes of an operation that keeps only spectra: every source block with
 /// entries is solved, and no factor is written.
 pub(super) fn values_routes<R>(
@@ -247,7 +285,7 @@ where
 {
     const NAME: &'static str = O::NAME;
     const KERNEL: (DenseFactorization, FactorGauge) = O::KERNEL;
-    const FAMILY: FactorFamily = O::FAMILY;
+    const FAMILY: Option<FactorFamily> = Some(O::FAMILY);
     type Factor = D;
     type Spectrum = RealOf<D>;
 

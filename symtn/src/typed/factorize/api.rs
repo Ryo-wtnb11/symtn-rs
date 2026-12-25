@@ -1786,8 +1786,9 @@ where
     /// the engine's lanes, each lane holding one block's eigenvectors and
     /// eigenvalues (`n_c² + n_c` elements) at a time, and write straight into
     /// the output. All general blocks, including
-    /// checked-Generic, use six GEMMs, one solve and the necessary Padé
-    /// squarings per sector with `O(max_c n_c²)` workspace. Coupled sectors are
+    /// checked-Generic, use six products, one solve and the necessary Padé
+    /// squarings per sector, on the same lanes, each lane holding
+    /// `6 n_c² + n_c` elements of scratch. Coupled sectors are
     /// never mixed. A dense lazy adjoint builds one operation-local logical
     /// payload per call, released with the call. Compact input remains
     /// `O(rank)` elementwise in every fusion mode.

@@ -107,6 +107,7 @@ impl core::marker::StructuralPartialEq for symtn_matrixalgebra::seam::Endomorphi
 pub enum symtn_matrixalgebra::seam::FactorFamily
 pub symtn_matrixalgebra::seam::FactorFamily::Eig
 pub symtn_matrixalgebra::seam::FactorFamily::Eigh
+pub symtn_matrixalgebra::seam::FactorFamily::Exp
 pub symtn_matrixalgebra::seam::FactorFamily::Lq
 pub symtn_matrixalgebra::seam::FactorFamily::Null
 pub symtn_matrixalgebra::seam::FactorFamily::Pinv
@@ -231,10 +232,20 @@ pub symtn_matrixalgebra::seam::Solved::spectrum: usize
 impl<'a, F, V> symtn_matrixalgebra::seam::Solved<'a, F, V>
 pub fn symtn_matrixalgebra::seam::Solved<'a, F, V>::cut(&[core::option::Option<symtn_dense::factor_dest::DestinationOutput>; 3], usize, &mut &'a mut [F], &mut &'a mut [V]) -> Self
 pub fn symtn_matrixalgebra::seam::Solved<'a, F, V>::member(&mut self, usize) -> symtn_matrixalgebra::seam::Solved<'_, F, V>
+pub struct symtn_matrixalgebra::seam::StackSource<'a, D>
+pub symtn_matrixalgebra::seam::StackSource::blocks: &'a [symtn_matrixalgebra::seam::MemberBlock]
+pub symtn_matrixalgebra::seam::StackSource::member_len: usize
+pub symtn_matrixalgebra::seam::StackSource::storage: &'a [D]
+impl<'a, D> symtn_matrixalgebra::seam::StackSource<'a, D>
+pub fn symtn_matrixalgebra::seam::StackSource<'a, D>::at(&self, usize, usize) -> Self
+impl<'a, D: core::clone::Clone> core::clone::Clone for symtn_matrixalgebra::seam::StackSource<'a, D>
+pub fn symtn_matrixalgebra::seam::StackSource<'a, D>::clone(&self) -> symtn_matrixalgebra::seam::StackSource<'a, D>
+impl<'a, D: core::marker::Copy> core::marker::Copy for symtn_matrixalgebra::seam::StackSource<'a, D>
 pub struct symtn_matrixalgebra::seam::SvdFullFactorsDyn<R, D: symtn_matrixalgebra::FactorScalar>
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::SvdFullFactorsDyn<R, D>
 pub fn symtn_matrixalgebra::seam::SvdFullFactorsDyn<R, D>::into_parts(self) -> (symtn_matrixalgebra::BoundDynFactor<R, D>, symtn_matrixalgebra::BoundDynFactor<R, D>, alloc::vec::Vec<symtn_matrixalgebra::SectorSpectrum<<D as symtn_matrixalgebra::FactorScalar>::Real>>, alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>, alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>)
 pub const symtn_matrixalgebra::seam::EIGH_NOT_HERMITIAN: &str
+pub const symtn_matrixalgebra::seam::EIG_EIGENVALUE_CHECK: &str
 pub trait symtn_matrixalgebra::seam::ExecutorLease
 pub type symtn_matrixalgebra::seam::ExecutorLease::Executor: symtn_dense::executor::DenseExecutor + ?core::marker::Sized
 pub fn symtn_matrixalgebra::seam::ExecutorLease::run<T>(self, impl core::ops::function::FnOnce(&mut Self::Executor) -> T) -> T
@@ -315,8 +326,11 @@ pub fn symtn_matrixalgebra::seam::coupled_sector_block_dimensions_generic_checke
 pub fn symtn_matrixalgebra::seam::decide_bond_truncation<M, R, V>(&R, &[symtn_matrixalgebra::SectorSpectrum<V>], usize, &symtn_matrixalgebra::truncation::Truncation, &symtn_sectors::rule_identity::RuleIdentity, impl core::ops::function::Fn(symtn_sectors::SectorId) -> symtn_sectors::algebra::SectorOrderKey) -> core::result::Result<symtn_matrixalgebra::seam::BondTruncation, <M as symtn_tensors::mode::CoefficientAlgebra>::Error> where M: symtn_tensors::mode::RigidCoefficientAlgebra<R>, V: symtn_matrixalgebra::SpectrumMagnitude
 pub fn symtn_matrixalgebra::seam::diagonal_bond_data<D, V>(&symtn_tensors::contract::dynamic_space::DynamicFusionMapSpace, &[symtn_matrixalgebra::SectorSpectrum<V>], &dyn core::ops::function::Fn(V) -> D) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError> where D: symtn_matrixalgebra::FactorScalar, V: core::marker::Copy
 pub fn symtn_matrixalgebra::seam::eigh_full_regions<E, D>(&mut dyn tenferro_tensor::backend::Engine, &mut E, &[D], &symtn_matrixalgebra::seam::CompactFactorPlan) -> core::result::Result<(alloc::vec::Vec<D>, alloc::vec::Vec<symtn_matrixalgebra::SectorSpectrum<<D as symtn_matrixalgebra::FactorScalar>::Real>>), symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, D: symtn_matrixalgebra::FactorScalar
+pub fn symtn_matrixalgebra::seam::exp_error(symtn_dense::error::DenseError) -> symtn_operations::error::OperationError
+pub fn symtn_matrixalgebra::seam::exp_hermitian_regions<D: symtn_matrixalgebra::FactorScalar>(&[D], &[symtn_core::block_structure::content::CoupledSectorRegion]) -> core::result::Result<bool, symtn_operations::error::OperationError>
+pub const fn symtn_matrixalgebra::seam::exp_route(bool) -> symtn_dense::executor::DenseFactorization
 pub fn symtn_matrixalgebra::seam::factor<M, O, L, R, D>(&mut dyn tenferro_tensor::backend::Engine, L, O, symtn_matrixalgebra::seam::FactorSource<'_, R, D>) -> core::result::Result<<O as symtn_matrixalgebra::seam::FactorOp>::Output, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>, O: symtn_matrixalgebra::seam::FactorOp<R, D>, L: symtn_matrixalgebra::seam::ExecutorLease, D: symtn_matrixalgebra::FactorScalar
-pub fn symtn_matrixalgebra::seam::factor_stack_into<'a, E, D, F, V>(&mut dyn tenferro_tensor::backend::Engine, &mut E, (symtn_dense::executor::DenseFactorization, symtn_dense::factor_dest::FactorGauge), &[D], (usize, usize), &[[usize; 2]], &[symtn_matrixalgebra::seam::MemberBlock], &[[core::option::Option<symtn_dense::factor_dest::DestinationOutput>; 3]], impl core::iter::traits::iterator::Iterator<Item = symtn_matrixalgebra::seam::Solved<'a, F, V>>, impl core::ops::function::FnMut(usize, symtn_operations::error::OperationError) -> core::result::Result<(), symtn_operations::error::OperationError>) -> core::result::Result<(), symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, D: symtn_matrixalgebra::FactorScalar, F: symtn_matrixalgebra::FactorScalar, V: symtn_matrixalgebra::FactorScalar
+pub fn symtn_matrixalgebra::seam::factor_stack_into<'a, E, D, F, V>(&mut dyn tenferro_tensor::backend::Engine, &mut E, (symtn_dense::executor::DenseFactorization, symtn_dense::factor_dest::FactorGauge), usize, symtn_matrixalgebra::seam::StackSource<'_, D>, core::option::Option<symtn_matrixalgebra::seam::StackSource<'_, D>>, &[[usize; 2]], &[[core::option::Option<symtn_dense::factor_dest::DestinationOutput>; 3]], impl core::iter::traits::iterator::Iterator<Item = symtn_matrixalgebra::seam::Solved<'a, F, V>>, impl core::ops::function::FnMut(usize, symtn_operations::error::OperationError) -> core::result::Result<(), symtn_operations::error::OperationError>) -> core::result::Result<(), symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, D: symtn_matrixalgebra::FactorScalar, F: symtn_matrixalgebra::FactorScalar, V: symtn_matrixalgebra::FactorScalar
 pub fn symtn_matrixalgebra::seam::full_factor_spaces<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, bool) -> core::result::Result<[symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>; 2], <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::full_svd_spaces<M, R>(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<[symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>; 3], <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::in_linalg_scope<E, T>(&mut dyn tenferro_tensor::backend::Engine, &mut E, impl core::ops::function::FnOnce(&mut dyn symtn_dense::executor::DenseExecutor, &mut dyn tenferro_tensor::backend::Engine) -> core::result::Result<T, symtn_operations::error::OperationError> + core::marker::Send) -> core::result::Result<T, symtn_operations::error::OperationError> where E: symtn_dense::executor::DenseExecutor + ?core::marker::Sized, T: core::marker::Send
@@ -580,7 +594,6 @@ pub fn symtn_matrixalgebra::FactorScalar::adjoint(self) -> Self
 pub fn symtn_matrixalgebra::FactorScalar::epsilon() -> f64
 pub fn symtn_matrixalgebra::FactorScalar::from_complex64(num_complex::Complex64) -> Self
 pub fn symtn_matrixalgebra::FactorScalar::from_real(f64) -> Self
-pub fn symtn_matrixalgebra::FactorScalar::safe_minimum() -> f64
 pub fn symtn_matrixalgebra::FactorScalar::widen_complex(self) -> num_complex::Complex64
 impl symtn_matrixalgebra::FactorScalar for f32
 pub type f32::Eig = num_complex::Complex<f32>
@@ -589,7 +602,6 @@ pub fn f32::adjoint(self) -> Self
 pub fn f32::epsilon() -> f64
 pub fn f32::from_complex64(num_complex::Complex64) -> Self
 pub fn f32::from_real(f64) -> Self
-pub fn f32::safe_minimum() -> f64
 pub fn f32::widen_complex(self) -> num_complex::Complex64
 impl symtn_matrixalgebra::FactorScalar for f64
 pub type f64::Eig = num_complex::Complex<f64>
@@ -598,7 +610,6 @@ pub fn f64::adjoint(self) -> Self
 pub fn f64::epsilon() -> f64
 pub fn f64::from_complex64(num_complex::Complex64) -> Self
 pub fn f64::from_real(f64) -> Self
-pub fn f64::safe_minimum() -> f64
 pub fn f64::widen_complex(self) -> num_complex::Complex64
 impl symtn_matrixalgebra::FactorScalar for num_complex::Complex32
 pub type num_complex::Complex32::Eig = num_complex::Complex<f32>
@@ -607,7 +618,6 @@ pub fn num_complex::Complex32::adjoint(self) -> Self
 pub fn num_complex::Complex32::epsilon() -> f64
 pub fn num_complex::Complex32::from_complex64(num_complex::Complex64) -> Self
 pub fn num_complex::Complex32::from_real(f64) -> Self
-pub fn num_complex::Complex32::safe_minimum() -> f64
 pub fn num_complex::Complex32::widen_complex(self) -> num_complex::Complex64
 impl symtn_matrixalgebra::FactorScalar for num_complex::Complex64
 pub type num_complex::Complex64::Eig = num_complex::Complex<f64>
@@ -616,7 +626,6 @@ pub fn num_complex::Complex64::adjoint(self) -> Self
 pub fn num_complex::Complex64::epsilon() -> f64
 pub fn num_complex::Complex64::from_complex64(num_complex::Complex64) -> Self
 pub fn num_complex::Complex64::from_real(f64) -> Self
-pub fn num_complex::Complex64::safe_minimum() -> f64
 pub fn num_complex::Complex64::widen_complex(self) -> num_complex::Complex64
 pub trait symtn_matrixalgebra::SpectrumMagnitude: core::marker::Copy
 pub fn symtn_matrixalgebra::SpectrumMagnitude::magnitude(self) -> f64

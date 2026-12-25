@@ -56,7 +56,7 @@ Dense factorization groups the tensor into coupled-sector matrices and
 delegates the dense problems to Tenferro. On the native (faer) provider, the
 Host batches are the exception: every compact and full SVD, compact QR,
 full QR, compact and full LQ batch, the `left_null` and `right_null` bases, both
-polar decompositions, the Hermitian spectral `exp`, the inverse
+polar decompositions, `exp`, the inverse
 (direct-region, matricized and Checked Generic inputs, all of which
 submit their sector matrices as one batch; LQ and `right_null` read each
 block's transpose, a lazy adjoint's LQ runs its parent blocks through
@@ -64,13 +64,12 @@ the QR batch, and a lazy adjoint's full SVD its parent blocks through the
 full SVD batch), values-only SVD, the SVD stage of the
 pseudo-inverse, every Hermitian eigendecomposition (full and values-only,
 over all three input routes) and the general eigendecomposition (full and
-values-only), and the left solve `A \ B` (one `solve_batch_into` batch
-of every nonempty sector's `A_c X_c = B_c`, each solution written into its
-output region). For these, symtn's block kernel spreads the blocks over the engine's lanes inside
+values-only), and the left solve `A \ B`
+(`A_c X_c = B_c` of every nonempty sector). For these, symtn's block kernel spreads the blocks over the engine's lanes inside
 the engine's guarded linalg entry and calls tlinalg (Tenferro's faer provider)
 per block; compact QR, compact and full LQ, full QR, the `left_null` and
 `right_null` bases, compact and full SVD, full EIGH, the left and right polar
-factors, the Hermitian `exp` and the inverse write each block's factors into the
+factors, `exp`, the inverse and the left solve write each block's factors into the
 operation's preallocated output (`factorize_batch_into`; full LQ's
 triangular factor and the `right_null` basis through one packed scratch,
 transposed once), as
@@ -146,14 +145,15 @@ as eager does, and returns the stacks `d` and `v`; `diagview` reads the
 eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
 `qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
 `svd_full`, `svd_trunc`, `left_polar`, `right_polar` and `pinv`. Host stacks
-alone have `svd_vals`, `eigh_vals`, `eig_full` and `eig_vals`: calling one on a
-CUDA stack is a compile error. The values-only methods return flat spectra as
+alone have `svd_vals`, `eigh_vals`, `eig_full`, `eig_vals`, `inv`, `solve` and
+`exp`: calling one on a CUDA stack is a compile error. The values-only methods return flat spectra as
 `diagview` does. The products of a polar
 decomposition are part of its solver job on the Host, so they run on the
 solver's lanes; on CUDA they follow the solves, split between grouped and
 vendor GEMMs as a contraction's core step is. Those of `pinv` are one GEMM
 batch with the member count and strides on the Host, and split the same way on
-CUDA. `svd_trunc` decides every member alone
+CUDA. `exp` chooses its algorithm per member, as the eager one does per
+tensor. `svd_trunc` decides every member alone
 and cuts all of them to one bond, the union of the kept states: members with
 different bonds would not be a stack. On CUDA an eager factorization is the
 stacked one of a single member: both run one device core over a list of

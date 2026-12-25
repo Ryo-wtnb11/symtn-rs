@@ -519,6 +519,20 @@ impl Factor for ExpViaEigh {
     }
 }
 
+/// A failed LU solve as tenferro's `solve_into` entry reports it: its
+/// `solve_in_place_view` names a singular pivot after `route`, the route the
+/// caller used, and maps every other failure as the provider op; the entry
+/// then types a numerical failure.
+fn solve_failure(error: tlinalg::Error, route: &'static str) -> DenseError {
+    let error = match error {
+        tlinalg::Error::Singular { .. } => {
+            linalg_error(route, tenferro_linalg::Error::Singular { op: route })
+        }
+        other => provider_error(Inv::OP, other),
+    };
+    tenferro_solve_error(error)
+}
+
 /// Inverse (TensorKit `inv` per block): `[inv]` of shape `[n, n, b..]`.
 /// Destination form only: one job writes `I_n` into each destination item
 /// and solves `X Y = I` there in place, tlinalg's partial-pivot LU
@@ -555,18 +569,8 @@ impl Factor for Inv {
         }
     }
 
-    // tenferro's `solve_in_place_view` names a singular pivot after the route
-    // the caller used and maps every other failure as the provider op; the
-    // `solve_into` entry then types a numerical failure.
     fn provider_failure(error: tlinalg::Error, shape: &[usize]) -> DenseError {
-        let error = match error {
-            tlinalg::Error::Singular { .. } => {
-                let op = Self::validation(shape);
-                linalg_error(op, tenferro_linalg::Error::Singular { op })
-            }
-            other => provider_error(Self::OP, other),
-        };
-        tenferro_solve_error(error)
+        solve_failure(error, Self::validation(shape))
     }
 
     fn factor<T: Scalar>(
@@ -577,6 +581,80 @@ impl Factor for Inv {
     ) -> Result<Vec<DenseTensor>, DenseError> {
         Err(crate::executor::destination_only_error(
             crate::DenseFactorization::Inv,
+        ))
+    }
+}
+
+/// Left solve `A X = B` (TensorKit `\` per block): `[X]` of shape
+/// `[n, k, b..]`, for the input `B` of that shape and the divisor `A` of
+/// [`FactorDest::with_divisor`]. Destination form only, with the provider
+/// call, checks and errors of [`Inv`].
+///
+/// Why `B` is the input: it alone fixes every extent of the job.
+pub(crate) struct Solve;
+
+impl Factor for Solve {
+    const ENTRY: &'static str = Inv::ENTRY;
+    const OP: tlinalg::Op = Inv::OP;
+    const VALIDATION: &'static str = Inv::VALIDATION;
+
+    fn estimates<T: tlinalg::FaerScalar>(n: usize, k: usize) -> [f64; 2] {
+        use tlinalg::lu::{estimate_solve_payback_work, estimate_solve_work};
+        [
+            estimate_solve_work::<T>(n, k),
+            estimate_solve_payback_work::<T>(n, k),
+        ]
+    }
+
+    fn validation(shape: &[usize]) -> &'static str {
+        Inv::validation(shape)
+    }
+
+    fn provider_failure(error: tlinalg::Error, shape: &[usize]) -> DenseError {
+        solve_failure(error, Self::validation(shape))
+    }
+
+    fn factor<T: Scalar>(
+        _: Option<RawStridedRef<'_, T>>,
+        _: [usize; 2],
+        _: &[usize],
+        _: &mut Exec<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        Err(crate::executor::destination_only_error(
+            crate::DenseFactorization::Solve,
+        ))
+    }
+}
+
+/// Exponential of any square matrix by scaling and squaring ([`pade`]):
+/// `[exp]` of shape `[n, n, b..]`. Destination form only.
+pub(crate) struct ExpViaPade;
+
+impl Factor for ExpViaPade {
+    const ENTRY: &'static str = Inv::ENTRY;
+    const OP: tlinalg::Op = Inv::OP;
+    const VALIDATION: &'static str = Inv::VALIDATION;
+    const SQUARE: bool = true;
+
+    // The solve's estimates plus the products' weighted work (see
+    // `Polar::estimates`).
+    fn estimates<T: tlinalg::FaerScalar>(n: usize, m: usize) -> [f64; 2] {
+        composite_estimates(<Self as FactorInto>::stage_works::<T>(n, m))
+    }
+
+    // The one provider call is the solve of a rank-two system.
+    fn provider_failure(error: tlinalg::Error, _: &[usize]) -> DenseError {
+        solve_failure(error, Self::VALIDATION)
+    }
+
+    fn factor<T: Scalar>(
+        _: Option<RawStridedRef<'_, T>>,
+        _: [usize; 2],
+        _: &[usize],
+        _: &mut Exec<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        Err(crate::executor::destination_only_error(
+            crate::DenseFactorization::ExpViaPade,
         ))
     }
 }

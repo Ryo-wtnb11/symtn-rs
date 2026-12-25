@@ -1,32 +1,27 @@
 use super::*;
 
-/// The checks the per-matrix entry makes before it enters the engine: the
-/// tenferro view, then the provider's dtype set.
+/// The checks the per-matrix entry makes before it enters the engine, in its
+/// order: an offset and strides tenferro's view can represent, then the
+/// provider's dtype set. The view itself is built only to name the dtype it
+/// refuses: a `DenseView` has already been checked against its storage.
 pub(super) fn preflight<F: Factor>(input: DenseRead<'_>) -> Result<StrideVec, DenseError> {
-    let view = tenferro_view(input)?;
-    let dtype = view.dtype();
-    if !matches!(
-        input,
-        DenseRead::F32(_) | DenseRead::F64(_) | DenseRead::C32(_) | DenseRead::C64(_)
-    ) {
-        let op = F::VALIDATION;
-        return Err(tenferro_error(
-            F::ENTRY,
-            linalg_error(op, tenferro_linalg::Error::UnsupportedDType { op, dtype }),
-        ));
+    fn signed<T>(view: DenseView<'_, T>) -> Result<StrideVec, DenseError> {
+        let offset = view.offset();
+        isize::try_from(offset).map_err(|_| DenseError::OffsetOverflow { value: offset })?;
+        strides_to_isize(view.strides())
     }
-    strides_to_isize(view_strides(input))
-}
-
-fn view_strides(input: DenseRead<'_>) -> &[usize] {
     match input {
-        DenseRead::F32(view) => view.strides(),
-        DenseRead::F64(view) => view.strides(),
-        DenseRead::I32(view) => view.strides(),
-        DenseRead::I64(view) => view.strides(),
-        DenseRead::Bool(view) => view.strides(),
-        DenseRead::C32(view) => view.strides(),
-        DenseRead::C64(view) => view.strides(),
+        DenseRead::F32(view) => signed(view),
+        DenseRead::F64(view) => signed(view),
+        DenseRead::C32(view) => signed(view),
+        DenseRead::C64(view) => signed(view),
+        _ => {
+            let (op, dtype) = (F::VALIDATION, tenferro_view(input)?.dtype());
+            Err(tenferro_error(
+                F::ENTRY,
+                linalg_error(op, tenferro_linalg::Error::UnsupportedDType { op, dtype }),
+            ))
+        }
     }
 }
 

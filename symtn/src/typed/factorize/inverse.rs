@@ -1,6 +1,10 @@
 use super::*;
 use symtn_matrixalgebra::seam::FactorSpaceAuthority;
 
+pub(in crate::typed) const INV_NOT_ISOMORPHIC: &str = "inv requires isomorphic codomain and domain";
+pub(in crate::typed) const SOLVE_NOT_ISOMORPHIC: &str =
+    "solve requires an isomorphic divisor codomain and domain";
+
 /// Refuses a relative cutoff that [`TensorMap::pinv`] cannot apply.
 pub(in crate::typed) fn admit_rcond(rcond: f64) -> Result<(), Error> {
     if rcond.is_finite() && rcond >= 0.0 {
@@ -12,7 +16,7 @@ pub(in crate::typed) fn admit_rcond(rcond: f64) -> Result<(), Error> {
 }
 
 /// The mode's output space of `homspace` on the provider of `space`.
-fn output_space<R>(
+pub(in crate::typed) fn output_space<R>(
     space: &BoundDynamicFusionMapSpace<R>,
     homspace: FusionTreeHomSpace,
 ) -> Result<BoundDynamicFusionMapSpace<R>, Error>
@@ -23,6 +27,26 @@ where
     <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
         .output_space(homspace)
         .map_err(|error| R::Mode::map_root_error(EXEC, error))
+}
+
+/// TensorKit `cod ≅ dom` (`inv`, `\`), refused with `message`.
+pub(in crate::typed) fn require_isomorphic<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    message: &'static str,
+) -> Result<(), Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    if <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
+        .isomorphic(space)
+        .map_err(|error| R::Mode::map_factor_error(EXEC, error))?
+    {
+        return Ok(());
+    }
+    Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
+        message,
+    }))
 }
 
 /// `domain <- codomain` of `space`: the output space of a pseudo-inverse.
@@ -50,7 +74,7 @@ where
     /// `(A^H)^-1 = (A^-1)^H`; a compact diagonal inverts its entries
     /// (TensorKit `inv(::DiagonalTensorMap)`).
     pub(super) fn factor_inv(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
-        self.require_isomorphic("inv requires isomorphic codomain and domain")?;
+        require_isomorphic(self.logical_space(), INV_NOT_ISOMORPHIC)?;
         self.factor_inv_admitted(engines)
     }
 
@@ -153,20 +177,6 @@ where
     R::Mode: FusionMode<R>,
     D: TensorScalar,
 {
-    /// TensorKit `cod ≅ dom` (`inv`, `\`), refused with `message`.
-    pub(super) fn require_isomorphic(&self, message: &'static str) -> Result<(), Error> {
-        let space = self.logical_space();
-        if <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
-            .isomorphic(space)
-            .map_err(|error| R::Mode::map_factor_error(EXEC, error))?
-        {
-            return Ok(());
-        }
-        Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
-            message,
-        }))
-    }
-
     /// `domain <- codomain`: the output of the inverse and pseudo-inverse.
     fn swapped_output_space(&self) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
         swapped_space(self.logical_space())

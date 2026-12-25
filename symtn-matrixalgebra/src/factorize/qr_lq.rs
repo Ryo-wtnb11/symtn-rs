@@ -419,7 +419,7 @@ where
     let left_ranges = packed_ranges(blocks.iter().map(|block| block.1 * rank(block)));
     let right_ranges = packed_ranges(blocks.iter().map(|block| rank(block) * block.2));
     // Why allocator zeroing rather than uninitialized outputs: see
-    // `exp_via_eigh_dyn_into`.
+    // `exp_by_sector_dyn_into`.
     let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
     let mut right = zeroed_payload::<D>(right_ranges.last().map_or(0, |range| range.end));
     compact_qr_into_batch(

@@ -11,7 +11,7 @@ use crate::prepared::{fz2u1_legs, su2_legs, u1_legs};
 use num_complex::Complex64;
 use std::cmp::Ordering;
 use symtn::bounds::{AdvancedLinalgScalar, FactorScalar};
-use symtn::error::{BatchError, FusionAlgebraError, OperationError};
+use symtn::error::{BatchError, FusionAlgebraError, MemberFault, OperationError};
 use symtn::sector::{
     charge, CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
     SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep,
@@ -262,6 +262,25 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
                 let values: Vec<_> = (0..d.rows).map(|i| d.at(i, i).re).collect();
                 assert!(values.is_sorted(), "{what} {sector:?}: ascending {values:?}");
             }
+        }),
+        row!(inv(), x => [x], Endomorphism, [], |engine, what, t, f| {
+            let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+            product(engine, what, t, &f[0], &one);
+            product(engine, what, &f[0], t, &one);
+        }),
+        row!(exp(), x => [x], Endomorphism, [], |engine, what, t, f| {
+            let (rows, cols) = split(t);
+            let minus = t.scale(engine, D::entry(-1.0, 0.0)).unwrap();
+            let minus = minus.exp(engine, &rows, &cols).unwrap();
+            let unit = f[0].compose(engine, &minus).unwrap();
+            let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+            let (a, b) = (f[0].norm(engine).unwrap(), minus.norm(engine).unwrap());
+            let error = unit
+                .axpby(engine, D::entry(1.0, 0.0), &one, D::entry(-1.0, 0.0))
+                .unwrap();
+            // `exp(t)` may be large where `exp(-t)` is small.
+            let error = error.norm(engine).unwrap();
+            assert!(error <= 1e-12 * (a * b).max(1.0), "{what}: {error:e}");
         }),
         row!(pinv(RCOND), p => [p], Any, [tensor stack], |engine, what, t, f| moore_penrose(engine, what, t, &f[0])),
     ]
@@ -715,6 +734,220 @@ fn check_spectra<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Ten
     }
 }
 
+/// `a x = b` for right-hand sides on fewer sectors than `a`, and member `i`
+/// of a stacked solve is the solve of the members `i`.
+fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+    if !defined(Domain::Endomorphism, hermitian, &members[0]) {
+        return;
+    }
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols) = split(&members[0]);
+    let (codomain, domain) = (members[0].codomain(), &members[0].domain()[..1]);
+    let rhs: Vec<TensorMap<R, D>> = (0..members.len() as u64)
+        .map(|seed| TensorMap::rand_with_seed(engine, &codomain, domain, 100 + seed).unwrap())
+        .collect();
+    let (rhs_rows, rhs_cols) = split(&rhs[0]);
+    for count in [1, members.len(), 3] {
+        let a = StackedTensorMap::pack(&members[..count]).unwrap();
+        let b = StackedTensorMap::pack(&rhs[..count]).unwrap();
+        let x = a.solve(engine, &rows, &cols, &b, &rhs_rows, &rhs_cols);
+        let x = x.unwrap();
+        for (i, (a, b)) in members.iter().zip(&rhs).take(count).enumerate() {
+            let what = format!("solve {what} member {i} of {count}");
+            let x = x.member(engine, i).unwrap();
+            product(engine, &what, a, &x, b);
+            let own = a.solve(engine, &rows, &cols, b, &rhs_rows, &rhs_cols);
+            let own = own.unwrap();
+            assert!(
+                x.structure_signature() == own.structure_signature(),
+                "{what}: space"
+            );
+            assert!(
+                x.dense_data().unwrap() == own.dense_data().unwrap(),
+                "{what}: bits"
+            );
+        }
+    }
+}
+
+#[test]
+fn stacked_solve() {
+    for_each_group!(check_solve);
+}
+
+/// `[a b; c d]` on one leg of charge 0, next to a sector `[1]`.
+fn square(engine: &mut CpuEngine, [a, b, c, d]: [f64; 4]) -> TensorMap<U1FusionRule, f64> {
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+        if *trees.coupled() == U1Irrep::new(1).unwrap() {
+            1.0
+        } else {
+            [[a, b], [c, d]][at[0]][at[1]]
+        }
+    })
+    .unwrap()
+}
+
+/// Every singular member is named, on one lane and on several, and none of
+/// the others is returned.
+#[test]
+fn every_singular_member_is_named() {
+    let pool = symtn::Pool::builder().threads(4).build().unwrap();
+    for engine in [&mut CpuEngine::serial(), &mut CpuEngine::new(pool)] {
+        let members: Vec<_> = (0..9)
+            .map(|i| {
+                let last = if [2, 7].contains(&i) { 4.0 } else { 5.0 };
+                square(engine, [1.0, 2.0, 2.0, last])
+            })
+            .collect();
+        let stack = StackedTensorMap::pack(&members).unwrap();
+        let split: Split = (&[0], &[1]);
+        let expected = Some(BatchError::MemberRejected {
+            members: vec![(2, MemberFault::Singular), (7, MemberFault::Singular)],
+        });
+        let inverse = stack.inv(engine, split.0, split.1).err();
+        assert_eq!(inverse, expected);
+        let solution = stack.solve(engine, split.0, split.1, &stack, split.0, split.1);
+        assert_eq!(solution.err(), expected);
+    }
+}
+
+/// A good call returns the same bits as the first call of its engine, warm and
+/// right after a call that failed on a singular member, a non-finite entry or
+/// a wrong split.
+#[test]
+fn a_failed_call_leaves_the_engine_usable() {
+    let pool = symtn::Pool::builder().threads(4).build().unwrap();
+    for engine in [&mut CpuEngine::serial(), &mut CpuEngine::new(pool)] {
+        let stack = |engine: &mut CpuEngine, last: f64| {
+            let good = square(engine, [1.0, 2.0, 2.0, 5.0]);
+            let other = square(engine, [1.0, 2.0, 2.0, last]);
+            StackedTensorMap::pack(&[good.clone(), other, good]).unwrap()
+        };
+        let good = stack(engine, 6.0);
+        let (singular, infinite) = (stack(engine, 4.0), stack(engine, f64::INFINITY));
+        let mut call = |stack: &StackedTensorMap<_, f64>, cols: &[usize]| {
+            let results = [
+                stack.inv(engine, &[0], cols),
+                stack.solve(engine, &[0], cols, &good, &[0], &[1]),
+                stack.exp(engine, &[0], cols),
+            ];
+            results.map(|result| {
+                let result = result.ok()?;
+                let members = (0..3).map(|i| result.member(engine, i).unwrap());
+                Some(members.map(|t| t.dense_data().unwrap().to_vec()).collect())
+            })
+        };
+        let first: [Option<Vec<Vec<f64>>>; 3] = call(&good, &[1]);
+        assert!(first.iter().all(Option::is_some));
+        assert_eq!(call(&good, &[1]), first, "warm");
+        for (what, bad, cols, refused) in [
+            ("singular", &singular, &[1][..], [true, true, false]),
+            ("non-finite", &infinite, &[1], [false, false, true]),
+            ("split", &good, &[0], [true; 3]),
+        ] {
+            assert_eq!(call(bad, cols).map(|r| r.is_none()), refused, "{what}");
+            assert_eq!(call(&good, &[1]), first, "after {what}");
+        }
+    }
+}
+
+/// The refusals of the tensor form, and different member counts.
+#[test]
+fn stacked_solve_refuses_what_does_not_fit() {
+    use symtn::sector::{ZNFusionRule, ZNIrrep};
+    let engine = &mut CpuEngine::serial();
+    let split: Split = (&[0], &[1]);
+    let mut check = |case: &str, legs: [usize; 4]| {
+        let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+        let [a, b] = [[legs[0], legs[1]], [legs[2], legs[3]]].map(|[m, n]| {
+            TensorMap::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
+        });
+        let own = a.solve(engine, split.0, split.1, &b, split.0, split.1);
+        let [a, b] = [a, b].map(|t| StackedTensorMap::pack(&[t]).unwrap());
+        let stacked = a.solve(engine, split.0, split.1, &b, split.0, split.1);
+        assert_eq!(
+            stacked.err(),
+            Some(BatchError::Operation(own.err().unwrap())),
+            "{case}"
+        );
+    };
+    check("codomains", [2, 2, 3, 1]);
+    check("divisor", [2, 3, 2, 1]);
+
+    let one = square(engine, [1.0, 0.0, 0.0, 1.0]);
+    let single = StackedTensorMap::pack(std::slice::from_ref(&one)).unwrap();
+    let pair = StackedTensorMap::pack(&[one.clone(), one]).unwrap();
+    let error = pair.solve(engine, split.0, split.1, &single, split.0, split.1);
+    assert!(matches!(
+        error,
+        Err(BatchError::Operation(Error::InvalidArgument(_)))
+    ));
+
+    let [a, b] = [2, 3].map(|order| {
+        let rule = ZNFusionRule::new(order).unwrap();
+        let leg = GradedSpace::new(rule, [(ZNIrrep::new(0, order).unwrap(), 1)]).unwrap();
+        let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
+        StackedTensorMap::pack(&[t]).unwrap()
+    });
+    let error = a.solve(engine, split.0, split.1, &b, split.0, split.1);
+    assert_eq!(
+        error.err(),
+        Some(BatchError::Operation(Error::RuleMismatch))
+    );
+}
+
+/// Hermitian members take the spectral route and the others scaling and
+/// squaring, as each does alone, and every result stands in its member's
+/// place: `exp [0 x; x 0] = [cosh x, sinh x; sinh x, cosh x]` and
+/// `exp [0 x; 0 0] = [1 x; 0 1]`.
+#[test]
+fn stacked_exp_of_hermitian_and_other_members() {
+    let engine = &mut CpuEngine::serial();
+    let split: Split = (&[0], &[1]);
+    let xs = [0.5, 1.0, 1.5, 2.0, 2.5];
+    let lower = [true, false, false, true, true];
+    let members: Vec<_> = xs
+        .iter()
+        .zip(lower)
+        .map(|(&x, hermitian)| square(engine, [0.0, x, if hermitian { x } else { 0.0 }, 0.0]))
+        .collect();
+    let stack = StackedTensorMap::pack(&members).unwrap();
+    let exp = stack.exp(engine, split.0, split.1).unwrap();
+    for (i, (t, (x, hermitian))) in members.iter().zip(xs.into_iter().zip(lower)).enumerate() {
+        let own = t.exp(engine, split.0, split.1).unwrap();
+        let actual = exp.member(engine, i).unwrap();
+        assert_eq!(actual.dense_data().unwrap(), own.dense_data().unwrap());
+        let image = match hermitian {
+            true => [x.cosh(), x.sinh(), x.sinh(), x.cosh()],
+            false => [1.0, x, 0.0, 1.0],
+        };
+        let expected = square(engine, image);
+        for (sector, block) in sector_matrices!(engine, &actual) {
+            if sector == U1Irrep::new(1).unwrap() {
+                assert!((block.at(0, 0).re - 1.0_f64.exp()).abs() < 1e-12);
+                continue;
+            }
+            let expected = sector_matrices!(engine, &expected);
+            let (_, expected) = expected.iter().find(|(s, _)| *s == sector).unwrap();
+            for (row, col) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let error = (block.at(row, col) - expected.at(row, col)).norm();
+                assert!(error < 1e-12, "member {i} ({row}, {col}): {error:e}");
+            }
+        }
+    }
+
+    // A member that is not finite is refused as it is alone, whatever the
+    // others are.
+    for bad in [[f64::INFINITY, 0.0, 0.0, 1.0], [f64::NAN, 1.0, 0.0, 1.0]] {
+        let bad = square(engine, bad);
+        let own = bad.exp(engine, split.0, split.1).err().unwrap();
+        let stack = StackedTensorMap::pack(&[members[0].clone(), bad, members[1].clone()]);
+        let error = stack.unwrap().exp(engine, split.0, split.1).err();
+        assert_eq!(error, Some(BatchError::Operation(own)));
+    }
+}
+
 #[test]
 fn stacked_spectra() {
     for_each_group!(check_spectra);
@@ -1035,6 +1268,10 @@ fn stack_refuses_another_split() {
     for (name, result) in results {
         refused_split(name, result);
     }
+    let solve = stack.solve(engine, &[1], &[0], &stack, &[0], &[1]);
+    refused_split("solve", solve.err());
+    let solve = stack.solve(engine, &[0], &[1], &stack, &[1], &[0]);
+    refused_split("solve", solve.err());
     let result = stack.svd_trunc(engine, &[1], &[0], &Truncation::rank(1));
     refused_split("svd_trunc", result.err());
     // The leg roles come before the cutoff and the tolerance, as for a tensor.
@@ -1091,6 +1328,11 @@ fn stack_with_a_non_finite_member_fails_as_that_member() {
     let actual = stack.eig_vals(engine, rows, cols).err();
     cases.push(("eig_vals", expected, actual));
     for (name, expected, actual) in cases {
+        if name == "inv" {
+            // Non-finite entries go through the solve.
+            assert_eq!((expected, actual), (None, None));
+            continue;
+        }
         let expected = expected.unwrap();
         assert!(matches!(expected, Error::Operation(_)), "{name}");
         assert_eq!(actual, Some(BatchError::Operation(expected)), "{name}");

@@ -302,7 +302,7 @@ where
         })
         .collect::<Vec<_>>();
     // Why allocator zeroing rather than uninitialized outputs: see
-    // `exp_via_eigh_dyn_into`.
+    // `exp_by_sector_dyn_into`.
     let mut v_data = zeroed_payload::<D>(v_len);
 
     in_linalg_scope(engine, dense, |dense, engine| {
@@ -1437,21 +1437,29 @@ where
     // `exp` asks its own endomorphism question first, so this refusal is
     // reached only by a direct caller.
     EndomorphismFamily::EighFull.require_endomorphism(space.homspace())?;
-    let exp_route_tol = EXP_SPECTRAL_ROUTE_EPSILONS * D::epsilon();
     // Why `input_regions` and not `compact_factor_plan` as `eigh_full_dyn`
     // does: building the plan also builds the factor bond spaces — work a
     // yes/no question must not pay for on the retained Hermitian route.
     let regions = input_regions(space.structure(), space.nout())?;
     validate_endomorphism_tree_stacking(regions.as_ref(), EndomorphismFamily::Exp)?;
-    for region in regions.iter() {
-        let range = region.range();
-        let matrix = data_region(input.data(), &range)?;
+    exp_hermitian_regions(input.data(), regions.as_ref())
+}
+
+/// [`is_hermitian_endomorphism_dyn`] of a payload on admitted square
+/// `regions`.
+#[doc(hidden)]
+pub fn exp_hermitian_regions<D: FactorScalar>(
+    data: &[D],
+    regions: &[CoupledSectorRegion],
+) -> Result<bool, OperationError> {
+    let tol = EXP_SPECTRAL_ROUTE_EPSILONS * D::epsilon();
+    for region in regions {
+        let matrix = data_region(data, &region.range())?;
         validate_hermitian_matrix_shape(matrix, region.rows(), region.cols())?;
     }
-    for region in regions.iter() {
-        let range = region.range();
-        let matrix = data_region(input.data(), &range)?;
-        if !hermitian_matrix_contents(matrix, region.rows(), exp_route_tol) {
+    for region in regions {
+        let matrix = data_region(data, &region.range())?;
+        if !hermitian_matrix_contents(matrix, region.rows(), tol) {
             return Ok(false);
         }
     }
@@ -1462,7 +1470,8 @@ where
 pub use symtn_dense::EIGH_EIGENVALUE_CHECK;
 
 /// The `op` of symtn's own general eigenvalue check.
-const EIG_EIGENVALUE_CHECK: &str = "eig eigenvalue check";
+#[doc(hidden)]
+pub const EIG_EIGENVALUE_CHECK: &str = "eig eigenvalue check";
 
 /// A nonfinite eigenvalue of an admitted finite input is the eigensolver's
 /// numerical failure, not a misuse: the input already passed

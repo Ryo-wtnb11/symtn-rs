@@ -7,7 +7,10 @@ mod exp_solve;
 mod inverse;
 mod mode;
 
-pub(super) use inverse::{admit_rcond, swapped_space};
+pub(super) use exp_solve::{admit_solve, solve_homspace};
+pub(super) use inverse::{
+    admit_rcond, output_space, require_isomorphic, swapped_space, INV_NOT_ISOMORPHIC,
+};
 pub use mode::FusionMode;
 use mode::{AdjointRule, FactorOp};
 

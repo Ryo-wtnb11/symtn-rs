@@ -19,7 +19,7 @@ use symtn_core::{
     ErasedStructureCacheControl, StructureCache, StructureCacheInfo, StructureCacheKind,
 };
 use tcontract::api::{CSpec, DType, Labels, LayoutSpec, Op, OperandSpec, Problem, Scalar};
-use tcontract::{OutputContract, Plan, PlanConfig, SliceAccumulationSource};
+use tcontract::{FaerLimit, OutputContract, Plan, PlanConfig, SliceAccumulationSource};
 use tcontract_exec::{BatchQuery, Exec};
 use tenferro_cpu::CpuEngine;
 
@@ -43,6 +43,7 @@ pub(crate) struct Geometry {
     pub(crate) mkn: [usize; 3],
     pub(crate) strides: [[isize; 2]; 3],
     pub(crate) conj: [bool; 2],
+    serial: bool,
 }
 
 impl Geometry {
@@ -70,11 +71,26 @@ impl Geometry {
             mkn: [job.rows, job.contracted, job.cols],
             strides: [a, b, [1, m]],
             conj: ops.map(|op| op == MatrixOp::Adjoint),
+            serial: false,
         })
     }
 
+    /// This product on a serial engine if `serial`: `c64` then stays with faer
+    /// at every volume, where tcontract's default gives products above `2^17`
+    /// multiply-adds to its packed driver, which is meant for threads to
+    /// share. tenferro's own contractions lift that bound by the thread budget
+    /// of their token; here the engine's thread count decides, so a one-thread
+    /// lane of a wider engine keeps the default.
+    pub(crate) fn on_serial_engine(self, serial: bool) -> Self {
+        Self { serial, ..self }
+    }
+
     pub(crate) fn plan<T: Scalar>(&self, axis: MemberAxis) -> tcontract::Result<Plan<T>> {
-        Plan::from_problem(self.problem::<T>(axis)?, &PlanConfig::default())
+        let mut config = PlanConfig::default();
+        if self.serial {
+            config.faer_limit = FaerLimit::NONE;
+        }
+        Plan::from_problem(self.problem::<T>(axis)?, &config)
     }
 
     /// The job's column-major GEMM problem, repeated over the members of
@@ -131,7 +147,7 @@ impl MemberAxis {
 
 /// The complete key of a cached plan: a plan is a pure function of its
 /// problem and config, and the labels, the in-place accumulation mode and
-/// `PlanConfig::default()` are fixed by [`Geometry::plan`], so the scalar
+/// the config of a geometry are fixed by [`Geometry::plan`], so the scalar
 /// type, the geometry and the member axis determine it. The provider is a build choice and
 /// the hardware model is fixed for the process, so neither varies within one
 /// cache.
@@ -228,8 +244,12 @@ pub(crate) fn cached_plan<T: Scalar>(
 /// geometry-plan cache, type-erased for a caller whose jobs are not generic
 /// over the scalar.
 pub(crate) fn erased_plan<T: Scalar>(geometry: Geometry) -> Result<Arc<ErasedPlan>, DenseError> {
-    let plan: Arc<ErasedPlan> = cached_plan::<T>(gemm_plans(), geometry, MemberAxis::ONE)
+    let plan = cached_plan::<T>(gemm_plans(), geometry, MemberAxis::ONE)
         .map_err(|err| grouped_error(format!("plan: {err}")))?;
+    #[cfg(test)]
+    if plan.report().algorithm == tcontract::Algorithm::Packed {
+        crate::probe::add(crate::probe::Event::FactorPlanPacked, 1);
+    }
     Ok(plan)
 }
 

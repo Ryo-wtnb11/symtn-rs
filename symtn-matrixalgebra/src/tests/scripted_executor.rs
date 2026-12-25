@@ -128,11 +128,6 @@ pub enum Call<'c, 'v> {
     /// One input of the destination batch's per-input route (see
     /// [`into_op`]), with its destination's outputs in the op's order.
     Into(Op, &'c DenseRead<'v>, &'c [&'c DenseWrite<'v>]),
-    Solve {
-        a: &'c DenseRead<'v>,
-        b: &'c DenseRead<'v>,
-        x: &'c DenseWrite<'v>,
-    },
     Gemm {
         lhs: &'c DenseRead<'v>,
         rhs: &'c DenseRead<'v>,
@@ -330,12 +325,14 @@ fn owned_op(op: DenseFactorization) -> Op {
 
 /// The per-input entry a factorization `op` counts as on the destination
 /// route: the owned entry of the solve it runs, `QrInto` for the full QR
-/// and null basis, `Solve` for the inverse.
+/// and null basis, `Solve` for the inverse and the general exponential.
 fn into_op(op: DenseFactorization) -> Op {
     match op {
         DenseFactorization::LeftPolar | DenseFactorization::RightPolar => Op::Svd,
         DenseFactorization::ExpViaEigh => Op::Eigh,
-        DenseFactorization::Inv => Op::Solve,
+        DenseFactorization::Inv | DenseFactorization::Solve | DenseFactorization::ExpViaPade => {
+            Op::Solve
+        }
         DenseFactorization::QrFull | DenseFactorization::QrNull => Op::QrInto,
         other => owned_op(other),
     }
@@ -345,7 +342,7 @@ fn into_op(op: DenseFactorization) -> Op {
 /// solves.
 fn solveless() -> DenseError {
     DenseError::Unsupported {
-        op: "solve_batch_into",
+        op: "factorize_batch_into",
         message: "executor does not implement linear solves".to_string(),
     }
 }
@@ -522,32 +519,6 @@ impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
         }
     }
 
-    fn solve_batch_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: &[DenseRead<'_>],
-        b: &[DenseRead<'_>],
-        x: &mut [DenseWrite<'_>],
-    ) -> Result<(), DenseError> {
-        for ((a, b), x) in a.iter().zip(b).zip(x.iter_mut()) {
-            let action = self.script.enter(Op::Solve)?;
-            if let Some(reply) = self.observer.call(Call::Solve { a, b, x }) {
-                reply?;
-                continue;
-            }
-            if !matches!(action, Action::Forward) {
-                return Err(solveless());
-            }
-            self.script.inner.solve_batch_into(
-                engine,
-                std::slice::from_ref(a),
-                std::slice::from_ref(b),
-                std::slice::from_mut(x),
-            )?;
-        }
-        Ok(())
-    }
-
     fn with_linalg_scope(
         &mut self,
         engine: &mut dyn Engine,
@@ -601,8 +572,7 @@ impl<O: Observer> ScriptedExecutor<O> {
         let action = self.script.enter(entry).map_err(FactorFailure::Solver)?;
         let reply = match entry {
             Op::Solve if !matches!(action, Action::Forward) => Some(Err(solveless())),
-            Op::Solve => None,
-            Op::QrInto => {
+            Op::Solve | Op::QrInto => {
                 let writes: Vec<&DenseWrite<'_>> = dest.outputs_mut().iter().flatten().collect();
                 self.observer
                     .call(Call::Into(entry, input, &writes))

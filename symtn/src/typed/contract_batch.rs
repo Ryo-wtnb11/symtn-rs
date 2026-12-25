@@ -37,7 +37,7 @@ where
 }
 
 /// The member count of two operand stacks, which must agree.
-fn common_members<R, D, S>(
+pub(super) fn common_members<R, D, S>(
     lhs: &StackedTensorMap<R, D, S>,
     rhs: &StackedTensorMap<R, D, S>,
 ) -> Result<usize, Error> {

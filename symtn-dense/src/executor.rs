@@ -108,6 +108,16 @@ pub enum DenseFactorization {
     /// form only ([`DenseExecutor::factorize_batch_into`]); a non-square
     /// input is refused.
     ExpViaEigh,
+    /// Exponential of any square `n x n` input by scaling and squaring with
+    /// the [13/13] Padé approximant (Higham 2005) of the balanced matrix:
+    /// `[exp]` of shape `[n, n, b..]`, each batch item balanced, scaled and
+    /// solved on its own. An item with a nonfinite entry, or whose balanced
+    /// 1-norm overflows, is the input's [`FactorFailure::Output`]
+    /// (`NumericalFailure` with op [`crate::EXP_ENTRY_CHECK`] or
+    /// [`crate::EXP_NORM_CHECK`]). Destination form only
+    /// ([`DenseExecutor::factorize_batch_into`]); a non-square input is
+    /// refused.
+    ExpViaPade,
     /// Inverse of a square `n x n` input: `[inv]` of shape `[n, n, b..]`,
     /// the solution `Y` of `X Y = I` by partial-pivot LU, the provider's
     /// solve semantics exactly (its singularity rule and error, typically a
@@ -116,6 +126,13 @@ pub enum DenseFactorization {
     /// ([`DenseExecutor::factorize_batch_into`]); a non-square input is
     /// refused.
     Inv,
+    /// The solution `X` of `A X = B` by partial-pivot LU: `[X]` of the
+    /// input's shape `[n, k, b..]`, where the input is the right-hand side
+    /// `B` and the divisor `A` comes with the destination
+    /// ([`FactorDest::with_divisor`]); singularity rule and error as for
+    /// [`Self::Inv`]. An input with a zero extent writes nothing.
+    /// Destination form only ([`DenseExecutor::factorize_batch_into`]).
+    Solve,
 }
 
 impl DenseFactorization {
@@ -124,7 +141,12 @@ impl DenseFactorization {
     pub(crate) fn destination_only(self) -> bool {
         matches!(
             self,
-            Self::LeftPolar | Self::RightPolar | Self::ExpViaEigh | Self::Inv
+            Self::LeftPolar
+                | Self::RightPolar
+                | Self::ExpViaEigh
+                | Self::ExpViaPade
+                | Self::Inv
+                | Self::Solve
         )
     }
 }
@@ -170,7 +192,7 @@ pub type DenseLinalgScopeBody<'a> =
 ///
 /// Factorizations go through [`Self::factorize_batch`] (owned outputs, which
 /// allocate by contract) or [`Self::factorize_batch_into`] (caller-owned
-/// destinations); linear solves through [`Self::solve_batch_into`];
+/// destinations), linear solves among them;
 /// contractions through [`Self::dot_general_into`] and rank-2 GEMMs through
 /// [`Self::matmul_batch_axpby_into`] and [`Self::matmul_batch_fresh`]. A
 /// single matrix is a batch of one.
@@ -270,29 +292,6 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     ) -> Result<(), DenseError> {
         let _ = (engine, op, inputs, dests, sink);
         Err(unsupported("factorize_batch_into", "factorizations"))
-    }
-
-    /// Solves `a[i] * x[i] = b[i]` for every `i` into caller-owned `x[i]` by
-    /// partial-pivot LU; `x[i]` has `b[i]`'s dtype and shape.
-    ///
-    /// Unequal slice lengths are [`DenseError::ShapeMismatch`] with op
-    /// `solve_batch_into` (expected `a.len()`; `b` is checked, then `x`)
-    /// before any solve. Otherwise the result is the error of the
-    /// lowest-indexed failing system, or `Ok`; after an error the contents
-    /// of every `x[i]` are unspecified. An executor may solve the systems
-    /// concurrently and report the lowest-indexed error after they ran.
-    ///
-    /// The default reports [`DenseError::Unsupported`] without writing, for
-    /// an executor without linear solves.
-    fn solve_batch_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: &[DenseRead<'_>],
-        b: &[DenseRead<'_>],
-        x: &mut [DenseWrite<'_>],
-    ) -> Result<(), DenseError> {
-        let _ = (engine, a, b, x);
-        Err(unsupported("solve_batch_into", "linear solves"))
     }
 
     /// Solves `x[i] · op(a[i]) = b[i]` for every `i` into caller-owned
@@ -424,20 +423,6 @@ fn unsupported(op: &'static str, what: &str) -> DenseError {
         op,
         message: format!("executor does not implement {what}"),
     }
-}
-
-/// [`DenseExecutor::solve_batch_into`]'s slice-length check.
-pub(crate) fn check_solve_batch(
-    a: &[DenseRead<'_>],
-    b: &[DenseRead<'_>],
-    x: &[DenseWrite<'_>],
-) -> Result<(), DenseError> {
-    for len in [b.len(), x.len()] {
-        if len != a.len() {
-            return Err(arity_mismatch("solve_batch_into", a.len(), len));
-        }
-    }
-    Ok(())
 }
 
 /// Executor-returned output count disagrees with the decomposition's arity.

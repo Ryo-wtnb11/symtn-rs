@@ -213,8 +213,8 @@ impl Observer for SolveCallSpy {
     }
 
     fn call(&mut self, call: Call<'_, '_>) -> Option<Reply> {
-        if let Call::Solve { x, .. } = call {
-            self.destination_ptrs.push(dense_write_pointer(x));
+        if let Call::Into(Op::Solve, _, outputs) = call {
+            self.destination_ptrs.push(dense_write_pointer(outputs[0]));
         }
         None
     }
@@ -761,6 +761,36 @@ pub(super) fn late_spy_calls(run: &dyn Fn(&LateGenericSpy)) -> usize {
     };
     run(&probe);
     probe.calls.get()
+}
+
+/// One recorded system: divisor shape, solution shape, destination address.
+type RecordedSystem = (Vec<usize>, Vec<usize>, usize);
+
+/// Left solves through the executor's own destination batch only: records
+/// each delivered system.
+#[derive(Default)]
+pub(super) struct SolveBatchSpy {
+    pub(super) systems: Vec<RecordedSystem>,
+}
+
+impl Observer for SolveBatchSpy {
+    fn script(script: &mut Script) {
+        script.set(Op::FactorizeBatchInto, Action::Forward);
+    }
+
+    fn batch_into_outcome(
+        &mut self,
+        index: usize,
+        dest: &mut symtn_dense::FactorDest<'_>,
+        outcome: Result<(), symtn_dense::FactorFailure>,
+        sink: &mut super::scripted_executor::BatchIntoSink<'_>,
+    ) -> Result<(), DenseError> {
+        let divisor = dest.divisor().unwrap().shape().to_vec();
+        let x = dest.outputs_mut()[0].as_ref().unwrap();
+        self.systems
+            .push((divisor, x.shape().to_vec(), dense_write_pointer(x)));
+        sink(index, dest, outcome)
+    }
 }
 
 /// Matrix functions: forwards and counts EIGH, solves and GEMMs; the

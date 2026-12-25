@@ -85,7 +85,7 @@ pub use diagonal::admit_compact_diagonal;
 use diagonal::*;
 pub(crate) use eig::*;
 pub(crate) use inverse::*;
-pub use inverse::{pinv_cutoff, pinv_reciprocal, scale_rows};
+pub use inverse::{exp_error, exp_route, pinv_cutoff, pinv_reciprocal, scale_rows};
 use landing::*;
 pub(crate) use matricize::*;
 use publish_checked::*;
@@ -166,9 +166,10 @@ pub use bound::BoundDynFactor;
 pub use compact_plan::CheckedGenericFactorPlanError;
 pub use dense_stage::in_linalg_scope;
 pub use eig::{
-    ascending_eigh_order, eig_full_dyn, eigh_full_regions, order_eig_sector, order_eig_values,
-    order_eigh_sector, order_eigh_values, require_finite_eigh_input, validate_hermitian_regions,
-    EigFullDyn, EigenScratch, EighFullDyn, HermitianTol, EIGH_EIGENVALUE_CHECK,
+    ascending_eigh_order, eig_full_dyn, eigh_full_regions, exp_hermitian_regions, order_eig_sector,
+    order_eig_values, order_eigh_sector, order_eigh_values, require_finite_eigh_input,
+    validate_hermitian_regions, EigFullDyn, EigenScratch, EighFullDyn, HermitianTol,
+    EIGH_EIGENVALUE_CHECK, EIG_EIGENVALUE_CHECK,
 };
 pub use matricize::{
     coupled_sector_block_dimensions_generic_checked, validate_endomorphism_region_stacking,
@@ -191,7 +192,7 @@ pub use scalar::require_finite_factor_input;
 pub use scalar::{nonfinite_factor_input, FactorFamily};
 pub(crate) use scalar::{DenseIo, DENSE_IO};
 pub use scalar::{FactorScalar, SectorSpectrum, SpectrumMagnitude};
-pub use stack::{factor_stack_into, MemberBlock, Solved};
+pub use stack::{factor_stack_into, MemberBlock, Solved, StackSource};
 pub use svd::{
     axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data, full_svd_spaces,
     rectangular_diagonal_bond_tensor, scale_axis_by_spectrum_mapped, BondTruncation, SvdFactorsDyn,

@@ -410,7 +410,7 @@ where
     const NAME: &'static str = "svd_vals";
     const KERNEL: (DenseFactorization, FactorGauge) =
         (DenseFactorization::SvdVals, FactorGauge::AsSolved);
-    const FAMILY: FactorFamily = FactorFamily::Svd;
+    const FAMILY: Option<FactorFamily> = Some(FactorFamily::Svd);
     type Factor = D;
     type Spectrum = RealOf<D>;
 

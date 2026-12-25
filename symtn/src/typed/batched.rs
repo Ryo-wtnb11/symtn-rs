@@ -43,6 +43,7 @@ mod eigh;
 mod factor;
 #[cfg(feature = "cuda")]
 mod factor_cuda;
+mod matrix_functions;
 mod pinv;
 #[cfg(feature = "cuda")]
 mod pinv_cuda;
@@ -700,6 +701,9 @@ pub enum MemberFault {
     NotHermitian,
     /// The solver returned a non-finite eigenvalue.
     NonFiniteEigenvalue,
+    /// A coupled-sector block of the divisor is singular: its LU
+    /// factorization has an exactly zero pivot.
+    Singular,
 }
 
 /// The error of a stacked factorization. A batch fails as a whole:

@@ -110,7 +110,7 @@ pub(crate) fn factorize(
         Op::Lq => factorize_batch::<Lq>(engine, inputs, sink),
         Op::QrFull => factorize_batch::<QrFull>(engine, inputs, sink),
         Op::QrNull => factorize_batch::<QrNull>(engine, inputs, sink),
-        Op::LeftPolar | Op::RightPolar | Op::ExpViaEigh | Op::Inv => {
+        Op::LeftPolar | Op::RightPolar | Op::ExpViaEigh | Op::ExpViaPade | Op::Inv | Op::Solve => {
             Err(crate::executor::destination_only_error(op))
         }
     }

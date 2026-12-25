@@ -19,7 +19,7 @@ mod lanes;
 #[path = "../../../tests/support/numerics.rs"]
 mod numerics;
 mod placement;
-mod solve_batch;
+mod solve;
 mod tensor;
 mod triangular_solve;
 mod view;

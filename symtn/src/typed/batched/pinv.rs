@@ -271,7 +271,7 @@ where
     ) -> Result<Self, BatchError> {
         self.admit_split("pinv", rows, cols)?;
         admit_rcond(rcond)?;
-        let (routes, factors) = self.solve(cx, rows, cols, &PinvSvd)?;
+        let (routes, factors) = self.solve_blocks(cx, rows, cols, &PinvSvd)?;
         let (space, plan) = pinv_plan(&self.space, routes, self.members)?;
         let storage = S::pinv_products(EXEC, &mut cx.engines(), &plan, factors, rcond)?;
         Ok(self.with_space(space, storage)?)

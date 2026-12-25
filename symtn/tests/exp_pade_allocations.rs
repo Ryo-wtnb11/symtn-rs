@@ -1,7 +1,7 @@
 //! Typed allocation gates for the general (Padé) arm of `exp`.
 //!
-//! The operation owns ten `max_c n_c²` matrix buffers and reuses them across
-//! coupled sectors. Dense backends may allocate and free their own GEMM/solve
+//! A lane owns six `max_c n_c²` matrix buffers and the solver's workspace, and
+//! reuses them across its coupled sectors. Dense backends may allocate and free their own GEMM/solve
 //! scratch on every call, so cumulative allocation slope is not a workspace
 //! oracle: it changed with faer on macOS while peak live storage did not.
 //! These gates therefore separate cumulative bytes, final-live output, and
@@ -94,7 +94,7 @@ fn warmed_c64(tensor: &TensorMap<U1FusionRule, Complex64>) -> Sample {
     measure(|| tensor.exp(engine, &[0], &[1]).unwrap())
 }
 
-/// Ten matrix buffers are allocated once. Backend scratch may add to the live
+/// The scratch is allocated once, at most ten matrix buffers of it. Backend scratch may add to the live
 /// peak, but adding sectors must add only result storage, not live scratch.
 fn assert_one_reused_workspace(
     scalar: &str,
@@ -106,14 +106,14 @@ fn assert_one_reused_workspace(
     let block_bytes = (order * order * scalar_bytes) as f64;
 
     // Cumulative backend churn is linear in sector count and cancels here. The
-    // intercept is the once-owned ten-buffer workspace plus small metadata and
-    // the O(max_order) balancing vector.
+    // intercept is the once-owned workspace: six matrices, the solver's
+    // workspace, small metadata and the O(max_order) balancing vector.
     let intercept = 2.0 * two.allocated_bytes as f64 - four.allocated_bytes as f64;
     let workspace_blocks = intercept / block_bytes;
     assert!(
-        (9.0..=11.0).contains(&workspace_blocks),
+        (6.0..=10.0).contains(&workspace_blocks),
         "{scalar} order {order}: once-owned allocation is {workspace_blocks:.2} blocks; \
-         expected ten workspace buffers; two={two:?}, four={four:?}"
+         expected six to ten; two={two:?}, four={four:?}"
     );
 
     // Output storage accounts for the sector-count-dependent final-live

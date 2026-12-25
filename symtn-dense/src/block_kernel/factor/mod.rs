@@ -17,8 +17,8 @@
 //! carries no recycled-buffer history (its capacity is the provider's
 //! reservation, not necessarily the length). The destination batch
 //! ([`factorize_into`], compact QR, LQ, full QR, the QR null basis, compact
-//! and full SVD, Hermitian eigh, the polar decompositions, the Hermitian
-//! exponential and the inverse) writes
+//! and full SVD, Hermitian eigh, the polar decompositions, the
+//! exponentials, the inverse and the left solve) writes
 //! each block's factors into its caller-owned destination through the
 //! provider's initialized-destination entry (`*_into_init`), with one
 //! workspace and one typed scratch per lane, sized before the lane's first
@@ -27,12 +27,13 @@
 //! Householder kernel, whose own workspace is still allocated per block. A
 //! polar job composes the provider's SVD with two products on the lane's
 //! context, a Hermitian exponential job the provider's eigh with one, their
-//! geometry plans resolved before the lanes; these two also keep the spectrum
+//! geometry plans resolved before the lanes; these also keep the spectrum
 //! they consume in a separate real scratch of the lane. SVD and eigh write
 //! their real spectra straight into the destination. An inverse job writes
 //! the identity into its destination and runs the provider's LU solve there
 //! in place, as tenferro's `solve_read_into` does from a copied right-hand
-//! side.
+//! side; a solve job passes its input as that right-hand side. A general
+//! exponential job composes the same solve with products ([`pade`]).
 //!
 //! A destination batch's input with a batch axis is cut along it into pieces,
 //! each a block of its own, when the driver runs the batch on more than one
@@ -41,7 +42,7 @@
 //! would have to be copied together.
 //!
 //! A single-matrix block's lane model is its provider's own width decision
-//! ([`grant`]) over its serial time. A composite job (polar, Hermitian
+//! ([`grant`]) over its serial time. A composite job (polar,
 //! exponential) is priced per sequential stage
 //! ([`FactorInto::stage_works`]): its factorization at the work model's rate
 //! with [`grant`] on that factorization's own estimates, and each product at
@@ -68,7 +69,7 @@ use super::gemm::{self, ErasedPlan, Geometry};
 use crate::cost::{self, Grant, STAGES};
 use crate::factor_dest::{
     adjoint_items, compact_mut, copytri_items, map_transposed_items, polar_direction,
-    project_hermitian_items, scale_exp_factor, scale_polar_factor, Element, FactorSink,
+    project_hermitian_items, scale_exp_factor, scale_polar_factor, Element, Extra, FactorSink,
 };
 use crate::factor_gauge::{self, GaugeScalar, Sweep};
 use crate::lanes::{self, GrantKey, LaneTables};
@@ -94,6 +95,7 @@ mod owned;
 /// measured on the thread that runs them and kept by input payload address.
 #[cfg(test)]
 pub(crate) mod owners;
+mod pade;
 mod provider;
 mod scalar;
 
