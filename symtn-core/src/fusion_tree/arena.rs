@@ -63,9 +63,9 @@ pub(crate) struct TreeArena {
     rows: TreeRows,
     /// Set by [`canonical_arena`] only: rows `..n` are the codomain-side
     /// trees and rows `n..` the domain-side trees, each side strictly
-    /// increasing by tree `Ord`, then stored hash. A row's side rank is then
-    /// its index (minus `n` on the domain side). Every tree pair has a
-    /// codomain tree, so a canonical arena has at least one.
+    /// increasing by tree `Ord`. A row's side rank is then its index (minus
+    /// `n` on the domain side). Every tree pair has a codomain tree, so a
+    /// canonical arena has at least one.
     codomain_rows: Option<NonZeroUsize>,
 }
 
@@ -179,24 +179,21 @@ fn row_view<'a>(
 }
 
 /// One canonical arena of `count` trees, the first `codomain` of them on the
-/// codomain side (codomain rows, then domain rows, each side in tree `Ord`,
-/// then stored hash), and the row of every tree.
+/// codomain side (codomain rows, then domain rows, each side in tree `Ord`),
+/// and the row of every tree.
 ///
-/// Trees equal as keys (`Ord` equal and the same stored hash, which is
-/// exactly `Eq`) share one row per side; sides are never deduplicated
-/// against each other. Cost: a sort of the trees given, so a caller whose
-/// blocks share trees gives each tree once.
+/// Equal trees share one row per side; sides are never deduplicated against
+/// each other. Cost: a sort of the trees given, so a caller whose blocks
+/// share trees gives each tree once.
 pub(crate) fn canonical_arena<'a>(
     codomain: usize,
     count: usize,
     tree: impl Fn(usize) -> FusionTreeRef<'a>,
 ) -> (Arc<TreeArena>, Vec<usize>) {
     let order = |left: usize, right: usize| {
-        (left >= codomain).cmp(&(right >= codomain)).then_with(|| {
-            let (a, b) = (tree(left), tree(right));
-            a.cmp(&b)
-                .then_with(|| a.stored_hash().cmp(&b.stored_hash()))
-        })
+        (left >= codomain)
+            .cmp(&(right >= codomain))
+            .then_with(|| tree(left).cmp(&tree(right)))
     };
     let mut distinct = (0..count).collect::<Vec<_>>();
     distinct.sort_unstable_by(|&left, &right| order(left, right));

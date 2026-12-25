@@ -601,18 +601,14 @@ fn fusion_tree_rows(block: &SectorBlock) -> (usize, usize) {
     }
 }
 
-/// The row in `rows` of `arena` equal to `tree` (`Ord`, then stored hash:
-/// the canonical row order).
+/// The row in `rows` of `arena` equal to `tree`, by tree `Ord`, the canonical
+/// row order.
 fn find_tree_row(
     arena: &TreeArena,
     rows: core::ops::Range<usize>,
     tree: FusionTreeRef<'_>,
 ) -> Option<usize> {
-    search_tree_rows(rows, |row| {
-        let row = arena.view(row);
-        row.cmp(&tree)
-            .then_with(|| row.stored_hash().cmp(&tree.stored_hash()))
-    })
+    search_tree_rows(rows, |row| arena.view(row).cmp(&tree))
 }
 
 /// Binary search of `rows`, which `order` compares with the wanted tree.

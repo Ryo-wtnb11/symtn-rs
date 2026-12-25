@@ -1354,10 +1354,7 @@ fn a_layout_arena_holds_the_paired_trees_once_in_canonical_order() {
 fn assert_canonical_arena(arena: &TreeArena, pairs: &[FusionTreePairKey]) {
     let side = |tree: fn(&FusionTreePairKey) -> &FusionTreeKey| {
         let mut trees = pairs.iter().map(tree).collect::<Vec<_>>();
-        trees.sort_by(|a, b| {
-            a.cmp(b)
-                .then_with(|| a.as_view().stored_hash().cmp(&b.as_view().stored_hash()))
-        });
+        trees.sort();
         trees.dedup();
         trees
     };
