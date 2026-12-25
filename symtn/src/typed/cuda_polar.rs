@@ -107,7 +107,11 @@ pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
     let operands = [(&v.0, len), (&scaled.0, len)];
     let p = cuda_products::<D>(cuda, members, [back, Identity], operands, len, &square)?;
     drop((v, scaled));
-    let p = hermitian_part(cuda, jobs, &p)?;
+    let blocks: Vec<_> = square
+        .iter()
+        .map(|job| (job.dst_offset, job.rows))
+        .collect();
+    let p = hermitian_part(cuda, &blocks, (members, len), &p)?;
     let (left, right) = match side {
         HermitianSide::Left => (p, w),
         HermitianSide::Right => (w, p),
@@ -119,41 +123,39 @@ pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
     })
 }
 
-/// `(P + Pᴴ)/2` of every Hermitian block and member of `p`, by one table
-/// upload and two launches: the halves of an entry and of its mirror are the
+/// `(P + Pᴴ)/2` of each of the square `blocks`, by offset and order, of
+/// `members` members of `len` elements of `p`, by one table upload and two
+/// launches: the halves of an entry and of its mirror are the
 /// same two numbers, conjugated, so the result is Hermitian bit for bit.
-fn hermitian_part<D: CudaFactorizationPayload>(
+pub(super) fn hermitian_part<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
-    jobs: &FactorJobs,
+    blocks: &[(usize, usize)],
+    (members, len): (usize, usize),
     p: &CudaStorage<D>,
 ) -> Result<CudaStorage<D>, Error> {
-    let (members, len) = (jobs.members, jobs.middle_len);
     let mut output = zeroed_members::<D>(cuda, len, members)?;
     let half = D::from_real(0.5);
     let items = |adjoint: bool| -> Vec<_> {
-        let item = |&(_, block): &(usize, CudaSmallFactorJob)| {
-            let order = block.rows.min(block.cols);
-            CudaMoveItem {
-                kind: CudaMoveKind::Move,
-                dims: vec![order, order, members],
-                dst_strides: vec![1, order, len],
-                src_strides: match adjoint {
-                    true => vec![order, 1, len],
-                    false => vec![1, order, len],
-                },
-                dst_offset: block.diagonal_offset,
-                src_offset: block.diagonal_offset,
-                coefficient: None,
-                theta_bits: None,
-                conjugate: adjoint,
-                sources: None,
-            }
+        let item = |&(offset, order): &(usize, usize)| CudaMoveItem {
+            kind: CudaMoveKind::Move,
+            dims: vec![order, order, members],
+            dst_strides: vec![1, order, len],
+            src_strides: match adjoint {
+                true => vec![order, 1, len],
+                false => vec![1, order, len],
+            },
+            dst_offset: offset,
+            src_offset: offset,
+            coefficient: None,
+            theta_bits: None,
+            conjugate: adjoint,
+            sources: None,
         };
-        jobs.blocks.iter().map(item).collect()
+        blocks.iter().map(item).collect()
     };
     // Each launch writes every entry of the disjoint blocks once.
     let table = CudaMoveTableHost::build([&items(false), &items(true)], &[])
-        .map_err(|_| internal_layout_error("the CUDA polar projection has no table"))?;
+        .map_err(|_| internal_layout_error("a CUDA Hermitian projection has no table"))?;
     let Some(table) = CudaMoveTable::upload(cuda, &table).map_err(dense_err)? else {
         return Ok(output);
     };

@@ -376,6 +376,25 @@ and not documented by NVIDIA. A large block takes the same routines, which
 cuBLAS intends for small matrices; the order from which cuSOLVER's `getrf` is
 faster is not measured.
 
+`exp` decides per member, by one launch and one download over all blocks, whether
+it is Hermitian to the Host's tolerance, and gathers the members of each kind if
+there are both. Hermitian members take the split of `eigh_full`; one gather and
+one download bring the eigenvalues, one upload returns `exp(λ/2)`, and
+`Y = V exp(D/2)`, `Y Yᴴ` and the Hermitian projection are the products and the
+two launches of a polar decomposition. The blocks of the other members are
+downloaded once, and the Host's own balancing and scaling run on them, so both
+storages square equally often; one upload carries the scaled blocks and, for a
+block that the balancing changed, the two matrices that undo it. Why not a device
+kernel for the balancing: it would be a second `gebal`, for `O(n²)` transfers next
+to `O(n³)` work. The six products of the Padé approximant, one launch per term of
+its polynomials, and the batched LU of `solve` follow. A squaring round holds the
+blocks that still need one: one member-strided job per block while the members
+agree, else one per block and member. Undoing a balancing is two products per
+block and member. The number of launches therefore grows with the largest number
+of squarings and not with `B`, but a block that the grouped launch would run
+slower is one cuBLAS GEMM per job, so for such blocks the members that differ add
+calls.
+
 ## Parallel execution
 
 Every numerical operation takes the caller's execution context

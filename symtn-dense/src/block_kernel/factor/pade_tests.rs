@@ -200,3 +200,43 @@ fn balancing_permutes_and_scales() {
         "the permuting-and-scaling fixture",
     );
 }
+
+/// `2^s l b r` is the block again for the balanced and scaled block `b`: the
+/// factors undo the balancing, and there are none when it changed nothing.
+#[cfg(feature = "cuda")]
+#[test]
+fn the_undo_factors_restore_the_block() {
+    let multiply = |a: &[f64], b: &[f64], n: usize| -> Vec<f64> {
+        let entry = |at: usize| {
+            (0..n)
+                .map(|k| a[at % n + n * k] * b[k + n * (at / n)])
+                .sum()
+        };
+        (0..n * n).map(entry).collect()
+    };
+    let cases: [(&[f64], usize, u32, bool); 5] = [
+        (&[1.0, 2.0, 3.0, 4.0], 2, 1, false),
+        (&[100.0, 0.0, 0.0, 100.0], 2, 5, false),
+        (&[0.0, 3.0, 0.0, 0.0], 2, 0, true),
+        (&[0.0, 1e-16, 1e16, 0.0], 2, 0, true),
+        // `[0 0 64; 2 3 5; 0.5 0 0]`: the second index is isolated, then the
+        // first is scaled by 8, the least `f = 2^k` with `0.5 f^2 >= 64 / 2`.
+        // Its column becomes `(0, 16, 4)`, and `20 / 2^2 < 5.37 < 20 / 2`.
+        (&[0.0, 2.0, 0.5, 0.0, 3.0, 0.0, 64.0, 5.0, 0.0], 3, 2, true),
+    ];
+    let (mut balance, mut undo) = (Vec::new(), Vec::new());
+    for (block, order, squarings, changed) in cases {
+        let start = undo.len();
+        let mut own = block.to_vec();
+        let count = scale_for_exp(&mut own, order, &mut balance, &mut undo).unwrap();
+        assert_eq!(count, squarings, "{block:?}");
+        assert_eq!(undo.len() > start, changed, "{block:?}");
+        if changed {
+            let (left, right) = undo[start..].split_at(order * order);
+            own = multiply(&multiply(left, &own, order), right, order);
+        }
+        let scale = 2.0_f64.powi(count as i32);
+        let restored: Vec<_> = own.iter().map(|value| value * scale).collect();
+        assert_eq!(restored, block);
+    }
+}

@@ -14,13 +14,13 @@ use symtn_matrixalgebra::seam::MemberBlock;
 
 /// The divisors of a solve: the payload of every member, the length of one,
 /// and where each solved block's divisor lies in it.
-type Divisors<'a, D> = (&'a CudaStorage<D>, usize, &'a [MemberBlock]);
+pub(super) type Divisors<'a, D> = (&'a CudaStorage<D>, usize, &'a [MemberBlock]);
 
 /// `a x = b` for every block of `routes` and each of `members` members, with
 /// `b` the blocks of `rhs`, or the identity without one: the payload of the
 /// solutions, or every `(member, block)` whose `a` is singular.
 #[allow(clippy::type_complexity)]
-fn solve_blocks<R, D: CudaFactorizationPayload>(
+pub(super) fn solve_blocks<R, D: CudaFactorizationPayload>(
     engines: &mut Engines<'_>,
     name: &'static str,
     (divisor, divisor_len, divisors): Divisors<'_, D>,
@@ -104,11 +104,15 @@ where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
 {
-    device_error::<R>(dense_err(DenseError::NumericalFailure {
+    device_error::<R>(singular_error(op))
+}
+
+pub(super) fn singular_error(op: &'static str) -> Error {
+    dense_err(DenseError::NumericalFailure {
         backend: DenseBackend::Cuda,
         op,
         message: "a coupled-sector block is singular".to_string(),
-    }))
+    })
 }
 
 impl<R, D> SolveExec<R, D> for CudaStorage<D>

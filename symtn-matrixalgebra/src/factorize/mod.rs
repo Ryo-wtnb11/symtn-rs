@@ -166,10 +166,10 @@ pub use bound::BoundDynFactor;
 pub use compact_plan::CheckedGenericFactorPlanError;
 pub use dense_stage::in_linalg_scope;
 pub use eig::{
-    ascending_eigh_order, eig_full_dyn, eigh_full_regions, exp_hermitian_regions, order_eig_sector,
-    order_eig_values, order_eigh_sector, order_eigh_values, require_finite_eigh_input,
-    validate_hermitian_regions, EigFullDyn, EigenScratch, EighFullDyn, HermitianTol,
-    EIGH_EIGENVALUE_CHECK, EIG_EIGENVALUE_CHECK,
+    ascending_eigh_order, eig_full_dyn, eigh_full_regions, exp_hermitian_regions,
+    exp_hermitian_tol, order_eig_sector, order_eig_values, order_eigh_sector, order_eigh_values,
+    require_finite_eigh_input, validate_hermitian_regions, EigFullDyn, EigenScratch, EighFullDyn,
+    HermitianTol, EIGH_EIGENVALUE_CHECK, EIG_EIGENVALUE_CHECK,
 };
 pub use matricize::{
     coupled_sector_block_dimensions_generic_checked, validate_endomorphism_region_stacking,

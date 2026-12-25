@@ -1253,6 +1253,7 @@ pub fn symtn_dense::LaneGemm::fmt(&self, &mut core::fmt::Formatter<'_>) -> core:
 pub const symtn_dense::EIGH_EIGENVALUE_CHECK: &str
 pub const symtn_dense::EXP_ENTRY_CHECK: &str
 pub const symtn_dense::EXP_NORM_CHECK: &str
+pub const symtn_dense::PADE13_B: [f64; 14]
 pub const symtn_dense::RECOUPLE_MAX_RANK: usize
 pub const symtn_dense::STATUS_CONVERGED: i64
 pub const symtn_dense::STATUS_NONFINITE: i64
@@ -1368,6 +1369,7 @@ pub fn symtn_dense::cuda_qr_region<D: symtn_dense::CudaScalar>(&mut symtn_dense:
 pub fn symtn_dense::cuda_region_axpby<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, bool, D, symtn_dense::CudaRegionCoefficient<'_>, symtn_dense::CudaRegionBeta<D>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_scale<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, D) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_trace_accumulate<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, bool, D, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::cuda_scale_for_exp<D: symtn_dense::CudaScalar>(&mut [D], usize, &mut alloc::vec::Vec<D>, &mut alloc::vec::Vec<D>) -> core::result::Result<u32, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_eigh_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, core::option::Option<&mut symtn_dense::CudaDenseStorage>, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_factor_costs<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, symtn_dense::CudaSmallFactorOp) -> symtn_dense::cost::CudaSmallFactorCosts
 pub fn symtn_dense::cuda_small_factor_device(&mut symtn_dense::CudaDenseContext<'_>) -> core::result::Result<symtn_dense::cost::CudaSmallFactorDevice, symtn_dense::DenseError>

@@ -690,6 +690,39 @@ pub(super) fn cuda_diagonals<D: CudaPayload>(
         .collect())
 }
 
+/// The reverse of [`cuda_diagonals`]: `members` members of `member_len`
+/// elements, zero but for `diagonals`, whose entries `values` lists in the
+/// order that function reads them. One upload of the entries and one move
+/// launch.
+pub(super) fn cuda_diagonal_blocks<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    values: Vec<D>,
+    (member_len, members): (usize, usize),
+    diagonals: &[super::inspection::BlockDiagonal],
+    operation: &'static str,
+) -> Result<CudaStorage<D>, Error> {
+    let mut start = 0;
+    let mut items = Vec::with_capacity(diagonals.len());
+    for diagonal in diagonals.iter().filter(|diagonal| diagonal.count > 0) {
+        items.push(symtn_dense::CudaMoveItem {
+            kind: symtn_dense::CudaMoveKind::Move,
+            dims: vec![diagonal.count, members],
+            dst_strides: vec![diagonal.step, member_len],
+            src_strides: vec![1, diagonal.count],
+            dst_offset: diagonal.offset,
+            src_offset: start,
+            coefficient: None,
+            theta_bits: None,
+            conjugate: false,
+            sources: None,
+        });
+        start += diagonal.count * members;
+    }
+    let values = CudaStorage::upload_owned(cuda, values)?;
+    let stacked = (members != 1).then_some(members);
+    super::cuda_transfer::cuda_unit_moves(cuda, &values, member_len, stacked, &items, operation)
+}
+
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,

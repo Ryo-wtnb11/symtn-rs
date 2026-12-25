@@ -40,6 +40,8 @@ pub(in crate::typed) use contract_batch::{stacked_len, StackContractExec};
 
 mod eig;
 mod eigh;
+#[cfg(feature = "cuda")]
+mod exp_cuda;
 mod factor;
 #[cfg(feature = "cuda")]
 mod factor_cuda;
@@ -59,7 +61,7 @@ pub(super) mod values_cuda;
 pub(in crate::typed) use factor::{StackPayloads, StackRoutes};
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use factor_cuda::factor_routed;
-pub use matrix_functions::SolveExec;
+pub use matrix_functions::{ExpExec, SolveExec};
 pub use pinv::PinvExec;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use routes::routes;
