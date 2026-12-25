@@ -1818,10 +1818,11 @@ where
     /// # Errors
     ///
     /// - [`Error::Operation`] when the input is not an endomorphism
-    ///   (`codomain != domain`), when a general block holds a nonfinite entry,
-    ///   when a general block's column 1-norm overflows to infinity although
-    ///   every entry is finite, when a Hermitian block's eigendecomposition
-    ///   returns a nonfinite eigenvalue, or when the backend fails; the first
+    ///   (`codomain != domain`), when any block holds a nonfinite entry, which
+    ///   is refused before any block is exponentiated, when a general block's
+    ///   column 1-norm overflows to infinity although every entry is finite,
+    ///   when a Hermitian block's eigendecomposition returns a nonfinite
+    ///   eigenvalue, or when the backend fails; of the last three the first
     ///   failing coupled sector's error is returned. Nothing is published
     ///   unless every coupled sector succeeded.
     /// - [`Error::Core`] / [`Error::FusionAlgebra`] only from building the
