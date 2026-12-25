@@ -135,9 +135,13 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     let mut member = |members: usize| {
         let lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
         let rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
-        // A first call fills the process-wide caches, so the cold call below
-        // measures only what an engine without scratch allocates.
         let mut dst = lhs.contract(engine, &rhs, spec).unwrap();
+        // The same call first fills the process-wide caches, so the cold call
+        // below measures only what an engine without scratch allocates. An
+        // owned call does not plan the blocks without a source, and how many
+        // plans they take follows the host's cache size.
+        lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut dst))
+            .unwrap();
         symtn::scratch::trim(engine);
         let mut into = |engine: &mut symtn_dense::CpuEngine| {
             calls(|| {
@@ -145,8 +149,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
                     .unwrap()
             })
         };
-        let cold = into(engine);
         builds = plan_builds();
+        let cold = into(engine);
         let warm = into(engine);
         let payload = std::mem::size_of_val(out.dense_data().unwrap()) * members;
         let owned = [true, false].map(|contract| {
