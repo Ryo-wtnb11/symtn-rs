@@ -16,8 +16,9 @@ use symtn_tensors::BoundDynamicFusionMapSpace;
 use crate::factorize::{
     exp_by_sector_dyn_into, exp_route, inverse_by_sector_dyn_into, is_hermitian_endomorphism_dyn,
     op, pinv_adjoint_by_sector_dyn_into, pinv_by_sector_dyn_into, pinv_diagonal_spectrum,
-    solve_left_by_sector_dyn_into, Apply, BoundDynFactor, BoundDynamicTensorRef,
-    EndomorphismFamily, ExecutorLease, FactorOutput, FactorScalar, SectorSpectrum, Token, TOKEN,
+    require_finite_factor_input, solve_left_by_sector_dyn_into, Apply, BoundDynFactor,
+    BoundDynamicTensorRef, EndomorphismFamily, ExecutorLease, FactorFamily, FactorOutput,
+    FactorScalar, SectorSpectrum, Token, TOKEN,
 };
 #[cfg(test)]
 use crate::factorize::{typed_from_bound_factor, BoundTensorMap, BoundTensorMapRef};
@@ -72,10 +73,10 @@ where
 ///   [`symtn_dense::DenseError::NumericalFailure`] with op
 ///   [`crate::seam::EIGH_EIGENVALUE_CHECK`] for a nonfinite eigenvalue, the
 ///   first in sector order;
-/// - on the Padé route, [`OperationError::InvalidArgument`] for the first
-///   block in sector order with a nonfinite entry, or whose balanced column
-///   1-norm overflows although every entry is finite; nonfinite input is never
-///   Hermitian, so it always reaches that route.
+/// - on the Padé route, [`OperationError::InvalidArgument`] for a nonfinite
+///   entry of any block, before any solve, and then for a block whose balanced
+///   column 1-norm overflows although every entry is finite; nonfinite input is
+///   never Hermitian, so it always reaches that route.
 pub(crate) fn exp_direct_into_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -91,8 +92,13 @@ where
     EndomorphismFamily::Exp.require_endomorphism(input.space().space().homspace())?;
     // Asked directly rather than inferred from a failed EIGH, so a backend
     // failure is never mistaken for non-hermiticity.
-    let route = exp_route(is_hermitian_endomorphism_dyn(input)?);
-    exp_by_sector_dyn_into(engine, dense, input, output_space, route)
+    let hermitian = is_hermitian_endomorphism_dyn(input)?;
+    if !hermitian {
+        // Before the blocks are scaled, where a 1-norm of an earlier block may
+        // overflow. A Hermitian tensor has no non-finite entry.
+        require_finite_factor_input(input.data(), FactorFamily::Exp)?;
+    }
+    exp_by_sector_dyn_into(engine, dense, input, output_space, exp_route(hermitian))
 }
 
 #[cfg(test)]
