@@ -20,7 +20,9 @@ use symtn_dense::{
     CudaMoveOperands, CudaMoveTable, CudaRegionBeta, CudaSmallFactorJob, CudaSmallFactorOp,
     DenseGemmBatchJob, MatrixOp, PADE13_B,
 };
-use symtn_matrixalgebra::seam::{exp_error, exp_hermitian_tol, EndomorphismFamily};
+use symtn_matrixalgebra::seam::{
+    exp_error, exp_hermitian_tol, require_finite_factor_input, EndomorphismFamily, FactorFamily,
+};
 use symtn_operations::{cuda_products_into, CudaProducts};
 
 const NAME: &str = "exp";
@@ -86,6 +88,20 @@ impl Blocks<'_> {
             strides: [self.len; 3],
         });
         (jobs, members)
+    }
+
+    /// The squaring rounds for the counts `squarings` of each block and member.
+    /// A round reads one of two buffers that both start as the blocks to square,
+    /// and writes the other. One of `s` squarings takes the last `s` rounds, so
+    /// all end in the buffer the last round writes.
+    fn rounds(
+        &self,
+        squarings: &[Vec<u32>],
+    ) -> impl Iterator<Item = (Vec<DenseGemmBatchJob>, Option<CudaGemmMembers>)> {
+        let rounds = squarings.iter().flatten().copied().max().unwrap_or(0);
+        (0..rounds)
+            .rev()
+            .map(move |round| self.squarings(|block, member| squarings[block][member] > round))
     }
 }
 
@@ -240,10 +256,7 @@ fn exp_hermitian<R, D: CudaFactorizationPayload>(
 }
 
 /// What the Host decides for blocks that are not Hermitian.
-struct Scaled<D: CudaFactorizationPayload> {
-    /// Every balanced and scaled block in its place, then the factors that
-    /// undo a balancing.
-    payload: CudaStorage<D>,
+struct Scaling {
     /// Per block, the squarings of each member.
     squarings: Vec<Vec<u32>>,
     /// The offset of a block and member whose balancing is undone, that of its
@@ -251,14 +264,15 @@ struct Scaled<D: CudaFactorizationPayload> {
     undo: Vec<([usize; 2], usize)>,
 }
 
-/// Balances and scales every block of `source` as the Host exponential does,
-/// on the Host.
-fn scale_on_host<D: CudaFactorizationPayload>(
-    cuda: &mut CudaDenseContext,
-    source: &CudaStorage<D>,
+/// Balances and scales every block of the members `data` as the Host
+/// exponential does, and appends the factors that undo a balancing. As in a
+/// Host stack, a non-finite entry anywhere is refused before a 1-norm that
+/// overflows.
+fn scale_members<D: CudaFactorizationPayload>(
+    data: &mut Vec<D>,
     blocks: Blocks<'_>,
-) -> Result<Scaled<D>, Error> {
-    let mut data = source.download(cuda)?;
+) -> Result<Scaling, Error> {
+    require_finite_factor_input(data, FactorFamily::Exp)?;
     let (mut balance, mut factors, mut undo) = (Vec::new(), Vec::new(), Vec::new());
     let mut squarings = Vec::with_capacity(blocks.list.len());
     for &(offset, order) in blocks.list {
@@ -275,11 +289,7 @@ fn scale_on_host<D: CudaFactorizationPayload>(
         squarings.push(own);
     }
     data.extend(factors);
-    Ok(Scaled {
-        payload: CudaStorage::upload_owned(cuda, data)?,
-        squarings,
-        undo,
-    })
+    Ok(Scaling { squarings, undo })
 }
 
 /// `V - U` and `V + U` of the [13/13] Padé approximant
@@ -325,11 +335,9 @@ fn exp_general<R, D: CudaFactorizationPayload>(
 ) -> Result<CudaStorage<D>, Error> {
     let Blocks { members, len, .. } = blocks;
     let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
-    let Scaled {
-        payload,
-        squarings,
-        undo,
-    } = scale_on_host(&mut lease, source, blocks)?;
+    let mut payload = source.download(&lease)?;
+    let Scaling { squarings, undo } = scale_members(&mut payload, blocks)?;
+    let payload = CudaStorage::upload_owned(&lease, payload)?;
     let combination = Combination::new(&mut lease, blocks)?;
     let [divisor, rhs] = pade(&mut lease, &payload, &combination)?;
     drop(lease);
@@ -338,17 +346,13 @@ fn exp_general<R, D: CudaFactorizationPayload>(
     let mut image = solved.map_err(|_| singular_error(NAME))?;
     drop((divisor, rhs));
 
-    let rounds = squarings.iter().flatten().copied().max().unwrap_or(0);
-    if rounds == 0 && undo.is_empty() {
+    if undo.is_empty() && squarings.iter().flatten().all(|&count| count == 0) {
         return Ok(image);
     }
     let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
     let cuda = &mut *lease;
-    // A block of `s` squarings takes the last `s` rounds, so all end in the
-    // same buffer; the one it starts from holds it because both do.
     let mut other = combination.sum(cuda, &[(1.0, &image)])?;
-    for round in (0..rounds).rev() {
-        let (jobs, members) = blocks.squarings(|block, member| squarings[block][member] > round);
+    for (jobs, members) in blocks.rounds(&squarings) {
         products_into::<D>(cuda, (&jobs, members), &mut other.0, [&image.0; 2])?;
         std::mem::swap(&mut image, &mut other);
     }
@@ -529,5 +533,58 @@ mod tests {
         assert_eq!(offsets(counts, 0), (vec![(0, 2), (4, 1)], strided));
         assert_eq!(offsets(counts, 1), (vec![(0, 2)], strided));
         assert_eq!(offsets(counts, 2), (vec![(5, 2)], None));
+    }
+
+    /// Every block and member ends in the buffer the last round writes, squared
+    /// as often as its count says, for an odd and an even largest count.
+    #[test]
+    fn rounds_leave_every_block_in_the_last_buffer() {
+        let blocks = Blocks {
+            list: &[(0, 1), (1, 1)],
+            members: 3,
+            len: 2,
+        };
+        for counts in [
+            [[0, 1, 2], [2, 0, 1]],
+            [[0, 1, 2], [3, 0, 1]],
+            [[1; 3], [2; 3]],
+            [[1; 3], [3; 3]],
+        ] {
+            // Exponents of a common base, so a squaring doubles one.
+            let (mut image, mut other) = ([1; 6], [1; 6]);
+            for (jobs, members) in blocks.rounds(&counts.map(Vec::from)) {
+                let (count, stride) = members.map_or((1, 0), |own| (own.count, own.strides[0]));
+                for job in &jobs {
+                    for at in (0..count).map(|member| job.dst_offset + member * stride) {
+                        other[at] = 2 * image[at];
+                    }
+                }
+                std::mem::swap(&mut image, &mut other);
+            }
+            let expected: [i32; 6] = std::array::from_fn(|at| 1 << counts[at % 2][at / 2]);
+            assert_eq!(image, expected, "{counts:?}");
+        }
+    }
+
+    /// A 1-norm that overflows is refused, but not before a non-finite entry
+    /// of a later member.
+    #[test]
+    fn a_nonfinite_entry_is_refused_before_an_overflowing_norm() {
+        let blocks = Blocks {
+            list: &[(0, 2)],
+            members: 2,
+            len: 4,
+        };
+        let fault = |mut data: Vec<f64>| scale_members(&mut data, blocks).err();
+        let over = [f64::MAX, f64::MAX / 2.0, 0.0, f64::MAX];
+        let nan = [f64::NAN, 1.0, 0.0, 1.0];
+        let nonfinite = require_finite_factor_input(&nan, FactorFamily::Exp).err();
+        assert_eq!(fault([over, nan].concat()), nonfinite.map(Error::from));
+        assert_eq!(
+            fault([over, [0.0; 4]].concat()),
+            Some(Error::from(OperationError::InvalidArgument {
+                message: "exp requires coupled-sector blocks with a finite 1-norm",
+            }))
+        );
     }
 }
