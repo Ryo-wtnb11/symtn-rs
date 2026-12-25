@@ -43,11 +43,16 @@ mod factor;
 #[cfg(feature = "cuda")]
 mod factor_cuda;
 mod pinv;
+#[cfg(feature = "cuda")]
+mod pinv_cuda;
 mod qr;
 mod routes;
 mod svd;
 #[cfg(feature = "cuda")]
+pub(in crate::typed) use factor::{StackPayloads, StackRoutes};
+#[cfg(feature = "cuda")]
 pub(in crate::typed) use factor_cuda::factor_routed;
+pub use pinv::PinvExec;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use routes::routes;
 pub use routes::RoutedOp;

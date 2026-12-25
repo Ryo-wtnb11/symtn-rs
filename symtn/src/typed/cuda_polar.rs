@@ -1,13 +1,14 @@
 //! The polar factors of a compact device SVD: `W = U Vh` with `P = Vhᴴ S Vh`
 //! on the right of it, or `P = U S Uᴴ` on its left.
 
-use super::cuda_factor::{dense_err, missing_factor, zeroed_members, CudaFactors, FactorJobs};
+use super::cuda_factor::{
+    cuda_products, dense_err, missing_factor, zeroed_members, CudaFactors, FactorJobs,
+};
 use super::*;
 use symtn_dense::{
-    CudaGemmMembers, CudaMoveItem, CudaMoveKind, CudaMoveOperands, CudaMoveTable,
-    CudaMoveTableHost, CudaRegionBeta, CudaSmallFactorJob, DenseGemmBatchJob, MatrixOp,
+    CudaMoveItem, CudaMoveKind, CudaMoveOperands, CudaMoveTable, CudaMoveTableHost, CudaRegionBeta,
+    CudaSmallFactorJob, DenseGemmBatchJob, MatrixOp,
 };
-use symtn_operations::{cuda_products_into, CudaProducts};
 
 /// The side of the polar decomposition the Hermitian factor is on.
 #[derive(Clone, Copy, PartialEq)]
@@ -24,7 +25,7 @@ pub(super) enum HermitianSide {
 ///
 /// `P` is formed as the Host forms it, from the rows of the square unitary
 /// factor scaled by `S`, and then made exactly Hermitian by `(P + Pᴴ)/2`.
-/// Each of the three products is one [`cuda_products_into`], the projection one
+/// Each of the three products is one [`cuda_products`], the projection one
 /// table upload and two move launches, and a complex payload casts `S` once.
 /// Nothing grows with the members.
 pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
@@ -64,8 +65,12 @@ pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
         HermitianSide::Left => vh_len,
         HermitianSide::Right => u_len,
     };
+    let list = |job: &dyn Fn(&CudaSmallFactorJob) -> DenseGemmBatchJob| -> Vec<_> {
+        jobs.blocks.iter().map(|(_, block)| job(block)).collect()
+    };
+    let members = jobs.members;
     let operands = [(&u.0, u_len), (&vh.0, vh_len)];
-    let w = products(cuda, jobs, [Identity; 2], operands, w_len, w_job)?;
+    let w = cuda_products::<D>(cuda, members, [Identity; 2], operands, w_len, &list(&w_job))?;
 
     // `P = X S Xᴴ` for the square unitary factor, `X = U` or `Vhᴴ`.
     let (v, into, back) = match side {
@@ -95,11 +100,12 @@ pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
     } else {
         s.0
     };
+    let square = list(&square);
     let operands = [(&s, len), (&v.0, len)];
-    let scaled = products::<D>(cuda, jobs, [Identity, into], operands, len, square)?;
+    let scaled = cuda_products::<D>(cuda, members, [Identity, into], operands, len, &square)?;
     drop(s);
     let operands = [(&v.0, len), (&scaled.0, len)];
-    let p = products::<D>(cuda, jobs, [back, Identity], operands, len, square)?;
+    let p = cuda_products::<D>(cuda, members, [back, Identity], operands, len, &square)?;
     drop((v, scaled));
     let p = hermitian_part(cuda, jobs, &p)?;
     let (left, right) = match side {
@@ -111,42 +117,6 @@ pub(super) fn cuda_polar<D: CudaFactorizationPayload>(
         right: Some(right),
         middle: None,
     })
-}
-
-/// `job`'s product of every block and member, `ops` applied to `operands`
-/// (each with its member length), into zeroed members of `len` elements.
-fn products<D: CudaFactorizationPayload>(
-    cuda: &mut CudaDenseContext,
-    jobs: &FactorJobs,
-    ops: [MatrixOp; 2],
-    [(lhs, lhs_len), (rhs, rhs_len)]: [(&CudaDenseStorage, usize); 2],
-    len: usize,
-    job: impl Fn(&CudaSmallFactorJob) -> DenseGemmBatchJob,
-) -> Result<CudaStorage<D>, Error> {
-    let mut output = zeroed_members::<D>(cuda, len, jobs.members)?;
-    let list: Vec<_> = jobs.blocks.iter().map(|(_, block)| job(block)).collect();
-    // The destinations are factor blocks of distinct coupled sectors, whose
-    // regions are disjoint.
-    let products = CudaProducts {
-        ops,
-        jobs: &list,
-        coefficients: &vec![1.0; list.len()],
-    };
-    let members = (jobs.members != 1).then_some(CudaGemmMembers {
-        count: jobs.members,
-        strides: [lhs_len, rhs_len, len],
-    });
-    cuda_products_into::<D, f64>(
-        cuda,
-        products,
-        &mut output.0,
-        lhs,
-        rhs,
-        members,
-        <D as symtn_dense::CudaScalar>::ONE,
-        <D as symtn_dense::CudaScalar>::ZERO,
-    )?;
-    Ok(output)
 }
 
 /// `(P + Pᴴ)/2` of every Hermitian block and member of `p`, by one table

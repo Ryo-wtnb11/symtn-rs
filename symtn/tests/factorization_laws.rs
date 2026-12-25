@@ -251,7 +251,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
                 assert!(values.is_sorted(), "{what} {sector:?}: ascending {values:?}");
             }
         }),
-        row!(pinv(RCOND), p => [p], Any, [], |engine, what, t, f| moore_penrose(engine, what, t, &f[0])),
+        row!(pinv(RCOND), p => [p], Any, [tensor stack], |engine, what, t, f| moore_penrose(engine, what, t, &f[0])),
     ]
 }
 
@@ -654,8 +654,9 @@ fn cuda_tensor_laws() {
 
 /// Every member meets the laws; where the kernels solve, it is also the device
 /// tensor's result. The member count changes no number of transfers, launches
-/// or calls there, nor for a compact QR or LQ, an SVD or a polar decomposition
-/// solved per block. The products of a polar decomposition follow the route.
+/// or calls there, nor for a compact QR or LQ, an SVD, a polar decomposition or a
+/// pseudo-inverse solved per block. The products of the last two follow the
+/// route.
 #[cfg(feature = "cuda")]
 fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
@@ -693,7 +694,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 }
                 let grouped = after.grouped_gemm_launches - before.grouped_gemm_launches;
                 let individual = after.gemm_calls - before.gemm_calls;
-                if matches!(row.name, "left_polar" | "right_polar") {
+                if matches!(row.name, "left_polar" | "right_polar" | "pinv") {
                     let other = if kernel { individual } else { grouped };
                     assert_eq!(other, 0, "{} {what}: products off the route", row.name);
                 }
@@ -717,6 +718,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
                 "svd_full",
                 "left_polar",
                 "right_polar",
+                "pinv",
             ];
             if kernel || batched.contains(&row.name) {
                 assert_eq!(counts[0], counts[1], "{} {what}: submissions", row.name);
@@ -1010,6 +1012,30 @@ fn cuda_polar_refuses_the_other_direction_before_any_launch() {
     assert_eq!(symtn::expert::cuda_transfer_stats(), before);
     assert!(expected[0].is_some());
     assert_eq!(actual, expected);
+}
+
+/// The leg roles come first, then the cutoff, both before the non-finite
+/// payload is read.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_pinv_refuses_its_arguments_in_the_host_order_before_any_launch() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (v, _) = u1_legs();
+    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+    let t = t.scale(engine, f64::NAN).unwrap();
+    let stack = StackedTensorMap::pack(std::slice::from_ref(&t)).unwrap();
+    let (device, device_stack) = (t.place(cuda).unwrap(), stack.place(cuda).unwrap());
+    for (rows, cols, rcond) in [([1], [1], -1.0), ([0], [1], -1.0)] {
+        let expected = t.pinv(engine, &rows, &cols, rcond).err();
+        let expected_stack = stack.pinv(engine, &rows, &cols, rcond).err();
+        let before = cuda_transfer_stats();
+        let actual = device.pinv(cuda, &rows, &cols, rcond).err();
+        let actual_stack = device_stack.pinv(cuda, &rows, &cols, rcond).err();
+        assert_eq!(cuda_transfer_stats(), before);
+        assert!(expected.is_some() && expected_stack.is_some());
+        assert_eq!((actual, actual_stack), (expected, expected_stack));
+    }
 }
 
 #[cfg(feature = "cuda")]

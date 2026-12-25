@@ -94,11 +94,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>,
     D: AdvancedLinalgScalar,
+    S: PinvExec<R, D>,
 {
     /// TensorKit 0.17 / MatrixAlgebraKit `pinv`: the Moore-Penrose
     /// thresholded pseudo-inverse `t⁺ = V S⁺ Uᴴ`, where `t = U S Vᴴ` is the compact SVD and
@@ -160,6 +161,14 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # CUDA storage
+    ///
+    /// The device [`Self::svd_compact`], with its admission, finite-input
+    /// check, routes and refusal of a lazy adjoint; then the singular values
+    /// are downloaded once, for the cutoff, `S⁺` is uploaded once and laid out
+    /// by one launch, and `S⁺ Vᴴ` and its product with `Uᴴ` are formed on the
+    /// device as in [`Self::left_polar`].
     pub fn pinv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -167,20 +176,7 @@ where
         cols: &[usize],
         rcond: f64,
     ) -> Result<Self, Error> {
-        let engines = &mut cx.engines();
-        self.pinv_impl(engines, rows, cols, rcond)
-    }
-
-    fn pinv_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-        rcond: f64,
-    ) -> Result<Self, Error> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_pinv(engines, rcond)
-        })
+        S::pinv(EXEC, &mut cx.engines(), self, rows, cols, rcond)
     }
 }
 

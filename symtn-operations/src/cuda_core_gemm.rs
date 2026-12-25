@@ -128,17 +128,17 @@ fn grouped_gemm_costs_override(
 }
 
 /// Makes the products `engine` prepares from now on split with `costs`, the
-/// core GEMMs of a contraction plan and the products of a polar decomposition
-/// alike, and tree transforms price their buffered recoupling GEMMs
-/// with its vendor terms (`None`: the device's own constants), so a test or a
-/// measurement can force every job the kernel can take grouped
-/// ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with an imaginary
-/// part is always individual), every job individual
-/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. A contraction the
-/// engine already prepared keeps its split; use a fresh engine. A polar
-/// decomposition prepares its products per call and takes the costs at once. The override lives in the
-/// engine's extension store, so clearing that store (`scratch::trim`)
-/// removes it.
+/// core GEMMs of a contraction plan and the products of a factorization (a
+/// polar decomposition or a pseudo-inverse) alike, and tree transforms price
+/// their buffered recoupling GEMMs with its vendor terms (`None`: the device's
+/// own constants), so a test or a measurement can force every job the kernel
+/// can take grouped ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with
+/// an imaginary part is always individual), every job individual
+/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. A
+/// contraction the engine already prepared keeps its split; use a fresh
+/// engine. A factorization prepares its products per call and takes the costs
+/// at once. The override lives in the engine's extension store, so clearing
+/// that store (`scratch::trim`) removes it.
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn set_cuda_grouped_gemm_costs(

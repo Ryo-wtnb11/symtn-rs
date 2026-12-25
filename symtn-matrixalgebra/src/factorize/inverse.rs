@@ -107,21 +107,22 @@ pub fn pinv_cutoff(
     Ok(rcond * sigma_max)
 }
 
-/// `S⁺ Vh` in place of the compact column-major factor `vh`, whose row `i`
-/// has the singular value `singular_values[i]`: a value above `cutoff`
-/// ([`pinv_cutoff`]) divides its row, any other clears it.
+/// The entry of `S⁺` for the singular value `sigma`: the reciprocal above
+/// `cutoff` ([`pinv_cutoff`]), otherwise zero.
 #[doc(hidden)]
-pub fn apply_pinv_spectrum<D: FactorScalar>(
-    vh: &mut [D],
-    singular_values: &[D::Real],
-    cutoff: f64,
-) {
-    let rank = singular_values.len();
-    for (row, &sigma) in singular_values.iter().enumerate() {
-        let sigma: f64 = sigma.into();
-        let reciprocal = D::from_real(if sigma > cutoff { 1.0 / sigma } else { 0.0 });
-        for value in vh[row..].iter_mut().step_by(rank) {
-            *value = *value * reciprocal;
+pub fn pinv_reciprocal<D: FactorScalar>(sigma: D::Real, cutoff: f64) -> D {
+    let sigma: f64 = sigma.into();
+    D::from_real(if sigma > cutoff { 1.0 / sigma } else { 0.0 })
+}
+
+/// Multiplies row `i` of the compact column-major `block` by the `i`-th of
+/// `scales`, one per row.
+#[doc(hidden)]
+pub fn scale_rows<D: FactorScalar>(block: &mut [D], scales: impl ExactSizeIterator<Item = D>) {
+    let rows = scales.len();
+    for (row, scale) in scales.enumerate() {
+        for value in block[row..].iter_mut().step_by(rows) {
+            *value = *value * scale;
         }
     }
 }
@@ -362,7 +363,8 @@ where
             }
             let (u, vt) = factors.sector_mut(position, u_range.clone(), vt_range.clone());
             let u = &*u;
-            apply_pinv_spectrum(vt, singular_values, cutoff);
+            let reciprocals = singular_values.iter();
+            scale_rows(vt, reciprocals.map(|&sigma| pinv_reciprocal(sigma, cutoff)));
             let vt = &*vt;
             // `A^+ = V S^+ U^H` reads `S^+ Vh` and `U` conjugated and
             // transposed; `(A^H)^+ = U S^+ Vh` reads them as stored.

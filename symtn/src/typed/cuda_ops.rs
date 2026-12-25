@@ -1,4 +1,4 @@
-use super::batched::{factor_routed, routes, RoutedOp};
+use super::batched::{factor_routed, routes, RoutedOp, StackPayloads, StackRoutes};
 use super::cuda_factor::{cuda_factor, missing_factor, CudaFactors, FactorJobs};
 use super::cuda_storage::CudaAdmission;
 use super::*;
@@ -479,8 +479,41 @@ where
     }
 }
 
-/// The device factorizations that are nothing but their routes: the routes and
-/// the body of their stacked forms, for one member.
+impl<R, D> TensorMap<R, D, CudaStorage<D>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + CudaAdmission<R>,
+    D: CudaFactorizationPayload,
+{
+    /// The factors of `O` on the current split, with the routes that place
+    /// them: the body of the stacked form, for one member.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn routed_factors<O: RoutedOp>(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<
+        (
+            StackRoutes<R>,
+            StackPayloads<CudaStorage<D>, CudaStorage<RealOf<D>>>,
+        ),
+        Error,
+    > {
+        let source = self.cuda_factor_source(engines, O::NAME, None)?;
+        let routes = routes::<R, O>(self.logical_space())?;
+        let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
+        let factors = require_finite_cuda_input::<D>(&mut lease, &source.0, O::FAMILY)
+            .and_then(|()| {
+                let kernel = O::KERNEL.0;
+                let layout = (1, source.len());
+                let factors = factor_routed(&mut lease, source, kernel, &routes, layout);
+                Ok(factors.map_err(RegionError::from)?)
+            })
+            .map_err(device_error::<R>)?;
+        Ok((routes, factors))
+    }
+}
+
+/// The device factorizations that are nothing but their routes.
 impl<R, D, O> RoutedExec<R, D, O> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
@@ -497,19 +530,7 @@ where
         cols: &[usize],
     ) -> Result<RoutedOutput<R, D, Self, O>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let source = t.cuda_factor_source(engines, O::NAME, None)?;
-            let routes = routes::<R, O>(t.logical_space())?;
-            let mut lease =
-                crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
-            let factors = require_finite_cuda_input::<D>(&mut lease, &source.0, O::FAMILY)
-                .and_then(|()| {
-                    let kernel = O::KERNEL.0;
-                    let layout = (1, source.len());
-                    let factors = factor_routed(&mut lease, source, kernel, &routes, layout);
-                    Ok(factors.map_err(RegionError::from)?)
-                })
-                .map_err(device_error::<R>)?;
-            drop(lease);
+            let (routes, factors) = t.routed_factors::<O>(engines)?;
             let mut payload = routes.payload.into_iter().zip(factors.payload);
             O::output(
                 || {
@@ -629,24 +650,18 @@ pub(super) fn cuda_diagonals<D: CudaPayload>(
     let mut len = 0usize;
     let mut items = Vec::with_capacity(diagonals.len());
     for diagonal in diagonals.iter().filter(|diagonal| diagonal.count > 0) {
-        let mut item = symtn_dense::CudaMoveItem {
+        items.push(symtn_dense::CudaMoveItem {
             kind: symtn_dense::CudaMoveKind::Move,
-            dims: vec![diagonal.count],
-            dst_strides: vec![1],
-            src_strides: vec![diagonal.step],
+            dims: vec![diagonal.count, members],
+            dst_strides: vec![1, diagonal.count],
+            src_strides: vec![diagonal.step, member_len],
             dst_offset: len,
             src_offset: diagonal.offset,
             coefficient: None,
             theta_bits: None,
             conjugate: false,
             sources: None,
-        };
-        if members > 1 {
-            item.dims.push(members);
-            item.dst_strides.push(diagonal.count);
-            item.src_strides.push(member_len);
-        }
-        items.push(item);
+        });
         len += diagonal.count * members;
     }
     if len == 0 {
