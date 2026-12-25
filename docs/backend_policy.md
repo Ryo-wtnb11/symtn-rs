@@ -374,16 +374,26 @@ rounding only. A cuSOLVER without `getrf` is `Unsupported` when a block needs it
 not a switch to the batch.
 The divisors are factored in a copy in the engine's scratch, with the pivots
 behind it, and the right-hand sides are copied whole into the output, where they
-are solved in place; for `inv` the output starts as the identity, written from
-one uploaded unit element. One upload carries the addresses of the batched blocks
-and one download, after every call is submitted, the statuses of both routes. `B`
-changes the number of calls only for blocks solved one by one.
-A block is singular exactly when `getrf` reports a zero pivot, the Host's rule;
-a matrix singular only up to rounding can meet a zero pivot on one of the two
-and a tiny one on the other. Every singular member is named from the one
-download, and the output of the call is dropped. A non-finite entry goes
-through: that a NaN pivot is not reported as a zero one is not documented by
-NVIDIA, and the device tests check it on both routes.
+are solved in place. One upload carries the addresses of the batched blocks and
+one download the statuses of every factorization; `B` changes the number of calls
+only for blocks solved one by one.
+
+cuSOLVER gets only finite divisors, and a block it does not factor goes to the
+batched routine, which alone decides what is singular and what a non-finite entry
+gives. So a call with a block of its own first scans the divisor, one reduction
+and one download, and batches everything if an entry is not finite: NVIDIA's
+release note of cuSOLVER 13.4 says that `cusolverDnXgetrf` "silently discarded a
+NaN value in the input matrix" (5849138), and we assume that the typed `getrf`
+may do so too. After the download of the statuses the factored blocks are solved,
+and the others, singular or with a NaN from an overflow in the elimination, are
+copied again and batched, with a second upload and download.
+
+A block is singular exactly when `getrfBatched` reports a zero pivot, the Host's
+rule; a matrix singular only up to rounding can meet a zero pivot on one of the
+two and a tiny one on the other. Every singular member is named, and the output
+of the call is dropped. A non-finite entry goes through; that `getrfBatched` does
+not report a NaN pivot as a zero one is not documented by NVIDIA, and the device
+tests check it.
 
 `eig_full` and `eig_vals` call cuSOLVER's `Xgeev` directly, which cuSOLVER has
 from 11.7.1 (CUDA 12.6); an older library, and a block above order 46340, is a

@@ -3,7 +3,9 @@
 //! routes, whichever [`CudaLuCosts`] prices lower: cuBLAS's batched LU
 //! (`getrfBatched`, then `getriBatched` or `getrsBatched`), one call per
 //! distinct shape, or cuSOLVER's `getrf` and `getrs` for each job
-//! ([`BlockLu`]).
+//! ([`BlockLu`]). cuSOLVER gets only finite matrices, and a job it does not
+//! factor goes to the batched routine, which alone decides what is singular and
+//! what a non-finite entry gives.
 //!
 //! Why not tenferro's solve for the second: it does not read the status of its
 //! `getrf`, and it copies the matrix and allocates in every call.
@@ -12,6 +14,7 @@
 //! with the invariant that makes it sound.
 
 use tenferro_gpu::cuda::cudarc::cublas::sys as cublas;
+use tenferro_gpu::cuda::raw::Session;
 
 use super::cusolver::{require_lu, BlockLu, LuJob};
 use super::gemm::{cublas_check, narrow, CublasHandle};
@@ -19,6 +22,7 @@ use super::raw_session::{in_session, runtime_error, TfResult};
 use super::span::{self, Span};
 use super::*;
 use crate::cost::CudaLuCosts;
+use crate::{CudaMoveItem, CudaMoveKind, CudaMoveTableHost};
 
 const OP: &str = "cuda_batched_lu";
 
@@ -49,7 +53,7 @@ struct LuCall {
 /// The vendor calls of one batch of inverses or left solves, checked: every
 /// extent and count fits the entry points, and the blocks of all members are
 /// disjoint and inside their buffers.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CudaLuPlan {
     /// The non-empty blocks with their places in the caller's list, those of
     /// one `(order, nrhs)` side by side. Job `i * members + m` is block `i` of
@@ -193,6 +197,11 @@ impl CudaLuPlan {
         Ok(singular)
     }
 
+    /// The bytes of the addresses of every job's matrix and result.
+    fn table_bytes(&self) -> usize {
+        2 * self.jobs() * size_of::<u64>()
+    }
+
     fn jobs(&self) -> usize {
         self.blocks.len() * self.members
     }
@@ -202,13 +211,27 @@ impl CudaLuPlan {
         self.factors.iter().any(|call| !call.batched)
     }
 
+    /// The same jobs, all batched.
+    fn batched(&self) -> Self {
+        let mut plan = self.clone();
+        for call in plan.factors.iter_mut().chain(&mut plan.solves) {
+            call.batched = true;
+        }
+        plan
+    }
+
+    /// The block and the member of `job`.
+    fn owner(&self, job: usize) -> (CudaLuBlock, usize) {
+        (self.blocks[job / self.members].1, job % self.members)
+    }
+
     /// The matrix and the result of `job` in the buffers of all jobs.
     fn operands<'a, D>(
         &self,
         job: usize,
         [factors, results]: [Span<'a, D>; 2],
     ) -> TfResult<[Span<'a, D>; 2]> {
-        let (block, member) = (self.blocks[job / self.members].1, job % self.members);
+        let (block, member) = self.owner(job);
         let [divisors, targets] = self.strides.map(|stride| member * stride);
         let n = block.order;
         Ok([
@@ -256,13 +279,16 @@ fn call(
 /// pivoting, into `target`, and returns every `(member, block)` whose `a` has
 /// an exactly zero pivot, in that order: then `target` holds no result. With
 /// `rhs` the right-hand sides lie as the solutions do, and `target` is all of
-/// its copy. A plan of inverses takes none: every block of `target` holds the
-/// identity, and nothing outside the blocks is written. `divisor` is not
-/// changed.
+/// its copy. A plan of inverses takes none; then the blocks of `target` are not
+/// read, and nothing outside them is written. `divisor` is not changed.
 ///
-/// A non-finite entry goes through: no routine reports a zero pivot for a NaN
-/// one. NVIDIA does not document that; the device tests check it on both
-/// routes.
+/// A non-finite entry goes through, by the batched routine: a divisor that is
+/// not finite is batched whole. Why not cuSOLVER: NVIDIA's release note of
+/// cuSOLVER 13.4 says that `cusolverDnXgetrf` "silently discarded a NaN value in
+/// the input matrix" (5849138), and we assume that the typed `getrf` may do so
+/// too. An overflow in the elimination can still make a NaN pivot, which cuSOLVER
+/// can report like a zero one, so its positive status is not taken for a singular
+/// matrix: the batched routine factors the block again.
 ///
 /// `scratch` holds [`CudaLuPlan::scratch_len`] elements or more, whose
 /// contents are not read.
@@ -272,15 +298,18 @@ fn call(
 /// One copy of the divisors, and one of the right-hand sides; for the orders
 /// that are batched one factorization per order, one inversion per order or one
 /// solve per distinct `(order, nrhs)`, and one upload of two addresses per job;
-/// for the others one factorization and one solve per block and member, with
-/// one workspace; one download of the statuses. All of it is submitted before
-/// the statuses are read, so a singular block costs the whole batch.
+/// one download of the statuses. The others add one factorization and one solve
+/// per block and member, one workspace, one [`cuda_all_finite`] of the divisor
+/// and, for inverses, two uploads and two launches that write the identity. A
+/// block that cuSOLVER does not factor costs its copy and two calls more, and
+/// all of them one upload and one download more. A singular block costs the
+/// whole batch.
 ///
 /// # Errors
 ///
 /// [`DenseError::Unsupported`] for right-hand sides with a plan of inverses or
-/// none with one of solves, and for a cuSOLVER without `getrf` if some jobs
-/// need it, [`DenseError::DTypeMismatch`], and [`DenseError::OutOfBounds`] for
+/// none with one of solves, and for a cuSOLVER without `getrf` if the plan
+/// needs it, [`DenseError::DTypeMismatch`], and [`DenseError::OutOfBounds`] for
 /// a buffer shorter than the plan needs, all before any submission, and
 /// [`DenseError::Backend`] for a foreign buffer or a failed call.
 pub fn cuda_batched_lu<D: CudaScalar>(
@@ -314,16 +343,77 @@ pub fn cuda_batched_lu<D: CudaScalar>(
     if plan.blocks.is_empty() {
         return Ok(Vec::new());
     }
-    if plan.any_single() {
-        require_lu()?;
+    if !plan.any_single() {
+        return run::<D>(ctx, plan, divisor, rhs, scratch, target);
     }
-    let statuses = run::<D>(ctx, plan, divisor, rhs, scratch, target)?;
-    plan.singular(&statuses)
+    require_lu()?;
+    if !cuda_all_finite::<D>(ctx, divisor)? {
+        return run::<D>(ctx, &plan.batched(), divisor, rhs, scratch, target);
+    }
+    if plan.inverse {
+        write_identities::<D>(ctx, plan, target)?;
+    }
+    run::<D>(ctx, plan, divisor, rhs, scratch, target)
 }
 
-/// Submits `plan` and downloads the statuses: one per job of the
-/// factorizations, then, if any step after them writes one, one per job of
-/// that step.
+/// Writes the identity into every block of `target` that is not batched.
+fn write_identities<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    plan: &CudaLuPlan,
+    target: &mut CudaDenseStorage,
+) -> Result<(), DenseError> {
+    let item = |kind, offset, dims: &[usize], strides: &[usize]| CudaMoveItem {
+        kind,
+        dims: [dims, &[plan.members]].concat(),
+        dst_strides: [strides, &[plan.strides[1]]].concat(),
+        src_strides: vec![0; dims.len() + 1],
+        dst_offset: offset,
+        src_offset: 0,
+        coefficient: None,
+        theta_bits: None,
+        conjugate: false,
+        sources: None,
+    };
+    let (mut zeros, mut ones) = (Vec::new(), Vec::new());
+    for call in plan.factors.iter().filter(|call| !call.batched) {
+        for job in (call.job..call.job + call.count as usize).step_by(plan.members) {
+            let (block, _) = plan.owner(job);
+            let (n, offset) = (block.order, block.target_offset);
+            zeros.push(item(CudaMoveKind::Zero, offset, &[n, n], &[1, n]));
+            ones.push(item(CudaMoveKind::Move, offset, &[n], &[n + 1]));
+        }
+    }
+    let table = CudaMoveTableHost::build([&zeros, &ones], &[])
+        .map_err(|error| cuda_error(OP, format!("the identity: {error:?}")))?;
+    let one = CudaDenseStorage::upload_owned(ctx, vec![D::ONE])?;
+    let Some(table) = CudaMoveTable::upload(ctx, &table)? else {
+        return Ok(());
+    };
+    for wave in [0, 1] {
+        let operands = CudaMoveOperands {
+            source: &one,
+            destination: &mut *target,
+            workspace: None,
+            coefficients: None,
+            second: None,
+            members: None,
+        };
+        cuda_move_launch(
+            ctx,
+            &table,
+            wave,
+            operands,
+            D::ONE,
+            CudaRegionBeta::Overwrite,
+        )?;
+    }
+    Ok(())
+}
+
+/// Submits `plan` and returns its singular blocks. The statuses are one per job
+/// of the factorizations, then for inverses one per job of the inversions, then
+/// a word for the statuses of cuSOLVER's `getrs`, which only report arguments
+/// that are wrong here.
 fn run<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     plan: &CudaLuPlan,
@@ -331,22 +421,30 @@ fn run<D: CudaScalar>(
     rhs: Option<&CudaDenseStorage>,
     scratch: &mut CudaDenseStorage,
     target: &mut CudaDenseStorage,
-) -> Result<Vec<i32>, DenseError> {
+) -> Result<Vec<(usize, usize)>, DenseError> {
     let jobs = plan.jobs();
-    let single = plan.any_single();
-    let status_len = if plan.inverse || single {
-        2 * jobs
-    } else {
-        jobs
-    };
+    let status_len = jobs * (1 + usize::from(plan.inverse));
     let scratch_len = plan.scratch_len::<D>()?;
     let batched = |calls: &[LuCall]| -> Vec<LuCall> {
         calls.iter().copied().filter(|call| call.batched).collect()
     };
     let (factors, solves) = (batched(&plan.factors), batched(&plan.solves));
-    let singles = || plan.solves.iter().filter(|call| !call.batched);
-    let mut table_bytes = 0;
-    let statuses = in_session(ctx, OP, |session| {
+    // The jobs with calls of their own, one by one.
+    let singles: Vec<LuCall> = plan
+        .solves
+        .iter()
+        .filter(|call| !call.batched)
+        .flat_map(|call| {
+            (0..call.count as usize).map(|at| LuCall {
+                count: 1,
+                job: call.job + at,
+                pivot: call.pivot + at * call.order as usize,
+                ..*call
+            })
+        })
+        .collect();
+    let mut failed = Vec::new();
+    let (statuses, downloads) = in_session(ctx, OP, |session| {
         let work = Span::write(session, scratch, scratch_len)?;
         let matrices = work.at(0, plan.divisor_len)?;
         let pivots = work.at(plan.divisor_len, scratch_len - plan.divisor_len)?;
@@ -358,82 +456,131 @@ fn run<D: CudaScalar>(
             span::copy(session, results, Span::read(session, rhs, plan.target_len)?)?;
         }
         // Zeroed, for the steps that write no status.
-        let statuses = session.alloc_output::<i32>(&[status_len])?;
-        let status = Span::tensor(session, &statuses, status_len)?;
-        let operands = |job| plan.operands(job, [matrices, results]);
+        let statuses = session.alloc_output::<i32>(&[status_len + 1])?;
+        let status = Span::tensor(session, &statuses, status_len + 1)?;
+        let download = || -> TfResult<Vec<i32>> {
+            let words = session.download_tensor::<i32>(&statuses, OP)?;
+            let words = words.host_data()?.get(..status_len);
+            let words = words.ok_or_else(|| runtime_error(OP, "too few statuses".into()))?;
+            Ok(words.to_vec())
+        };
+        let buffers = BatchBuffers {
+            operands: [matrices, results],
+            pivots,
+            status,
+        };
 
-        if !factors.is_empty() {
-            let (mut a, mut x) = (Vec::with_capacity(jobs), Vec::with_capacity(jobs));
-            for job in 0..jobs {
-                let [matrix, result] = operands(job)?;
-                a.push(matrix.elements(0)? as u64);
-                x.push(result.elements(0)? as u64);
-            }
-            let table: Vec<u8> = a.iter().chain(&x).flat_map(|at| at.to_ne_bytes()).collect();
-            table_bytes = table.len();
-            let table = session.upload_bytes(&table, OP)?;
-            let table = table.with_ptr(|pointer| pointer as u64);
-            let buffers = LuBuffers {
-                factors: table,
-                results: table + (jobs * size_of::<u64>()) as u64,
-                pivots: pivots.elements(plan.pivots)? as u64,
-            };
-            let stream = session.stream().raw_handle();
-            let mut handle = session.resource(|| CublasHandle::create(stream))?;
-            handle.bind(stream)?;
-            let factored = status.elements(jobs)? as u64;
-            for call in &factors {
-                let step = Step::Factor { status: factored };
-                submit::<D>(handle.handle, step, call, &buffers)?;
-            }
-            for call in &solves {
-                let step = match plan.inverse {
-                    false => Step::Solve,
-                    true => Step::Invert {
-                        status: status.at(jobs, jobs)?.elements(jobs)? as u64,
-                    },
-                };
-                submit::<D>(handle.handle, step, call, &buffers)?;
-            }
-            // The handle's guard ends here: the session lends one at a time.
+        let step = match plan.inverse {
+            false => Step::Solve,
+            true => Step::Invert {
+                status: status.at(jobs, jobs)?.elements(jobs)? as u64,
+            },
+        };
+        submit_batch(session, plan, &buffers, &factors, &solves, step)?;
+        if singles.is_empty() {
+            return Ok((download()?, 1));
         }
-        if single {
-            let orders = plan.factors.iter().filter(|call| !call.batched);
-            let lu = BlockLu::new(session, orders.map(|call| call.order), matrices)?;
-            for call in singles() {
-                let order = call.order as usize;
-                for at in 0..call.count as usize {
-                    let job = call.job + at;
-                    let [matrix, rhs] = operands(job)?;
-                    let job = LuJob {
-                        order: call.order,
-                        nrhs: call.nrhs,
-                        matrix,
-                        rhs,
-                        pivots: pivots.at(call.pivot + at * order, order)?,
-                        info: [status.at(job, 1)?, status.at(jobs + job, 1)?],
-                    };
-                    lu.solve(session, &job)?;
-                }
+
+        let orders = plan.factors.iter().filter(|call| !call.batched);
+        let lu = BlockLu::new(session, orders.map(|call| call.order), matrices)?;
+        let own = |call: &LuCall| -> TfResult<LuJob<'_, D>> {
+            let [matrix, rhs] = plan.operands(call.job, [matrices, results])?;
+            Ok(LuJob {
+                order: call.order,
+                nrhs: call.nrhs,
+                matrix,
+                rhs,
+                pivots: pivots.at(call.pivot, call.order as usize)?,
+            })
+        };
+        for call in &singles {
+            lu.factor(session, &own(call)?, status.at(call.job, 1)?)?;
+        }
+        let statuses = download()?;
+        for call in &singles {
+            match statuses[call.job] {
+                0 => lu.solve(session, &own(call)?, status.at(status_len, 1)?)?,
+                _ => failed.push(*call),
             }
         }
-        let statuses = session.download_tensor::<i32>(&statuses, OP)?;
-        Ok(statuses.host_data()?.to_vec())
+        if failed.is_empty() {
+            return Ok((statuses, 1));
+        }
+
+        for call in &failed {
+            let [matrix, _] = plan.operands(call.job, [matrices, results])?;
+            let [again, _] = plan.operands(call.job, [source, results])?;
+            span::copy(session, matrix, again)?;
+        }
+        submit_batch(session, plan, &buffers, &failed, &failed, Step::Solve)?;
+        Ok((download()?, 2))
     })?;
-    let single_calls: usize = singles().map(|call| 2 * call.count as usize).sum();
+    let calls = factors.len() + solves.len() + 2 * singles.len() + failed.len();
     record(|stats| {
-        stats.device_allocs += 1 + u64::from(single);
-        stats.copy_calls += 1 + rhs.is_some() as u64;
-        stats.solver_calls += (factors.len() + solves.len() + single_calls) as u64;
+        stats.device_allocs += 1 + u64::from(!singles.is_empty());
+        stats.copy_calls += (1 + usize::from(rhs.is_some()) + failed.len()) as u64;
+        stats.solver_calls += calls as u64;
     });
-    if table_bytes != 0 {
-        record_h2d(table_bytes);
+    for batch in [&factors, &failed] {
+        if !batch.is_empty() {
+            record_h2d(plan.table_bytes());
+        }
     }
-    record_d2h(size_of_val(&statuses[..]));
-    if statuses.len() != status_len {
-        return Err(cuda_error(OP, "the LU returned too few statuses"));
+    for _ in 0..downloads {
+        record_d2h((status_len + 1) * size_of::<i32>());
     }
-    Ok(statuses)
+    plan.singular(&statuses)
+}
+
+/// The buffers of the batched calls, each for all jobs of the plan.
+struct BatchBuffers<'a, D> {
+    /// The matrices, factored in place, and the results.
+    operands: [Span<'a, D>; 2],
+    pivots: Span<'a, i32>,
+    status: Span<'a, i32>,
+}
+
+/// Uploads the addresses of the jobs of `plan` and submits the factorizations
+/// `factors` and then `step` for `solves`; nothing for no `factors`.
+fn submit_batch<D: CudaScalar>(
+    session: &Session<'_>,
+    plan: &CudaLuPlan,
+    buffers: &BatchBuffers<'_, D>,
+    factors: &[LuCall],
+    solves: &[LuCall],
+    step: Step,
+) -> TfResult<()> {
+    if factors.is_empty() {
+        return Ok(());
+    }
+    let jobs = plan.jobs();
+    let (mut a, mut x) = (Vec::with_capacity(jobs), Vec::with_capacity(jobs));
+    for job in 0..jobs {
+        let [matrix, result] = plan.operands(job, buffers.operands)?;
+        a.push(matrix.elements(0)? as u64);
+        x.push(result.elements(0)? as u64);
+    }
+    let table: Vec<u8> = a.iter().chain(&x).flat_map(|at| at.to_ne_bytes()).collect();
+    let table = session.upload_bytes(&table, OP)?;
+    let table = table.with_ptr(|pointer| pointer as u64);
+    let addresses = LuBuffers {
+        factors: table,
+        results: table + (jobs * size_of::<u64>()) as u64,
+        pivots: buffers.pivots.elements(plan.pivots)? as u64,
+    };
+    let factor = Step::Factor {
+        status: buffers.status.elements(jobs)? as u64,
+    };
+    let stream = session.stream().raw_handle();
+    let mut handle = session.resource(|| CublasHandle::create(stream))?;
+    handle.bind(stream)?;
+    for call in factors {
+        submit::<D>(handle.handle, factor, call, &addresses)?;
+    }
+    for call in solves {
+        submit::<D>(handle.handle, step, call, &addresses)?;
+    }
+    Ok(())
 }
 
 /// Device addresses of a call's arrays, each for all jobs of the plan.
@@ -523,7 +670,7 @@ fn submit<D: CudaScalar>(
     // plan; `run` keeps the pivots after the matrices in the scratch. Each
     // address array names compact `n x n` or `n x nrhs` blocks (`lda = n`)
     // that `CudaLuPlan::new` proved inside their member and disjoint, and
-    // `run` took each from a span of its allocation; the caller holds the
+    // `submit_batch` took each from a span of its allocation; the caller holds the
     // scratch and the target exclusively, and they are distinct, as `getri`
     // needs. cuBLAS writes only those blocks, pivots and statuses. An exactly
     // singular matrix is factored completely ("getrf still works", U with a

@@ -1,6 +1,6 @@
 //! The device body of the inverse and the left solve.
 
-use super::super::cuda_factor::factor_members;
+use super::super::cuda_factor::zeroed_members;
 use super::super::cuda_ops::device_error;
 use super::super::cuda_storage::CudaAdmission;
 use super::factor::{missing_factor, StackRoutes};
@@ -62,21 +62,13 @@ pub(super) fn solve_blocks<R, D: CudaFactorizationPayload>(
     let len = output.member_len();
     let plan = CudaLuPlan::new::<D>(&blocks, members, divisor_len, len, rhs.is_none());
     let plan = plan.map_err(dense_err)?;
-    // An inverse is solved against the identity.
-    let identities: Vec<_> = match rhs {
-        Some(_) => Vec::new(),
-        None => {
-            let place = |block: &CudaLuBlock| (block.target_offset, block.order);
-            blocks.iter().map(place).collect()
-        }
-    };
     let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, divisor))?;
     ensure_cuda_owns(&lease, name, &[&divisor.0])?;
     if let Some(rhs) = rhs {
         ensure_cuda_owns(&lease, name, &[&rhs.0])?;
     }
     let (cuda, _, scratch, _) = lease.split_contract();
-    let mut solution = factor_members::<D>(cuda, len, members, &identities)?;
+    let mut solution = zeroed_members::<D>(cuda, len, members)?;
     if blocks.is_empty() {
         return Ok(Ok(solution));
     }

@@ -1152,10 +1152,12 @@ impl CudaSmallFactorCosts {
 /// ones, to warm calls at 1be2636be on an A100-SXM4-40GB
 /// (`reviews/gpu-op-scheduling/lu-large/fit.py`): one square block, `n` right-hand
 /// sides, 1, 2 and 16 members, orders 64 to 1024 for f64 and 128 and 512 for
-/// c64. The time per job is that of tenferro's `getrf` and triangular solves.
+/// c64. The time per job is that of tenferro's `getrf` and triangular solves,
+/// without the scan for non-finite entries that this route needs once per call.
 /// Provisional: f32 and c32, which take the constants of f64 and c64, and
-/// orders below 64. Other numbers of right-hand sides and more members are
-/// extrapolated. The choice changes only speed and rounding.
+/// orders below 64. Orders above 1024 (c64: 512), other numbers of right-hand
+/// sides and more members are extrapolated. The choice changes only speed and
+/// rounding.
 #[cfg(any(feature = "cuda", test))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CudaLuCosts {

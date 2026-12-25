@@ -63,13 +63,16 @@ where
     ///
     /// # CUDA storage
     ///
-    /// The blocks are solved on copies of both operands, with at most one
-    /// upload and one download. Those of one order are one batch of cuBLAS's
-    /// `getrfBatched` and `getrsBatched`, one LU call per order and one solve
-    /// per distinct shape, or, where that is faster (few large blocks), one
-    /// `getrf` and `getrs` of cuSOLVER per block. The choice changes speed and
-    /// rounding only; a cuSOLVER without them is [`Error::Operation`] when a
-    /// block needs it. All blocks are solved before a singular one is reported.
+    /// The blocks are solved on copies of both operands. Those of one order are
+    /// one batch of cuBLAS's `getrfBatched` and `getrsBatched`, one LU call per
+    /// order and one solve per distinct shape, with one upload and one download
+    /// for all orders, or, where that is faster (few large blocks), one `getrf`
+    /// and `getrs` of cuSOLVER per block. Such a call scans the divisor first,
+    /// with one download more, and batches everything if an entry is not finite.
+    /// A block that cuSOLVER does not factor is batched too, with one upload and
+    /// one download more. The choice changes speed and rounding only; a cuSOLVER
+    /// without these routines is [`Error::Operation`] when a block needs it. A
+    /// singular block is reported after all are factored.
     /// A lazy adjoint operand is [`Error::UnsupportedOnDevice`]; a compact
     /// diagonal is dense on a device (see [`Self::place`]).
     pub fn solve(
@@ -1767,7 +1770,7 @@ where
     ///
     /// As for [`Self::solve`], with cuBLAS's `getriBatched` in place of the
     /// batched solves, and against the identity for a block solved on its own.
-    /// The identity costs one more upload.
+    /// Writing the identity costs two uploads.
     pub fn inv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

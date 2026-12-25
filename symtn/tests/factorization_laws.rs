@@ -1019,8 +1019,9 @@ fn cuda_solves_after_refused_and_non_finite_calls() {
 
 /// Sectors of orders 4 and 128. Two members of the first are faster as one
 /// batch, two of the second one by one; both give the inverse, the solution and
-/// the exponential, name a singular member whose zero pivot is not the last, and
-/// pass a NaN through, wherever its first pivot is.
+/// the exponential, and name a singular member whose zero pivot is not the last.
+/// A NaN in the large sector, or one that arises in its elimination, goes through
+/// as a NaN and is not a singular block.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -1047,14 +1048,27 @@ fn cuda_solves_on_both_lu_routes() {
             (sector == bad && col == 1).then_some(0.0)
         })
     });
-    // The first entry reaches every pivot, the last one only the last pivot.
-    let odd = [0, 127].map(|bad| {
-        let nan = |sector, row, col| (sector == 1 && row == bad && col == bad).then_some(f64::NAN);
-        [tensor(4, &nan), good[1].clone()]
+    // Each NaN reaches the last pivot, and so every entry of the solution.
+    let nan = [0, 127].map(|bad| {
+        tensor(4, &|sector, row, col| {
+            (sector == 1 && row == bad && col == bad).then_some(f64::NAN)
+        })
+    });
+    // The second column becomes `[h, -inf, -inf]`, so the third pivot is a NaN.
+    const H: f64 = 1.5e308;
+    let corner = [[1.0, H, 0.0], [0.99, -H, 0.0], [0.99, -H, 1.0]];
+    let overflow = tensor(0, &|sector, row, col| {
+        let inside = corner.get(row).and_then(|row| row.get(col));
+        (sector == 1).then(|| inside.copied().unwrap_or(f64::from(row == col)))
     });
     let one = TensorMap::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
-    let [good_stack, singular] = [&good, &singular].map(|members| {
+    let mixed = [nan[0].clone(), singular[1].clone()];
+    let [good_stack, singular, mixed] = [&good, &singular, &mixed].map(|members| {
         let stack = StackedTensorMap::pack(members).unwrap();
+        stack.place(cuda).unwrap()
+    });
+    let odd = [&nan[0], &nan[1], &overflow].map(|bad| {
+        let stack = StackedTensorMap::pack(&[bad.clone(), good[1].clone()]).unwrap();
         stack.place(cuda).unwrap()
     });
     for round in 0..2 {
@@ -1085,14 +1099,33 @@ fn cuda_solves_on_both_lu_routes() {
         let refused = singular.solve(cuda, rows, cols, &good_stack, rows, cols);
         assert_eq!(refused.err(), rejected);
 
-        for members in &odd {
-            let stack = StackedTensorMap::pack(members).unwrap();
-            let inverse = stack.place(cuda).unwrap().inv(cuda, rows, cols).unwrap();
-            let inverse = inverse.place(engine).unwrap();
-            let nan = inverse.member(engine, 0).unwrap();
-            assert!(nan.dense_data().unwrap().iter().any(|x| x.is_nan()));
-            let x = inverse.member(engine, 1).unwrap();
-            product(engine, "next to a NaN", &good[1], &x, &one);
+        let rejected = Some(BatchError::MemberRejected {
+            members: vec![(1, MemberFault::Singular)],
+        });
+        assert_eq!(mixed.inv(cuda, rows, cols).err(), rejected);
+        let refused = mixed.solve(cuda, rows, cols, &good_stack, rows, cols);
+        assert_eq!(refused.err(), rejected);
+
+        for (at, stack) in odd.iter().enumerate() {
+            let what = format!("round {round} next to {at}");
+            let before = cuda_transfer_stats().solver_calls;
+            let inverse = stack.inv(cuda, rows, cols).unwrap();
+            let solution = stack.solve(cuda, rows, cols, &good_stack, rows, cols);
+            let calls = cuda_transfer_stats().solver_calls - before;
+            if at < 2 {
+                // cuSOLVER gets no matrix with a NaN: two batches of two calls.
+                assert_eq!(calls, 8, "{what}");
+            }
+            let results = [(inverse, &one), (solution.unwrap(), &good[1])];
+            for (result, expected) in results {
+                let result = result.place(engine).unwrap();
+                let bad = result.member(engine, 0).unwrap();
+                let nans = bad.dense_data().unwrap().iter().filter(|x| x.is_nan());
+                let nans = nans.count();
+                assert!(nans == 128 * 128 || at == 2 && nans > 0, "{what}: {nans}");
+                let x = result.member(engine, 1).unwrap();
+                product(engine, &what, &good[1], &x, expected);
+            }
         }
     }
 }

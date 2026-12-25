@@ -158,6 +158,8 @@ impl SolverHandle {
 
 /// Held over each `Xgeev` call and its completion: before cuSOLVER of CUDA
 /// 13.0 Update 1 the calls of two host threads race, with one handle or two.
+/// The release note of that fix names only `cusolverDnXgeev`, so [`BlockLu`]
+/// does not take it.
 // ponytail: it cannot hold back an `Xgeev` call of another library.
 fn exclusive() -> MutexGuard<'static, ()> {
     static CALLS: Mutex<()> = Mutex::new(());
@@ -411,13 +413,11 @@ macro_rules! lu_dispatch {
 pub(super) struct LuJob<'a, D> {
     pub(super) order: i32,
     pub(super) nrhs: i32,
-    /// `a`, column by column; overwritten by its factors.
+    /// `a`, column by column, then its factors.
     pub(super) matrix: Span<'a, D>,
-    /// `b`, column by column; overwritten by `x`.
+    /// `b`, column by column, then `x`.
     pub(super) rhs: Span<'a, D>,
     pub(super) pivots: Span<'a, i32>,
-    /// The status of the factorization, then that of the solve.
-    pub(super) info: [Span<'a, i32>; 2],
 }
 
 /// cuSOLVER's `getrf` and `getrs` on one block after the other.
@@ -462,17 +462,20 @@ impl<'a, D: CudaScalar> BlockLu<'a, D> {
         Ok(Self { workspace })
     }
 
-    /// Submits the factorization and the solve of `job`. Whether `a` is
-    /// singular is `info`'s to say.
+    /// Submits the factorization of `job`, whose status goes to `info`: it is
+    /// 0 for a success.
     #[allow(unsafe_code)]
-    pub(super) fn solve(&self, session: &Session<'_>, job: &LuJob<'_, D>) -> TfResult<()> {
-        let (n, nrhs) = (job.order, job.nrhs);
-        let [rows, cols] = [n, nrhs].map(|extent| extent as usize);
+    pub(super) fn factor(
+        &self,
+        session: &Session<'_>,
+        job: &LuJob<'_, D>,
+        info: Span<'_, i32>,
+    ) -> TfResult<()> {
+        let n = job.order;
+        let rows = n as usize;
         let a = job.matrix.elements(rows * rows)?;
-        let x = job.rhs.elements(rows * cols)?;
         let pivots = job.pivots.elements(rows)?;
-        let [factored, solved] = job.info;
-        let info = [factored.elements(1)?, solved.elements(1)?];
+        let info = info.elements(1)?;
         let workspace = self.workspace.elements(1)?;
         let mut solver = session.resource(SolverHandle::create)?;
         solver.bind(session.stream().raw_handle())?;
@@ -481,49 +484,70 @@ impl<'a, D: CudaScalar> BlockLu<'a, D> {
                 // SAFETY: the handle is this engine's, bound to the session's
                 // stream with its context current (raw scope). `D` is
                 // layout-identical to the element type. The spans hold the
-                // `n * n` elements of `a` and the `n * nrhs` of `x` (leading
-                // dimensions `n`), the `n` pivots and one status word per
-                // call, are writable and do not overlap (`LuJob`). The
-                // workspace is what the query asked for this order or more
-                // (`new` takes the largest), and the two calls and those of
-                // other jobs use it one after the other in stream order. An
-                // exactly singular `a`, or one with a NaN, leaves the pivots
-                // row numbers of `a`, which is what `getrf` returns there
-                // whatever the entries, so `getrs` swaps rows of `x` only.
-                // Every buffer outlives the work: tenferro frees in the
-                // stream's order.
+                // `n * n` elements of `a` (leading dimension `n`), the `n`
+                // pivots and the status word, are writable and do not overlap
+                // (`LuJob`). The workspace is what the query asked for this
+                // order or more (`new` takes the largest), and the jobs use it
+                // one after the other in stream order. Every buffer outlives
+                // the work: tenferro frees in the stream's order.
                 unsafe {
-                    let a = a.cast::<$t>();
-                    [
-                        cusolver::$getrf(
-                            solver.handle,
-                            n,
-                            n,
-                            a,
-                            n,
-                            workspace.cast::<$t>(),
-                            pivots,
-                            info[0],
-                        ),
-                        cusolver::$getrs(
-                            solver.handle,
-                            cublasOperation_t::CUBLAS_OP_N,
-                            n,
-                            nrhs,
-                            a,
-                            n,
-                            pivots,
-                            x.cast::<$t>(),
-                            n,
-                            info[1],
-                        ),
-                    ]
+                    cusolver::$getrf(
+                        solver.handle,
+                        n,
+                        n,
+                        a.cast::<$t>(),
+                        n,
+                        workspace.cast::<$t>(),
+                        pivots,
+                        info,
+                    )
                 }
             };
         }
-        let [factored, solved] = lu_dispatch!(D, submit);
-        check("cusolverDn<t>getrf", factored)?;
-        check("cusolverDn<t>getrs", solved)
+        let status = lu_dispatch!(D, submit);
+        check("cusolverDn<t>getrf", status)
+    }
+
+    /// Submits the solve of `job`, which [`Self::factor`] has factored with the
+    /// status 0. `info` takes the status, which reports a wrong argument only.
+    #[allow(unsafe_code)]
+    pub(super) fn solve(
+        &self,
+        session: &Session<'_>,
+        job: &LuJob<'_, D>,
+        info: Span<'_, i32>,
+    ) -> TfResult<()> {
+        let (n, nrhs) = (job.order, job.nrhs);
+        let [rows, cols] = [n, nrhs].map(|extent| extent as usize);
+        let a = job.matrix.elements(rows * rows)?;
+        let x = job.rhs.elements(rows * cols)?;
+        let pivots = job.pivots.elements(rows)?;
+        let info = info.elements(1)?;
+        let mut solver = session.resource(SolverHandle::create)?;
+        solver.bind(session.stream().raw_handle())?;
+        macro_rules! submit {
+            ($size:ident, $getrf:ident, $getrs:ident, $t:ty) => {
+                // SAFETY: as in `factor`, for the `n * nrhs` elements of `x`
+                // too. The pivots are those of a successful factorization, so
+                // they are rows of `a`, and `getrs` swaps rows of `x` only.
+                unsafe {
+                    cusolver::$getrs(
+                        solver.handle,
+                        cublasOperation_t::CUBLAS_OP_N,
+                        n,
+                        nrhs,
+                        a.cast::<$t>(),
+                        n,
+                        pivots,
+                        x.cast::<$t>(),
+                        n,
+                        info,
+                    )
+                }
+            };
+        }
+        let status = lu_dispatch!(D, submit);
+        check("cusolverDn<t>getrs", status)
     }
 }
 
