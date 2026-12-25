@@ -1086,10 +1086,11 @@ impl CudaSmallFactorCosts {
             .iter()
             .enumerate()
             .filter_map(|(block, &[m, n])| {
-                let footprint = op.footprint(m, n, payload_bytes, real_bytes)?;
-                let priced = op.with_vectors();
-                (priced.footprint(m, n, payload_bytes, real_bytes)? <= device.shared_limit)
-                    .then(|| (footprint, self.cta_ns(op, m, n), block))
+                let fits = |op: crate::CudaSmallFactorOp| {
+                    op.footprint(m, n, payload_bytes, real_bytes, device.shared_limit)
+                };
+                fits(op.with_vectors())?;
+                Some((fits(op)?, self.cta_ns(op, m, n), block))
             })
             .collect();
         fitting.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -1154,7 +1155,10 @@ mod small_factor_tests {
         let mut total = 0.0;
         for (&[m, n], &routed) in shapes.iter().zip(routed) {
             if routed {
-                kernel.push((QR.footprint(m, n, 8, 8).unwrap(), costs.cta_ns(QR, m, n)));
+                kernel.push((
+                    QR.footprint(m, n, 8, 8, usize::MAX).unwrap(),
+                    costs.cta_ns(QR, m, n),
+                ));
             } else {
                 total += costs.per_block_ns(QR, m, n);
             }
@@ -1469,7 +1473,7 @@ mod small_factor_tests {
         let wide = A100;
         let narrow = CudaSmallFactorDevice { sms: 1, ..A100 };
         let tight = CudaSmallFactorDevice {
-            shared_per_sm: QR.footprint(8, 8, 8, 8).unwrap(),
+            shared_per_sm: QR.footprint(8, 8, 8, 8, usize::MAX).unwrap(),
             ..A100
         };
         assert!(costs
@@ -1490,7 +1494,7 @@ mod small_factor_tests {
     fn the_forced_routes_keep_a_block_over_the_limit_per_block() {
         let shapes = [[4, 4], [150, 150], [1, 1], [3, 9]];
         let limit = CudaSmallFactorDevice {
-            shared_limit: QR.footprint(144, 144, 8, 8).unwrap(),
+            shared_limit: QR.footprint(144, 144, 8, 8, usize::MAX).unwrap(),
             ..A100
         };
         assert_eq!(

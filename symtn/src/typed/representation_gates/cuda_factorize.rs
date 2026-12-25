@@ -719,8 +719,9 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                         std::mem::size_of::<D>(),
                         std::mem::size_of::<D>()
                             / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX)),
+                        limit,
                     )
-                    .is_none_or(|bytes| bytes > limit)
+                    .is_none()
             })
             .count();
         assert!(0 < over && over < executed_routes(&plan).count());
@@ -893,8 +894,8 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         let over = (1..)
             .find(|&n| {
                 symtn_dense::CudaSmallFactorOp::Eigh(CudaEighForm::Full)
-                    .footprint(n, n, std::mem::size_of::<D>(), real)
-                    .is_none_or(|bytes| bytes > limit)
+                    .footprint(n, n, std::mem::size_of::<D>(), real, limit)
+                    .is_none()
             })
             .unwrap();
         // 3, 7 and 1 fit; `over` does not.
@@ -1009,8 +1010,8 @@ fn svd_side_over_the_cap<D: CudaFactorizationPayload>() -> usize {
     (1..)
         .find(|&n| {
             symtn_dense::CudaSmallFactorOp::Svd(COMPACT)
-                .footprint(n, n, std::mem::size_of::<D>(), real)
-                .is_none_or(|bytes| bytes > limit)
+                .footprint(n, n, std::mem::size_of::<D>(), real, limit)
+                .is_none()
         })
         .unwrap()
 }
@@ -1253,8 +1254,8 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
     let side = (1..)
         .find(|&n| {
             symtn_dense::CudaSmallFactorOp::Qr(symtn_dense::CudaQrForm::COMPACT)
-                .footprint(n, n, 8, 8)
-                .is_none_or(|bytes| bytes > limit)
+                .footprint(n, n, 8, 8, limit)
+                .is_none()
         })
         .unwrap();
     let mut tensor = |dim: usize| {

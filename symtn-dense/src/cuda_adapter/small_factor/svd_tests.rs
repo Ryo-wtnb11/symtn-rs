@@ -473,8 +473,9 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
                 n,
                 std::mem::size_of::<D>(),
                 std::mem::size_of::<<D as TenferroScalar>::Real>(),
+                limit,
             )
-            .is_some_and(|bytes| bytes <= limit)
+            .is_some()
     };
     let side = |form| (1..).take_while(|&n| fits(form, n, n)).last().unwrap();
     // The values form alone takes a larger one: singular values 1, 2, …. This

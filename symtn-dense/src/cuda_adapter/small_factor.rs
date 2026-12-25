@@ -569,8 +569,9 @@ fn launch<D: CudaScalar, K: KernelSource>(
         // operand lengths. The order section is a permutation of the jobs and the
         // builder proved the destination ranges of distinct jobs disjoint in
         // each output, so distinct CTAs write disjoint elements; within a CTA
-        // every global element is one thread's, written after the barrier
-        // that ends every shared-memory read it depends on; every barrier is
+        // every global element is one thread's, written after the barrier, of
+        // the CTA or of its warp, that ends every shared-memory write it
+        // reads from; every barrier is
         // reached by all threads of the CTA (each kernel's branches around
         // a barrier depend only on CTA-uniform values, and an empty EIGH or
         // SVD job returns before the first). Each CTA's shared

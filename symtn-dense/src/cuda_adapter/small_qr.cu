@@ -1,7 +1,8 @@
 // symtn small QR (compact, full or null basis; of a block or of its stored
 // transpose): one 256-thread CTA per job of a small-factor table
 // (symtn-dense/src/cuda_small_factor_table.rs documents the encoding), the
-// job's whole m x n block in dynamic shared memory, no padding.
+// job's whole m x n block in dynamic shared memory, no padding. The columns of
+// Q past the block's own pass through a few slots after it, one warp each.
 //
 // The algorithm is LAPACK's geqr2 / ung2r (zlarfg's reflector, zlarf's
 // update, ung2r's backward accumulation), the one the Host and cuSOLVER run,
@@ -60,8 +61,10 @@ __device__ void small_qr(const SmallArgs<T>& a) {
   const int q0 = columns == QR_NULL ? k : 0;
   const int q1 = columns == QR_COMPACT ? k : m;
   const int qn = q1 - q0;
+  const int slots = (int)w[J_SLOTS];
   T* A = (T*)(smem + SCRATCH);
-  T* tau = A + m * max(n, q1);
+  T* extra = A + m * n;
+  T* tau = extra + m * slots;
   T* beta = tau + k;
   const T* src = a.src + w[J_SRC];
   const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
@@ -147,38 +150,45 @@ __device__ void small_qr(const SmallArgs<T>& a) {
     }
   }
   __syncthreads();
-  // Columns k..q1 of the identity: q1 > k only when m > n, where k = n and
-  // they lie past A's columns.
-  if (q1 > k) {
-    for (int idx = k * m + t; idx < q1 * m; idx += THREADS) {
-      A[idx] = idx % m == idx / m ? one : zero;
+  T* q_out = a.left + w[J_A];
+  // Columns k..q1 of Q = H_0 ... H_{k-1}: each warp with a slot forms every
+  // slots-th of them from its unit vector and writes it out. The warps share
+  // only the reflectors, which nobody writes meanwhile.
+  if (warp < slots) {
+    T* x = extra + warp * m;
+    for (int c = k + warp; c < q1; c += slots) {
+      for (int r = lane; r < m; r += 32) x[r] = r == c ? one : zero;
+      __syncwarp();
+      for (int i = k - 1; i >= 0; --i) {
+        if (re(tau[i]) != 0 || im(tau[i]) != 0) reflect(A + i * m, x, i, m, tau[i], lane);
+        // The next reflector gives the rows to other lanes.
+        __syncwarp();
+      }
+      for (int r = lane; r < m; r += 32) q_out[transposed ? c - q0 + r * qn : r + (c - q0) * m] = x[r];
+      __syncwarp();
     }
-    __syncthreads();
   }
+  if (columns == QR_NULL) return;
+  __syncthreads();
 
-  // ung2r: columns q0..q1 of Q = H_0 ... H_{k-1}, accumulated backward in
-  // place. The columns of a null basis start past every reflector, which then
-  // stays in its own column.
+  // ung2r: columns 0..k of Q, accumulated backward in the reflectors' place.
   for (int i = k - 1; i >= 0; --i) {
     T* col = A + i * m;
     const T ti = tau[i];
     if (re(ti) != 0 || im(ti) != 0) {
-      for (int c = max(i + 1, q0) + warp; c < q1; c += WARPS) reflect(col, A + c * m, i, m, ti, lane);
+      for (int c = i + 1 + warp; c < k; c += WARPS) reflect(col, A + c * m, i, m, ti, lane);
       __syncthreads();
     }
-    if (i < q0) continue;
     for (int r = t; r < m; r += THREADS) {
       col[r] = r < i ? zero : r == i ? sub(one, ti) : mul(neg(ti), col[r]);
     }
     __syncthreads();
   }
 
-  // Q (m x qn, ld m), the columns with a diagonal of R gauged.
-  T* q_out = a.left + w[J_A];
-  for (int idx = t; idx < m * qn; idx += THREADS) {
+  // Columns 0..k of Q (ld m), gauged by the diagonal of R.
+  for (int idx = t; idx < m * k; idx += THREADS) {
     const int r = idx % m, c = idx / m;
-    T x = A[idx + q0 * m];
-    if (q0 + c < k && re(beta[q0 + c]) < 0) x = neg(x);
+    const T x = re(beta[c]) < 0 ? neg(A[idx]) : A[idx];
     q_out[transposed ? c + r * qn : idx] = x;
   }
 }

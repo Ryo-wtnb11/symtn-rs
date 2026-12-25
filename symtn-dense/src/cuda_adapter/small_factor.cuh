@@ -10,7 +10,7 @@ enum : int { HEADER = 4, JOB_WORDS = 8, THREADS = 256, WARPS = 8 };
 // the status, in the real lane, after them.
 enum : int { FORM = 3, QR_COMPACT = 0, QR_FULL, QR_NULL };
 enum : int { EIGH_VALUES = 1, SVD_FULL = 1, SVD_VALUES };
-enum : int { J_SRC = 0, J_M, J_N, J_A, J_B, J_D, J_D_STRIDE };
+enum : int { J_SRC = 0, J_M, J_N, J_A, J_B, J_D, J_D_STRIDE, J_SLOTS };
 // SMALL_FACTOR_SCRATCH_BYTES in cuda_small_factor_table.rs: the reduction
 // partials at 0, the broadcast scalar at 128, the matrix after.
 enum : int { SCRATCH = 256, BROADCAST = 128 };
