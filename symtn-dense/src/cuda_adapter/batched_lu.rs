@@ -288,7 +288,9 @@ fn call(
 /// the input matrix" (5849138), and we assume that the typed `getrf` may do so
 /// too. An overflow in the elimination can still make a NaN pivot, which cuSOLVER
 /// can report like a zero one, so its positive status is not taken for a singular
-/// matrix: the batched routine factors the block again.
+/// matrix: the batched routine factors the block again. The scan does not
+/// exclude that cuSOLVER drops such a NaN, from a finite block, and reports the
+/// status 0; no such case is known.
 ///
 /// `scratch` holds [`CudaLuPlan::scratch_len`] elements or more, whose
 /// contents are not read.
@@ -500,7 +502,9 @@ fn run<D: CudaScalar>(
         for call in &singles {
             match statuses[call.job] {
                 0 => lu.solve(session, &own(call)?, status.at(status_len, 1)?)?,
-                _ => failed.push(*call),
+                1.. => failed.push(*call),
+                // `CudaLuPlan::singular` refuses it.
+                _ => return Ok((statuses, 1)),
             }
         }
         if failed.is_empty() {

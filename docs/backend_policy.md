@@ -386,7 +386,9 @@ release note of cuSOLVER 13.4 says that `cusolverDnXgetrf` "silently discarded a
 NaN value in the input matrix" (5849138), and we assume that the typed `getrf`
 may do so too. After the download of the statuses the factored blocks are solved,
 and the others, singular or with a NaN from an overflow in the elimination, are
-copied again and batched, with a second upload and download.
+copied again and batched, with a second upload and download. The scan does not
+exclude that cuSOLVER drops a NaN that arises in the elimination of a finite block
+and reports the status 0; no such case is known.
 
 A block is singular exactly when `getrfBatched` reports a zero pivot, the Host's
 rule; a matrix singular only up to rounding can meet a zero pivot on one of the
