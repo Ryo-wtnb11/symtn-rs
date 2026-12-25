@@ -1311,3 +1311,172 @@ fn a_sector_layout_entry_charges_its_tree_arena_once() {
         "the layout keys' arena is charged twice"
     );
 }
+
+#[test]
+fn a_layout_arena_holds_the_paired_trees_once_in_canonical_order() {
+    // What: the arena of a layout has one row per tree that is in a key,
+    // codomain rows before domain rows and each side strictly ascending.
+    // Trees whose coupled sector the other side does not reach have none.
+    let legs = |charges: &[i32], count: usize| {
+        FusionProductSpace::new(
+            (0..count)
+                .map(|_| SectorLeg::new(charges.iter().map(|&charge| (u1(charge), 1)), false)),
+        )
+    };
+    let hom = FusionTreeHomSpace::new(legs(&[-1, 0, 1], 3), legs(&[0, 2], 2));
+    let layout = hom
+        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .unwrap();
+    let arena = Arc::clone(&layout.keys[0].codomain_tree().arena);
+
+    // Codomain charges 0 and 2 of -3..=3 are in 0, 2, 4: 7 and 3 trees.
+    // Domain charges 0 and 2 are 1 and 2 trees.
+    assert_eq!(layout.keys.len(), 7 + 3 * 2);
+    assert_eq!(arena.codomain_rows(), Some(7 + 3));
+    assert_eq!(arena.len(), 7 + 3 + 1 + 2);
+    for side in [0..10, 10..13] {
+        let rows = side.map(|row| arena.view(row)).collect::<Vec<_>>();
+        assert!(rows.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+    // What: the structure over the keys takes that arena as it is.
+    let sector = layout.sector.unwrap();
+    assert!(Arc::ptr_eq(sector.trees.as_ref().unwrap(), &arena));
+
+    // What: a space without a shared coupled sector has no key and no arena.
+    let empty = FusionTreeHomSpace::new(legs(&[1], 1), legs(&[0], 1))
+        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .unwrap();
+    assert!(empty.keys.is_empty() && empty.sectors.is_empty());
+    assert!(empty.sector.unwrap().trees.is_none());
+}
+
+/// `arena` holds each side's trees of `pairs` once, sorted, codomain first.
+fn assert_canonical_arena(arena: &TreeArena, pairs: &[FusionTreePairKey]) {
+    let side = |tree: fn(&FusionTreePairKey) -> &FusionTreeKey| {
+        let mut trees = pairs.iter().map(tree).collect::<Vec<_>>();
+        trees.sort_by(|a, b| {
+            a.cmp(b)
+                .then_with(|| a.as_view().stored_hash().cmp(&b.as_view().stored_hash()))
+        });
+        trees.dedup();
+        trees
+    };
+    let codomain = side(FusionTreePairKey::codomain_tree);
+    let domain = side(FusionTreePairKey::domain_tree);
+    assert_eq!(arena.codomain_rows(), Some(codomain.len()));
+    assert_eq!(arena.len(), codomain.len() + domain.len());
+    for (row, tree) in codomain.into_iter().chain(domain).enumerate() {
+        assert_eq!(arena.view(row), tree.as_view());
+        assert_eq!(arena.hash(row), tree.as_view().stored_hash());
+    }
+}
+
+/// Layout `keys` share one canonical arena, and a structure over the same
+/// pairs in reverse order, every tree in an arena of its own, gets an equal one.
+fn assert_canonical_keys(rank: usize, keys: &[FusionTreePairKey]) {
+    let arena = &keys[0].codomain_tree().arena;
+    assert_canonical_arena(arena, keys);
+    for key in keys {
+        assert!(Arc::ptr_eq(&key.codomain_tree().arena, arena));
+        assert!(Arc::ptr_eq(&key.domain_tree().arena, arena));
+    }
+    let lone = |tree: &FusionTreeKey| {
+        FusionTreeKey::new(
+            tree.uncoupled().iter().copied(),
+            tree.coupled(),
+            tree.is_dual().iter().copied(),
+            tree.innerlines().iter().copied(),
+            tree.vertices().iter().copied(),
+        )
+    };
+    let blocks = keys
+        .iter()
+        .rev()
+        .map(|pair| FusionTreePairKey::pair(lone(pair.codomain_tree()), lone(pair.domain_tree())));
+    match SectorStructure::from_keys(rank, blocks) {
+        Ok(structure) => assert_canonical_arena(structure.trees.as_ref().unwrap(), keys),
+        Err(error) => assert!(matches!(error, CoreError::DuplicateBlockKey { .. })),
+    }
+}
+
+/// Spaces of up to three legs a side, each leg with one to all of `sectors`.
+fn pseudorandom_homspaces(sectors: &[SectorId]) -> impl Iterator<Item = FusionTreeHomSpace> + '_ {
+    let mut state = 1u32;
+    let mut next = move |bound: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 16) as usize % bound
+    };
+    (0..200).map(move |_| {
+        let mut side = || {
+            let legs = (0..next(4)).map(|_| {
+                let (first, count) = (next(sectors.len()), 1 + next(sectors.len()));
+                let chosen = sectors.iter().cycle().skip(first).take(count);
+                SectorLeg::new(chosen.map(|&sector| (sector, 1)), next(2) == 1)
+            });
+            FusionProductSpace::new(legs.collect::<Vec<_>>())
+        };
+        FusionTreeHomSpace::new(side(), side())
+    })
+}
+
+#[test]
+fn layout_and_structure_arenas_are_the_sorted_trees_of_their_pairs() {
+    // What: whatever the spaces, the arena is the distinct trees of the key
+    // pairs, side by side in tree order: products of several components,
+    // trees shared by many pairs or by both sides, coupled sectors that only
+    // one side reaches, empty layouts and channels a provider repeats.
+    fn compare<R>(rule: &R, sectors: &[SectorId]) -> (usize, usize)
+    where
+        R: MultiplicityFreeFusionRule,
+    {
+        let (mut empty, mut filled) = (0, 0);
+        for hom in pseudorandom_homspaces(sectors) {
+            let pairs = hom.fusion_tree_keys_uncached(rule);
+            let layout = hom.fusion_tree_layout_data_uncached(rule);
+            assert_eq!(*layout.keys, *pairs);
+            let sector = layout.sector.as_ref().ok();
+            let trees = sector.and_then(|sector| sector.trees.as_ref());
+            if pairs.is_empty() {
+                assert!(trees.is_none());
+                empty += 1;
+            } else {
+                assert_canonical_keys(hom.rank(), &layout.keys);
+                assert!(trees.is_none_or(|trees| {
+                    Arc::ptr_eq(trees, &layout.keys[0].codomain_tree().arena)
+                }));
+                filled += 1;
+            }
+        }
+        (empty, filled)
+    }
+    let product = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let nested = ProductFusionRule::new(product.clone(), su2_rule()).unwrap();
+    let pair = [(z2_even(), u1(0)), (z2_odd(), u1(1)), (z2_odd(), u1(-1))]
+        .map(|(parity, charge)| product.encode_component_ids(parity, charge));
+    let triple = [(0, 0), (1, 1), (2, 1), (0, 2)]
+        .map(|(side, spin)| nested.encode_component_ids(pair[side], su2(spin)));
+    for (empty, filled) in [
+        compare(&product, &pair),
+        compare(&nested, &triple),
+        compare(&RepeatedChannelRule, &[z2_even(), z2_odd()]),
+    ] {
+        assert!(empty > 0 && filled > 50, "{empty} empty, {filled} filled");
+    }
+
+    // What: vertex labels of a Generic rule tell trees apart.
+    let sectors = [ToyOmRule::VACUUM, ToyOmRule::A, ToyOmRule::C].map(SectorId::new);
+    let mut labels = 0;
+    for hom in pseudorandom_homspaces(&sectors) {
+        let keys = hom.fusion_tree_keys_generic(&ToyOmRule).unwrap();
+        if keys.is_empty() {
+            continue;
+        }
+        assert_canonical_keys(hom.rank(), &keys);
+        labels += keys
+            .iter()
+            .flat_map(|pair| pair.codomain_tree().vertices())
+            .filter(|&&vertex| vertex != MultiplicityIndex::ONE)
+            .count();
+    }
+    assert!(labels > 0);
+}

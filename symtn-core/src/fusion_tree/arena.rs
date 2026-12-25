@@ -61,7 +61,7 @@ pub(crate) struct TreeArena {
     vertices: Box<[MultiplicityIndex]>,
     duals: Box<[bool]>,
     rows: TreeRows,
-    /// Set by [`rehome_canonical_with`] only: rows `..n` are the codomain-side
+    /// Set by [`canonical_arena`] only: rows `..n` are the codomain-side
     /// trees and rows `n..` the domain-side trees, each side strictly
     /// increasing by tree `Ord`, then stored hash. A row's side rank is then
     /// its index (minus `n` on the domain side). Every tree pair has a
@@ -178,86 +178,46 @@ fn row_view<'a>(
     )
 }
 
-/// Point the tree pairs of `items` at one canonical arena of their own trees
-/// (codomain rows, then domain rows, each side in tree `Ord`, then stored
-/// hash) and return it.
+/// One canonical arena of `count` trees, the first `codomain` of them on the
+/// codomain side (codomain rows, then domain rows, each side in tree `Ord`,
+/// then stored hash), and the row of every tree.
 ///
 /// Trees equal as keys (`Ord` equal and the same stored hash, which is
 /// exactly `Eq`) share one row per side; sides are never deduplicated
-/// against each other. Cost: the arena (at most 5 allocations) plus one
-/// sort buffer of `2·items` tagged entries.
-pub(crate) fn rehome_canonical_with<T>(
-    items: &mut [T],
-    pair: impl Fn(&T) -> &FusionTreePairKey,
-    pair_mut: impl Fn(&mut T) -> &mut FusionTreePairKey,
-) -> Arc<TreeArena> {
-    // (domain side, item, row): sorted by side, then tree, then input order.
-    let count = items.len();
-    let tree = |side: bool, item: usize| {
-        let pair = pair(&items[item]);
-        if side {
-            pair.domain_tree.as_view()
-        } else {
-            pair.codomain_tree.as_view()
-        }
-    };
-    let mut order = (0..2 * count)
-        .map(|entry| (entry >= count, entry % count, 0usize))
-        .collect::<Vec<_>>();
-    order.sort_unstable_by(|left, right| {
-        left.0.cmp(&right.0).then_with(|| {
-            let (a, b) = (tree(left.0, left.1), tree(right.0, right.1));
+/// against each other. Cost: a sort of the trees given, so a caller whose
+/// blocks share trees gives each tree once.
+pub(crate) fn canonical_arena<'a>(
+    codomain: usize,
+    count: usize,
+    tree: impl Fn(usize) -> FusionTreeRef<'a>,
+) -> (Arc<TreeArena>, Vec<usize>) {
+    let order = |left: usize, right: usize| {
+        (left >= codomain).cmp(&(right >= codomain)).then_with(|| {
+            let (a, b) = (tree(left), tree(right));
             a.cmp(&b)
                 .then_with(|| a.stored_hash().cmp(&b.stored_hash()))
-                .then_with(|| left.1.cmp(&right.1))
         })
-    });
-    // Equal keys are adjacent (`Eq` is `Ord`-equal with an equal hash):
-    // mark each entry that starts a new row, in the row slot.
-    for position in 0..order.len() {
-        let (side, item, _) = order[position];
-        let starts = position == 0 || {
-            let (previous_side, previous_item, _) = order[position - 1];
-            previous_side != side || tree(previous_side, previous_item) != tree(side, item)
-        };
-        order[position].2 = usize::from(starts);
-    }
-    let mut builder = TreeArenaBuilder::for_views(
-        order
-            .iter()
-            .filter(|entry| entry.2 == 1)
-            .map(|&(side, item, _)| tree(side, item)),
-    );
-    let mut n_codomain = 0;
-    for entry in order.iter_mut() {
-        let (side, item, starts) = *entry;
-        if starts == 1 {
-            builder.push_view(tree(side, item));
-            if !side {
-                n_codomain = builder.len();
-            }
+    };
+    let mut distinct = (0..count).collect::<Vec<_>>();
+    distinct.sort_unstable_by(|&left, &right| order(left, right));
+    let mut rows = vec![0; count];
+    let mut row = 0;
+    for position in 0..count {
+        let entry = distinct[position];
+        if position > 0 && order(distinct[row], entry).is_ne() {
+            row += 1;
         }
-        entry.2 = builder.len() - 1;
+        distinct[row] = entry;
+        rows[entry] = row;
+    }
+    distinct.truncate(row + 1);
+    let mut builder = TreeArenaBuilder::for_views(distinct.iter().map(|&entry| tree(entry)));
+    for &entry in &distinct {
+        builder.push_view(tree(entry));
     }
     let mut arena = builder.into_arena();
-    arena.codomain_rows = NonZeroUsize::new(n_codomain);
-    let arena = Arc::new(arena);
-    for (side, item, row) in order {
-        let pair = pair_mut(&mut items[item]);
-        let slot = if side {
-            &mut pair.domain_tree
-        } else {
-            &mut pair.codomain_tree
-        };
-        *slot = arena.key(row);
-    }
-    arena
-}
-
-/// Point `pairs` at one canonical arena of their own trees, which every
-/// `SectorStructure` built from exactly these keys then reuses.
-pub(crate) fn rehome_canonical(pairs: &mut [FusionTreePairKey]) {
-    rehome_canonical_with(pairs, |pair| pair, |pair| pair);
+    arena.codomain_rows = NonZeroUsize::new(distinct.partition_point(|&entry| entry < codomain));
+    (Arc::new(arena), rows)
 }
 
 /// Which typed buffer a shared external run lives in.

@@ -651,12 +651,22 @@ fn rehome_fusion_tree_blocks(blocks: &mut [SectorBlock]) -> Arc<TreeArena> {
     if let Some(arena) = reusable_tree_arena(blocks) {
         return arena;
     }
-    rehome_canonical_with(blocks, fusion_tree_pair_of, |block| match &mut block.key {
-        BlockKey::FusionTree(pair) => pair,
-        BlockKey::Dense | BlockKey::Opaque(_) => {
-            unreachable!("a fusion-tree structure holds only fusion-tree keys")
+    let count = blocks.len();
+    let (arena, rows) = canonical_arena(count, 2 * count, |entry| {
+        let pair = fusion_tree_pair_of(&blocks[entry % count]);
+        if entry < count {
+            pair.codomain_tree.as_view()
+        } else {
+            pair.domain_tree.as_view()
         }
-    })
+    });
+    for (index, block) in blocks.iter_mut().enumerate() {
+        block.key = BlockKey::FusionTree(FusionTreePairKey::pair(
+            arena.key(rows[index]),
+            arena.key(rows[count + index]),
+        ));
+    }
+    arena
 }
 
 /// The blocks' arena if it is canonical, every block's codomain tree is on
