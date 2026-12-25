@@ -373,8 +373,9 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
                         n,
                         std::mem::size_of::<D>(),
                         std::mem::size_of::<<D as TenferroScalar>::Real>(),
+                        limit,
                     )
-                    .is_some_and(|bytes| bytes <= limit)
+                    .is_some()
             })
             .last()
             .unwrap()

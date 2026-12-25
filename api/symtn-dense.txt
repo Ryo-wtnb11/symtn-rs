@@ -415,7 +415,7 @@ pub symtn_dense::CudaSmallFactorOp::Eigh(symtn_dense::CudaEighForm)
 pub symtn_dense::CudaSmallFactorOp::Qr(symtn_dense::CudaQrForm)
 pub symtn_dense::CudaSmallFactorOp::Svd(symtn_dense::CudaSvdForm)
 impl symtn_dense::CudaSmallFactorOp
-pub fn symtn_dense::CudaSmallFactorOp::footprint(self, usize, usize, usize, usize) -> core::option::Option<usize>
+pub fn symtn_dense::CudaSmallFactorOp::footprint(self, usize, usize, usize, usize, usize) -> core::option::Option<usize>
 pub fn symtn_dense::CudaSmallFactorOp::is_values_only(self) -> bool
 impl core::clone::Clone for symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::clone(&self) -> symtn_dense::CudaSmallFactorOp

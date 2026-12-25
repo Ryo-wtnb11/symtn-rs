@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! header [4]     n_jobs, max_sweeps, smem_bytes, form
-//! jobs   [8·J]   src_off, m, n, a_off, b_off, d_off, d_stride, 0
+//! jobs   [8·J]   src_off, m, n, a_off, b_off, d_off, d_stride, slots
 //! order  [J]     launch order: the job index of each CTA, footprint descending
 //! status [J]     one word per job, written by the kernels that report one:
 //!                bits 0–7 the status (0 converged, 1 the sweep cap reached,
@@ -27,7 +27,9 @@
 //! `form = transposed + 2·columns` (0 compact, 1 full, 2 null): with `q`
 //! columns of `Q`, `a` is `m×q` and `b` is `q×n`, or empty for a null basis;
 //! transposed, the source and both factors are stored as the compact
-//! transposes (`n×m`, `q×m`, `n×q`). An EIGH launch has one [`CudaEighForm`],
+//! transposes (`n×m`, `q×m`, `n×q`). `slots` is the number of columns past
+//! the first `k` a QR job forms at a time ([`CudaSmallFactorOp::footprint`]),
+//! 0 for the other ops. An EIGH launch has one [`CudaEighForm`],
 //! `form` 0 full, 1 values: with `m = n` it writes `V` (`n×n`) into
 //! `a`, nothing into `b`, and the eigenvalues onto the diagonal of `d`
 //! (`n` elements from `d_off`, stride `d_stride = n + 1`). An SVD launch has
@@ -46,6 +48,8 @@ pub(crate) const JOB_WORDS: usize = 8;
 /// keep for reduction partials and broadcast scalars; the `SCRATCH` of the
 /// kernel sources.
 pub(crate) const SMALL_FACTOR_SCRATCH_BYTES: usize = 256;
+/// The warps of a CTA, the kernels' `WARPS`.
+const WARPS: usize = 8;
 /// The Jacobi sweep cap of the kernels that iterate (LAPACK `gesvj`'s
 /// `NSWEEP`); QR reads none.
 const MAX_SWEEPS: i64 = 30;
@@ -98,6 +102,32 @@ impl CudaQrForm {
     /// column of `Q` past the first `k` is formed.
     pub fn is_compact(self, m: usize, n: usize) -> bool {
         self.q_columns(m, n) == (0..m.min(n))
+    }
+
+    /// The columns of `Q` past the first `k` that a job forms at a time, each in
+    /// a slot of `m` elements next to the block: one per warp, or as many as
+    /// `shared_limit` leaves room for; and the job's bytes with them. `None`
+    /// if fewer than half of the warps would find a slot: the launch's price
+    /// counts on all of them.
+    fn slots(
+        self,
+        m: usize,
+        n: usize,
+        payload_bytes: usize,
+        shared_limit: usize,
+    ) -> Option<(usize, usize)> {
+        let k = m.min(n);
+        let extra = self.q_columns(m, n).end - k;
+        (extra.min(WARPS / 2)..=extra.min(WARPS))
+            .rev()
+            .find_map(|slots| {
+                let bytes = m
+                    .checked_mul(n.checked_add(slots)?)?
+                    .checked_add(k.checked_mul(2)?)?
+                    .checked_mul(payload_bytes)?
+                    .checked_add(SMALL_FACTOR_SCRATCH_BYTES)?;
+                (bytes <= shared_limit).then_some((slots, bytes))
+            })
     }
 
     fn header_word(self) -> i64 {
@@ -178,11 +208,13 @@ impl CudaSmallFactorOp {
 
     /// The dynamic shared bytes one `m×n` job takes with a payload of
     /// `payload_bytes` per element whose real lane is `real_bytes` (the
-    /// scratch included), or `None` when it overflows. Exactly the kernel's
-    /// layout:
+    /// scratch included), or `None` when they are more than `shared_limit`.
+    /// Exactly the kernel's layout:
     ///
-    /// - QR: `A` and, in its place, `Q` up to the form's last column
-    ///   (`m·max(n, end)`), `τ` and the diagonal of `R` (`k` each), payload.
+    /// - QR: `A` and, in its place, the first `k` columns of `Q` (`m·n`); the
+    ///   slots its other columns pass through (`m` each: 8, or as many as the
+    ///   form has columns past `k`; at the limit fewer, down to half); `τ` and
+    ///   the diagonal of `R` (`k` each), payload.
     /// - EIGH (`m = n`, `h = ⌈n/2⌉` pairs): payload `A` (`n` columns of
     ///   leading dimension `n` rounded up to odd), `V` (`n²`) and the pairs'
     ///   `s·e` (`h`); real `λ` (`n`), `c`, `a_pp'`, `a_qq'` (`h`
@@ -200,13 +232,14 @@ impl CudaSmallFactorOp {
         n: usize,
         payload_bytes: usize,
         real_bytes: usize,
+        shared_limit: usize,
     ) -> Option<usize> {
         let k = m.min(n);
         let bytes = match self {
-            Self::Qr(form) => m
-                .checked_mul(n.max(form.q_columns(m, n).end))?
-                .checked_add(k.checked_mul(2)?)?
-                .checked_mul(payload_bytes)?,
+            Self::Qr(form) => {
+                let (_, bytes) = form.slots(m, n, payload_bytes, shared_limit)?;
+                return Some(bytes);
+            }
             Self::Eigh(form) => {
                 let h = n.div_ceil(2);
                 // A's leading dimension is n rounded up to odd.
@@ -243,7 +276,9 @@ impl CudaSmallFactorOp {
                     .checked_add(k.checked_add(flags)?.checked_mul(4)?)?
             }
         };
-        bytes.checked_add(SMALL_FACTOR_SCRATCH_BYTES)
+        bytes
+            .checked_add(SMALL_FACTOR_SCRATCH_BYTES)
+            .filter(|&bytes| bytes <= shared_limit)
     }
 
     /// The `[start, end)` element ranges one job writes in `a`, `b` and `d`
@@ -331,7 +366,7 @@ pub struct CudaSmallFactorBounds {
 /// Why a job list has no table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaSmallFactorTableError {
-    /// A position, extent or footprint overflows.
+    /// A position or extent overflows.
     Overflow,
     /// Job `job`'s working set exceeds the shared memory one CTA may take.
     OverShared { job: usize },
@@ -436,11 +471,8 @@ impl CudaSmallFactorTableHost {
         for (index, job) in jobs.iter().enumerate() {
             let (m, n) = (job.rows, job.cols);
             let footprint = op
-                .footprint(m, n, payload_bytes, real_bytes)
-                .ok_or(overflow)?;
-            if footprint > shared_limit {
-                return Err(CudaSmallFactorTableError::OverShared { job: index });
-            }
+                .footprint(m, n, payload_bytes, real_bytes, shared_limit)
+                .ok_or(CudaSmallFactorTableError::OverShared { job: index })?;
             footprints.push(footprint);
             let (diagonal, stride) = match op {
                 CudaSmallFactorOp::Qr(_) => (0, 0),
@@ -450,6 +482,10 @@ impl CudaSmallFactorTableHost {
                     (word(job.diagonal_offset)?, word(form.bonds(m, n)[0] + 1)?)
                 }
             };
+            let slots = match op {
+                CudaSmallFactorOp::Qr(form) => form.slots(m, n, payload_bytes, shared_limit),
+                _ => None,
+            };
             words.extend_from_slice(&[
                 word(job.src_offset)?,
                 word(m)?,
@@ -458,7 +494,7 @@ impl CudaSmallFactorTableHost {
                 word(job.right_offset)?,
                 diagonal,
                 stride,
-                0,
+                word(slots.map_or(0, |(slots, _)| slots))?,
             ]);
         }
         let bounds = checked_bounds(op, jobs)?;
@@ -576,7 +612,7 @@ mod tests {
 
     #[test]
     fn a_job_fits_exactly_up_to_the_shared_limit() {
-        let limit = QR.footprint(12, 10, 16, 8).unwrap();
+        let limit = QR.footprint(12, 10, 16, 8, usize::MAX).unwrap();
         let at = [job(0, 12, 10, 0, 0)];
         assert!(CudaSmallFactorTableHost::build(QR, &at, 16, 8, limit).is_ok());
         assert_eq!(
@@ -592,7 +628,7 @@ mod tests {
     }
 
     /// The full form writes `m×m` and `m×n`, the null form `m×(m-k)` and
-    /// nothing into `b`; both hold the `m×m` `Q` in the working set.
+    /// nothing into `b`; the 3 columns past `k` have a slot each.
     #[test]
     fn a_qr_form_sets_the_header_the_destinations_and_the_footprint() {
         let (tall, wide) = (job(0, 5, 2, 0, 0), job(10, 2, 3, 100, 100));
@@ -608,6 +644,7 @@ mod tests {
             });
             let table = CudaSmallFactorTableHost::build(op, &[tall], 8, 8, 1 << 20).unwrap();
             assert_eq!(table.words()[3], header, "{op:?}");
+            assert_eq!(table.words()[11], 3, "{op:?}");
             assert_eq!(
                 table.bounds(),
                 CudaSmallFactorBounds {
@@ -618,8 +655,14 @@ mod tests {
                 },
                 "{op:?}"
             );
-            assert_eq!(op.footprint(5, 2, 8, 8), Some(256 + 8 * (5 * 5 + 2 * 2)));
-            assert_eq!(op.footprint(2, 3, 8, 8), QR.footprint(2, 3, 8, 8));
+            assert_eq!(
+                op.footprint(5, 2, 8, 8, usize::MAX),
+                Some(256 + 8 * (5 * (2 + 3) + 2 * 2))
+            );
+            assert_eq!(
+                op.footprint(2, 3, 8, 8, usize::MAX),
+                QR.footprint(2, 3, 8, 8, usize::MAX)
+            );
         }
         let full = CudaSmallFactorOp::Qr(CudaQrForm {
             columns: CudaQrColumns::Full,
@@ -636,6 +679,33 @@ mod tests {
         assert_eq!(
             build(24),
             Err(CudaSmallFactorTableError::OverlappingDestinations)
+        );
+    }
+
+    /// A 40×20 block has 20 columns past `k`: 8 slots, fewer when the device
+    /// has no room for them, and no job when it has none for 4.
+    #[test]
+    fn a_full_qr_takes_the_slots_that_fit() {
+        let op = CudaSmallFactorOp::Qr(CudaQrForm {
+            columns: CudaQrColumns::Full,
+            transposed: false,
+        });
+        let bytes = |slots: usize| 256 + 16 * (40 * (20 + slots) + 2 * 20);
+        let built = |limit| {
+            CudaSmallFactorTableHost::build(op, &[job(0, 40, 20, 0, 0)], 16, 8, limit)
+                .map(|table| (table.words()[11], table.shared_bytes() as usize))
+        };
+        for (limit, slots) in [
+            (usize::MAX, 8),
+            (bytes(8), 8),
+            (bytes(8) - 1, 7),
+            (bytes(4), 4),
+        ] {
+            assert_eq!(built(limit), Ok((slots as i64, bytes(slots))));
+        }
+        assert_eq!(
+            built(bytes(4) - 1),
+            Err(CudaSmallFactorTableError::OverShared { job: 0 })
         );
     }
 
@@ -714,7 +784,11 @@ mod tests {
                 256 + 16 * 15 + 8 * 3 + 4 * 3,
             ),
         ] {
-            assert_eq!(op.footprint(rows, 3, 16, 8), Some(footprint), "{op:?}");
+            assert_eq!(
+                op.footprint(rows, 3, 16, 8, usize::MAX),
+                Some(footprint),
+                "{op:?}"
+            );
             let build = |second| {
                 let jobs = [svd(0, rows, 3, 0, 0, 0), svd(12, 2, 2, 0, 0, second)];
                 CudaSmallFactorTableHost::build(op, &jobs, 16, 8, 1 << 20)
@@ -765,12 +839,12 @@ mod tests {
         // n = 3: h = 2 pairs; payload A, V (9 each) and s·e (2), real λ (3)
         // and c, a_pp', a_qq' (2 each), i32 rank (3) and flags (2).
         assert_eq!(
-            CudaSmallFactorOp::Eigh(CudaEighForm::Full).footprint(3, 3, 16, 8),
+            CudaSmallFactorOp::Eigh(CudaEighForm::Full).footprint(3, 3, 16, 8, usize::MAX),
             Some(256 + 16 * 20 + 8 * 9 + 4 * 5)
         );
         // n = 4: A's leading dimension rounds up to 5, so A takes 20.
         assert_eq!(
-            CudaSmallFactorOp::Eigh(CudaEighForm::Full).footprint(4, 4, 8, 8),
+            CudaSmallFactorOp::Eigh(CudaEighForm::Full).footprint(4, 4, 8, 8, usize::MAX),
             Some(256 + 8 * (20 + 16 + 2) + 8 * (4 + 6) + 4 * (4 + 2))
         );
         // The largest square blocks an A100 (166 912 B) admits.
@@ -778,8 +852,8 @@ mod tests {
             (1..)
                 .take_while(|&n| {
                     CudaSmallFactorOp::Eigh(CudaEighForm::Full)
-                        .footprint(n, n, b, r)
-                        .is_some_and(|bytes| bytes <= 166_912)
+                        .footprint(n, n, b, r, 166_912)
+                        .is_some()
                 })
                 .last()
         };
@@ -860,25 +934,25 @@ mod tests {
         // transpose's footprint.
         let tall = 256 + 16 * (15 + 9 + 3) + 8 * 3 + 8 * 3;
         assert_eq!(
-            CudaSmallFactorOp::Svd(CudaSvdForm::Compact).footprint(4, 3, 16, 8),
+            CudaSmallFactorOp::Svd(CudaSvdForm::Compact).footprint(4, 3, 16, 8, usize::MAX),
             Some(tall)
         );
         assert_eq!(
-            CudaSmallFactorOp::Svd(CudaSvdForm::Compact).footprint(3, 4, 16, 8),
+            CudaSmallFactorOp::Svd(CudaSvdForm::Compact).footprint(3, 4, 16, 8, usize::MAX),
             Some(tall)
         );
         // With a square U, W is 4 columns and so are P and the null flags.
         let full = 256 + 16 * (20 + 9 + 4) + 8 * 3 + 4 * (3 + 4);
         assert_eq!(
-            CudaSmallFactorOp::Svd(CudaSvdForm::Full).footprint(4, 3, 16, 8),
+            CudaSmallFactorOp::Svd(CudaSvdForm::Full).footprint(4, 3, 16, 8, usize::MAX),
             Some(full)
         );
         // The A100's (166 912 B) square caps, and the longest side beside
         // k = 64.
         let fits = |m: usize, n: usize, b: usize, r: usize| {
             CudaSmallFactorOp::Svd(CudaSvdForm::Compact)
-                .footprint(m, n, b, r)
-                .is_some_and(|bytes| bytes <= 166_912)
+                .footprint(m, n, b, r, 166_912)
+                .is_some()
         };
         let square = |b, r| (1..).take_while(|&n| fits(n, n, b, r)).last();
         assert_eq!(

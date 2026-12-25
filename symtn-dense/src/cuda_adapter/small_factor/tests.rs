@@ -282,6 +282,13 @@ fn assert_qr<D: Lane>(form: CudaQrForm, block: &Block, (q, r): &(Vec<Complex64>,
     }
 }
 
+fn bits(values: &[Complex64]) -> Vec<[u64; 2]> {
+    values
+        .iter()
+        .map(|x| [x.re.to_bits(), x.im.to_bits()])
+        .collect()
+}
+
 fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
     let real = |values: &[f64]| values.iter().map(|&x| Complex64::new(x, 0.0)).collect();
     let blocks = [
@@ -315,10 +322,11 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
 }
 
 /// Tall, square and wide blocks, the extreme shapes, rank-deficient blocks
-/// (duplicated and zero columns, a zero block), blocks whose entries need
-/// the power-of-two prescaling, and one at the device's shared-memory limit,
+/// (duplicated and zero columns, zero blocks), blocks whose entries need
+/// the power-of-two prescaling, and two at the device's shared-memory limit,
 /// all in one ragged launch per form, which takes the blocks that fit the
-/// device and have a column of `Q` in it.
+/// device and have a column of `Q` in it. The full form holds the compact
+/// factors, bit for bit.
 fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
     let (tiny, huge) = if epsilon::<D>() > 1e-10 {
         (1e-30, 1e30)
@@ -335,20 +343,19 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
         random(300, 2, 1.0, 7),
         random(6, 4, tiny, 8),
         random(4, 6, huge, 9),
-        Block {
-            rows: 3,
-            cols: 4,
-            data: vec![Complex64::new(0.0, 0.0); 12],
-        },
+        random(3, 4, 0.0, 0),
+        random(40, 4, 0.0, 0),
     ];
     // Columns 1 and 3 repeat column 0, column 2 is zero.
-    let mut deficient = random(6, 5, 1.0, 10);
-    for row in 0..6 {
-        deficient.data[row + 6 * 2] = Complex64::new(0.0, 0.0);
-        deficient.data[row + 6] = deficient.data[row];
-        deficient.data[row + 6 * 3] = deficient.data[row];
+    for rows in [6, 40] {
+        let mut deficient = random(rows, 5, 1.0, 10);
+        for row in 0..rows {
+            deficient.data[row + rows * 2] = Complex64::new(0.0, 0.0);
+            deficient.data[row + rows] = deficient.data[row];
+            deficient.data[row + rows * 3] = deficient.data[row];
+        }
+        blocks.push(deficient);
     }
-    blocks.push(deficient);
     // Graded columns: entries whose squares underflow next to an O(1) entry
     // of another column, which the block-wide scale leaves as they are; the
     // complex ones put a tiny imaginary part on the diagonal entry.
@@ -378,8 +385,8 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
     let fits = |form: CudaQrForm, rows, cols| {
         let real = std::mem::size_of::<<D as TenferroScalar>::Real>();
         CudaSmallFactorOp::Qr(form)
-            .footprint(rows, cols, std::mem::size_of::<D>(), real)
-            .is_some_and(|bytes| bytes <= limit)
+            .footprint(rows, cols, std::mem::size_of::<D>(), real, limit)
+            .is_some()
     };
     for columns in [
         CudaQrColumns::Compact,
@@ -391,9 +398,12 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
                 columns,
                 transposed,
             };
-            // The largest block of one more row than columns that fits.
+            // The largest blocks that fit of one more row than columns, and
+            // of twice as many.
             let side = (1..).take_while(|&n| fits(form, n + 1, n)).last().unwrap();
             blocks.push(random(side + 1, side, 1.0, 11));
+            let side = (1..).take_while(|&n| fits(form, 2 * n, n)).last().unwrap();
+            blocks.push(random(2 * side, side, 1.0, 13));
             let order: Vec<usize> = (0..blocks.len())
                 .filter(|&at| {
                     let (rows, cols) = (blocks[at].rows, blocks[at].cols);
@@ -401,10 +411,27 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
                 })
                 .collect();
             let factors = solve::<D>(ctx, form, &blocks, &order);
-            for at in order {
+            for &at in &order {
                 assert_qr::<D>(form, &blocks[at], &factors[at]);
             }
-            blocks.pop();
+            if columns == CudaQrColumns::Full {
+                let columns = CudaQrColumns::Compact;
+                let compact = solve::<D>(ctx, CudaQrForm { columns, ..form }, &blocks, &order);
+                for at in order {
+                    let (m, k) = (blocks[at].rows, blocks[at].rows.min(blocks[at].cols));
+                    let ((q, r), (own_q, own_r)) = (&factors[at], &compact[at]);
+                    let leading = |x: &[Complex64]| -> Vec<Complex64> {
+                        x.chunks(m)
+                            .flat_map(|column| &column[..k])
+                            .copied()
+                            .collect()
+                    };
+                    let (q, r) = (bits(&q[..m * k]), bits(&leading(r)));
+                    let what = format!("{:?} {form:?} {m}x{}", D::DTYPE, blocks[at].cols);
+                    assert!(q == bits(own_q) && r == bits(own_r), "{what}");
+                }
+            }
+            blocks.truncate(blocks.len() - 2);
         }
     }
 }
@@ -419,16 +446,9 @@ fn replays_bitwise<D: Lane>(ctx: &mut CudaDenseContext) {
         .enumerate()
         .map(|(seed, &(m, n))| random(m, n, 1.0, 20 + seed as u64))
         .collect();
-    let bits = |factors: Factors| -> Vec<Vec<u64>> {
-        factors
-            .into_iter()
-            .map(|(q, r)| {
-                q.iter()
-                    .chain(&r)
-                    .flat_map(|x| [x.re.to_bits(), x.im.to_bits()])
-                    .collect()
-            })
-            .collect()
+    let bits = |factors: Factors| -> Vec<_> {
+        let both = |(q, r): &(Vec<_>, Vec<_>)| (bits(q), bits(r));
+        factors.iter().map(both).collect()
     };
     let first = bits(solve::<D>(ctx, CudaQrForm::COMPACT, &blocks, &[0, 1, 2, 3]));
     assert_eq!(

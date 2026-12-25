@@ -1176,8 +1176,10 @@ launch: one thread block per sector block with its own shape (no padding),
 the working set in shared memory up to the device's opt-in limit, LAPACK's
 Householder `geqr2`/`ung2r` and the positive-diagonal gauge, `Q` and `R`
 written straight into the outputs. The table's header names the form: the
-compact, full or null columns of `Q`, of each block or of its transpose. Its job table is built per call
-(`O(blocks)` words, one upload), and the other blocks run tenferro's
+compact, full or null columns of `Q`, of each block or of its transpose. The
+columns past the block's own go straight to the output, so a full or null basis
+takes the compact form's working set and at most eight columns more. Its job
+table is built per call (`O(blocks)` words, one upload), and the other blocks run tenferro's
 per-block QR after the launch. The full and null forms are priced by the
 compact form's fitted constants on their own operation counts. The rule
 (`symtn_dense::cost::CudaSmallFactorCosts`) takes the prefix of the fitting
