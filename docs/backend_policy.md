@@ -295,11 +295,17 @@ operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
 On the device, a stacked factorization runs the device core of the eager ones,
-for which one tensor is a stack of one member: the small-factor rule splits one member's coupled sectors, so
-every member routes as it would alone whatever `B` (the rule's costs are not
-fitted for a stack's larger launch), and the blocks it takes are solved for
-all members in one kernel launch, one thread block and one status word per
-sector and member.
+for which one tensor is a stack of one member: the small-factor rule splits the
+coupled sectors, and the blocks it takes are solved for all members in one
+kernel launch, one thread block and one status word per sector and member. For
+a QR or SVD the rule prices the member count: cuSOLVER solves the members one
+after the other, the kernel side by side, so a sector that one tensor leaves to
+cuSOLVER may go to the kernel for a stack, and a member's factors then agree
+with the eager ones to rounding, not bit for bit. The device's shared memory
+bounds the kernel whatever `B`: on an A100, square blocks from order 204 (`f32`),
+144 (`f64`, `Complex32`) and 102 (`Complex64`) for a QR, and 144, 102 and 72 for
+an SVD, are solved one member at a time. An EIGH sector routes as it does for
+one tensor.
 
 For `eigh_full`, every other sector is one Tenferro `eigh` call on its
 `[n, n, B]` view. Tenferro launches cuSOLVER `XsyevBatched` for `B > 1` only
@@ -1115,7 +1121,8 @@ per-block QR after the launch. The full and null forms are priced by the
 compact form's fitted constants on their own operation counts. The rule
 (`symtn_dense::cost::CudaSmallFactorCosts`) takes the prefix of the fitting
 blocks, ordered by footprint, that minimizes the launch's waves plus the
-per-block solves of the rest; it changes speed and rounding-level values
+per-block solves of the rest, both over every member of a stack (an EIGH is
+split as one member); it changes speed and rounding-level values
 (columns of `q` past a block's rank are rounding-determined on either
 route), never the gauge or the error. The small-block EIGH does the same for
 `eigh_full`: two-sided cyclic Jacobi on the lower triangle, one thread block

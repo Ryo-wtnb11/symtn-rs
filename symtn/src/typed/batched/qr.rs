@@ -83,7 +83,9 @@ where
     /// block of a compact factorization one solver call and one copy per
     /// factor. The columns of a square `q` or of a null basis, on a block
     /// too large for the kernel, are solved and copied once per member. The
-    /// identities of absent sectors are one launch.
+    /// identities of absent sectors are one launch. A stack may send a block
+    /// to the kernel that one tensor leaves to the solver, so a member agrees
+    /// with the device tensor's factors to rounding.
     pub fn qr_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

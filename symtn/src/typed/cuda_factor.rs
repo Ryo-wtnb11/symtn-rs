@@ -374,15 +374,15 @@ fn factor_members<D: CudaPayload>(
 /// zeroed factors in the Host gauge, whatever the member count one submission
 /// per kernel launch, provider call, gauge and copy below.
 ///
-/// The small-factor rule (`CudaSmallFactorCosts`) splits one member's blocks:
+/// The small-factor rule (`CudaSmallFactorCosts`) splits the coupled sectors:
 /// the blocks it takes are solved for every member in one launch of the op's
 /// kernel, one job and one status word per block and member; every other block
 /// is one provider call on its `[rows, cols, members]` view, then one gauge
-/// (EIGH, SVD) and one copy per factor. Why the rule sees one member and not
-/// the whole stack: the route then does not depend on the member count, and
-/// each member takes the route of its eager call. It is not the priced optimum
-/// of the stack's own launch, whose waves hold every member's jobs: the costs
-/// have not been fitted for stacks. Columns of `Q` past the compact factor are
+/// (EIGH, SVD) and one copy per factor. The provider solves the members of
+/// that view one after the other for a QR or SVD, so the rule prices these by
+/// the member count: a block that one tensor leaves to the provider may go to
+/// the kernel for a stack, whose members then differ from their eager factors
+/// by rounding. Columns of `Q` past the compact factor are
 /// the exception: on a block the kernel does not take, they are one provider
 /// call and one copy per factor for each member.
 ///
@@ -735,7 +735,7 @@ fn launch_kernel_blocks<D: CudaFactorizationPayload>(
     let (payload, real) = (std::mem::size_of::<D>(), small_factor_real::<D>());
     let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
     let device = symtn_dense::cuda_small_factor_device(cuda)?;
-    let routed = costs.kernel_jobs(op, &shapes, payload, real, device);
+    let routed = costs.kernel_jobs(op, &shapes, members, payload, real, device);
     let taken = routed.iter().filter(|routed| **routed).count() * members;
     let mut kernel = KernelBlocks {
         routed,

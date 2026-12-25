@@ -129,12 +129,14 @@ where
     ///
     /// Each member is the device tensor's factorization, by one body with it:
     /// see [`TensorMap::svd_compact`], [`TensorMap::svd_full`] and
-    /// [`TensorMap::left_polar`]. The member count changes no launch, transfer
-    /// or solver call: the finite-input scan is one device pass and one
+    /// [`TensorMap::left_polar`]. On given routes the member count changes no
+    /// launch, transfer or solver call: the finite-input scan is one device pass and one
     /// download for the whole stack, the small-block kernel one job-table
     /// upload, one launch and one status download, and every other block one
     /// solver call, one gauge launch and one copy per factor. Inside its one
-    /// call the solver factors such a block member by member.
+    /// call the solver factors such a block member by member, so a stack may
+    /// send a block to the kernel that one tensor leaves to the solver, and a
+    /// member agrees with the device tensor's factors to rounding.
     pub fn svd_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
