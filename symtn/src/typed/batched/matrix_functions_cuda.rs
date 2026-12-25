@@ -60,7 +60,8 @@ pub(super) fn solve_blocks<R, D: CudaFactorizationPayload>(
         return Err(missing_factor());
     }
     let len = output.member_len();
-    let plan = CudaLuPlan::new(&blocks, members, divisor_len, len).map_err(dense_err)?;
+    let plan = CudaLuPlan::new::<D>(&blocks, members, divisor_len, len, rhs.is_none());
+    let plan = plan.map_err(dense_err)?;
     let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, divisor))?;
     ensure_cuda_owns(&lease, name, &[&divisor.0])?;
     if let Some(rhs) = rhs {

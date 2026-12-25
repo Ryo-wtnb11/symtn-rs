@@ -366,9 +366,10 @@ where
     /// # CUDA storage
     ///
     /// Each member is the device tensor's inverse, by one body with it: see
-    /// [`TensorMap::inv`]. The member count changes no copy, transfer or cuBLAS
-    /// call. The singular members are named from the one download, without a
-    /// second solve.
+    /// [`TensorMap::inv`]. Which blocks are batched depends on the member count,
+    /// so a member can differ from its own inverse by rounding; where the choice
+    /// is the same, the count changes no copy, transfer or batched call. The
+    /// singular members are named from the statuses of the factorizations.
     pub fn inv(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

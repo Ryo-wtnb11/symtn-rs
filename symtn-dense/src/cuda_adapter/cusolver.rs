@@ -1,17 +1,19 @@
-//! cuSOLVER's general eigensolver `cusolverDnXgeev`, which neither tenferro
-//! nor tlinalg binds, and the launch of the kernel that finishes its
-//! eigenvectors (`eig_vectors.cu`), both on tenferro's stream through the
-//! public raw session.
+//! The cuSOLVER calls that symtn makes itself, on tenferro's stream through the
+//! public raw session: the general eigensolver `cusolverDnXgeev`, which neither
+//! tenferro nor tlinalg binds, with the launch of the kernel that finishes its
+//! eigenvectors (`eig_vectors.cu`), and the LU of one block.
 //!
-//! The `unsafe` code of the device's general eigendecomposition is here: the
-//! engine's solver handle ([`SolverHandle`]), the calls ([`Geev`]) and the
-//! launch ([`Columns::launch`]). They take [`Span`]s, elements inside a live
+//! The `unsafe` code of both is here: the engine's solver handle
+//! ([`SolverHandle`]), the calls ([`Geev`], [`BlockLu`]) and the launch
+//! ([`Columns::launch`]). They take [`Span`]s, elements inside a live
 //! allocation of the session.
 
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use cudarc::cusolver::sys::{self as cusolver, cudaDataType, cusolverEigMode_t, cusolverStatus_t};
+use cudarc::cusolver::sys::{
+    self as cusolver, cublasOperation_t, cudaDataType, cusolverEigMode_t, cusolverStatus_t,
+};
 use tenferro_gpu::cuda::raw::Session;
 use tenferro_gpu::cuda::{CudaComputeCapability, PinnedHostBuffer};
 
@@ -35,35 +37,39 @@ fn check(name: &str, status: cusolverStatus_t) -> TfResult<()> {
 
 /// Refuses a machine without a cuSOLVER that has `Xgeev`, which cuSOLVER has
 /// from 11.7.1 (CUDA 12.6).
-#[allow(unsafe_code)]
 pub(super) fn require_geev() -> Result<(), DenseError> {
     static FOUND: OnceLock<Result<(), String>> = OnceLock::new();
-    let find = || {
-        // cudarc panics on a missing library or symbol, so both are looked up
-        // first.
-        // SAFETY: opens the library and binds nothing.
-        if !unsafe { cusolver::is_culib_present() } {
-            return Err("no libcusolver can be loaded".to_string());
-        }
-        for symbol in ["cusolverDnXgeev", "cusolverDnXgeev_bufferSize"] {
-            // SAFETY: the symbol is only looked up, never called through this
-            // type.
-            let found = unsafe {
-                cusolver::culib()
-                    .get::<unsafe extern "C" fn()>(symbol.as_bytes())
-                    .is_ok()
-            };
-            if !found {
-                return Err(format!("the installed cuSOLVER has no {symbol}"));
-            }
-        }
-        Ok(())
-    };
-    let found = FOUND.get_or_init(find).clone();
+    let symbols = ["cusolverDnXgeev", "cusolverDnXgeev_bufferSize"];
+    let found = FOUND.get_or_init(|| find(&symbols)).clone();
     found.map_err(|reason| DenseError::Unsupported {
         op: OP,
         message: format!("the CUDA general eigensolver needs cusolverDnXgeev: {reason}"),
     })
+}
+
+/// Whether the machine has a cuSOLVER with all of `symbols`, or what is
+/// missing.
+#[allow(unsafe_code)]
+fn find(symbols: &[&str]) -> Result<(), String> {
+    // cudarc panics on a missing library or symbol, so both are looked up
+    // first.
+    // SAFETY: opens the library and binds nothing.
+    if !unsafe { cusolver::is_culib_present() } {
+        return Err("no libcusolver can be loaded".to_string());
+    }
+    for symbol in symbols {
+        // SAFETY: the symbol is only looked up, never called through this
+        // type.
+        let found = unsafe {
+            cusolver::culib()
+                .get::<unsafe extern "C" fn()>(symbol.as_bytes())
+                .is_ok()
+        };
+        if !found {
+            return Err(format!("the installed cuSOLVER has no {symbol}"));
+        }
+    }
+    Ok(())
 }
 
 /// One cuSOLVER handle with its parameters per engine, in tenferro's
@@ -108,7 +114,7 @@ impl Drop for SolverHandle {
 }
 
 impl SolverHandle {
-    /// Runs inside the raw scope, after [`require_geev`].
+    /// Runs inside the raw scope, after [`require_geev`] or [`require_lu`].
     #[allow(unsafe_code)]
     fn create() -> TfResult<Self> {
         let mut own = Self {
@@ -152,6 +158,8 @@ impl SolverHandle {
 
 /// Held over each `Xgeev` call and its completion: before cuSOLVER of CUDA
 /// 13.0 Update 1 the calls of two host threads race, with one handle or two.
+/// The release note of that fix names only `cusolverDnXgeev`, so [`BlockLu`]
+/// does not take it.
 // ponytail: it cannot hold back an `Xgeev` call of another library.
 fn exclusive() -> MutexGuard<'static, ()> {
     static CALLS: Mutex<()> = Mutex::new(());
@@ -339,6 +347,207 @@ impl<'a> Geev<'a> {
         }
         drop(exclusive);
         check("cusolverDnXgeev", status)
+    }
+}
+
+const LU_OP: &str = "cuda_block_lu";
+
+/// Refuses a machine without a cuSOLVER that has the calls of [`BlockLu`].
+pub(super) fn require_lu() -> Result<(), DenseError> {
+    static FOUND: OnceLock<Result<(), String>> = OnceLock::new();
+    let symbols = [
+        "cusolverDnSgetrf",
+        "cusolverDnSgetrf_bufferSize",
+        "cusolverDnSgetrs",
+        "cusolverDnDgetrf",
+        "cusolverDnDgetrf_bufferSize",
+        "cusolverDnDgetrs",
+        "cusolverDnCgetrf",
+        "cusolverDnCgetrf_bufferSize",
+        "cusolverDnCgetrs",
+        "cusolverDnZgetrf",
+        "cusolverDnZgetrf_bufferSize",
+        "cusolverDnZgetrs",
+    ];
+    let found = FOUND.get_or_init(|| find(&symbols)).clone();
+    found.map_err(|reason| DenseError::Unsupported {
+        op: LU_OP,
+        message: format!("the LU of one CUDA block needs cusolverDn<t>getrf: {reason}"),
+    })
+}
+
+/// `$call(getrf_bufferSize, getrf, getrs, element)` for the payload `$D`.
+macro_rules! lu_dispatch {
+    ($D:ty, $call:ident) => {
+        match <$D>::DTYPE {
+            DenseDType::F32 => $call!(
+                cusolverDnSgetrf_bufferSize,
+                cusolverDnSgetrf,
+                cusolverDnSgetrs,
+                f32
+            ),
+            DenseDType::F64 => $call!(
+                cusolverDnDgetrf_bufferSize,
+                cusolverDnDgetrf,
+                cusolverDnDgetrs,
+                f64
+            ),
+            DenseDType::C32 => $call!(
+                cusolverDnCgetrf_bufferSize,
+                cusolverDnCgetrf,
+                cusolverDnCgetrs,
+                cusolver::cuComplex
+            ),
+            DenseDType::C64 => $call!(
+                cusolverDnZgetrf_bufferSize,
+                cusolverDnZgetrf,
+                cusolverDnZgetrs,
+                cusolver::cuDoubleComplex
+            ),
+            _ => return Err(runtime_error(LU_OP, "payload dtype".into())),
+        }
+    };
+}
+
+/// One system `a x = b`, whose buffers do not overlap.
+pub(super) struct LuJob<'a, D> {
+    pub(super) order: i32,
+    pub(super) nrhs: i32,
+    /// `a`, column by column, then its factors.
+    pub(super) matrix: Span<'a, D>,
+    /// `b`, column by column, then `x`.
+    pub(super) rhs: Span<'a, D>,
+    pub(super) pivots: Span<'a, i32>,
+}
+
+/// cuSOLVER's `getrf` and `getrs` on one block after the other.
+///
+/// Why not `Xgetrf`: its 64-bit pivots and Host workspace serve orders above
+/// `i32::MAX`, which the batched call refuses too.
+pub(super) struct BlockLu<'a, D> {
+    workspace: Span<'a, D>,
+}
+
+impl<'a, D: CudaScalar> BlockLu<'a, D> {
+    /// With one workspace, which is enough for a block of each of `orders`.
+    /// `matrix` is any buffer; it is not read.
+    #[allow(unsafe_code)]
+    pub(super) fn new<'s: 'a>(
+        session: &Session<'s>,
+        orders: impl IntoIterator<Item = i32>,
+        matrix: Span<'_, D>,
+    ) -> TfResult<Self> {
+        let mut largest = 1;
+        for n in orders {
+            let mut solver = session.resource(SolverHandle::create)?;
+            solver.bind(session.stream().raw_handle())?;
+            let a = matrix.elements(n as usize * n as usize)?;
+            let mut len = 0;
+            macro_rules! query {
+                ($size:ident, $getrf:ident, $getrs:ident, $t:ty) => {
+                    // SAFETY: the handle is live in the current context (raw
+                    // scope). `D` is layout-identical to the element type, and
+                    // `a` addresses `n * n` of it. The query writes one Host
+                    // integer.
+                    unsafe { cusolver::$size(solver.handle, n, n, a.cast::<$t>(), n, &mut len) }
+                };
+            }
+            let status = lu_dispatch!(D, query);
+            check("cusolverDn<t>getrf_bufferSize", status)?;
+            let len = usize::try_from(len)
+                .map_err(|_| runtime_error(LU_OP, format!("a workspace of {len} elements")))?;
+            largest = largest.max(len);
+        }
+        let workspace = Span::scratch(session, largest)?;
+        Ok(Self { workspace })
+    }
+
+    /// Submits the factorization of `job`, whose status goes to `info`: it is
+    /// 0 for a success.
+    #[allow(unsafe_code)]
+    pub(super) fn factor(
+        &self,
+        session: &Session<'_>,
+        job: &LuJob<'_, D>,
+        info: Span<'_, i32>,
+    ) -> TfResult<()> {
+        let n = job.order;
+        let rows = n as usize;
+        let a = job.matrix.elements(rows * rows)?;
+        let pivots = job.pivots.elements(rows)?;
+        let info = info.elements(1)?;
+        let workspace = self.workspace.elements(1)?;
+        let mut solver = session.resource(SolverHandle::create)?;
+        solver.bind(session.stream().raw_handle())?;
+        macro_rules! submit {
+            ($size:ident, $getrf:ident, $getrs:ident, $t:ty) => {
+                // SAFETY: the handle is this engine's, bound to the session's
+                // stream with its context current (raw scope). `D` is
+                // layout-identical to the element type. The spans hold the
+                // `n * n` elements of `a` (leading dimension `n`), the `n`
+                // pivots and the status word, are writable and do not overlap
+                // (`LuJob`). The workspace is what the query asked for this
+                // order or more (`new` takes the largest), and the jobs use it
+                // one after the other in stream order. Every buffer outlives
+                // the work: tenferro frees in the stream's order.
+                unsafe {
+                    cusolver::$getrf(
+                        solver.handle,
+                        n,
+                        n,
+                        a.cast::<$t>(),
+                        n,
+                        workspace.cast::<$t>(),
+                        pivots,
+                        info,
+                    )
+                }
+            };
+        }
+        let status = lu_dispatch!(D, submit);
+        check("cusolverDn<t>getrf", status)
+    }
+
+    /// Submits the solve of `job`, which [`Self::factor`] has factored with the
+    /// status 0. `info` takes the status, which reports a wrong argument only.
+    #[allow(unsafe_code)]
+    pub(super) fn solve(
+        &self,
+        session: &Session<'_>,
+        job: &LuJob<'_, D>,
+        info: Span<'_, i32>,
+    ) -> TfResult<()> {
+        let (n, nrhs) = (job.order, job.nrhs);
+        let [rows, cols] = [n, nrhs].map(|extent| extent as usize);
+        let a = job.matrix.elements(rows * rows)?;
+        let x = job.rhs.elements(rows * cols)?;
+        let pivots = job.pivots.elements(rows)?;
+        let info = info.elements(1)?;
+        let mut solver = session.resource(SolverHandle::create)?;
+        solver.bind(session.stream().raw_handle())?;
+        macro_rules! submit {
+            ($size:ident, $getrf:ident, $getrs:ident, $t:ty) => {
+                // SAFETY: as in `factor`, for the `n * nrhs` elements of `x`
+                // too. The pivots are those of a successful factorization, so
+                // they are rows of `a`, and `getrs` swaps rows of `x` only.
+                unsafe {
+                    cusolver::$getrs(
+                        solver.handle,
+                        cublasOperation_t::CUBLAS_OP_N,
+                        n,
+                        nrhs,
+                        a.cast::<$t>(),
+                        n,
+                        pivots,
+                        x.cast::<$t>(),
+                        n,
+                        info,
+                    )
+                }
+            };
+        }
+        let status = lu_dispatch!(D, submit);
+        check("cusolverDn<t>getrs", status)
     }
 }
 

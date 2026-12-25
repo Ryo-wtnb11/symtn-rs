@@ -1017,6 +1017,119 @@ fn cuda_solves_after_refused_and_non_finite_calls() {
     );
 }
 
+/// Sectors of orders 4 and 128. Two members of the first are faster as one
+/// batch, two of the second one by one; both give the inverse, the solution and
+/// the exponential, and name a singular member whose zero pivot is not the last.
+/// A NaN in the large sector, or one that arises in its elimination, goes through
+/// as a NaN and is not a singular block.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_solves_on_both_lu_routes() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let (rows, cols): Split = (&[0], &[1]);
+    let orders = [4, 128];
+    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 128)]).unwrap();
+    // Nearly a cyclic shift, so that every pivot is off the diagonal, but for
+    // what `change` replaces, by sector, row and column.
+    let mut tensor = |seed: usize, change: &dyn Fn(usize, usize, usize) -> Option<f64>| {
+        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+            let sector = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
+            let (n, row, col) = (orders[sector], at[0], at[1]);
+            let small = ((7 * row + 3 * col + seed) % 11) as f64 / (22 * n) as f64;
+            let shift = f64::from(col == (row + 1) % n);
+            change(sector, row, col).unwrap_or(shift + small)
+        })
+        .unwrap()
+    };
+    let good = [1, 2].map(|seed| tensor(seed, &|_, _, _| None));
+    let singular = [0, 1].map(|bad| {
+        tensor(3, &|sector, _, col| {
+            (sector == bad && col == 1).then_some(0.0)
+        })
+    });
+    // Each NaN reaches the last pivot, and so every entry of the solution.
+    let nan = [0, 127].map(|bad| {
+        tensor(4, &|sector, row, col| {
+            (sector == 1 && row == bad && col == bad).then_some(f64::NAN)
+        })
+    });
+    // The second column becomes `[h, -inf, -inf]`, so the third pivot is a NaN.
+    const H: f64 = 1.5e308;
+    let corner = [[1.0, H, 0.0], [0.99, -H, 0.0], [0.99, -H, 1.0]];
+    let overflow = tensor(0, &|sector, row, col| {
+        let inside = corner.get(row).and_then(|row| row.get(col));
+        (sector == 1).then(|| inside.copied().unwrap_or(f64::from(row == col)))
+    });
+    let one = TensorMap::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
+    let mixed = [nan[0].clone(), singular[1].clone()];
+    let [good_stack, singular, mixed] = [&good, &singular, &mixed].map(|members| {
+        let stack = StackedTensorMap::pack(members).unwrap();
+        stack.place(cuda).unwrap()
+    });
+    let odd = [&nan[0], &nan[1], &overflow].map(|bad| {
+        let stack = StackedTensorMap::pack(&[bad.clone(), good[1].clone()]).unwrap();
+        stack.place(cuda).unwrap()
+    });
+    for round in 0..2 {
+        let before = cuda_transfer_stats().solver_calls;
+        let inverse = good_stack.inv(cuda, rows, cols).unwrap();
+        let inverted = cuda_transfer_stats().solver_calls;
+        let unit = good_stack.solve(cuda, rows, cols, &good_stack, rows, cols);
+        let solved = cuda_transfer_stats().solver_calls;
+        // Two calls for the batch, and two for each member of order 128.
+        assert_eq!([inverted - before, solved - inverted], [6, 6]);
+        let exp = good_stack.exp(cuda, rows, cols).unwrap();
+        let [inverse, unit, exp] = [inverse, unit.unwrap(), exp].map(|x| x.place(engine).unwrap());
+        for (i, t) in good.iter().enumerate() {
+            let what = format!("round {round} member {i}");
+            let x = inverse.member(engine, i).unwrap();
+            product(engine, &what, t, &x, &one);
+            let x = unit.member(engine, i).unwrap();
+            close(engine, &what, &x, &one);
+            let x = exp.member(engine, i).unwrap();
+            let expected = t.exp(engine, rows, cols).unwrap();
+            close(engine, &what, &x, &expected);
+        }
+
+        let rejected = Some(BatchError::MemberRejected {
+            members: vec![(0, MemberFault::Singular), (1, MemberFault::Singular)],
+        });
+        assert_eq!(singular.inv(cuda, rows, cols).err(), rejected);
+        let refused = singular.solve(cuda, rows, cols, &good_stack, rows, cols);
+        assert_eq!(refused.err(), rejected);
+
+        let rejected = Some(BatchError::MemberRejected {
+            members: vec![(1, MemberFault::Singular)],
+        });
+        assert_eq!(mixed.inv(cuda, rows, cols).err(), rejected);
+        let refused = mixed.solve(cuda, rows, cols, &good_stack, rows, cols);
+        assert_eq!(refused.err(), rejected);
+
+        for (at, stack) in odd.iter().enumerate() {
+            let what = format!("round {round} next to {at}");
+            let before = cuda_transfer_stats().solver_calls;
+            let inverse = stack.inv(cuda, rows, cols).unwrap();
+            let solution = stack.solve(cuda, rows, cols, &good_stack, rows, cols);
+            let calls = cuda_transfer_stats().solver_calls - before;
+            if at < 2 {
+                // cuSOLVER gets no matrix with a NaN: two batches of two calls.
+                assert_eq!(calls, 8, "{what}");
+            }
+            let results = [(inverse, &one), (solution.unwrap(), &good[1])];
+            for (result, expected) in results {
+                let result = result.place(engine).unwrap();
+                let bad = result.member(engine, 0).unwrap();
+                let nans = bad.dense_data().unwrap().iter().filter(|x| x.is_nan());
+                let nans = nans.count();
+                assert!(nans == 128 * 128 || at == 2 && nans > 0, "{what}: {nans}");
+                let x = result.member(engine, 1).unwrap();
+                product(engine, &what, &good[1], &x, expected);
+            }
+        }
+    }
+}
+
 /// A lazy adjoint is refused before anything is submitted, and the engine's
 /// next call is good.
 #[cfg(feature = "cuda")]

@@ -401,8 +401,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
 /// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH), one per block and
-///   member of [`cuda_eig_solve`], and the batched cuBLAS calls of
-///   [`cuda_batched_lu`]; a block the small-factor kernel solves is not one.
+///   member of [`cuda_eig_solve`], and the calls of [`cuda_batched_lu`], each
+///   batched one, two per block and member that is not batched, and one more
+///   if cuSOLVER does not factor it; a block the small-factor kernel solves is not one.
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
 ///   copy route of [`cuda_region_axpby`], the zero-`beta` fill of
 ///   [`cuda_region_scale`] and the

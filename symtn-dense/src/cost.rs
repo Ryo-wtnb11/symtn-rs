@@ -1137,6 +1137,190 @@ impl CudaSmallFactorCosts {
     }
 }
 
+/// How much longer one batched cuBLAS call over all jobs (blocks times members)
+/// of an order takes than cuSOLVER's `getrf` and `getrs` job by job.
+///
+/// The batched call eliminates column by column with little parallelism inside
+/// one matrix, so it has a latency, a cubic in the order `n`, whatever the
+/// number of jobs. A job of its own costs `job + job_column n`. The rest is the
+/// difference in what both routes do: `rhs n` per right-hand side, and `flop`
+/// for each of the `2 n² (n / 3 + columns)` operations of a job, which are those
+/// of an LU and its two triangular solves; an inverse has `n` right-hand sides.
+///
+/// Only the difference decides, so only it is stored, and its terms have either
+/// sign: a negative one is a cost of the jobs on their own. The constant term
+/// holds what those pay once per call, the scan of the divisor, the wait for the
+/// statuses and, for an inverse, the identity. A call with several orders pays
+/// that once and is charged for it at each of them.
+///
+/// The constants are the difference of two least-squares fits of relative errors
+/// to warm calls on an A100-SXM4-40GB
+/// (`reviews/gpu-op-scheduling/lu-large/refit.py`): the batched route at
+/// aee1fde5b, and 9308749ac with every block on its own. Both routes were
+/// measured on one square block with 1, 2 and 16 members, with orders 4 to 1024
+/// for f64 (1024 with 1 and 2 members), 4 to 512 for c64 and 64 to 512 for f32
+/// and c32, and with `n` right-hand sides, for f64 at 128 and 512 also with one.
+/// Other orders, numbers of right-hand sides and more jobs are extrapolated. The
+/// choice changes only speed and rounding.
+#[cfg(any(feature = "cuda", test))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CudaLuCosts {
+    /// The coefficients of `1`, `n`, `n²` and `n³`.
+    latency_ns: [f64; 4],
+    rhs_ns: f64,
+    flop_ns: f64,
+    job_ns: f64,
+    job_column_ns: f64,
+}
+
+#[cfg(any(feature = "cuda", test))]
+impl CudaLuCosts {
+    /// f32, f64, c32, c64.
+    const SM80_INVERSE: [Self; 4] = [
+        Self::new(
+            [-8_591.0, 608.3, 24.09, 0.2267],
+            [-2.707, 2.221e-4],
+            [27_520.0, 1_920.0],
+        ),
+        Self::new(
+            [-70_940.0, 1_884.0, 40.28, 0.07896],
+            [-2.248, 0.0],
+            [35_780.0, 2_374.0],
+        ),
+        Self::new(
+            [-15_230.0, 613.5, 27.41, 0.3567],
+            [-3.244, 1.42e-3],
+            [19_970.0, 2_228.0],
+        ),
+        Self::new(
+            [-69_120.0, 1_757.0, 31.59, 0.4897],
+            [-4.955, 8.61e-4],
+            [35_290.0, 2_336.0],
+        ),
+    ];
+    /// f32, f64, c32, c64.
+    const SM80_SOLVE: [Self; 4] = [
+        Self::new(
+            [5_013.0, 928.5, 22.17, 0.07444],
+            [0.968, 0.0],
+            [29_200.0, 1_908.0],
+        ),
+        Self::new(
+            [-38_830.0, 3_395.0, 19.36, 0.0179],
+            [-2.467, 3.348e-3],
+            [34_870.0, 2_419.0],
+        ),
+        Self::new(
+            [-13_740.0, 1_595.0, 29.6, 0.0729],
+            [0.07473, 7.546e-4],
+            [20_630.0, 2_219.0],
+        ),
+        Self::new(
+            [-32_970.0, 2_601.0, 41.69, 0.1002],
+            [-5.09, 4.256e-3],
+            [35_680.0, 2_324.0],
+        ),
+    ];
+
+    const fn new(
+        latency_ns: [f64; 4],
+        [rhs_ns, flop_ns]: [f64; 2],
+        [job_ns, job_column_ns]: [f64; 2],
+    ) -> Self {
+        Self {
+            latency_ns,
+            rhs_ns,
+            flop_ns,
+            job_ns,
+            job_column_ns,
+        }
+    }
+
+    /// The sm_80 constants for payload slot `slot` (f32, f64, c32, c64).
+    pub(crate) fn sm80_for(slot: usize, inverse: bool) -> Self {
+        match inverse {
+            true => Self::SM80_INVERSE[slot],
+            false => Self::SM80_SOLVE[slot],
+        }
+    }
+
+    /// Whether `jobs` matrices of `order` with `columns` right-hand sides in
+    /// all go to the batched call.
+    pub(crate) fn batches(&self, order: usize, jobs: usize, columns: usize) -> bool {
+        let [n, jobs, columns] = [order, jobs, columns].map(|x| x as f64);
+        let work = 2.0 * n * n * (jobs * n / 3.0 + columns);
+        let [once, column, entry, depth] = self.latency_ns;
+        let latency = once + n * (column + n * (entry + n * depth));
+        let shared = latency + self.rhs_ns * n * columns + self.flop_ns * work;
+        shared <= jobs * (self.job_ns + self.job_column_ns * n)
+    }
+}
+
+#[cfg(test)]
+mod lu_tests {
+    use super::CudaLuCosts;
+
+    #[test]
+    fn a_batch_pays_once_its_jobs_outweigh_its_latency() {
+        // Order 2: a latency of 1 + 2·2 + 3·4 + 4·8 = 49, 5·2 + 3·8 = 34 per
+        // right-hand side, and per job 3·16/3 = 16 against 40 + 10·2 = 60.
+        let costs = CudaLuCosts::new([1.0, 2.0, 3.0, 4.0], [5.0, 3.0], [40.0, 10.0]);
+        for (jobs, columns, batched) in [
+            (1, 1, false), // 49 + 34 - 44
+            (2, 1, true),  // 49 + 34 - 88
+            (2, 2, false), // 49 + 68 - 88
+            (3, 2, true),  // 49 + 68 - 132
+        ] {
+            assert_eq!(costs.batches(2, jobs, columns), batched, "{jobs} {columns}");
+        }
+    }
+
+    /// The faster route in measured rows, on both sides of the crossing.
+    #[test]
+    fn the_sm80_constants_take_the_measured_winners() {
+        const F32: usize = 0;
+        const F64: usize = 1;
+        const C32: usize = 2;
+        const C64: usize = 3;
+        // The columns are those of one job.
+        for (slot, inverse, order, jobs, columns, batched) in [
+            (F64, true, 32, 1, 32, true),
+            (F64, true, 64, 1, 64, false),
+            (F64, true, 64, 2, 64, true),
+            (F64, true, 512, 2, 512, false),
+            (F64, true, 512, 16, 512, true),
+            (F64, true, 1024, 2, 1024, false),
+            (F64, false, 32, 1, 32, true),
+            (F64, false, 64, 1, 64, false),
+            (F64, false, 128, 2, 128, false),
+            (F64, false, 128, 2, 1, false),
+            (F64, false, 512, 2, 1, false),
+            (F64, false, 512, 16, 1, true),
+            (F64, false, 512, 16, 512, true),
+            (F64, false, 1024, 2, 1024, false),
+            (C64, true, 128, 2, 128, false),
+            (C64, true, 128, 16, 128, true),
+            (C64, true, 512, 16, 512, false),
+            (C64, false, 32, 1, 32, true),
+            (C64, false, 128, 16, 128, true),
+            (C64, false, 512, 16, 512, false),
+            (F32, true, 128, 2, 128, false),
+            (F32, true, 128, 16, 128, true),
+            (F32, false, 64, 2, 64, true),
+            (F32, false, 512, 16, 512, false),
+            (C32, true, 64, 2, 64, true),
+            (C32, true, 512, 16, 512, false),
+            (C32, false, 128, 2, 128, false),
+            (C32, false, 128, 16, 128, true),
+        ] {
+            let costs = CudaLuCosts::sm80_for(slot, inverse);
+            let chosen = costs.batches(order, jobs, columns * jobs);
+            let row = (slot, inverse, order, jobs, columns);
+            assert_eq!(chosen, batched, "{row:?}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod small_factor_tests {
     use super::{CudaSmallFactorCosts, CudaSmallFactorDevice};

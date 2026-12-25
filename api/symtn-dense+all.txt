@@ -919,8 +919,10 @@ impl core::marker::Copy for symtn_dense::CudaLuBlock
 impl core::marker::StructuralPartialEq for symtn_dense::CudaLuBlock
 pub struct symtn_dense::CudaLuPlan
 impl symtn_dense::CudaLuPlan
-pub fn symtn_dense::CudaLuPlan::new(&[symtn_dense::CudaLuBlock], usize, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
+pub fn symtn_dense::CudaLuPlan::new<D: symtn_dense::CudaScalar>(&[symtn_dense::CudaLuBlock], usize, usize, usize, bool) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::CudaLuPlan::scratch_len<D: symtn_dense::CudaScalar>(&self) -> core::result::Result<usize, symtn_dense::DenseError>
+impl core::clone::Clone for symtn_dense::CudaLuPlan
+pub fn symtn_dense::CudaLuPlan::clone(&self) -> symtn_dense::CudaLuPlan
 impl core::fmt::Debug for symtn_dense::CudaLuPlan
 pub fn symtn_dense::CudaLuPlan::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::CudaMoveBounds
