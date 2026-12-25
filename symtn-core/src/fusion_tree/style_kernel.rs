@@ -386,7 +386,7 @@ where
 
 /// The multiplicity-free bend coefficient, shared by `UniqueK` and `SimpleK`.
 #[inline(always)]
-fn mf_bend_coefficient<R>(rule: &R, bent: SectorId, lines: &BendLines) -> R::Scalar
+pub(super) fn mf_bend_coefficient<R>(rule: &R, bent: SectorId, lines: &BendLines) -> R::Scalar
 where
     R: MultiplicityFreeRigidSymbols,
 {

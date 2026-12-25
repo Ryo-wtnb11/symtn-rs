@@ -23,6 +23,7 @@ mod style_kernel;
 mod tree_ops;
 mod unique_braid;
 mod unique_rigid;
+mod unique_rows;
 mod view;
 
 pub use arena::*;
@@ -48,4 +49,5 @@ pub(crate) use style_kernel::*;
 pub use tree_ops::*;
 pub(crate) use unique_braid::*;
 pub(crate) use unique_rigid::*;
+pub use unique_rows::*;
 pub use view::*;

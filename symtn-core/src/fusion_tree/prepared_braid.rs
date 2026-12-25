@@ -1071,13 +1071,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
         R: MultiplicityFreeRigidSymbols,
     {
         self.validate_source(tree_pair)?;
-        self.validate_rule_capabilities(rule)?;
-        if rule.fusion_style() != FusionStyleKind::Unique {
-            return Err(CoreError::UnsupportedFusionStyle {
-                expected: FusionStyleKind::Unique,
-                actual: rule.fusion_style(),
-            });
-        }
+        self.validate_unique_rule(rule)?;
         validate_fusion_tree_pair_for_rule(rule, tree_pair)
     }
 
@@ -1092,26 +1086,53 @@ impl<'operation> PreparedTreePairOperation<'operation> {
         R: MultiplicityFreeRigidSymbols,
         R::Scalar: Clone + Mul<Output = R::Scalar>,
     {
-        self.admit_unique_rigid_proven(&validated)?;
+        self.validate_source(validated.key)?;
+        self.validate_unique_rule(validated.rule)?;
         self.execute_unique_rigid_validated_into(validated, scratch)
     }
 
-    fn admit_unique_rigid_proven<R>(
-        &self,
-        validated: &ValidatedFusionTreePair<'_, R>,
-    ) -> Result<(), CoreError>
+    /// The rule checks of a Unique execution.
+    pub(crate) fn validate_unique_rule<R>(&self, rule: &R) -> Result<(), CoreError>
     where
-        R: MultiplicityFreeRigidSymbols,
+        R: FusionRule,
     {
-        self.validate_source(validated.key)?;
-        self.validate_rule_capabilities(validated.rule)?;
-        if validated.rule.fusion_style() != FusionStyleKind::Unique {
+        self.validate_rule_capabilities(rule)?;
+        if rule.fusion_style() != FusionStyleKind::Unique {
             return Err(CoreError::UnsupportedFusionStyle {
                 expected: FusionStyleKind::Unique,
-                actual: validated.rule.fusion_style(),
+                actual: rule.fusion_style(),
             });
         }
         Ok(())
+    }
+
+    /// The linearized source axis at each output position, if a Unique
+    /// coefficient of this operation needs no inner line of the braided tree:
+    /// bends alone, or crossings under the certificate
+    /// `unique_direct_braid` asks for.
+    pub(crate) fn unique_row_axes<R>(&self, rule: &R) -> Option<SmallVec<[usize; 8]>>
+    where
+        R: MultiplicityFreeFusionSymbols,
+    {
+        let rank = self.source_codomain_rank + self.source_domain_rank;
+        match &self.plan {
+            PreparedTreePairPlan::Identity | PreparedTreePairPlan::Repartition => {
+                Some((0..rank).collect())
+            }
+            PreparedTreePairPlan::UniqueBraid(braid)
+                if rule.braiding_style().is_symmetric() && rule.has_trivial_associator_gauge() =>
+            {
+                Some(
+                    (0..rank)
+                        .map(|position| braid.permutation_at(position))
+                        .collect(),
+                )
+            }
+            PreparedTreePairPlan::UniqueBraid(_)
+            | PreparedTreePairPlan::Braid(_)
+            | PreparedTreePairPlan::SimpleBraid(_)
+            | PreparedTreePairPlan::Transpose { .. } => None,
+        }
     }
 
     /// Braid as TensorKit `braid((f₁, f₂), p, levels)` does

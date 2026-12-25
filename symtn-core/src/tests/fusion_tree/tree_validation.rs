@@ -401,7 +401,7 @@ fn tree_pair_validation_requires_exact_coupled_sector() {
 }
 
 #[test]
-fn unique_proof_hook_rechecks_style_and_prepared_source_rank() {
+fn unique_block_moves_recheck_style_and_prepared_source_rank() {
     let su2_provider_rule = su2_rule();
     // What: downstream callers cannot use a general categorical proof to
     // bypass the Unique-style or prepared source-split contract.
@@ -426,13 +426,14 @@ fn unique_proof_hook_rechecks_style_and_prepared_source_rank() {
     let rank_two_identity =
         PreparedTreePairOperation::prepare_transpose(2, 0, &[0, 1], &[]).unwrap();
     assert_eq!(
-        simple_proof
-            .execute_unique_rigid_for_block_index_into(
-                0,
-                &rank_two_identity,
-                &mut Default::default()
-            )
-            .unwrap_err(),
+        UniqueBlockMoves::new(
+            rank_two_identity,
+            &simple_proof,
+            &simple_proof,
+            FusionTreePairOrientation::Direct,
+        )
+        .err()
+        .unwrap(),
         CoreError::UnsupportedFusionStyle {
             expected: FusionStyleKind::Unique,
             actual: FusionStyleKind::Simple,
@@ -457,13 +458,15 @@ fn unique_proof_hook_rechecks_style_and_prepared_source_rank() {
             .unwrap();
     let rank_one_identity = PreparedTreePairOperation::prepare_transpose(1, 0, &[0], &[]).unwrap();
     assert_eq!(
-        unique_proof
-            .execute_unique_rigid_for_block_index_into(
-                0,
-                &rank_one_identity,
-                &mut Default::default()
-            )
-            .unwrap_err(),
+        UniqueBlockMoves::new(
+            rank_one_identity,
+            &unique_proof,
+            &unique_proof,
+            FusionTreePairOrientation::Direct,
+        )
+        .unwrap()
+        .move_block(0, &mut Default::default())
+        .unwrap_err(),
         CoreError::DimensionMismatch {
             expected: 1,
             actual: 2,

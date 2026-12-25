@@ -57,9 +57,8 @@ use super::operation::TreeTransformOperation;
 use super::plan::{
     build_multiplicity_free_tree_pair_plan_after_capability_with_threads,
     build_oriented_tree_pair_transform_group_plan_capability_validated,
-    compile_unique_oriented_tree_pair_structure, compile_unique_tree_pair_structure,
-    validate_multiplicity_free_tree_transform_capability,
-    validate_tree_pair_namespace_before_cache,
+    compile_unique_tree_pair_structure, validate_multiplicity_free_tree_transform_capability,
+    validate_tree_pair_namespace_before_cache, UniqueTreePairSource,
 };
 
 mod coefficients;
@@ -111,6 +110,7 @@ fn compile_oriented_tree_pair_structure<R, FAxis>(
     operation: &TreeTransformOperation,
     dst_structure: &Arc<BlockStructure>,
     logical_keys: &[FusionTreePairKey],
+    storage_indices: &[usize],
     storage_src_structure: &Arc<BlockStructure>,
     orientation: FusionTreePairOrientation,
     basis_order: OrientedBasisOrder,
@@ -136,16 +136,19 @@ where
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::OrientedTreePairCompile);
     if rule.fusion_style() == symtn_core::FusionStyleKind::Unique {
-        return compile_unique_oriented_tree_pair_structure(
+        return compile_unique_tree_pair_structure(
             rule,
             operation,
             dst_structure,
-            logical_keys,
-            storage_src_structure,
-            orientation,
-            basis_order,
-            logical_rank,
-            projection,
+            UniqueTreePairSource {
+                structure: storage_src_structure,
+                orientation,
+                storage_conjugate: orientation == FusionTreePairOrientation::Adjoint,
+                order: match basis_order {
+                    OrientedBasisOrder::Storage => None,
+                    OrientedBasisOrder::Canonical => Some(storage_indices),
+                },
+            },
             logical_to_storage_axis,
             unique_scratch,
         );
@@ -1033,8 +1036,13 @@ impl TreeTransformPlanning {
                         rule,
                         operation,
                         dst_structure,
-                        src_structure,
-                        storage_conjugate,
+                        UniqueTreePairSource {
+                            structure: src_structure,
+                            orientation: FusionTreePairOrientation::Direct,
+                            storage_conjugate,
+                            order: None,
+                        },
+                        Ok,
                         &mut self.unique_scratch,
                     );
                 }
@@ -1157,6 +1165,7 @@ impl TreeTransformPlanning {
                 operation,
                 dst_structure,
                 &logical_keys,
+                &storage_indices,
                 storage_src_structure,
                 orientation,
                 basis_order,
@@ -1229,8 +1238,13 @@ impl TreeTransformPlanning {
                 rule,
                 operation,
                 dst_structure,
-                src_structure,
-                storage_conjugate,
+                UniqueTreePairSource {
+                    structure: src_structure,
+                    orientation: FusionTreePairOrientation::Direct,
+                    storage_conjugate,
+                    order: None,
+                },
+                Ok,
                 &mut self.unique_scratch,
             );
         }
