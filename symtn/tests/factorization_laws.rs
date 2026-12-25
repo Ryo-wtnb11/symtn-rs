@@ -1241,7 +1241,6 @@ fn near(
 }
 
 /// Two blocks of order 2, `[a b; c d]` each, of charges 0 and 1.
-#[cfg(feature = "cuda")]
 fn two_squares(engine: &mut CpuEngine, blocks: [[f64; 4]; 2]) -> TensorMap<U1FusionRule, f64> {
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
@@ -1297,24 +1296,57 @@ fn cuda_exp_of_blocks_with_different_squarings() {
     }
 }
 
-/// A stack with a non-finite entry and a 1-norm that overflows, in either
-/// order and in one or two members, gives the error of the Host.
+/// Members with a non-finite entry, a 1-norm that overflows or both, one of
+/// them last, and whether each has a non-finite entry.
+fn exp_faults(engine: &mut CpuEngine) -> [(TensorMap<U1FusionRule, f64>, bool); 3] {
+    let (zero, nan) = ([0.0; 4], [f64::NAN, 1.0, 0.0, 1.0]);
+    let over = [f64::MAX, f64::MAX / 2.0, 0.0, f64::MAX];
+    [
+        ([over, nan], true),
+        ([over, zero], false),
+        ([nan, zero], true),
+    ]
+    .map(|(blocks, nonfinite)| (two_squares(engine, blocks), nonfinite))
+}
+
+/// A tensor or stack with both faults, in any order, is refused for its
+/// non-finite entry.
+#[test]
+fn exp_names_a_non_finite_entry_before_an_overflow() {
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols): Split = (&[0], &[1]);
+    let faults = exp_faults(engine);
+    let [_, over, nonfinite] = faults
+        .each_ref()
+        .map(|(t, _)| t.exp(engine, rows, cols).err().unwrap());
+    assert_ne!(over, nonfinite);
+    for (t, has_nonfinite) in &faults {
+        let expected = if *has_nonfinite { &nonfinite } else { &over };
+        assert_eq!(t.exp(engine, rows, cols).err().as_ref(), Some(expected));
+    }
+    for [first, second] in [[1, 2], [2, 1]] {
+        let stack = [&faults[first].0, &faults[second].0].map(Clone::clone);
+        let stack = StackedTensorMap::pack(&stack).unwrap();
+        let expected = BatchError::Operation(nonfinite.clone());
+        assert_eq!(stack.exp(engine, rows, cols).err(), Some(expected));
+    }
+}
+
+/// The device gives the error of the Host for a tensor and for a stack.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_exp_reports_the_fault_of_the_host() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
     let (rows, cols): Split = (&[0], &[1]);
-    let (zero, nan) = ([0.0; 4], [f64::NAN, 1.0, 0.0, 1.0]);
-    let over = [f64::MAX, f64::MAX / 2.0, 0.0, f64::MAX];
-    let [over_nan, over, nan] =
-        [[over, nan], [over, zero], [nan, zero]].map(|blocks| two_squares(engine, blocks));
-    for members in [
-        vec![over_nan],
-        vec![over.clone()],
-        vec![over.clone(), nan.clone()],
-        vec![nan, over],
-    ] {
+    let [over_nan, over, nan] = exp_faults(engine).map(|(t, _)| t);
+    for t in [&over_nan, &over, &nan] {
+        let expected = t.exp(engine, rows, cols).err();
+        assert!(expected.is_some());
+        let actual = t.place(cuda).unwrap().exp(cuda, rows, cols);
+        assert_eq!(actual.err(), expected);
+    }
+    for members in [[over.clone(), nan.clone()], [nan, over]] {
         let stack = StackedTensorMap::pack(&members).unwrap();
         let expected = stack.exp(engine, rows, cols).err();
         assert!(expected.is_some());
