@@ -956,7 +956,7 @@ fn stacked_spectra() {
 /// `$vals` on the device of a tensor and of stacks, on both routes: the Host's
 /// values to rounding, a member's own bits where the kernels solve, and at most
 /// one download beside the one of the admission. The member count changes no
-/// number of transfers, launches or calls.
+/// number of transfers, kernel launches or solver calls.
 #[cfg(feature = "cuda")]
 macro_rules! check_cuda_values {
     ($cuda:ident, $what:ident, $members:ident, $vals:ident $(, $arg:expr)?) => {{
@@ -1025,13 +1025,74 @@ fn cuda_spectra() {
     for_each_group!(check_cuda_spectra, cuda);
 }
 
-/// On the built-in prices the member count routes a block: of order 64, one QR
+/// A call refused by the admission, or after its solves, returns the Host's
+/// error and changes no later result of the engine.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_spectra_after_refused_calls() {
+    let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
+    let good = square(engine, [2.0, 1.0, 1.0, 2.0]);
+    let skew = square(engine, [2.0, 1.0, 0.0, 2.0]);
+    let nan = square(engine, [f64::NAN, 1.0, 1.0, 2.0]);
+    // Finite and Hermitian, with an eigenvalue that overflows.
+    let huge = square(engine, [f64::MAX / 1.5; 4]);
+    let (rows, cols, tol): (&[usize], &[usize], _) = (&[0], &[1], HermitianTol::DEFAULT);
+    let not_hermitian = MemberFault::NotHermitian;
+    let refused = [
+        (
+            vec![&good, &skew, &nan],
+            vec![(1, not_hermitian), (2, not_hermitian)],
+        ),
+        (
+            vec![&good, &huge],
+            vec![(1, MemberFault::NonFiniteEigenvalue)],
+        ),
+    ];
+    let device = good.place(cuda).unwrap();
+    for kernel in [true, false] {
+        route(cuda, kernel);
+        let eigenvalues = device.eigh_vals(cuda, rows, cols, tol).unwrap();
+        let singular_values = device.svd_vals(cuda, rows, cols).unwrap();
+        for (members, faults) in &refused {
+            let members: Vec<_> = members.iter().map(|&t| t.clone()).collect();
+            let stack = StackedTensorMap::pack(&members).unwrap();
+            let stack = stack.place(cuda).unwrap();
+            let expected = Some(BatchError::MemberRejected {
+                members: faults.clone(),
+            });
+            assert_eq!(stack.eigh_vals(cuda, rows, cols, tol).err(), expected);
+            let again = device.eigh_vals(cuda, rows, cols, tol).unwrap();
+            assert!(again == eigenvalues, "{kernel}: after {faults:?}");
+        }
+        for t in [&skew, &nan] {
+            let expected = t.eigh_vals(engine, rows, cols, tol).err();
+            let actual = t.place(cuda).unwrap().eigh_vals(cuda, rows, cols, tol);
+            assert!(expected.is_some());
+            assert_eq!(actual.err(), expected);
+            let again = device.eigh_vals(cuda, rows, cols, tol).unwrap();
+            assert!(again == eigenvalues, "{kernel}");
+        }
+        let expected = nan.svd_vals(engine, rows, cols).err().unwrap();
+        let actual = nan.place(cuda).unwrap().svd_vals(cuda, rows, cols);
+        assert_eq!(actual.err().as_ref(), Some(&expected));
+        let stack = StackedTensorMap::pack(&[good.clone(), nan.clone()]).unwrap();
+        let actual = stack.place(cuda).unwrap().svd_vals(cuda, rows, cols);
+        assert_eq!(actual.err(), Some(BatchError::Operation(expected)));
+        let again = device.svd_vals(cuda, rows, cols).unwrap();
+        assert!(again == singular_values, "{kernel}");
+    }
+}
+
+/// On the sm_80 prices the member count routes a block: of order 64, one QR
 /// is the provider's and a stack of 16 the kernel's.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_stack_routes_by_its_member_count() {
     let cuda = &mut crate::common::cuda_engine();
+    // The prices of `f64`.
+    set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::SM80_QR[1]));
     let engine = &mut CpuEngine::serial();
     let leg = GradedSpace::new(U1FusionRule, [(charge(0), 64)]).unwrap();
     let members: Vec<TensorMap<_, f64>> = (1..=16)

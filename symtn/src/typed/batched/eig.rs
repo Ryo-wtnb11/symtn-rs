@@ -99,7 +99,6 @@ fn factor(
     cx: &mut CudaEngine,
     stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
 ) {
-    let _ = stack.eig_vals(cx, &[0], &[1]);
     let _ = stack.eig_full(cx, &[0], &[1]);
 }
 ```"
@@ -169,6 +168,20 @@ fn factor(
     ///
     /// A device stack has no general eigensolver, so the call does not
     /// compile.
+    #[cfg_attr(
+        feature = "cuda",
+        doc = "
+```compile_fail,E0599
+use symtn::sector::U1FusionRule;
+use symtn::{CudaEngine, CudaStorage, StackedTensorMap};
+fn factor(
+    cx: &mut CudaEngine,
+    stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
+) {
+    let _ = stack.eig_vals(cx, &[0], &[1]);
+}
+```"
+    )]
     pub fn eig_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

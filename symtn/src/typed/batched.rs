@@ -52,7 +52,7 @@ mod routes;
 mod svd;
 mod values;
 #[cfg(feature = "cuda")]
-mod values_cuda;
+pub(super) mod values_cuda;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use factor::{StackPayloads, StackRoutes};
 #[cfg(feature = "cuda")]

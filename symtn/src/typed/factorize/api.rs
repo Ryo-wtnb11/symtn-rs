@@ -1203,7 +1203,8 @@ where
     /// # CUDA storage
     ///
     /// The device [`Self::eigh_full`]'s admission and routes, on solvers that
-    /// form no eigenvector; the values of all sectors are then downloaded once,
+    /// form no eigenvector. The finite-input check and the Hermitian check are
+    /// one download each; the values of all sectors are then downloaded once,
     /// as in [`Self::svd_vals`]. A lazy adjoint is refused with
     /// [`Error::UnsupportedOnDevice`].
     pub fn eigh_vals(

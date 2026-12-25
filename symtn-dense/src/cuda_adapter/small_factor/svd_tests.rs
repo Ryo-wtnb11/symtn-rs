@@ -474,7 +474,17 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
             )
             .is_some_and(|bytes| bytes <= limit)
     };
-    let side = (1..).take_while(|&n| fits(COMPACT, n, n)).last().unwrap();
+    let side = |form| (1..).take_while(|&n| fits(form, n, n)).last().unwrap();
+    // The values form alone takes a larger one: singular values 1, 2, ….
+    let largest = side(CudaSvdForm::Values);
+    let expected: Vec<f64> = (1..=largest).rev().map(|i| i as f64).collect();
+    let block = with_singular_values(largest, largest, &expected);
+    let (solved, status) = values::<D>(ctx, &[block], None).remove(0);
+    let tolerance = 1e3 * epsilon::<D>() * largest as f64;
+    let close = |(a, b): (&f64, &f64)| (a - b).abs() <= tolerance;
+    assert_eq!(status & 0xff, STATUS_CONVERGED, "{:?} {largest}", D::DTYPE);
+    assert!(solved.iter().zip(&expected).all(close), "{:?}", D::DTYPE);
+    let side = side(COMPACT);
     blocks.push(random(side, side, 1.0, 16));
     // The largest n×4 block whose square U fits.
     let long = (4..)

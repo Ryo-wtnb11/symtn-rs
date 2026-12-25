@@ -194,8 +194,10 @@ where
     ///
     /// One body with the device tensor's [`TensorMap::eigh_vals`], on the
     /// admission and routes of [`Self::eigh_full`]. The spectra of all sectors
-    /// and members are one download, and the member count changes no launch,
-    /// transfer or solver call.
+    /// and members are one download. On given routes the member count changes
+    /// no transfer, kernel launch or solver call; inside its one call per
+    /// block the solver takes all members in one launch from cuSOLVER 11.7.1
+    /// on, and one after the other before.
     pub fn eigh_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

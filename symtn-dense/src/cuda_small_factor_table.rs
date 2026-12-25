@@ -167,6 +167,15 @@ impl CudaSmallFactorOp {
         )
     }
 
+    /// The op with the vectors that a values form leaves out.
+    pub(crate) fn with_vectors(self) -> Self {
+        match self {
+            Self::Eigh(CudaEighForm::Values) => Self::Eigh(CudaEighForm::Full),
+            Self::Svd(CudaSvdForm::Values) => Self::Svd(CudaSvdForm::Compact),
+            _ => self,
+        }
+    }
+
     /// The dynamic shared bytes one `m×n` job takes with a payload of
     /// `payload_bytes` per element whose real lane is `real_bytes` (the
     /// scratch included), or `None` when it overflows. Exactly the kernel's

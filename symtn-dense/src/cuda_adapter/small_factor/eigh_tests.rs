@@ -364,20 +364,30 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
     blocks.push(near);
     // The largest square block the device's limit admits.
     let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
-    let side = (1..)
-        .take_while(|&n| {
-            CudaSmallFactorOp::Eigh(CudaEighForm::Full)
-                .footprint(
-                    n,
-                    n,
-                    std::mem::size_of::<D>(),
-                    std::mem::size_of::<<D as TenferroScalar>::Real>(),
-                )
-                .is_some_and(|bytes| bytes <= limit)
-        })
-        .last()
-        .unwrap();
-    blocks.push(random(side, 1.0, 9));
+    let side = |form| {
+        (1..)
+            .take_while(|&n| {
+                CudaSmallFactorOp::Eigh(form)
+                    .footprint(
+                        n,
+                        n,
+                        std::mem::size_of::<D>(),
+                        std::mem::size_of::<<D as TenferroScalar>::Real>(),
+                    )
+                    .is_some_and(|bytes| bytes <= limit)
+            })
+            .last()
+            .unwrap()
+    };
+    blocks.push(random(side(CudaEighForm::Full), 1.0, 9));
+    // The values form alone takes a larger one: eigenvalues 1, 2, ….
+    let largest = side(CudaEighForm::Values);
+    let expected: Vec<f64> = (1..=largest).map(|i| i as f64).collect();
+    let (solved, status) = values::<D>(ctx, &[with_spectrum(&expected)], None).remove(0);
+    let tolerance = 1e3 * epsilon::<D>() * largest as f64;
+    let close = |(a, b): (&f64, &f64)| (a - b).abs() <= tolerance;
+    assert_eq!(status & 0xff, STATUS_CONVERGED, "{:?} {largest}", D::DTYPE);
+    assert!(solved.iter().zip(&expected).all(close), "{:?}", D::DTYPE);
     let order: Vec<usize> = (0..blocks.len()).collect();
     let (solved, statuses) = solve::<D>(ctx, &blocks, &order, None);
     let values = values::<D>(ctx, &blocks, None);

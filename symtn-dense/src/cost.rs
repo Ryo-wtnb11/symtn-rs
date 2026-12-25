@@ -1060,7 +1060,8 @@ impl CudaSmallFactorCosts {
     /// whether each goes to the kernel (`true`), every member of it, or takes
     /// the per-block path. A block fits when its footprint at `payload_bytes`
     /// per element (real lane `real_bytes`) is at most the device's
-    /// `shared_limit`. The work does not grow with `members`.
+    /// `shared_limit`; a values form fits where the form with vectors does,
+    /// because the prices are not measured on larger blocks. The work does not grow with `members`.
     pub fn kernel_jobs(
         &self,
         op: crate::CudaSmallFactorOp,
@@ -1084,7 +1085,8 @@ impl CudaSmallFactorCosts {
             .enumerate()
             .filter_map(|(block, &[m, n])| {
                 let footprint = op.footprint(m, n, payload_bytes, real_bytes)?;
-                (footprint <= device.shared_limit)
+                let priced = op.with_vectors();
+                (priced.footprint(m, n, payload_bytes, real_bytes)? <= device.shared_limit)
                     .then(|| (footprint, self.cta_ns(op, m, n), block))
             })
             .collect();
@@ -1270,7 +1272,7 @@ mod small_factor_tests {
     /// faster in the kernel for a stack of 16 and more QRs or SVDs, which the
     /// provider solves one after the other; an EIGH, which it solves in one
     /// batched launch (cuSOLVER 11.7.1 or newer), is not. The single-precision
-    /// rows and those of the SVD values follow from the fitted prices alone.
+    /// rows and those of the values forms follow from the fitted prices alone.
     #[test]
     fn a_stack_moves_qr_and_svd_blocks_to_the_kernel_and_no_eigh() {
         use crate::CudaSmallFactorOp as Op;
@@ -1291,22 +1293,30 @@ mod small_factor_tests {
                     assert!(route(&costs, op, n, members), "{op:?} {slot} {members}");
                 }
                 for (n, kernel) in [(16, true), (32, false), (64, false)] {
-                    assert_eq!(
-                        route(
-                            &Costs::SM80_EIGH,
-                            Op::Eigh(crate::CudaEighForm::Full),
-                            n,
-                            members
-                        ),
-                        kernel,
-                        "{n} {slot} {members}"
-                    );
+                    for form in [crate::CudaEighForm::Full, crate::CudaEighForm::Values] {
+                        assert_eq!(
+                            route(&Costs::SM80_EIGH, Op::Eigh(form), n, members),
+                            kernel,
+                            "{form:?} {n} {slot} {members}"
+                        );
+                    }
                 }
             }
         }
-        // No member count makes a block fit: 144 is over the limit for f64.
-        let largest = |n| Costs::SM80_QR[1].kernel_jobs(QR, &[[n, n]], 1024, 8, 8, A100);
-        assert_eq!((largest(143), largest(144)), (vec![true], vec![false]));
+        // No member count makes a block fit. For f64 the limit is 143 for a QR
+        // and 101 for an SVD, with vectors or without.
+        for (costs, op, largest) in [
+            (Costs::SM80_QR[1], QR, 143),
+            (Costs::SM80_SVD[1], svd, 101),
+            (Costs::SM80_SVD[1], values, 101),
+        ] {
+            let route = |n| costs.kernel_jobs(op, &[[n, n]], 1024, 8, 8, A100)[0];
+            assert_eq!(
+                (route(largest), route(largest + 1)),
+                (true, false),
+                "{op:?}"
+            );
+        }
     }
 
     #[test]

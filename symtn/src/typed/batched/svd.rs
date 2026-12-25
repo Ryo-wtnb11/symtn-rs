@@ -392,8 +392,9 @@ where
     /// # CUDA storage
     ///
     /// One body with the device tensor's [`TensorMap::svd_vals`]. The spectra
-    /// of all sectors and members are one download, and the member count
-    /// changes no launch, transfer or solver call.
+    /// of all sectors and members are one download. On given routes the member
+    /// count changes no transfer, kernel launch or solver call; inside its one
+    /// call per block the solver takes one member after the other.
     pub fn svd_vals(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

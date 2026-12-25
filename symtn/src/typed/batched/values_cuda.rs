@@ -15,12 +15,21 @@ use crate::typed::factorize::RealSpectra;
 use crate::typed::{require_finite_cuda_input, ExecToken};
 use symtn_dense::{
     cuda_copy_spectrum_into, cuda_eigh_values_region, cuda_svd_values_region, CudaDenseContext,
-    CudaEighForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm, DenseFactorization,
+    CudaEighForm, CudaSmallFactorJob, CudaSmallFactorOp, CudaSvdForm,
 };
 use symtn_matrixalgebra::seam::{
     op::{EighVals, SvdVals},
     order_eigh_values,
 };
+
+/// The kernel form of a values-only op: the ones that require a Hermitian
+/// input are eigenvalue problems.
+fn values_form(hermitian_tol: Option<HermitianTol>) -> CudaSmallFactorOp {
+    match hermitian_tol {
+        Some(_) => CudaSmallFactorOp::Eigh(CudaEighForm::Values),
+        None => CudaSmallFactorOp::Svd(CudaSvdForm::Values),
+    }
+}
 
 impl<R, D> SpectraExec<R, D> for CudaStorage<D>
 where
@@ -71,7 +80,7 @@ where
         Ok(solve_values(
             &mut lease,
             storage,
-            O::KERNEL.0,
+            values_form(op.hermitian_tol()),
             routes,
             (members, len),
         )?)
@@ -94,6 +103,7 @@ where
         engines: &mut Engines<'_>,
         op: &O,
     ) -> Result<RealSpectra<R, D>, Error> {
+        self.direct_cuda_storage(O::NAME)?;
         let routes = op.routes(self.logical_space()).map_err(device_error::<R>)?;
         let source = self.cuda_factor_source(engines, O::NAME, None)?;
         let solve = |cuda: &mut CudaDenseContext| {
@@ -103,7 +113,8 @@ where
             if let Some(tol) = op.hermitian_tol() {
                 cuda_require_hermitian(cuda, source, &routes.source_regions, tol)?;
             }
-            solve_values(cuda, source, O::KERNEL.0, &routes, (1, source.len()))
+            let form = values_form(op.hermitian_tol());
+            solve_values(cuda, source, form, &routes, (1, source.len()))
                 .map_err(|fault| RegionError::from(fault).error)
         };
         let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, source))?;
@@ -113,7 +124,7 @@ where
     }
 }
 
-/// The spectra of `kernel` on the blocks of `routes` of `members` admitted
+/// The spectra of the values form `op` on the blocks of `routes` of `members` admitted
 /// members, each `source_len` elements of `source`.
 ///
 /// The small-factor rule splits the blocks as in
@@ -123,20 +134,10 @@ where
 fn solve_values<R, D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
-    kernel: DenseFactorization,
+    op: CudaSmallFactorOp,
     routes: &StackRoutes<R>,
     (members, source_len): (usize, usize),
 ) -> Result<SolvedValues<RealOf<D>>, FactorFault> {
-    let op = match kernel {
-        DenseFactorization::EighVals => CudaSmallFactorOp::Eigh(CudaEighForm::Values),
-        DenseFactorization::SvdVals => CudaSmallFactorOp::Svd(CudaSvdForm::Values),
-        _ => {
-            return Err(Error::UnsupportedOnDevice(format!(
-                "the spectra of {kernel:?} have no CUDA kernel"
-            ))
-            .into())
-        }
-    };
     // A block's values, then its status, which stays zero, converged, where
     // the provider solves.
     let mut len = 0;
@@ -194,6 +195,22 @@ fn solve_values<R, D: CudaFactorizationPayload>(
     }
 
     let mut values = output.download(cuda).map_err(Error::from)?;
+    decode_values(&jobs, &mut values)
+}
+
+/// The spectra in the downloaded output of `jobs`: per member, every block's
+/// values and then its status word. Refuses the call when a block reached its
+/// sweep cap, and an eigenvalue problem when a value is not finite.
+pub(in crate::typed) fn decode_values<T: Copy + Into<f64>>(
+    jobs: &FactorJobs,
+    values: &mut [T],
+) -> Result<SolvedValues<T>, FactorFault> {
+    let FactorJobs {
+        op,
+        members,
+        middle_len: len,
+        ..
+    } = *jobs;
     let mut statuses = Vec::with_capacity(jobs.blocks.len() * members);
     let mut nonfinite = Vec::new();
     let mut solved = Vec::with_capacity(jobs.blocks.len());
