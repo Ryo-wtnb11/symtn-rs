@@ -36,7 +36,7 @@ where
     if !plan.is_empty() {
         workspace.lane_gemms.prepare::<D, C>(task)?;
     }
-    let mut gate = LeafGate::new(layouts.max_planned_elements());
+    let mut gate = LeafGate::new(layouts.max_wide_elements());
     let start = profile.as_ref().map(|_| std::time::Instant::now());
     direct(
         engine, workspace, task, schedule, dst, src, writer, kernels, &mut gate,
@@ -155,7 +155,7 @@ where
 /// One-slot, Sequential and Inner replays run the width-one sequence
 /// without the movement model; of them only Sequential runs without a
 /// token. Wider Auto replays price the lane width; when the engine's view
-/// decides that the replay does not fork and no planned role can widen, the
+/// decides that the replay does not fork and no role can widen, the
 /// region runs without a token. Other forced policies keep their widths,
 /// and execution gates decide whether one inline item fans out.
 #[allow(clippy::too_many_arguments)]
@@ -203,7 +203,7 @@ where
     if let Some(serial) = serial {
         return serial?;
     }
-    let bound = layouts.max_planned_elements();
+    let bound = layouts.max_wide_elements();
     movement_width::region(engine, |entry| {
         let fork = match entry.view() {
             Some((view, constants)) => {
@@ -324,7 +324,7 @@ where
 }
 
 /// The call's lane width under `pricing`, current in the memo, with its
-/// lane plan and tile products. `bound` is the largest planned role. Only
+/// lane plan and tile products. `bound` is the largest role that may widen. Only
 /// a decision-memo miss reads the place's dispatch costs for the caller
 /// gate's key, since a retained decision already holds what it decides
 /// (`serial`, `widens` and the width are functions of its key, its dispatch
@@ -348,7 +348,7 @@ where
         pricing,
         constants,
         writer.reads_destination(),
-        writer.replays_plans(),
+        writer.widens_leaves(),
         1,
     );
     let movement_memo = &mut workspace.movement_memo;
@@ -398,7 +398,7 @@ where
     if built {
         let current = movement_memo.current_mut();
         current.serial = movement_width::fails_closed(pricing, constants);
-        current.widens = movement_width::widens(pricing, key.replays_plans, bound);
+        current.widens = movement_width::widens(pricing, key.widens_leaves, bound);
         current.lane_plan.bounds.clear();
         current.lane_plan.parts.clear();
         current.lane_gemms.clear();

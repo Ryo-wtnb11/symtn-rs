@@ -66,7 +66,7 @@ impl Fixture {
             &mut (),
             &mut Vec::new(),
             &mut [0; 2],
-            &mut LeafGate::new(task.layouts().max_planned_elements()),
+            &mut LeafGate::new(task.layouts().max_wide_elements()),
         )
     }
 }

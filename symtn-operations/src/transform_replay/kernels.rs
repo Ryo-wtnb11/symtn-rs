@@ -57,8 +57,8 @@ where
 
 /// One Single block of compiled replay on the caller's token share, into
 /// `dst_data` whose first element is destination element `dst_start`: the
-/// adapter's planned overwrite when Strided widens the block on that share
-/// ([`admitted_plan`]), the strided kernel otherwise.
+/// adapter's wide overwrite when Strided widens the block on that share
+/// ([`leaf_widens`]), the strided kernel otherwise.
 #[allow(clippy::too_many_arguments)]
 // Leaf paths walk each item inline into their item-list loop (see `span`).
 #[inline(always)]
@@ -98,21 +98,18 @@ where
     let dst_offset = dst.offset - dst_start;
     let src_offset = layouts.entry(src_index).offset;
     let scale = TransformScale::new(alpha, coefficient);
-    if mode.overwrites() {
-        if let Some(plan) = admitted_plan(role, dst.element_count, &exec, gate) {
-            if let Some(result) = kernels.planned_transform(
-                exec.reborrow(),
-                plan,
-                role,
-                dst_data,
-                src_data,
-                dst_offset,
-                src_offset,
-                source_conjugate,
-                scale,
-            ) {
-                return result;
-            }
+    if mode.overwrites() && leaf_widens(role, dst.element_count, &exec, gate) {
+        if let Some(result) = kernels.wide_transform(
+            exec.reborrow(),
+            role,
+            dst_data,
+            src_data,
+            dst_offset,
+            src_offset,
+            source_conjugate,
+            scale,
+        ) {
+            return result;
         }
     }
     kernels.transform_strided_baked(

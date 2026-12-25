@@ -1,7 +1,8 @@
 //! A reused workspace's warm tree replays on four workers, counted on every
 //! thread of the process, allocate nothing, also after a large call, and so
 //! do an overwrite of many high-rank inactive blocks and a general-`beta`
-//! update of many such blocks in Multi groups. A custom executor, under
+//! update of many such blocks in Multi groups, and an overwrite of one large
+//! block that a single leaf writes across all four workers. A custom executor, under
 //! `Auto` since it honors no forced policy, keeps the same contract: the
 //! ordinary replay never calls it, and member batches of several members
 //! split their moves into contiguous member ranges on the four workers
@@ -214,6 +215,40 @@ fn warm_parallel_tree_replay_allocates_nothing() {
     let after_large = call(auto, 0);
     assert_eq!(warm, 0);
     assert_eq!(after_large, 0);
+
+    // One transposed block of `2 x 2^17` elements, above the size at which
+    // any host class's default dispatch pays. Its two destination rows are
+    // each contiguous, so no lane splits it, and the leaf itself widens.
+    const COLS: usize = 1 << 17;
+    let block = BlockSpec::with_key(BlockKey::ordinal(0), vec![2, COLS], vec![COLS, 1], 0).unwrap();
+    let rows = Arc::new(BlockStructure::from_blocks_with_rank(2, vec![block]).unwrap());
+    let columns = Arc::new(BlockStructure::packed_column_major(2, vec![vec![2, COLS]]).unwrap());
+    let specs = [TreeTransformBlockSpec::single(0, 0, 3.0)];
+    let transform = TreeTransformStructure::compile_structures(&rows, &columns, &specs).unwrap();
+    let source = (0..2 * COLS).map(|v| v as f64).collect::<Vec<_>>();
+    let mut destination = vec![f64::NAN; 2 * COLS];
+    let mut wide = || {
+        counting_alloc::measure_process(|| {
+            custom
+                .tree_transform_structure_overwrite_into_raw(
+                    auto,
+                    &mut workspace,
+                    &transform,
+                    &rows,
+                    &columns,
+                    &mut destination,
+                    &source,
+                    1.0,
+                    &[],
+                )
+                .unwrap()
+        })
+        .1
+    };
+    wide();
+    let warm = wide();
+    assert_eq!(warm, 0);
+    assert!((0..2 * COLS).all(|at| destination[at] == 3.0 * (at / COLS + 2 * (at % COLS)) as f64));
 
     // Member batches on the same four workers: three members of the small
     // fixture, two of the large, three of the small; then five of the small,

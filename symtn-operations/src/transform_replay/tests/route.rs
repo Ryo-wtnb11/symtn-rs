@@ -140,7 +140,7 @@ fn serial_replay_skips_movement_model_preparation() {
             &source,
             &recorder,
             &mut (),
-            &mut LeafGate::new(task.layouts().max_planned_elements()),
+            &mut LeafGate::new(task.layouts().max_wide_elements()),
         )
         .unwrap();
         assert_eq!(
