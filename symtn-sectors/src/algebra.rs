@@ -1516,37 +1516,19 @@ impl ProductSectorCodec for TensorKitProductCodec {
 
     fn decode(sector: SectorId) -> Option<(SectorId, SectorId)> {
         let paired = sector.id() as u128;
-        let sum = tensor_kit_product_pairing_sum(paired);
-        let triangular = sum.checked_mul(sum + 1)?.checked_div(2)?;
-        let left = paired.checked_sub(triangular)?;
-        let right = sum.checked_sub(left)?;
+        // `left + right` is the largest `sum` with `sum (sum + 1) / 2 <= paired`,
+        // that is with `(2 sum + 1)^2 <= 8 paired + 1`. Every id has one, so
+        // no id is refused, and neither component exceeds the id.
+        let sum = ((8 * paired + 1).isqrt() - 1) / 2;
+        let left = paired - sum * (sum + 1) / 2;
         Some((
-            SectorId::new(usize::try_from(left).ok()?),
-            SectorId::new(usize::try_from(right).ok()?),
+            SectorId::new(left as usize),
+            SectorId::new((sum - left) as usize),
         ))
     }
 }
 
-fn tensor_kit_product_pairing_sum(paired: u128) -> u128 {
-    let mut low = 0u128;
-    let mut high = 1u128;
-    while triangular_number(high) <= paired {
-        high *= 2;
-    }
-    while low + 1 < high {
-        let mid = low + (high - low) / 2;
-        if triangular_number(mid) <= paired {
-            low = mid;
-        } else {
-            high = mid;
-        }
-    }
-    low
-}
-
-fn triangular_number(value: u128) -> u128 {
-    value * (value + 1) / 2
-}
-
 #[cfg(test)]
 mod coupled_sector_fold_tests;
+#[cfg(test)]
+mod product_codec_tests;
