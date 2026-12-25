@@ -366,12 +366,14 @@ then `getriBatched` once, or `getrsBatched` once per distinct number of
 right-hand sides. It works column by column with little parallelism inside one
 matrix, so few large blocks run faster one by one: cuSOLVER's `getrf` and
 `getrs` for each block and member, for `inv` against the identity, with one
-workspace. `CudaLuCosts` prices both; on an A100 the batch is chosen for `f64`
-from 3 blocks of order 128, 13 (`inv`) or 18 (`solve`) of order 512, and always
-up to order 16. The constants are measured for `f64` from order 64 and for `c64`
-at 128 and 512; `f32` and `c32` borrow them. The choice changes speed and
-rounding only. A cuSOLVER without `getrf` is `Unsupported` when a block needs it,
-not a switch to the batch.
+workspace. `CudaLuCosts` holds the difference of the two times, measured on an
+A100 for each payload type and for `inv` and `solve`, with what blocks solved one
+by one pay once per call. For square right-hand sides it takes the batch always
+up to order 32, and for `f64` from 3 blocks of order 128 and from 12 (`inv`) or
+13 (`solve`) of order 512. The measured orders are 4 to 1024 for `f64`, 4 to 512
+for `c64`, and 64 to 512 for `f32` and `c32`; the rest is extrapolated. The choice
+changes speed and rounding only. A cuSOLVER without `getrf` is `Unsupported` when
+a block needs it, not a switch to the batch.
 The divisors are factored in a copy in the engine's scratch, with the pivots
 behind it, and the right-hand sides are copied whole into the output, where they
 are solved in place. One upload carries the addresses of the batched blocks and

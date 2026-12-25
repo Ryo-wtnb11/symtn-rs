@@ -1,6 +1,6 @@
 //! The inverses and left solves of square blocks on the device, on tenferro's
 //! stream through the public raw session. All jobs of one order take one of two
-//! routes, whichever [`CudaLuCosts`] prices lower: cuBLAS's batched LU
+//! routes, whichever is faster by [`CudaLuCosts`]: cuBLAS's batched LU
 //! (`getrfBatched`, then `getriBatched` or `getrsBatched`), one call per
 //! distinct shape, or cuSOLVER's `getrf` and `getrs` for each job
 //! ([`BlockLu`]). cuSOLVER gets only finite matrices, and a job it does not
@@ -139,7 +139,7 @@ impl CudaLuPlan {
 
         let (mut job, mut pivots) = (0, 0usize);
         let (mut factors, mut solves) = (Vec::new(), Vec::new());
-        let costs = CudaLuCosts::sm80_for(D::IS_COMPLEX, inverse);
+        let costs = CudaLuCosts::sm80_for(D::OPERAND_SLOT, inverse);
         for of_order in blocks.chunk_by(|(_, a), (_, b)| a.order == b.order) {
             let order = of_order[0].1.order;
             let mut factor = call(order, order, of_order.len(), members, job, pivots)?;
