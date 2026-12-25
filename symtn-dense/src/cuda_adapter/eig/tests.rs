@@ -241,13 +241,13 @@ where
     );
     // A value off by `x` leaves its unit vector a residual of `x`. Accepted is
     // eight times the residual of a stable solver, four times `n eps |A|_F`.
-    for (block, at, value, n, frobenius) in [(0, 0, 5.0, 1.0, 5.0), (1, 2, 3.0, 2.0, 14f64.sqrt())]
-    {
+    // The provider orders the values as it likes, so each is moved from where it is.
+    for (block, at, n, frobenius) in [(0, 0, 1.0, 5.0), (1, 2, 2.0, 14f64.sqrt())] {
         let largest = 8.0 * (4.0 * n * epsilon::<D>() * frobenius);
         let solved = solution.values[at];
-        solution.values[at] = c(value + 0.9 * largest);
+        solution.values[at] = solved + 0.9 * largest;
         vectors(ctx, &source, &solution).unwrap();
-        solution.values[at] = c(value + 1.1 * largest);
+        solution.values[at] = solved + 1.1 * largest;
         refused(vectors(ctx, &source, &solution), block, "a wrong value");
         solution.values[at] = solved;
     }
