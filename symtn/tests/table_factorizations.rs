@@ -23,11 +23,12 @@
 use crate::su2::su2_rule;
 use std::f64::consts::SQRT_2;
 use std::sync::Arc;
+use symtn::error::{BatchError, OperationError};
 use symtn::Engine;
 
 use num_complex::Complex64;
 use symtn::{
-    ContractSpec, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum,
+    ContractSpec, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum,
     StackedTensorMap, Svd, TensorMap, Truncation,
 };
 
@@ -1243,4 +1244,19 @@ fn a_stacked_eigh_equals_eager_on_table_rule_members() {
             "member {member}: v"
         );
     }
+
+    // An anyonic braiding has no permute, for a stack as for a tensor.
+    let expected = members[0].qr_compact(engine, &[1], &[0]).err().unwrap();
+    assert!(
+        matches!(
+            &expected,
+            Error::Operation(error)
+                if matches!(**error, OperationError::UnsupportedBraidingStyle { .. })
+        ),
+        "{expected:?}"
+    );
+    assert_eq!(
+        stack.qr_compact(engine, &[1], &[0]).err(),
+        Some(BatchError::Operation(expected))
+    );
 }

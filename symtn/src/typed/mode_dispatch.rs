@@ -342,6 +342,15 @@ where
         D::transform(engines, tensor, operation)
     }
 
+    fn transform_members<S: TransformExec<R, D> + StackExec<D>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, S>,
+        operation: &TreeTransformOperation,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
+        D::transform_members(engines, stack, operation)
+    }
+
     #[cfg(feature = "autodiff")]
     fn transformed_space(
         _: ExecToken,
@@ -461,6 +470,21 @@ where
             transform_source_len(body),
             &operation,
             |engines, replay| S::replay_owned(engines, EXEC, replay, tensor, D::from_real(1.0)),
+        )
+    }
+
+    fn transform_members<S: TransformExec<R, D> + StackExec<D>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, S>,
+        operation: &TreeTransformOperation,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
+        tree_transform_checked_generic::<R, D, S, _>(
+            engines,
+            &stack.space,
+            stack.member_len,
+            operation,
+            |engines, replay| S::replay_members(engines, replay, &stack.storage, stack.members),
         )
     }
 

@@ -77,11 +77,10 @@ where
     /// its descending order in each coupled sector and its gauge. `s` is a
     /// dense real stack; read its singular values with [`Self::diagview`].
     ///
-    /// `rows` and `cols` are that method's. A stack has no batched permute,
-    /// so they must be the members' current split (`0..nout` and
-    /// `nout..rank`). On a serial Host engine the factors are the eager ones
-    /// bit for bit; on a pooled one they may differ in the last bits where
-    /// the solver runs a block at another thread width than eager.
+    /// `rows` and `cols` are that method's, with the *Leg roles* of
+    /// [`Self::qr_compact`]. On the current split of a serial Host engine the
+    /// factors are the eager ones bit for bit; on a pooled one, or after a
+    /// permute, they may differ in the last bits.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -112,7 +111,7 @@ where
     /// The coupled-sector routes are derived per call, as eager does, once
     /// whatever the member count `B`. Every member is scanned for non-finite
     /// entries before any solve. The solve is one executor batch with one
-    /// strided `[m, n, B]` input per nonempty coupled sector, read in place.
+    /// strided `[m, n, B]` input per nonempty coupled sector.
     /// Each factor is one allocation. The solver's output, as large as the
     /// solved blocks of the factors, stays in the caller's CPU engine between
     /// calls while it fits the engine's limit ([`crate::scratch`]), and is
@@ -123,8 +122,8 @@ where
     /// The call fails as a whole, and no factor is returned.
     /// [`BatchError::Operation`] is the error the eager operation reports for
     /// the first member with a non-finite entry or the first failing coupled
-    /// sector, and [`Error::InvalidArgument`] for leg roles other than the
-    /// current split. No member is rejected on its own.
+    /// sector, and for leg roles its permute refuses. No member is rejected on
+    /// its own.
     ///
     /// # CUDA storage
     ///
@@ -243,7 +242,6 @@ where
         S: StackFactorExec<R, D, SvdCompact>,
         S::Spectrum: StackExec<RealOf<D>>,
     {
-        self.admit_split("svd_trunc", rows, cols)?;
         let Svd { u, s, vh } = self.svd_compact(cx, rows, cols)?;
         let bond = GradedSpace {
             provider: Arc::clone(s.space.provider_arc()),
@@ -353,8 +351,8 @@ where
     /// member order: with `k = values.len() / self.len()`, member `i` has
     /// `values[i * k..(i + 1) * k]`.
     ///
-    /// `rows` and `cols` must be the members' current split. On a serial Host
-    /// engine the values are the eager ones bit for bit. They agree with the
+    /// Leg roles are [`Self::svd_compact`]'s. On the current split of a serial
+    /// Host engine the values are the eager ones bit for bit. They agree with the
     /// `s` of [`Self::svd_compact`] to rounding only: the solver takes another
     /// path without vectors.
     ///
@@ -382,7 +380,7 @@ where
     /// # Cost
     ///
     /// One executor batch with one strided `[m, n, B]` input per nonempty
-    /// coupled sector, read in place, and one allocation per sector for the
+    /// coupled sector, and one allocation per sector for the
     /// result, whatever the member count `B`. No singular vector is computed.
     ///
     /// # Errors
@@ -401,7 +399,9 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RealSpectra<R, D>, BatchError> {
-        self.values(cx, rows, cols, &SvdVals)
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            t.values(engines, &SvdVals)
+        })
     }
 }
 

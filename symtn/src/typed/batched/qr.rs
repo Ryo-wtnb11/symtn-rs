@@ -28,11 +28,11 @@ where
     /// [`TensorMap::qr_compact`] of member `i`, with its spaces and its
     /// positive-diagonal gauge.
     ///
-    /// `rows` and `cols` are that method's. A stack has no batched permute,
-    /// so they must be the members' current split (`0..nout` and
-    /// `nout..rank`). On a serial Host engine the factors are the eager ones
-    /// bit for bit; on a pooled one they may differ in the last bits where
-    /// the solver runs a block at another thread width than eager.
+    /// `rows` and `cols` are that method's: the operation acts on the matrix
+    /// view `permute(rows, cols)` of every member (see *Leg roles*). On the
+    /// current split of a serial Host engine the factors are the eager ones
+    /// bit for bit; on a pooled one, or after a permute, they may differ in
+    /// the last bits.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -53,12 +53,19 @@ where
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
+    /// # Leg roles
+    ///
+    /// The members' current split (`0..nout` and `nout..rank`) is read in
+    /// place. Any other split first permutes all members in one replay, whose
+    /// structure is cached as for [`TensorMap::permute`], into a payload that
+    /// lives until the call returns; it needs a symmetric braiding.
+    ///
     /// # Cost
     ///
     /// The coupled-sector routes are derived per call, as eager does, once
     /// whatever the member count `B`. Every member is scanned for non-finite
     /// entries before any solve. The solve is one executor batch with one
-    /// strided `[m, n, B]` input per nonempty coupled sector, read in place.
+    /// strided `[m, n, B]` input per nonempty coupled sector.
     /// Each factor is one allocation. The solver's output, as large as the
     /// solved blocks of both factors, stays in the caller's CPU engine
     /// between calls while it fits the engine's limit ([`crate::scratch`]),
@@ -69,10 +76,17 @@ where
     /// The call fails as a whole, and no factor is returned.
     /// [`BatchError::Operation`] is the error the eager operation reports for
     /// the first member with a non-finite entry or the first failing coupled
-    /// sector, and [`Error::InvalidArgument`] for leg roles other than the
-    /// current split. No member is rejected on its own.
+    /// sector, and for leg roles its permute refuses. No member is rejected on
+    /// its own.
     ///
     /// # CUDA storage
+    ///
+    /// The permute of another split replays several members only where every
+    /// recoupling runs inside its launches. A structure with a recoupling
+    /// block that goes through a vendor GEMM is
+    /// [an unsupported dense operation](crate::error::OperationError::Dense)
+    /// for more than one member, before anything is factored; a stack of one
+    /// member, like a tensor, has no such limit.
     ///
     /// Each member is the device tensor's factorization, by one body with it:
     /// see [`TensorMap::qr_compact`]'s *CUDA storage* for the solvers. The

@@ -249,6 +249,15 @@ where
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
+    /// [`Self::transform`] of every member of `stack` in one staging and one
+    /// replay: the space of a member and the payload of all.
+    fn transform_members<S: TransformExec<R, D> + StackExec<D>>(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, S>,
+        operation: &TreeTransformOperation,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
+
     /// The space [`Self::transform`] publishes for `operation` of an owned
     /// dense payload stored on `source`: the same staging, from the same
     /// plan cache, committed without a replay, for a storage that records
@@ -348,6 +357,12 @@ where
         engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self, S>,
         operation: TreeTransformOperation,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
+
+    fn transform_members<S: TransformExec<R, Self> + StackExec<Self>>(
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, Self, S>,
+        operation: &TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[cfg(feature = "autodiff")]

@@ -7,7 +7,9 @@ use super::routes::{Read, RoutedOp};
 use super::*;
 use crate::engine_lease::StackFactorScratch;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
+use crate::typed::tensor_repr::is_current_split;
 use crate::typed::{ExecContext, ExecToken, EXEC};
+use crate::typed::{TransformExec, TreeTransformOperation};
 use symtn_dense::{destination_outputs, DenseFactorization, DestinationOutput, FactorGauge};
 use symtn_matrixalgebra::seam::{
     factor_stack_into, require_finite_factor_input, FactorFamily, MemberBlock, Solved, StackSource,
@@ -180,7 +182,9 @@ where
 impl<R, D, O> StackFactorExec<R, D, O> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + super::super::cuda_storage::CudaAdmission<R>,
+    R::Mode: FusionMode<R>
+        + super::super::cuda_storage::CudaAdmission<R>
+        + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
     O: StackOp<R, D, Factor = D, Spectrum = RealOf<D>>,
 {
@@ -202,8 +206,28 @@ where
     D: FactorScalar,
     S: FactorExec<R, D>,
 {
-    /// `op` of every member's matrix view `rows <- cols`, which must be the
-    /// current split.
+    /// Runs `op` on the matrix view `permute(rows, cols)` of every member, as
+    /// [`TensorMap::with_leg_roles`] does for one tensor: the current split
+    /// borrows `self`, any other is one replay for all members, whose errors
+    /// are returned before `op` runs.
+    pub(super) fn with_leg_roles<T>(
+        &self,
+        engines: &mut Engines<'_>,
+        rows: &[usize],
+        cols: &[usize],
+        op: impl FnOnce(&Self, &mut Engines<'_>) -> Result<T, BatchError>,
+    ) -> Result<T, BatchError>
+    where
+        S: StackExec<D>,
+    {
+        if is_current_split(&self.space, rows, cols) {
+            return op(self, engines);
+        }
+        let permuted = S::permute_stack(EXEC, engines, self, rows, cols)?;
+        op(&permuted, engines)
+    }
+
+    /// `op` of every member's matrix view `rows <- cols`.
     #[allow(clippy::type_complexity)]
     pub(super) fn factor<O>(
         &self,
@@ -216,30 +240,30 @@ where
         O: RoutedOp,
         S: StackFactorExec<R, D, O>,
     {
-        let solved = self.solve_blocks(cx, rows, cols, op)?;
-        let (mut factors, spectrum) = self.stacks(solved)?;
-        Ok(O::output(
-            || factors.next().ok_or_else(missing_factor),
-            || spectrum.ok_or_else(missing_factor),
-        )?)
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            let (mut factors, spectrum) = t.stacks(t.solve_blocks(engines, op)?)?;
+            Ok(O::output(
+                || factors.next().ok_or_else(missing_factor),
+                || spectrum.ok_or_else(missing_factor),
+            )?)
+        })
     }
 
     /// The payloads [`Self::factor`] builds its result from, with their
-    /// routes, for an operation that has more to do with them.
+    /// routes, for an operation that has more to do with them; of the current
+    /// split.
     #[allow(clippy::type_complexity)]
     pub(super) fn solve_blocks<O>(
         &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        rows: &[usize],
-        cols: &[usize],
+        engines: &mut Engines<'_>,
         op: &O,
     ) -> Result<(StackRoutes<R>, StackPayloads<S, S::Spectrum>), BatchError>
     where
         O: StackOp<R, D, Factor = D, Spectrum = RealOf<D>>,
         S: StackFactorExec<R, D, O>,
     {
-        let routes = self.routes(rows, cols, op)?;
-        let payloads = S::factor_stack(EXEC, &mut cx.engines(), self, &routes, op)?;
+        let routes = op.routes(&self.space)?;
+        let payloads = S::factor_stack(EXEC, engines, self, &routes, op)?;
         Ok((routes, payloads))
     }
 
@@ -270,35 +294,27 @@ where
             .transpose()?;
         Ok((factors.into_iter(), spectrum))
     }
+}
 
-    /// Refuses leg roles of the method `name` other than the current split.
-    /// Every solve checks it; a method calls it first where the error of the
-    /// solve would come after another one or name another method.
-    pub(super) fn admit_split(
+impl<R, D, S> StackedTensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorTransformDispatch<R, D>,
+    D: TensorScalar,
+    S: TransformExec<R, D> + StackExec<D>,
+{
+    /// [`TensorMap::permute`] of every member, in one replay.
+    pub(in crate::typed) fn permuted(
         &self,
-        name: &str,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<(), Error> {
-        let nout = self.space.space().nout();
-        if rows.iter().copied().eq(0..nout) && cols.iter().copied().eq(nout..self.rank()) {
-            return Ok(());
-        }
-        Err(Error::InvalidArgument(format!(
-            "a stacked {name} supports only the members' current split; \
-             permute the members before pack"
-        )))
-    }
-
-    /// The routes of `op` on the matrix view `rows <- cols`.
-    pub(super) fn routes<O: StackOp<R, D>>(
-        &self,
-        rows: &[usize],
-        cols: &[usize],
-        op: &O,
-    ) -> Result<StackRoutes<R>, Error> {
-        self.admit_split(O::NAME, rows, cols)?;
-        op.routes(&self.space)
+    ) -> Result<Self, Error> {
+        let operation = TreeTransformOperation::permute(rows.iter().copied(), cols.iter().copied());
+        let (space, storage) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_members(
+            EXEC, engines, self, &operation,
+        )?;
+        self.with_space(space, storage)
     }
 }
 

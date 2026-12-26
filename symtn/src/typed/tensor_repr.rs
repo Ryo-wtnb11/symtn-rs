@@ -679,9 +679,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// on what "identity" means, which is what each of them short-circuits on.
     #[inline]
     pub(super) fn axes_are_identity(&self, codomain_axes: &[usize], domain_axes: &[usize]) -> bool {
-        let codomain_rank = self.codomain_rank();
-        codomain_axes.iter().copied().eq(0..codomain_rank)
-            && domain_axes.iter().copied().eq(codomain_rank..self.rank())
+        is_current_split(self.logical_space(), codomain_axes, domain_axes)
     }
 
     /// Layout metadata of one fusion-tree subblock, by its index in
@@ -1237,4 +1235,19 @@ where
     ) -> Result<TensorMap<R, To>, Error> {
         t.convert_payload(engines, |value| value.convert_value(EXEC))
     }
+}
+
+/// Whether `codomain_axes` and `domain_axes` are the split and axis order
+/// `space` has, for tensors and stacks alike.
+#[inline]
+pub(in crate::typed) fn is_current_split<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    codomain_axes: &[usize],
+    domain_axes: &[usize],
+) -> bool {
+    let homspace = space.space().homspace();
+    let codomain_rank = homspace.codomain().len();
+    let rank = codomain_rank + homspace.domain().len();
+    codomain_axes.iter().copied().eq(0..codomain_rank)
+        && domain_axes.iter().copied().eq(codomain_rank..rank)
 }

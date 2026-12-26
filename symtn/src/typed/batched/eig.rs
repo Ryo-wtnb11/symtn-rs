@@ -144,9 +144,9 @@ where
     /// its unit 2-norm eigenvector columns and gauge. `d` is a dense stack;
     /// read its eigenvalues with [`Self::diagview`].
     ///
-    /// `rows` and `cols` must be the members' current split (`0..nout` and
-    /// `nout..rank`). On a serial Host engine the factors are the eager ones
-    /// bit for bit.
+    /// `rows` and `cols` are that method's, with the *Leg roles* of
+    /// [`Self::qr_compact`]. On the current split of a serial Host engine the
+    /// factors are the eager ones bit for bit.
     ///
     /// ```
     /// use num_complex::Complex64;
@@ -186,9 +186,8 @@ where
     ///   eigenvalue, found after the solves.
     /// - [`BatchError::Operation`] is the error the eager operation reports,
     ///   for a non-finite entry of a member, an eigensolver that does not
-    ///   converge or an eigenvector without a finite norm, and
-    ///   [`Error::InvalidArgument`] for leg roles other than the current
-    ///   split. As for [`Self::eigh_full`], the solver does not say which
+    ///   converge or an eigenvector without a finite norm, and for leg roles
+    ///   its permute refuses. As for [`Self::eigh_full`], the solver does not say which
     ///   member failed.
     ///
     /// # CUDA storage
@@ -205,12 +204,14 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Eig<StackedTensorMap<R, <D as FactorScalar>::Eig, S::Factor>>, BatchError> {
-        let routes = self.routes(rows, cols, &EigFull)?;
-        let payloads = S::stack_eig_full(EXEC, &mut cx.engines(), self, &routes, &EigFull)?;
-        let (mut factors, spectrum) = self.stacks((routes, payloads))?;
-        Ok(Eig {
-            d: spectrum.ok_or_else(missing_factor)?,
-            v: factors.next().ok_or_else(missing_factor)?,
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            let routes = StackOp::<R, D>::routes(&EigFull, &t.space)?;
+            let payloads = S::stack_eig_full(EXEC, engines, t, &routes, &EigFull)?;
+            let (mut factors, spectrum) = t.stacks((routes, payloads))?;
+            Ok(Eig {
+                d: spectrum.ok_or_else(missing_factor)?,
+                v: factors.next().ok_or_else(missing_factor)?,
+            })
         })
     }
 
@@ -223,7 +224,7 @@ where
     /// member order: with `n = values.len() / self.len()`, member `i` has
     /// `values[i * n..(i + 1) * n]`.
     ///
-    /// `rows` and `cols` must be the members' current split. On a serial Host
+    /// Leg roles are [`Self::eig_full`]'s. On the current split of a serial Host
     /// engine the values are the eager ones bit for bit. They agree with the
     /// `d` of [`Self::eig_full`] to rounding only: the solver takes another
     /// path without vectors.
@@ -253,7 +254,7 @@ where
     /// # Cost
     ///
     /// **Host**: one executor batch with one strided `[n, n, B]` input per
-    /// nonempty coupled sector, read in place, and one allocation per sector
+    /// nonempty coupled sector, and one allocation per sector
     /// for the result, whatever the member count `B`. No eigenvector is
     /// computed.
     ///
@@ -271,9 +272,11 @@ where
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, Complex64>>, BatchError>
     {
-        let routes = self.routes(rows, cols, &EigVals)?;
-        let solved = S::stack_eig_vals(EXEC, &mut cx.engines(), self, &routes)?;
-        Ok(sector_spectra(&self.space, &routes, solved)?)
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            let routes = StackOp::<R, D>::routes(&EigVals, &t.space)?;
+            let solved = S::stack_eig_vals(EXEC, engines, t, &routes)?;
+            Ok(sector_spectra(&t.space, &routes, solved)?)
+        })
     }
 }
 

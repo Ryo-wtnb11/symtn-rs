@@ -295,7 +295,11 @@ operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
 On the device, a stacked factorization runs the device core of the eager ones,
-for which one tensor is a stack of one member: the small-factor rule splits the
+for which one tensor is a stack of one member. Leg roles other than the current
+split first permute the stack in one replay with the member count and strides; a
+transform with a recoupling block on the vendor GEMM route has no member axis
+there, so for more than one member it is `DenseError::Unsupported`, before any
+factorization. The small-factor rule splits the
 coupled sectors, and the blocks it takes are solved for all members in one
 kernel launch, one thread block and one status word per sector and member. For
 a QR or SVD the rule prices the member count: cuSOLVER solves the members one
