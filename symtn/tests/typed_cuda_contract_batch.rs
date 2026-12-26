@@ -706,28 +706,25 @@ fn refused_calls_submit_nothing_and_keep_the_destination() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_recoupling_operand_transform_is_refused_before_device_work() {
+fn recoupling_transforms_match_the_oracle_on_every_route() {
+    // What: SU(2) operand and output transforms with recoupling blocks, on
+    // each route of those blocks. The core submits the same GEMMs on the two
+    // forced routes, so more of them means recouplings by GEMM.
     let engine = &mut CpuEngine::serial();
-    let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let case = su2_bent::<f64>(engine);
-    let host = case.host(engine);
-    let (lhs, rhs) = (stack(cuda, [&case.lhs]), stack(cuda, [&case.rhs]));
-    let mut dst = stack(cuda, [&host]);
-    let (refusals, stats) = counted_with(|| {
-        [
-            lhs.contract(cuda, &rhs, case.spec()).map(drop),
-            lhs.contract_into(cuda, &rhs, case.spec(), Dest::overwrite(&mut dst)),
-        ]
+    let real = su2_bent::<f64>(engine);
+    let complex = su2_bent::<Complex64>(engine);
+    let gemms = common::recoupling_routes(16.0).map(|(_, costs)| {
+        let cuda = &mut common::routed_cuda_engine(costs);
+        check(engine, cuda, &real, blas_contract_oracle);
+        check(engine, cuda, &complex, blas_contract_oracle);
+        let (lhs, rhs) = (stack(cuda, [&real.lhs; 3]), stack(cuda, [&real.rhs; 3]));
+        let (result, stats) = counted_with(|| lhs.contract(cuda, &rhs, real.spec()));
+        result.unwrap();
+        launches(&stats)[0]
     });
-    assert_eq!((transfers(&stats), launches(&stats)), ([0; 3], [0; 4]));
-    for refusal in refusals {
-        assert!(
-            matches!(refusal, Err(Error::UnsupportedOnDevice(_))),
-            "{refusal:?}"
-        );
-    }
-    assert_eq!(payloads(engine, &dst)[0], host.dense_data().unwrap());
+    let [_, direct, buffered, _] = gemms;
+    assert!(direct < buffered, "GEMMs per route {gemms:?}");
 }
 
 #[test]

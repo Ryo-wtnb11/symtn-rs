@@ -118,8 +118,9 @@ pub enum CudaMoveTableError {
     TooLarge,
     /// A position or element count overflows.
     Overflow,
-    /// An item's geometry ranks disagree, or a Recouple item names no
-    /// source list, an empty one, or one of another rank.
+    /// An item's geometry ranks disagree, a Recouple item names no source
+    /// list, an empty one, or one of another rank, or the workspace side of a
+    /// Pack or Scatter item spans more than the item's elements.
     Malformed,
 }
 
@@ -180,7 +181,9 @@ impl CudaMoveTableHost {
     ///
     /// Empty items are dropped. Every item's destination geometry is proven
     /// injective (the cumulative-span rule of `CudaRegion`), pack items'
-    /// workspace columns are proven disjoint, and the bounds of every read
+    /// workspace columns are proven disjoint, the workspace column of a pack
+    /// or scatter is proven compact (a launch over several members places
+    /// them by the column's length), and the bounds of every read
     /// and write are recorded for the launch to check.
     ///
     /// The caller owes one fact this does not re-derive: the destination
@@ -345,6 +348,14 @@ impl CudaMoveTableHost {
                     .ok_or(CudaMoveTableError::Overflow)?,
                 None => 0,
             };
+            let column = match item.kind {
+                CudaMoveKind::Pack => dst_end - item.dst_offset,
+                CudaMoveKind::Scatter => src_end - item.src_offset,
+                _ => 0,
+            };
+            if column > n {
+                return Err(CudaMoveTableError::Malformed);
+            }
             let src_count = list.map_or(i64::from(reads), |list| list.offsets.len() as i64);
             if item.kind == CudaMoveKind::Pack {
                 bounds.workspace_source = bounds.workspace_source.max(dst_end);

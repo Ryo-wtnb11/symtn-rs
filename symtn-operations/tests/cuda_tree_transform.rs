@@ -17,7 +17,7 @@ use common::{
     all_fixtures, assert_same, conjugated_recoupling, expert_interleaved_destination,
     expert_interleaved_recoupling_destination, inactive_destination_layouts,
     many_distinct_signatures, mixed_single_and_multi, rank_sweep, recoupling_non_symmetric_u,
-    unit_coefficient_fixtures, Fixture, TestScalar,
+    recoupling_rectangular, unit_coefficient_fixtures, Fixture, TestScalar,
 };
 use num_complex::{Complex32, Complex64};
 use std::sync::Arc;
@@ -2778,24 +2778,46 @@ fn a_replay_refuses_a_foreign_source_at_every_scale_before_any_device_work() {
     assert_eq!(destination.download(&b).unwrap(), before_values);
 }
 
-#[test]
-#[ignore = "requires a real CUDA device"]
-fn a_pair_with_a_buffered_side_refuses_members_before_it_writes_either() {
-    // What: a buffered recoupling has no member axis. In either position of a
-    // pair it is refused while the other side, which would replay its two
-    // members alone, is still unwritten.
-    let mut ctx_engine = buffered_engine();
-    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
-    let mut executor = CudaTreeTransformExecutor::default();
-    let (moves, buffered) = (many_distinct_signatures(2), conjugated_recoupling());
-    for fixtures in [[&moves, &buffered], [&buffered, &moves]] {
-        let structures = fixtures.map(Fixture::compile);
-        let shapes = fixtures.map(|fixture| (fixture.dst_structure(), fixture.src_structure()));
-        let sources = fixtures.map(|fixture| {
-            CudaStorage::<f64>::upload(&ctx, &fixture.source::<f64>().repeat(2)).unwrap()
-        });
-        let old = fixtures.map(|fixture| vec![7.0_f64; 2 * fixture.dst_len()]);
-        let [mut first, mut second] = [0, 1].map(|i| CudaStorage::upload(&ctx, &old[i]).unwrap());
+/// Replays `fixtures` over `members` members with sources of their own, each
+/// alone or, for two, as a pair, and checks every member against the Host
+/// replay of that member. Returns the vendor GEMMs submitted.
+fn check_members<T: DeviceScalar>(
+    ctx: &mut CudaDenseContext,
+    executor: &mut CudaTreeTransformExecutor,
+    fixtures: [&Fixture; 2],
+    members: usize,
+    paired: bool,
+) -> u64 {
+    let (alpha, beta) = (T::from_parts(2.5, -0.5), T::from_parts(0.5, 0.25));
+    let mode = CudaTreeTransformDestination::Axpby(beta);
+    let structures = fixtures.map(Fixture::compile);
+    let shapes = fixtures.map(|fixture| (fixture.dst_structure(), fixture.src_structure()));
+    let member_source = |fixture: &Fixture, m: usize| -> Vec<T> {
+        let scale = T::from_parts(1.0 + m as f64, -0.5 * m as f64);
+        fixture
+            .source::<T>()
+            .into_iter()
+            .map(|x| scale * x)
+            .collect()
+    };
+    let old = |fixture: &Fixture, m: usize| -> Vec<T> {
+        (0..fixture.dst_len())
+            .map(|i| T::from_parts((i + 3 * m) as f64, -(m as f64)))
+            .collect()
+    };
+    let sources = fixtures.map(|fixture| {
+        let all: Vec<T> = (0..members)
+            .flat_map(|m| member_source(fixture, m))
+            .collect();
+        CudaStorage::<T>::upload(ctx, &all).unwrap()
+    });
+    let mut destinations = fixtures.map(|fixture| {
+        let all: Vec<T> = (0..members).flat_map(|m| old(fixture, m)).collect();
+        CudaStorage::<T>::upload(ctx, &all).unwrap()
+    });
+    let before = cuda_transfer_stats();
+    if paired {
+        let [first, second] = &mut destinations;
         let side = |i: usize, dst| CudaTransformSide {
             structure: &structures[i],
             dst_structure: &shapes[i].0,
@@ -2804,26 +2826,81 @@ fn a_pair_with_a_buffered_side_refuses_members_before_it_writes_either() {
             src: &sources[i],
             destination_scales: &[],
         };
-        let error = executor
-            .replay_pair_with_destination_scales(
-                &mut ctx,
-                [side(0, &mut first), side(1, &mut second)],
-                1.0,
-                CudaTreeTransformDestination::Overwrite,
-                2,
-            )
-            .unwrap_err();
-        assert!(
-            matches!(
-                error,
-                OperationError::Dense(symtn_dense::DenseError::Unsupported { .. })
-            ),
-            "{error:?}"
-        );
-        assert_eq!(
-            [first, second].map(|dst| dst.download(&ctx).unwrap()),
-            old,
-            "a destination was written"
-        );
+        let sides = [side(0, first), side(1, second)];
+        executor
+            .replay_pair_with_destination_scales(ctx, sides, alpha, mode, members)
+            .unwrap();
+    } else {
+        for (i, dst) in destinations.iter_mut().enumerate() {
+            let (dst_structure, src_structure) = &shapes[i];
+            executor
+                .replay_with_destination_scales(
+                    ctx,
+                    &structures[i],
+                    dst_structure,
+                    src_structure,
+                    dst,
+                    &sources[i],
+                    alpha,
+                    mode,
+                    &[],
+                    members,
+                )
+                .unwrap();
+        }
+    }
+    let gemms = stats_delta(before, cuda_transfer_stats()).gemm_calls;
+    for (fixture, dst) in fixtures.iter().zip(&destinations) {
+        let all = dst.download(ctx).unwrap();
+        for (m, actual) in all.chunks(fixture.dst_len()).enumerate() {
+            let source = member_source(fixture, m);
+            let transformed = host_replay_scaled(
+                fixture,
+                &source,
+                &vec![T::from_parts(0.0, 0.0); fixture.dst_len()],
+                true,
+                alpha,
+            );
+            let expected: Vec<T> = transformed
+                .into_iter()
+                .zip(old(fixture, m))
+                .map(|(new, old)| new + beta * old)
+                .collect();
+            let what = format!("{} {} member {m} of {members}", fixture.name, T::NAME);
+            assert_close(actual, &expected, &what);
+        }
+    }
+    gemms
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn every_member_of_a_buffered_recoupling_matches_the_host() {
+    // What: structures recoupled by GEMMs replay each member as the Host does,
+    // one at a time and in either position of a pair, with the GEMMs of one
+    // member; a workspace grown for more members serves fewer.
+    let mut ctx_engine = buffered_engine();
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    let mut executor = CudaTreeTransformExecutor::default();
+    let moves = many_distinct_signatures(2);
+    let (mixed, conjugated) = (mixed_single_and_multi(), conjugated_recoupling());
+    // Three source and two destination trees.
+    let rectangular = recoupling_rectangular();
+    for fixtures in [
+        [&moves, &mixed],
+        [&conjugated, &moves],
+        [&mixed, &conjugated],
+        [&rectangular, &mixed],
+    ] {
+        for paired in [false, true] {
+            let gemms = [1, 3, 2].map(|members| {
+                let real = check_members::<f64>(&mut ctx, &mut executor, fixtures, members, paired);
+                let complex =
+                    check_members::<Complex64>(&mut ctx, &mut executor, fixtures, members, paired);
+                [real, complex]
+            });
+            assert!(gemms[0][0] > 0, "the engine buffers every recoupling");
+            assert_eq!(gemms, [gemms[0]; 3], "GEMMs per member count");
+        }
     }
 }

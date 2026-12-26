@@ -8,13 +8,9 @@
 //! its core GEMM tables. The transforms are one path: a prepared move table,
 //! which describes one member, launched over the member count and strides, so
 //! neither the launches nor the Host work depend on `B`. What differs between
-//! the two is a provider ([`CudaRouteStage`]):
-//!
-//! - admission: a member call takes nonzero Single transforms only
-//!   ([`admit_member_transform`]), an eager one every transform;
-//! - the inactive blocks of the scratch core destination: an eager call
-//!   zeroes them every time, a member call only when the engine's scratch does
-//!   not already hold them as zeros.
+//! the two is a provider ([`CudaRouteStage`]): an eager call zeroes the
+//! inactive blocks of the scratch core destination every time, a member call
+//! only when the engine's scratch does not already hold them as zeros.
 //!
 //! The core GEMMs are one grouped launch for the jobs the grouped
 //! kernel runs fast plus one cuBLAS GEMM per other job
@@ -44,7 +40,6 @@ use symtn_operations::cuda_transform::CudaMemberZeroRegions;
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::{
     CudaCoreGemmTables, CudaTransformSide, CudaTreeTransformDestination, CudaTreeTransformExecutor,
-    TreeTransformBlock,
 };
 
 use super::dynamic::cuda::{
@@ -54,7 +49,6 @@ use super::resolution::{ContractRoute, StorageContractResolution, PART_IS_PLANNE
 use super::route_host::{stack_len, RouteView, SourceStage};
 use crate::{
     ContractDestinationInit, DenseBlockScalar, OperationError, RecouplingCoefficientAction,
-    TreeTransformStructure,
 };
 
 /// The core GEMMs' operands: the core destination (the caller's, or the
@@ -549,30 +543,6 @@ fn admit_member_call(members: usize) -> Result<(), OperationError> {
     Ok(())
 }
 
-/// Checks, without a device, that a member replay takes `transform`: every
-/// block an unconjugated Single move whose coefficient, and θ in `scales`, is
-/// nonzero.
-pub(super) fn admit_member_transform(
-    transform: &TreeTransformStructure<f64>,
-    scales: &[(usize, f64)],
-) -> Result<(), OperationError> {
-    let nonzero = |block: &TreeTransformBlock| match *block {
-        TreeTransformBlock::Single { coefficient, .. } => transform
-            .single_coefficient(coefficient)
-            .is_some_and(|coefficient| coefficient != 0.0),
-        TreeTransformBlock::Multi { .. } => false,
-    };
-    if transform.storage_conjugate()
-        || !transform.blocks().iter().all(nonzero)
-        || scales.iter().any(|&(_, theta)| theta == 0.0)
-    {
-        return Err(OperationError::UnsupportedDeviceTreeTransform {
-            message: "CUDA member replay requires unconjugated nonzero Single moves",
-        });
-    }
-    Ok(())
-}
-
 /// The member provider: the engine state of an eager call, and the inactive
 /// core regions of this call, which [`CudaRouteStage::admit`] validates and
 /// installs.
@@ -744,7 +714,8 @@ where
 /// `dst`. The device state comes from the caller's engine, as for
 /// [`execute_storage_contract_resolution_on_cuda`]: while the engine keeps it,
 /// a repeated call allocates and transfers nothing. The transforms cost a
-/// constant number of launches, whatever the number of blocks and members.
+/// constant number of launches and one GEMM per buffered recoupling block,
+/// whatever the number of members.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn execute_storage_contract_members_cuda<D>(

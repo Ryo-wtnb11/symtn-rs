@@ -147,10 +147,11 @@ impl Drop for CudaCall<'_> {
         cache.tree_transform.swap_workspace(&mut scratch.transform);
         let engine = self.dense.engine_mut();
         // The cache first: when both do not fit, the small structure-derived
-        // state stays. A scratch that does not fit releases the contraction
-        // buffers, which a large stack sizes, before the transform workspace
-        // goes too. Work still queued may use a released buffer: its memory is
-        // freed in the order of the engine's one stream, after that work.
+        // state stays. A stack sizes both parts of the scratch by its member
+        // count. One that does not fit releases the contraction buffers
+        // first, and the transform workspace too if that is not enough. Work
+        // still queued may use a released buffer: its memory is freed in the
+        // order of the engine's one stream, after that work.
         symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge, |_, _| {});
         symtn_dense::engine_slot::checkin(
             engine,

@@ -204,6 +204,18 @@ pub(super) fn blas_operand(
         .or(transposed.map(|ld| (BlasOp::T, ld)))
 }
 
+/// cuBLAS requires the strides of a strided-batched GEMM to be non-zero, so
+/// members cannot share an operand by a stride of 0.
+pub(super) fn admit_member_strides(strides: [usize; 3], members: usize) -> Result<(), DenseError> {
+    if members > 1 && strides.contains(&0) {
+        return Err(DenseError::Unsupported {
+            op: BATCHED_OP,
+            message: "a member stride of 0 is outside the strided-batched GEMM's domain".into(),
+        });
+    }
+    Ok(())
+}
+
 fn not_blas(op: &'static str, what: &str) -> DenseError {
     DenseError::Unsupported {
         op,
@@ -326,7 +338,9 @@ fn cuda_gemm_region_strided_into<D: CudaScalar>(
 /// One submission, and one `gemm_calls` count, whatever `members` is. The
 /// destination must be injective (members may not overlap), every region must
 /// lie inside its buffer's active length, and every size and stride must fit
-/// cuBLAS's integer range; all are checked before any device work.
+/// cuBLAS's integer range; a product over several members refuses a member
+/// stride of 0 ([`DenseError::Unsupported`]), which cuBLAS excludes;
+/// all are checked before any device work.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
@@ -390,6 +404,10 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         // and the engine keeps the templates it reads.
         return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
     }
+    admit_member_strides(
+        [lhs_member_stride, rhs_member_stride, dst_member_stride],
+        members,
+    )?;
     let (lhs_op, lda) = blas_operand([m, k], lhs_strides, lhs_conj && D::IS_COMPLEX)
         .ok_or_else(|| not_blas(BATCHED_OP, "lhs"))?;
     let (rhs_op, ldb) = blas_operand([k, n], rhs_strides, rhs_conj && D::IS_COMPLEX)

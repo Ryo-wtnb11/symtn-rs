@@ -401,10 +401,9 @@ impl StorageContractResolution<f64> {
     ///
     /// Core and CopyC admit exact +1/-1 job coefficients; a DynamicTree core
     /// must be unit, its fermionic twist riding the source moves. Every
-    /// transform stage must be unconjugated nonzero Single moves.
+    /// transform an eager call replays is admitted.
     #[doc(hidden)]
     pub fn admit_cuda_members(&self) -> Result<(), OperationError> {
-        use super::route_cuda::admit_member_transform;
         match &self.route {
             ContractRoute::Core { plan, .. } => {
                 plan.require_identity_signed_direct_replay()?;
@@ -412,26 +411,12 @@ impl StorageContractResolution<f64> {
             }
             ContractRoute::CopyC(copy) => {
                 copy.core.require_identity_signed_direct_replay()?;
-                admit_member_transform(&copy.transform, &[])?;
                 self.admit_cuda_inactive_regions()
             }
             ContractRoute::Part(_) => Err(PART_IS_PLANNED_WHOLE),
             ContractRoute::DynamicTree(artifact) => {
                 self.admit_cuda_inactive_regions()?;
-                artifact.block_plan.require_identity_direct_replay()?;
-                let [lhs_scales, rhs_scales] = artifact.stage_scales();
-                for (borrowed, transform, scales) in [
-                    (artifact.lhs_borrowed, &artifact.lhs_transform, lhs_scales),
-                    (artifact.rhs_borrowed, &artifact.rhs_transform, rhs_scales),
-                ] {
-                    if let (false, Some(structure)) = (borrowed, &transform.transform_structure) {
-                        admit_member_transform(structure, scales)?;
-                    }
-                }
-                if let Some(output) = &artifact.core_dst {
-                    admit_member_transform(&output.output_transform_structure, &[])?;
-                }
-                Ok(())
+                artifact.block_plan.require_identity_direct_replay()
             }
         }
     }

@@ -303,12 +303,10 @@ operations. Per-method bounds remain authoritative; see the
 
 On the device, a stacked factorization runs the device core of the eager ones,
 for which one tensor is a stack of one member. Leg roles other than the current
-split first permute the stack in one replay with the member count and strides; a
-transform with a recoupling block on the vendor GEMM route has no member axis
-there, so for more than one member it is `DenseError::Unsupported`, before any
-factorization. The small-factor rule splits the
-coupled sectors, and the blocks it takes are solved for all members in one
-kernel launch, one thread block and one status word per sector and member. For
+split first permute the stack in one replay with the member count and strides.
+The small-factor rule splits the coupled sectors, and the blocks it takes are
+solved for all members in one kernel launch, one thread block and one status
+word per sector and member. For
 a QR or SVD the rule prices the member count: cuSOLVER solves the members one
 after the other, the kernel side by side, so a sector that one tensor leaves to
 cuSOLVER may go to the kernel for a stack, and a member's factors then agree
@@ -1173,10 +1171,14 @@ kept per ordered pair of transforms beside their own tables. A stack's
 transforms are the same launches: the member count and the member strides of
 source and destination are launch arguments and the tables describe one member,
 so a stack and a tensor share one table, the launches grow with neither the
-members nor the blocks, and the Host work does not grow with the members. The workspace of a GEMM
-recoupling has no member axis, so a table that uses it takes one member. An entry with no work is not launched; the
-recouple loop has its own entry so its registers never lower the occupancy
-of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
+members nor the blocks, and the Host work does not grow with the members. The
+workspace of the GEMM recouplings keeps the `B` members of a column next to
+each other, so each buffered block stays one plain vendor GEMM, with `B` times
+the rows and the one recoupling matrix. A block whose elements over all members
+exceed `i32::MAX`, the vendor's row limit, is `DenseError::Unsupported` before
+the transform writes anything. Which blocks are buffered is priced for one
+member, whatever `B` is. An entry with no work is not launched; the recouple loop has its own entry so its registers never
+lower the occupancy of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;
 they change speed and the order of a recoupled sum, never which values are
 computed. The second is the grouped GEMM of a contraction's core step: one
@@ -1289,9 +1291,13 @@ the two bounded slots [`symtn::scratch`](../symtn/src/scratch.rs) describes:
 uploaded coefficient vectors, move tables, core GEMM tables and scalar
 templates in one, the pack/scatter workspaces and a contraction's operand and
 core-destination buffers in the other. Tensors and stacks use the same slots;
-a stack's buffers hold every member. A warm call therefore uploads nothing.
-Contraction buffers that do not fit the engine's limit are released at the end
-of each call and allocated by the next.
+a stack's buffers hold every member. The pack/scatter workspace is `B` times
+one member's (the source and destination columns of the blocks a GEMM
+recouples), grows to the largest stack transformed so far and does not shrink
+while the engine keeps it. A warm call therefore uploads nothing.
+When the scratch does not fit the engine's limit at the end of a call, the
+contraction buffers are released first, then the workspace if it alone does
+not fit; the next call allocates what it needs.
 
 A buffer is released while kernels that use it may still be queued, after a
 success or an error. That is safe because the runtime frees device memory in
