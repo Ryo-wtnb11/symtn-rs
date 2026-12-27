@@ -100,28 +100,27 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         exec: crate::host_pool::Exec<'_>,
         _: &mut crate::kernel_adapter::sealed::LeafGate,
         index: &mut [usize],
-        rows: Option<core::ops::Range<usize>>,
+        rows: Option<super::super::lanes::BoxRows<'_>>,
     ) -> Result<(), OperationError> {
         let layouts = self.parts.layouts;
-        let mut record =
-            |role: crate::BakedFusedLayout<'_>, src: &[f64], dst_offset, src_offset| {
-                let mut write = |part: crate::BakedFusedLayout<'_>, dst_shift, src_shift| {
-                    span::<Record, _, f64>(
-                        dst,
-                        src,
-                        part,
-                        dst_offset - dst_start + dst_shift,
-                        src_offset + src_shift,
-                        &mut index[..part.dims().len()],
-                        &Write(|value: f64| value),
-                    );
-                    Ok(())
-                };
-                match rows.clone() {
-                    None => write(role, 0, 0),
-                    Some(rows) => super::super::lanes::for_each_box(role, rows, write),
-                }
+        let record = |role: crate::BakedFusedLayout<'_>, src: &[f64], dst_offset, src_offset| {
+            let mut write = |part: crate::BakedFusedLayout<'_>, dst_shift, src_shift| {
+                span::<Record, _, f64>(
+                    dst,
+                    src,
+                    part,
+                    dst_offset - dst_start + dst_shift,
+                    src_offset + src_shift,
+                    &mut index[..part.dims().len()],
+                    &Write(|value: f64| value),
+                );
+                Ok(())
             };
+            match rows {
+                None => write(role, 0, 0),
+                Some(rows) => super::super::lanes::for_each_box(role, rows, write),
+            }
+        };
         match item {
             TreeTransformDirectItem::Inactive { layout, .. } => {
                 record(
@@ -163,7 +162,7 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         dst_start: isize,
         exec: crate::host_pool::Exec<'_>,
         index: &mut [usize],
-        tile: super::super::writers::TileRows<f64>,
+        tile: super::super::writers::TileRows<'_, f64>,
     ) -> Result<(), OperationError> {
         let layouts = self.parts.layouts;
         self.offers
@@ -184,9 +183,8 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
             );
             Ok(())
         };
-        super::super::lanes::for_each_box(role, tile.rows.clone(), |part, d, p| {
-            write(part, d, p - tile.rows.start as isize)
-        })
+        let first = tile.rows.range.start as isize;
+        super::super::lanes::for_each_box(role, tile.rows, |part, d, p| write(part, d, p - first))
     }
 }
 

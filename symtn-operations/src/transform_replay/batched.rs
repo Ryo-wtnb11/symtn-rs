@@ -186,7 +186,7 @@ where
             return None;
         }
         let replay = |mut exec: lanes::Exec<'_>| {
-            workspace.prepare_fused_indices(1, rank)?;
+            workspace.prepare_fused_scratch(1, rank)?;
             width_one(
                 workspace, task, schedule, dst, src, writer, kernels, gate, &mut exec,
             )
@@ -223,10 +223,11 @@ where
             }
             let width = workspace.movement_memo.current().widths[0];
             let serial = workspace.movement_memo.current().serial;
-            workspace.prepare_fused_indices(width, rank)?;
+            workspace.prepare_fused_scratch(width, rank)?;
             if let Some(geometry) = task.lane_geometry()?.filter(|_| width > 1) {
                 let TreeTransformWorkspace {
                     fused_indices,
+                    box_dims,
                     split_tables,
                     lane_pieces,
                     movement_memo,
@@ -252,6 +253,7 @@ where
                     ),
                     lane_scratch,
                     fused_indices,
+                    box_dims,
                     lane_pieces,
                     split_tables,
                 );
@@ -291,6 +293,7 @@ where
     let TreeTransformWorkspace {
         zero_strides,
         fused_indices,
+        box_dims,
         coefficient_scratch,
         lane_gemms,
         lane_scratch,
@@ -315,6 +318,7 @@ where
             kernels,
             zero_strides,
             fused_indices,
+            box_dims,
             exec,
             lane_scratch,
             dst,

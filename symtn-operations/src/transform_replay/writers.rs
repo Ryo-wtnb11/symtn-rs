@@ -2,7 +2,7 @@
 //! initialized destination (`T = D`) and the owned uninitialized one
 //! (`T = MaybeUninit<D>`): every replay phase writes through these.
 
-use super::lanes::for_each_box;
+use super::lanes::{for_each_box, BoxRows};
 use super::*;
 use crate::transform_structure::TreeTransformDirectItem;
 
@@ -59,10 +59,10 @@ pub(super) fn inactive_role(
     ))
 }
 
-/// One tile of a lane's rows of a scatter role: the role's index rows
-/// `rows`, and the destination's scale, resolved once per lane and group.
-pub(super) struct TileRows<D> {
-    pub rows: core::ops::Range<usize>,
+/// One tile of a lane's rows of a scatter role, and the destination's scale,
+/// resolved once per lane and group.
+pub(super) struct TileRows<'a, D> {
+    pub rows: BoxRows<'a>,
     pub alpha: D,
 }
 
@@ -93,7 +93,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
 
     /// The write of direct item `item` from the replayed source `src` (one
     /// member's, in a member replay): the whole item on its compiled path
-    /// when `rows` is `None`, else only the index rows `rows` of its role,
+    /// when `rows` is `None`, else only the rows `rows` of its role,
     /// box by box ([`super::lanes::for_each_box`]) on the strided kernel,
     /// without consulting `gate`.
     ///
@@ -112,7 +112,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         exec: Exec<'_>,
         gate: &mut LeafGate,
         index: &mut [usize],
-        rows: Option<core::ops::Range<usize>>,
+        rows: Option<BoxRows<'_>>,
     ) -> Result<(), OperationError>;
 
     /// The scale of destination layout `dst_layout`'s scatter.
@@ -133,7 +133,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         dst_start: isize,
         exec: Exec<'_>,
         index: &mut [usize],
-        tile: TileRows<D>,
+        tile: TileRows<'_, D>,
     ) -> Result<(), OperationError>;
 }
 
@@ -180,7 +180,7 @@ where
         exec: Exec<'_>,
         gate: &mut LeafGate,
         index: &mut [usize],
-        rows: Option<core::ops::Range<usize>>,
+        rows: Option<BoxRows<'_>>,
     ) -> Result<(), OperationError> {
         if let Some(rows) = rows {
             return self.direct_rows(
@@ -267,11 +267,11 @@ where
         dst_start: isize,
         mut exec: Exec<'_>,
         index: &mut [usize],
-        TileRows { rows, alpha }: TileRows<D>,
+        TileRows { rows, alpha }: TileRows<'_, D>,
     ) -> Result<(), OperationError> {
         let layouts = self.task.layouts;
         let offset = layouts.entry(dst_layout).offset;
-        let base = offset_to_isize(packed_offset)? - rows.start as isize;
+        let base = offset_to_isize(packed_offset)? - rows.range.start as isize;
         for_each_box(layouts.role(dst_layout)?, rows, |part, dst_shift, shift| {
             scatter_role(
                 exec.reborrow(),
@@ -324,7 +324,7 @@ where
         exec: Exec<'_>,
         gate: &mut LeafGate,
         index: &mut [usize],
-        rows: Option<core::ops::Range<usize>>,
+        rows: Option<BoxRows<'_>>,
     ) -> Result<(), OperationError> {
         if let Some(rows) = rows {
             return self.direct_rows(item, src, dst, dst_start, index, rows);
@@ -390,11 +390,11 @@ where
         dst_start: isize,
         _: Exec<'_>,
         index: &mut [usize],
-        TileRows { rows, alpha }: TileRows<D>,
+        TileRows { rows, alpha }: TileRows<'_, D>,
     ) -> Result<(), OperationError> {
         let layouts = self.task.layouts;
         let offset = layouts.entry(dst_layout).offset - dst_start;
-        let base = offset_to_isize(packed_offset)? - rows.start as isize;
+        let base = offset_to_isize(packed_offset)? - rows.range.start as isize;
         // A zero alpha gives an exact zero even where the product left a NaN
         // in `packed`, as TensorKit's scatter `tensoradd!` does.
         with_payload_map!(D, alpha, false, |map| {
@@ -432,7 +432,7 @@ where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
     C: Copy + Sync,
 {
-    /// [`DestinationWriter::direct`] of the index rows `rows` of `item`.
+    /// [`DestinationWriter::direct`] of the rows `rows` of `item`.
     #[allow(clippy::too_many_arguments)]
     #[inline]
     fn direct_rows(
@@ -445,7 +445,7 @@ where
         dst_start: isize,
         mut exec: Exec<'_>,
         index: &mut [usize],
-        rows: core::ops::Range<usize>,
+        rows: BoxRows<'_>,
     ) -> Result<(), OperationError> {
         let layouts = self.task.layouts;
         match item {
@@ -526,7 +526,7 @@ where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
     C: Copy + Sync,
 {
-    /// [`DestinationWriter::direct`] of the index rows `rows` of `item`.
+    /// [`DestinationWriter::direct`] of the rows `rows` of `item`.
     #[inline]
     fn direct_rows(
         &self,
@@ -535,7 +535,7 @@ where
         dst: &mut [MaybeUninit<D>],
         dst_start: isize,
         index: &mut [usize],
-        rows: core::ops::Range<usize>,
+        rows: BoxRows<'_>,
     ) -> Result<(), OperationError> {
         let layouts = self.task.layouts;
         match item {
