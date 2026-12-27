@@ -228,20 +228,24 @@ where
     ///
     /// CUDA: the member count and strides are arguments of every submission,
     /// so the submissions of a call do not grow with the member count. An
-    /// operand or output transform is one kernel launch, whatever the number
-    /// of blocks; the core GEMMs are those of one eager call. A repeated call whose device state fits the engine's
-    /// limit uploads nothing, downloads nothing and allocates its output
-    /// alone; no call waits for the device.
+    /// operand or output transform is at most three kernel launches, whatever
+    /// the number of blocks, and one GEMM per recoupling block for which a
+    /// GEMM is the faster route; the core GEMMs are those of one eager call. A
+    /// repeated call whose device state fits the engine's limit uploads
+    /// nothing, downloads nothing and allocates its output alone; no call
+    /// waits for the device.
     ///
     /// # Errors
     ///
     /// Those of [`TensorMap::contract`], and [`Error::InvalidArgument`] for
     /// stacks of different member counts, checked after the braiding.
     ///
-    /// CUDA: [`Error::UnsupportedOnDevice`], before any device work, for a
-    /// route with a recoupling (as non-Abelian leg permutations have) or a
-    /// zero coefficient in an operand or output transform. The eager device
-    /// contraction of each member covers those.
+    /// On CUDA, an operand or output transform can refuse a stack whose
+    /// members each work alone: when one recoupling block that goes through a
+    /// GEMM has more than `i32::MAX` elements over all members, the call is
+    /// [`OperationError::Dense`] with
+    /// [`DenseError::Unsupported`](symtn_dense::DenseError::Unsupported),
+    /// before the destination is written (see `docs/backend_policy.md`).
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};

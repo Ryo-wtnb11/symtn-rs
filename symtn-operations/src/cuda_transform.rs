@@ -330,8 +330,8 @@ struct PreparedStructure {
     /// block of zero element count submits nothing, so no workspace is grown
     /// for it and none is looked up.
     needs_workspace: bool,
-    /// The `(source, destination)` element counts the recouplings address in
-    /// the transform workspace. Kept with the entry, not reserved once at
+    /// The `(source, destination)` element counts one member's recouplings
+    /// address in the transform workspace. Kept with the entry, not reserved once at
     /// preparation: the workspace is owned apart from the prepared
     /// structures and may have been dropped or replaced since, so every
     /// replay sizes it from these.
@@ -757,8 +757,7 @@ impl CudaTreeTransformExecutor {
     /// launch of the recouple entry for every in-kernel recoupling and one
     /// launch of the move entry for every Single block, inactive destination
     /// layout and pack column, each skipped when it has nothing to do. One
-    /// GEMM per buffered recoupling block follows (`cuda_matmul_region_into`;
-    /// Tenferro allocates its scratch internally), then one launch of the
+    /// vendor GEMM per buffered recoupling block follows, then one launch of the
     /// move entry for every scatter column. A structure without buffered
     /// blocks is therefore at most two launches, one per entry with work. A
     /// zero `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
@@ -860,9 +859,10 @@ impl CudaTreeTransformExecutor {
     /// `members` replays the transform on every member of a stack: `dst` and
     /// `src` hold that many consecutive members of the structures' lengths,
     /// and member `m` receives the replay of member `m`. The launches carry
-    /// the member count and strides, so their number, the prepared state and
-    /// the Host work are those of one member. A structure with a buffered
-    /// recoupling, whose workspace has no member axis, replays one member.
+    /// the member count and strides, and a recoupling GEMM has the elements of
+    /// every member as its rows, so their number, the prepared state and the
+    /// Host work are those of one member. The workspace holds every member's
+    /// columns, `members` times one member's length.
     ///
     /// `alpha == 0` takes the zero route of [`Self::replay`] and ignores θ:
     /// `beta * dst` everywhere — zeros under `Overwrite`, the destination
@@ -878,8 +878,10 @@ impl CudaTreeTransformExecutor {
     /// Those of [`Self::replay`], and `InvalidArgument` — before any device
     /// work — for offsets that are not strictly increasing, no member or, with
     /// a non-zero `alpha`, a θ for which `alpha * θ` is zero;
-    /// [`DenseError::Unsupported`], before the destination is written, for
-    /// several members of a structure with a buffered recoupling.
+    /// [`OperationError::ElementCountOverflow`], before the destination is
+    /// written, for a workspace of more elements than `usize` counts, and
+    /// [`DenseError::Unsupported`], as early, for a buffered block whose
+    /// elements over all members, or tree counts, exceed `i32::MAX`.
     #[doc(hidden)]
     #[expect(
         clippy::too_many_arguments,
@@ -1195,21 +1197,16 @@ impl CudaTreeTransformExecutor {
                     })?
             }
         };
-        let (source_len, destination_len) = self
+        let prepared = self
             .prepared
             .at(index)
-            .map(|prepared| prepared.workspace_len)
             .ok_or(OperationError::InvalidArgument {
                 message: "device tree transform state disappeared after preparation",
             })?;
-        // Refused here and not only by the launch: the other side of a pair
-        // would have written its destination by then.
-        if members > 1 && (source_len, destination_len) != (0, 0) {
-            return Err(OperationError::Dense(DenseError::Unsupported {
-                op: "cuda_tree_transform",
-                message: "a structure with a buffered recoupling replays one member".into(),
-            }));
-        }
+        let (source_len, destination_len) = prepared.workspace_len;
+        admit_recoupling_gemms(&prepared.recouplings, members)?;
+        let source_len = stack_len(source_len, members)?;
+        let destination_len = stack_len(destination_len, members)?;
         self.grow_workspace::<D>(ctx, key.context, source_len, destination_len)?;
         let Self {
             prepared,
@@ -1291,6 +1288,9 @@ impl CudaTreeTransformExecutor {
             }
         };
         let coefficients = prepared.coefficients.as_deref();
+        // `admit` proved the products below: offsets within the grown workspace,
+        // rows within the GEMM's range.
+        let members = admitted.members;
         for wave in 0..2 {
             if wave == 1 && !zero_scale {
                 // `dst[rows x cols] = lhs[rows x contracted] * rhs[contracted
@@ -1311,15 +1311,17 @@ impl CudaTreeTransformExecutor {
                                       or uploaded matrix",
                         });
                     };
+                    // One GEMM whose rows are the elements of every member:
+                    // the workspace keeps the members of a column together.
                     cuda_matmul_region_into::<D>(
                         ctx,
                         &mut scratch.destination,
-                        job.dst_offset,
+                        members * job.dst_offset,
                         &scratch.source,
-                        job.lhs_offset,
+                        members * job.lhs_offset,
                         coefficients,
                         job.matrix_offset,
-                        job.rows,
+                        members * job.rows,
                         job.contracted,
                         job.cols,
                     )
@@ -1724,6 +1726,36 @@ fn empty_workspace_snapshot(executor: ExecutorSnapshot) -> StorageSnapshot {
         context: executor.context,
         region: StorageRegion::Empty,
     }
+}
+
+/// Checks that the GEMM of every buffered block, its rows being the block's
+/// elements in all `members`, fits the 32-bit sizes of the vendor entry
+/// points. Checked before the first launch: the GEMM itself would refuse only
+/// after the packs' launch had written the Single blocks.
+///
+/// Why not split a larger block by rows: the leading dimension is
+/// `members * rows` too, in every part, so only 64-bit vendor entry points
+/// would lift the limit.
+fn admit_recoupling_gemms(jobs: &[RecouplingJob], members: usize) -> Result<(), OperationError> {
+    let fits = |size: usize| i32::try_from(size).is_ok();
+    let admitted = jobs.iter().all(|job| {
+        job.rows.checked_mul(members).is_some_and(fits) && fits(job.contracted) && fits(job.cols)
+    });
+    if admitted {
+        return Ok(());
+    }
+    Err(OperationError::Dense(DenseError::Unsupported {
+        op: "cuda_tree_transform",
+        message: "a buffered recoupling over all members exceeds the i32 range of the GEMM \
+                  entry points"
+            .into(),
+    }))
+}
+
+/// The length of `members` consecutive members of `len` elements.
+fn stack_len(len: usize, members: usize) -> Result<usize, OperationError> {
+    len.checked_mul(members)
+        .ok_or(OperationError::ElementCountOverflow)
 }
 
 /// One member's length in an operand of `len` elements.

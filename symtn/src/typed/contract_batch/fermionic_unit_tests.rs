@@ -313,12 +313,11 @@ where
     (route.is_dynamic_tree(), route.admit_cuda_members())
 }
 
-/// Device-free pin of the public CUDA fixtures: U(1) and fermionic
-/// transformed-tree routes have Single-only transforms, SU(2) recoupling
-/// has a Multi transform and stays a typed capability error.
+/// Every transformed-tree route has a CUDA member replay: scaled moves,
+/// fermionic twists and SU(2) recouplings alike. No device needed.
 #[cfg(feature = "cuda")]
 #[test]
-fn cuda_dynamic_tree_admission_is_single_only() {
+fn cuda_members_take_every_dynamic_tree() {
     let u1 = |charges: &[(i32, usize)]| {
         GradedSpace::new(
             U1FusionRule,
@@ -409,10 +408,7 @@ fn cuda_dynamic_tree_admission_is_single_only() {
         &[3, 0, 2, 1],
     );
     assert!(dynamic);
-    assert!(matches!(
-        admitted,
-        Err(OperationError::UnsupportedDeviceTreeTransform { .. })
-    ));
+    admitted.unwrap();
 }
 
 fn check_signed_classes<R>(

@@ -1068,3 +1068,17 @@ fn the_finite_scan_reads_only_the_active_payload() {
     ));
     reset_cuda_transfer_stats();
 }
+
+#[test]
+fn a_batched_gemm_refuses_members_that_share_an_operand() {
+    // What: cuBLAS excludes a member stride of 0 from its batched GEMM.
+    // One member reads no stride.
+    super::gemm::admit_member_strides([12, 8, 6], 3).unwrap();
+    super::gemm::admit_member_strides([0; 3], 1).unwrap();
+    for strides in [[0, 8, 6], [12, 0, 6], [12, 8, 0]] {
+        assert!(matches!(
+            super::gemm::admit_member_strides(strides, 3),
+            Err(DenseError::Unsupported { .. })
+        ));
+    }
+}

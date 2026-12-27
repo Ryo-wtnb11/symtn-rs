@@ -58,7 +58,8 @@ where
     /// The members' current split (`0..nout` and `nout..rank`) is read in
     /// place. Any other split first permutes all members in one replay, whose
     /// structure is cached as for [`TensorMap::permute`], into a payload that
-    /// lives until the call returns; it needs a symmetric braiding.
+    /// lives until the call returns; it needs a symmetric braiding, and on
+    /// CUDA has a size limit that *Errors* states.
     ///
     /// # Cost
     ///
@@ -79,14 +80,14 @@ where
     /// sector, and for leg roles its permute refuses. No member is rejected on
     /// its own.
     ///
-    /// # CUDA storage
+    /// On CUDA, a permute to another split can refuse a stack whose members
+    /// each work alone: when one recoupling block that goes through a GEMM has
+    /// more than `i32::MAX` elements over all members, the call is
+    /// [`OperationError::Dense`] with
+    /// [`DenseError::Unsupported`](symtn_dense::DenseError::Unsupported),
+    /// before anything is written (see `docs/backend_policy.md`).
     ///
-    /// The permute of another split replays several members only where every
-    /// recoupling runs inside its launches. A structure with a recoupling
-    /// block that goes through a vendor GEMM is
-    /// [an unsupported dense operation](crate::error::OperationError::Dense)
-    /// for more than one member, before anything is factored; a stack of one
-    /// member, like a tensor, has no such limit.
+    /// # CUDA storage
     ///
     /// Each member is the device tensor's factorization, by one body with it:
     /// see [`TensorMap::qr_compact`]'s *CUDA storage* for the solvers. The

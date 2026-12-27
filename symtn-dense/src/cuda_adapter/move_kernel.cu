@@ -56,7 +56,7 @@ template <typename T> struct Args {
   const T* src; T* dst; T* ws_src; const T* ws_dst; const T* coef; const i64* table;
   const T* src2; T* dst2; const T* coef2;
   i64 seg_base; i64 seg_count;
-  i64 members; i64 stride_src; i64 stride_dst; i64 stride_src2; i64 stride_dst2;
+  i64 members; i64 member; i64 stride_src; i64 stride_dst; i64 stride_src2; i64 stride_dst2;
   T alpha; T beta;
   int beta_mode; int alpha_zero;
 };
@@ -100,12 +100,20 @@ template <typename T> __device__ inline void put_zero(const Args<T>& a, T* d) {
   else if (a.beta_mode == BETA_SCALE) *d = mul(a.beta, *d);
 }
 
+// The workspace keeps the members of one column together, as the rows of one
+// GEMM over all of them: position base + i of an item's column [base, base + n)
+// is members * base + member * n + i, so its base moves by this much (not at
+// all for one member). n is the whole item's, whatever tile or segment runs.
+template <typename T> __device__ inline i64 column_shift(const Args<T>& a, const i64* it, i64 base) {
+  return (a.members - 1) * base + a.member * it[1];
+}
+
 template <typename T> __device__ inline const T* read_base(const Args<T>& a, const i64* it) {
-  return kind_of(it) == K_SCATTER ? a.ws_dst : src_of(a, it);
+  return kind_of(it) == K_SCATTER ? a.ws_dst + column_shift(a, it, it[3]) : src_of(a, it);
 }
 
 template <typename T> __device__ inline T* write_base(const Args<T>& a, const i64* it) {
-  return kind_of(it) == K_PACK ? a.ws_src : dst_of(a, it);
+  return kind_of(it) == K_PACK ? a.ws_src + column_shift(a, it, it[2]) : dst_of(a, it);
 }
 
 // One element of item `it` at destination position dp and source position sp.
@@ -115,7 +123,7 @@ __device__ inline void element(const Args<T>& a, const i64* it, i64 dp, i64 sp) 
   if (kind == K_PACK) {
     if (a.alpha_zero) return;
     T x = src_of(a, it)[sp];
-    a.ws_src[dp] = (flags_of(it) & F_CONJ) ? cj(x) : x;
+    write_base(a, it)[dp] = (flags_of(it) & F_CONJ) ? cj(x) : x;
     return;
   }
   T* dst = dst_of(a, it);
@@ -317,8 +325,10 @@ __device__ void recouple_tile(const Args<T>& a) {
 }
 
 // The launch's operands at member m: the table describes one member, and m
-// moves the operand bases by m strides.
+// moves the operand bases by m strides and the workspace columns by
+// column_shift.
 template <typename T> __device__ inline Args<T> at_member(Args<T> a, i64 m) {
+  a.member = m;
   a.src += m * a.stride_src; a.dst += m * a.stride_dst;
   a.src2 += m * a.stride_src2; a.dst2 += m * a.stride_dst2;
   return a;

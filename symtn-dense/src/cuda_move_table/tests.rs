@@ -401,6 +401,20 @@ fn overlapping_pack_columns_are_rejected() {
 }
 
 #[test]
+fn a_workspace_column_with_gaps_is_refused() {
+    // What: a launch places each member's part of a column by the column's
+    // length, so the workspace side of a pack or scatter must have no gaps.
+    for (kind, dst, src) in [(CudaMoveKind::Pack, 2, 1), (CudaMoveKind::Scatter, 1, 2)] {
+        let build = |dst: usize, src: usize| {
+            let entry = item(kind, &[4], (&[dst], 8), (&[src], 8));
+            CudaMoveTableHost::build([&[entry], &[]], &[])
+        };
+        assert_eq!(build(dst, src), Err(CudaMoveTableError::Malformed));
+        assert!(build(src, dst).is_ok(), "gaps on the block side");
+    }
+}
+
+#[test]
 fn a_destination_that_is_not_proven_injective_is_rejected() {
     // What: every item writes each of its destination elements once, so the
     // kernel's threads of one item never race: a zero stride or an axis

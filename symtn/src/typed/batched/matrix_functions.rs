@@ -360,15 +360,16 @@ where
     ///   [`MemberFault::Singular`]. To name them, a coupled sector whose batch
     ///   failed is solved again member by member;
     /// - [`BatchError::Operation`] for codomain and domain that are not
-    ///   isomorphic and for leg roles the permute of a member refuses.
+    ///   isomorphic and for leg roles the permute of a member refuses; on
+    ///   CUDA also for a stack too large for that permute, as
+    ///   [`Self::qr_compact`]'s *Errors* state.
     ///
     /// As for one tensor, a non-finite entry is not refused.
     ///
     /// # CUDA storage
     ///
     /// Each member is the device tensor's inverse, by one body with it: see
-    /// [`TensorMap::inv`]. The permute of another split has the limit
-    /// [`Self::qr_compact`] states for more than one member. Which blocks are batched depends on the member count,
+    /// [`TensorMap::inv`]. Which blocks are batched depends on the member count,
     /// so a member can differ from its own inverse by rounding; where the choice
     /// is the same, the count changes no copy, transfer or batched call. The
     /// singular members are named from the statuses of the factorizations.
@@ -426,7 +427,9 @@ where
     /// - [`BatchError::Operation`] with [`Error::RuleMismatch`] for stacks of
     ///   different rules, then for leg roles a permute refuses, different
     ///   member counts, unequal codomains and a divisor whose
-    ///   codomain and domain are not isomorphic.
+    ///   codomain and domain are not isomorphic. On CUDA also for a stack too
+    ///   large for one of the permutes, as [`Self::qr_compact`]'s *Errors*
+    ///   state.
     ///
     /// As for one tensor, a non-finite entry is not refused.
     ///
@@ -592,7 +595,9 @@ where
     /// # Errors
     ///
     /// The call fails as a whole with [`BatchError::Operation`], for the
-    /// reasons of [`TensorMap::exp`]. A non-finite entry of any member is refused before any solve.
+    /// reasons of [`TensorMap::exp`] and, on CUDA, for a stack too large for
+    /// the permute of its leg roles, as [`Self::qr_compact`]'s *Errors* state.
+    /// A non-finite entry of any member is refused before any solve.
     ///
     /// # CUDA storage
     ///

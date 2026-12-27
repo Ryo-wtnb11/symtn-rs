@@ -253,7 +253,8 @@ where
     /// # Errors
     ///
     /// The call fails as a whole with [`BatchError::Operation`], for the
-    /// reasons of [`TensorMap::pinv`].
+    /// reasons of [`TensorMap::pinv`] and, on CUDA, for a stack too large for
+    /// the permute of its leg roles, as [`Self::qr_compact`]'s *Errors* state.
     ///
     /// # CUDA storage
     ///

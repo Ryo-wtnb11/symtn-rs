@@ -2178,8 +2178,6 @@ fn check_cuda_moved_members<R: Rule, D: Scalar>(
         for count in [1, 3] {
             let what = format!("{} {what} moved, {count} members", row.name);
             let packed = StackedTensorMap::pack(&members[..count]).unwrap();
-            // The recoupling blocks of these legs are far below the size at
-            // which a vendor GEMM is worth its launch, so none is refused.
             let factors = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
             assert_eq!(factors.len(), count, "{what}");
             for (factors, t) in factors.iter().zip(&permuted) {
@@ -2193,8 +2191,11 @@ fn check_cuda_moved_members<R: Rule, D: Scalar>(
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_stack_members_on_another_split() {
-    let cuda = &mut crate::common::cuda_engine();
-    for_each_group!(check_cuda_moved_members, cuda);
+    // On the device's prices, every recoupling in the kernel or by GEMMs.
+    for (_, costs) in crate::common::recoupling_routes(16.0) {
+        let cuda = &mut crate::common::routed_cuda_engine(costs);
+        for_each_group!(check_cuda_moved_members, cuda);
+    }
 }
 
 /// Malformed leg roles are the error of the tensor form.

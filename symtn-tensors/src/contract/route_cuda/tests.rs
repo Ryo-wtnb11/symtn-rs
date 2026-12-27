@@ -1,5 +1,3 @@
-use symtn_operations::TreeTransformBlockSpec;
-
 use super::*;
 
 /// The member count is checked without a device.
@@ -50,37 +48,4 @@ fn the_zero_record_holds_only_what_a_finished_core_step_left() {
     record = this.clone();
     assert!(regions_to_zero(&mut record, true, &this).is_empty());
     assert!(record.is_empty());
-}
-
-/// A member replay takes a Single move of any nonzero coefficient, and
-/// refuses a zero coefficient, a zero θ, a recoupling and a conjugated read.
-#[test]
-fn member_admission_takes_nonzero_unconjugated_single_moves_only() {
-    let structure = Arc::new(BlockStructure::packed_column_major(1, [vec![2], vec![2]]).unwrap());
-    let compile = |specs: &[TreeTransformBlockSpec<f64>], conjugate| {
-        TreeTransformStructure::compile_structures_with_storage_conjugation(
-            &structure, &structure, specs, conjugate,
-        )
-        .unwrap()
-    };
-    let single = |coefficient| compile(&[TreeTransformBlockSpec::single(0, 0, coefficient)], false);
-    for coefficient in [1.0, -1.0, 1.0000000000000002, f64::from_bits(1)] {
-        admit_member_transform(&single(coefficient), &[(0, -1.0)]).unwrap();
-    }
-    let recoupling =
-        TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], vec![0.6, 0.8, -0.8, 0.6]);
-    for (transform, scales) in [
-        (single(0.0), &[][..]),
-        (single(1.0), &[(0, 0.0)]),
-        (compile(&[recoupling], false), &[]),
-        (
-            compile(&[TreeTransformBlockSpec::single(0, 0, 1.0)], true),
-            &[],
-        ),
-    ] {
-        assert!(matches!(
-            admit_member_transform(&transform, scales),
-            Err(OperationError::UnsupportedDeviceTreeTransform { .. })
-        ));
-    }
 }

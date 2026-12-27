@@ -183,7 +183,7 @@ fn waves<D: Lane>(conjugate: bool) -> [Vec<CudaMoveItem>; 2] {
     }
     let mut scatter = item(Scatter, &[40, 33], (&[33, 1], 8500), (&[1, 40], 0));
     scatter.theta_bits = theta(-1.0);
-    let wave1 = vec![scatter, item(Scatter, &[7], (&[1], 9900), (&[3], 1400))];
+    let wave1 = vec![scatter, item(Scatter, &[7], (&[1], 9900), (&[1], 1400))];
     [wave0, wave1]
 }
 
@@ -445,17 +445,16 @@ fn every_wave_matches_the_hosts_arithmetic_bit_for_bit() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn every_member_of_one_launch_matches_the_hosts_arithmetic() {
-    // What: the wave-0 items that touch no workspace, over three members apart
-    // by more than their bounds. Each member is the Host walk of its own
-    // operands, and the elements between members are untouched.
+    // What: both waves over three members apart by more than their bounds,
+    // with the members of a workspace column next to each other. Each member
+    // is the Host walk of its own operands, and the elements between members
+    // are untouched.
     fn run_members<D: Lane>(ctx: &mut CudaDenseContext) {
         const MEMBERS: usize = 3;
         let (src_stride, dst_stride) = (SRC_LEN + 5, DST_LEN + 7);
-        let mut items = waves::<D>(false);
-        items[0].retain(|entry| entry.kind != CudaMoveKind::Pack);
-        items[1].clear();
+        let items = waves::<D>(false);
         let lists = sources();
-        let host_table = CudaMoveTableHost::build([&items[0], &[]], &lists).unwrap();
+        let host_table = CudaMoveTableHost::build([&items[0], &items[1]], &lists).unwrap();
         let table = CudaMoveTable::upload(ctx, &host_table).unwrap().unwrap();
         let (src_h, coef_h) = (data::<D>(MEMBERS * src_stride, 0), coefficients::<D>());
         let mut want = data::<D>(MEMBERS * dst_stride, 3);
@@ -466,35 +465,70 @@ fn every_member_of_one_launch_matches_the_hosts_arithmetic() {
         let src = CudaDenseStorage::upload(ctx, &src_h).unwrap();
         let coef = CudaDenseStorage::upload(ctx, &coef_h).unwrap();
         let mut dst = CudaDenseStorage::upload(ctx, &want).unwrap();
-        let operands = CudaMoveOperands {
-            source: &src,
-            destination: &mut dst,
-            workspace: None,
-            coefficients: Some(&coef),
-            second: None,
-            members: Some(CudaMoveMembers {
-                count: MEMBERS,
-                strides: [[src_stride, dst_stride], [0; 2]],
-            }),
+        let mut want_ws = vec![D::make(f64::NAN, 0.0); MEMBERS * WS_LEN];
+        let ws_dst_h = data::<D>(MEMBERS * WS_LEN, 7);
+        let mut ws_src = CudaDenseStorage::upload(ctx, &want_ws).unwrap();
+        let ws_dst = CudaDenseStorage::upload(ctx, &ws_dst_h).unwrap();
+        for wave in 0..2 {
+            let operands = CudaMoveOperands {
+                source: &src,
+                destination: &mut dst,
+                workspace: Some((&mut ws_src, &ws_dst)),
+                coefficients: Some(&coef),
+                second: None,
+                members: Some(CudaMoveMembers {
+                    count: MEMBERS,
+                    strides: [[src_stride, dst_stride], [0; 2]],
+                }),
+            };
+            cuda_move_launch::<D>(ctx, &table, wave, operands, mode.alpha, mode.beta).unwrap();
+        }
+        // Every column's one-member positions beside its positions in the
+        // stack's workspace: the members of a column are neighbours.
+        let columns = |kind: CudaMoveKind, member: usize| -> Vec<(usize, usize)> {
+            let of_kind = items.iter().flatten().filter(|entry| entry.kind == kind);
+            of_kind
+                .flat_map(|entry| {
+                    let n: usize = entry.dims.iter().product();
+                    let base = match kind {
+                        CudaMoveKind::Pack => entry.dst_offset,
+                        _ => entry.src_offset,
+                    };
+                    (0..n).map(move |i| (base + i, MEMBERS * base + member * n + i))
+                })
+                .collect()
         };
-        cuda_move_launch::<D>(ctx, &table, 0, operands, mode.alpha, mode.beta).unwrap();
         for member in 0..MEMBERS {
+            let mut scattered = vec![D::ZERO; WS_LEN];
+            for (one, all) in columns(CudaMoveKind::Scatter, member) {
+                scattered[one] = ws_dst_h[all];
+            }
+            let mut packed = vec![D::ZERO; WS_LEN];
             host(
                 &items,
                 &lists,
                 &src_h[member * src_stride..],
                 &coef_h,
-                &[],
+                &scattered,
                 &mut want[member * dst_stride..],
-                &mut [],
+                &mut packed,
                 mode,
             );
+            for (one, all) in columns(CudaMoveKind::Pack, member) {
+                want_ws[all] = packed[one];
+            }
         }
         let fold = |v: &[D]| v.iter().map(|x| x.folded()).collect::<Vec<_>>();
         assert_eq!(
             fold(&dst.download::<D>(ctx).unwrap()),
             fold(&want),
             "{:?}",
+            D::DTYPE
+        );
+        assert_eq!(
+            fold(&ws_src.download::<D>(ctx).unwrap()),
+            fold(&want_ws),
+            "{:?}: workspace",
             D::DTYPE
         );
     }
@@ -573,16 +607,18 @@ fn members_beyond_the_grid_limit_are_all_written() {
 #[test]
 fn the_launch_admits_only_disjoint_members_within_their_operands() {
     // What: three members of a paired table. The first transform's members
-    // reach source 2·10 + 4 and destination 2·6 + 5, the second's source
-    // 2·7 + 3 and destination 2·8 + 8; each refused row is one element or one
+    // reach source 2·10 + 4, destination 2·6 + 5, workspace source 3·6
+    // and workspace destination 3·7, the second's source 2·7 + 3 and
+    // destination 2·8 + 8; each refused row is one element or one
     // stride short of an admitted one.
     type Field = fn(&mut CudaMoveBounds) -> &mut usize;
     let bounds = [
         CudaMoveBounds {
             source: 4,
             destination: 5,
+            workspace_source: 6,
+            workspace_destination: 7,
             coefficients: 2,
-            ..CudaMoveBounds::default()
         },
         CudaMoveBounds {
             source: 3,
@@ -595,8 +631,9 @@ fn the_launch_admits_only_disjoint_members_within_their_operands() {
         CudaMoveBounds {
             source: 24,
             destination: 17,
+            workspace_source: 18,
+            workspace_destination: 21,
             coefficients: 2,
-            ..CudaMoveBounds::default()
         },
         CudaMoveBounds {
             source: 17,
@@ -635,36 +672,35 @@ fn the_launch_admits_only_disjoint_members_within_their_operands() {
         assert!(refused(bounds, lengths, far), "an extent that overflows");
     }
 
-    // One member reads no stride. A workspace, which has no member axis,
-    // admits one member and is itself checked.
-    let one = CudaMoveMembers {
-        count: 1,
-        strides: [[0; 2]; 2],
-    };
-    assert!(admit_members(bounds, bounds, one).is_ok());
+    // The workspace, which only the first transform uses.
     let fields: [Field; 2] = [
         |b| &mut b.workspace_source,
         |b| &mut b.workspace_destination,
     ];
     for field in fields {
-        let (mut buffered, mut long) = (bounds, lengths);
-        *field(&mut buffered[0]) = 6;
-        *field(&mut long[0]) = 100;
-        assert!(admit_members(buffered, long, one).is_ok());
-        assert!(refused(buffered, lengths, one), "an absent workspace");
-        assert!(matches!(
-            admit_members(buffered, long, members),
-            Err(DenseError::Unsupported { .. })
-        ));
+        let mut short = lengths;
+        *field(&mut short[0]) -= 1;
+        assert!(refused(bounds, short, members), "{short:?}");
     }
+
+    // One member reads no stride.
+    let one = CudaMoveMembers {
+        count: 1,
+        strides: [[0; 2]; 2],
+    };
+    assert!(admit_members(bounds, bounds, one).is_ok());
+    assert!(
+        refused(bounds, [CudaMoveBounds::default(), bounds[1]], one),
+        "absent operands"
+    );
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_refused_launch_writes_nothing() {
     // What: the launch admits its operands before it submits, so a short
-    // destination, overlapping members and several members of a table with
-    // workspace items are errors that leave the destination as it was.
+    // destination, overlapping members and a workspace short of one of the
+    // members are errors that leave the destination as it was.
     let mut engine =
         tenferro_gpu::cuda::CudaEngine::open(tenferro_gpu::cuda::CudaDeviceId::from_ordinal(0))
             .unwrap();
@@ -683,7 +719,7 @@ fn a_refused_launch_writes_nothing() {
         ],
     );
     let src = CudaDenseStorage::upload(&ctx, &[1.0_f64; 8]).unwrap();
-    let mut pack = CudaDenseStorage::upload(&ctx, &[5.0_f64; 8]).unwrap();
+    let mut pack = CudaDenseStorage::upload(&ctx, &[5.0_f64; 7]).unwrap();
     let scatter = CudaDenseStorage::upload(&ctx, &[5.0_f64; 8]).unwrap();
     let two = |stride| {
         Some(CudaMoveMembers {
@@ -691,10 +727,10 @@ fn a_refused_launch_writes_nothing() {
             strides: [[4, stride], [0; 2]],
         })
     };
-    for (table, len, members, unsupported) in [
-        (&plain, 3, None, false),
-        (&plain, 8, two(3), false),
-        (&packing, 8, two(4), true),
+    for (table, len, members) in [
+        (&plain, 3, None),
+        (&plain, 8, two(3)),
+        (&packing, 8, two(4)),
     ] {
         let before = vec![7.0_f64; len];
         let mut dst = CudaDenseStorage::upload(&ctx, &before).unwrap();
@@ -710,14 +746,9 @@ fn a_refused_launch_writes_nothing() {
         let error =
             cuda_move_launch::<f64>(&mut ctx, table, 0, operands, 1.0, CudaRegionBeta::Overwrite)
                 .unwrap_err();
-        assert_eq!(
-            matches!(error, DenseError::Unsupported { .. }),
-            unsupported,
-            "{error:?}"
-        );
-        assert!(unsupported || matches!(error, DenseError::OutOfBounds));
+        assert!(matches!(error, DenseError::OutOfBounds), "{error:?}");
         assert_eq!(cuda_transfer_stats().move_launches, launches);
         assert_eq!(dst.download::<f64>(&ctx).unwrap(), before);
     }
-    assert_eq!(pack.download::<f64>(&ctx).unwrap(), vec![5.0; 8]);
+    assert_eq!(pack.download::<f64>(&ctx).unwrap(), vec![5.0; 7]);
 }

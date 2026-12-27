@@ -86,7 +86,10 @@ impl CudaMoveTable {
 
 /// How a launch addresses `count` members: member `i` of each operand starts
 /// `i · stride` elements after the first, strides `[source, destination]` per
-/// transform of the table.
+/// transform of the table. The workspace has no stride: a column of `n`
+/// elements at `base` for one member is `count · n` elements at
+/// `count · base`, member `i` at `i · n` within it, so one GEMM of `count · n`
+/// rows takes the columns of every member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CudaMoveMembers {
     pub count: usize,
@@ -117,7 +120,7 @@ pub struct CudaMoveSecond<'a> {
 }
 
 /// The kernel parameter block; field order and layout match `Args<T>` in
-/// `move_kernel.cu` (nine pointers as `u64`, then seven `i64`, two payload
+/// `move_kernel.cu` (nine pointers as `u64`, then eight `i64`, two payload
 /// scalars and two `int`s, with C alignment on both sides).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -134,6 +137,8 @@ struct MoveArgs<D> {
     seg_base: i64,
     seg_count: i64,
     members: i64,
+    /// Set by the kernel to the member each block replays.
+    member: i64,
     /// Source and destination of the first transform, then of the second.
     strides: [i64; 4],
     alpha: D,
@@ -152,18 +157,14 @@ fn admit_members(
     members: CudaMoveMembers,
 ) -> Result<(), DenseError> {
     let CudaMoveMembers { count, strides } = members;
+    // Each compact column of the table widens in place by the member count.
+    let columns = |bound: usize| bound.checked_mul(count).ok_or(DenseError::OutOfBounds);
     for ((bounds, lengths), [source, destination]) in bounds.into_iter().zip(lengths).zip(strides) {
-        if count > 1 && bounds.workspace_source.max(bounds.workspace_destination) > 0 {
-            return Err(DenseError::Unsupported {
-                op: OP,
-                message: "a move table with workspace items replays one member".into(),
-            });
-        }
         if count > 1 && destination < bounds.destination
             || lengths.source < member_extent(bounds.source, source, count)?
             || lengths.destination < member_extent(bounds.destination, destination, count)?
-            || lengths.workspace_source < bounds.workspace_source
-            || lengths.workspace_destination < bounds.workspace_destination
+            || lengths.workspace_source < columns(bounds.workspace_source)?
+            || lengths.workspace_destination < columns(bounds.workspace_destination)?
             || lengths.coefficients < bounds.coefficients
         {
             return Err(DenseError::OutOfBounds);
@@ -185,13 +186,14 @@ fn admit_members(
 ///
 /// Every member of `operands.members` replays the whole table, whose items
 /// describe one member, with shared coefficients; no member launches nothing.
-/// The workspace has no member axis, so a table with Pack or Scatter items
-/// takes one member.
+/// Pack items write, and Scatter items read, the workspace columns
+/// [`CudaMoveMembers`] places.
 ///
 /// Every check runs before the launch, so a rejected call leaves every
 /// operand untouched: the operands' dtype, their engine, and their lengths
 /// against the table's bounds at every member. Distinct members are disjoint
-/// because a destination stride is checked to be at least one member's bound.
+/// because a destination stride is checked to be at least one member's bound
+/// and every workspace column is as long as its item (checked by the table).
 /// Distinct items must write disjoint
 /// destination elements, the caller's obligation stated on
 /// [`CudaMoveTableHost::build`]: overlapping items would be a data race. A
@@ -204,10 +206,8 @@ fn admit_members(
 ///
 /// [`DenseError::DTypeMismatch`], [`DenseError::OutOfBounds`] (an operand
 /// shorter than its members' bounds, one the table needs that is absent, or
-/// overlapping destination members), [`DenseError::Unsupported`] for several
-/// members of a table that uses the workspace,
-/// and [`DenseError::Backend`] for a foreign buffer, a failed compile, load or
-/// launch.
+/// overlapping destination members), and [`DenseError::Backend`] for a
+/// foreign buffer, a failed compile, load or launch.
 pub fn cuda_move_launch<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     table: &CudaMoveTable,
@@ -337,6 +337,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
             seg_base: 0,
             seg_count: 0,
             members: count,
+            member: 0,
             strides,
             alpha,
             beta,
@@ -403,8 +404,11 @@ fn launch(
     // item by the injectivity the builder proves, across the two transforms
     // of a paired table because neither writes a buffer the other touches (checked
     // in `cuda_move_launch`), across members because a destination stride is
-    // at least one member's bound (checked by `admit_members` too, and a table that writes
-    // the workspace takes one member), and across the items of one transform by the
+    // at least one member's bound (checked by `admit_members` too) and
+    // a pack column `[base, base + n)`, compact and disjoint from the others
+    // by the builder's proof, becomes `[count · base, count · (base + n))` with
+    // one run of `n` per member, inside `count` times the workspace bound that
+    // `admit_members` checked; and across the items of one transform by the
     // caller's obligation on `CudaMoveTableHost::build` (a list violating it
     // would be a data race,
     // undefined behaviour under the CUDA memory model; the executor passes
