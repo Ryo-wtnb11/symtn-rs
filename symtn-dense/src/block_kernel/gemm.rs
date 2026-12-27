@@ -619,7 +619,8 @@ impl Units<'_> {
     /// The most members whose three operands fit one cache window.
     ///
     /// Why not a field: the first query in a process reads the cache hierarchy
-    /// from the system, which only a call that batches members has to pay.
+    /// from the system. This keeps that read out of a call that batches no
+    /// members; tcontract still reads the same cached hierarchy for some plans.
     fn window(&self) -> usize {
         (LaneGemm::tile_bytes() / self.member_bytes.max(1)).max(1)
     }
@@ -934,11 +935,11 @@ fn equal_parts(
 /// ([`LaneGemm::tile_bytes`]), each job as one provider call over a window's
 /// members, and the blocks of the at most two members it holds in part one by
 /// one. Every block is placed on its own by the scheduler for one member (a
-/// tensor) on several lanes, and where few coarse blocks leave the contiguous
-/// lanes so uneven that placing them pays. A block writes its own
-/// disjoint destination, so the order cannot change a result. After a failure
-/// the other lanes finish and the lowest failing member's or block's error is
-/// returned.
+/// tensor) on several lanes, and where few coarse blocks, or one much heavier
+/// than the rest, leave the contiguous lanes so uneven that placing them pays.
+/// A block writes its own disjoint destination, so the order cannot change a
+/// result. After a failure the other lanes finish and the lowest failing
+/// member's or block's error is returned.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gemm_batch_into<T: Scalar + Default>(
     cpu: &mut CpuEngine,
