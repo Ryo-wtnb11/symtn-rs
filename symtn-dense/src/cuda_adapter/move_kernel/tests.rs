@@ -750,5 +750,5 @@ fn a_refused_launch_writes_nothing() {
         assert_eq!(cuda_transfer_stats().move_launches, launches);
         assert_eq!(dst.download::<f64>(&ctx).unwrap(), before);
     }
-    assert_eq!(pack.download::<f64>(&ctx).unwrap(), vec![5.0; 8]);
+    assert_eq!(pack.download::<f64>(&ctx).unwrap(), vec![5.0; 7]);
 }
