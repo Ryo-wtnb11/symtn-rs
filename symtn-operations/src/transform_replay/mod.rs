@@ -180,6 +180,11 @@ pub struct TreeTransformWorkspace<T> {
     // inline up to eight, the rank metadata width, so a fresh per-call
     // workspace of low rank allocates none.
     fused_indices: smallvec::SmallVec<[usize; INLINE_FUSED_RANK]>,
+    // The dims of the lanes' boxes ([`lanes::for_each_box`]), sized and handed
+    // out as `fused_indices` is. Why not one list of twice the length: ranks
+    // five to eight would outgrow its inline capacity, and a fresh per-call
+    // workspace of those ranks would allocate. Above eight it spills twice.
+    box_dims: smallvec::SmallVec<[usize; INLINE_FUSED_RANK]>,
     // One member-axis move scratch per worker of a member batch.
     member_scratch: Vec<member::MemberScratch>,
     // A member batch's destination scale per Single and scatter column,
@@ -211,6 +216,7 @@ impl<T> Default for TreeTransformWorkspace<T> {
             member_jobs: Vec::new(),
             member_runs: Vec::new(),
             fused_indices: smallvec::SmallVec::new(),
+            box_dims: smallvec::SmallVec::new(),
             member_scratch: Vec::new(),
             member_alpha: Vec::new(),
             member_ranges: Vec::new(),
@@ -239,7 +245,7 @@ impl<T> TreeTransformWorkspace<T> {
                 std::mem::size_of::<DenseGemmBatchJob>(),
             )
             + bytes(
-                self.member_runs.capacity() + self.fused_indices_heap_capacity(),
+                self.member_runs.capacity() + self.fused_scratch_heap_capacity(),
                 std::mem::size_of::<usize>(),
             )
             + bytes(self.zero_strides.capacity(), std::mem::size_of::<isize>())
@@ -315,34 +321,38 @@ impl<T> TreeTransformWorkspace<T> {
         prepare_packed_buffer(self.packed.destination_mut(), destination_len, zero);
     }
 
-    /// Heap elements `fused_indices` owns (none while inline).
-    fn fused_indices_heap_capacity(&self) -> usize {
-        if self.fused_indices.spilled() {
-            self.fused_indices.capacity()
-        } else {
-            0
-        }
+    /// Heap elements `fused_indices` and `box_dims` own (none while inline).
+    fn fused_scratch_heap_capacity(&self) -> usize {
+        [&self.fused_indices, &self.box_dims]
+            .into_iter()
+            .filter(|scratch| scratch.spilled())
+            .map(|scratch| scratch.capacity())
+            .sum()
     }
 
-    fn prepare_fused_indices(
+    fn prepare_fused_scratch(
         &mut self,
         threads: usize,
         max_fused_rank: usize,
     ) -> Result<(), OperationError> {
         let len =
             checked_fused_index_len(fused_index_lanes(threads, max_fused_rank), max_fused_rank)?;
-        if len > self.fused_indices.len() {
-            self.fused_indices.resize(len, 0);
+        for scratch in [&mut self.fused_indices, &mut self.box_dims] {
+            if len > scratch.len() {
+                scratch.resize(len, 0);
+            }
         }
         Ok(())
     }
 }
 
-/// Fused-index entries a lane keeps inline: the rank metadata width.
+/// Entries of its fused indices, and of its box dims, a lane keeps inline: the
+/// rank metadata width.
 const INLINE_FUSED_RANK: usize = 8;
 
-/// Lanes whose fused indices the shared workspace buffer holds: every lane
-/// above the inline rank, only the calling lane otherwise.
+/// Lanes whose fused indices the shared workspace buffer holds, and so for
+/// their box dims: every lane above the inline rank, only the calling lane
+/// otherwise.
 ///
 /// Why not always one shared `threads * rank` buffer: an eager call's
 /// workspace is per call, and that buffer outgrows its inline capacity as
@@ -359,9 +369,9 @@ fn fused_index_lanes(threads: usize, max_fused_rank: usize) -> usize {
     }
 }
 
-/// The fused-index scratch of one lane of a replay split: a slice of the
-/// shared buffer when it holds every lane of the part, or the lane's own
-/// inline index.
+/// The fused indices, or the box dims, of one lane of a replay split: a slice
+/// of the shared buffer when it holds every lane of the part, or the lane's
+/// own inline scratch.
 enum LaneIndex<'a> {
     Shared(&'a mut [usize]),
     Own(smallvec::SmallVec<[usize; INLINE_FUSED_RANK]>),
@@ -375,9 +385,9 @@ impl LaneIndex<'_> {
         }
     }
 
-    /// Splits one fork's fused-index scratch: the first `left_threads` lanes
+    /// Splits one fork's scratch: the first `left_threads` lanes
     /// keep the front of `self`; the rest take the back when it holds every
-    /// lane, and their own inline index otherwise.
+    /// lane, and their own inline scratch otherwise.
     fn split_off(&mut self, left_threads: usize, threads: usize, max_fused_rank: usize) -> Self {
         match self {
             Self::Shared(indices) if indices.len() >= threads * max_fused_rank => {

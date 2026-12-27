@@ -302,6 +302,7 @@ where
         kernels: &mut W::Kernels,
         zero_strides: &mut Vec<isize>,
         index: &mut [usize],
+        box_dims: &mut [usize],
         exec: &mut lanes::Exec<'_>,
         scratch: &mut Vec<Vec<D>>,
         dst: &mut [T],
@@ -317,6 +318,7 @@ where
                 kernels,
                 zero_strides,
                 index,
+                box_dims,
                 exec,
                 NonZeroUsize::MAX,
                 job,
@@ -349,6 +351,7 @@ where
         kernels: &mut W::Kernels,
         zero_strides: &mut Vec<isize>,
         index: &mut [usize],
+        box_dims: &mut [usize],
         exec: &mut lanes::Exec<'_>,
         product_width: NonZeroUsize,
         job: usize,
@@ -399,7 +402,10 @@ where
                     let base = (s * m) as isize - r as isize;
                     for_each_box(
                         self.layouts.role(entry)?,
-                        tile.clone(),
+                        BoxRows {
+                            range: tile.clone(),
+                            dims: box_dims,
+                        },
                         |part, packed, shift| {
                             span_injective_dst::<Init, _, D>(
                                 x,
@@ -441,7 +447,10 @@ where
                     exec.token(),
                     index,
                     TileRows {
-                        rows: tile.clone(),
+                        rows: BoxRows {
+                            range: tile.clone(),
+                            dims: box_dims,
+                        },
                         alpha,
                     },
                 )?;
@@ -452,36 +461,45 @@ where
     }
 }
 
-/// The dims of one box: inline up to the rank metadata width.
-type BoxDims = smallvec::SmallVec<[usize; INLINE_FUSED_RANK]>;
+/// The rows `range` of a role's index, with the scratch their boxes' dims are
+/// written to: at least the role's rank.
+///
+/// Why the caller's scratch: a box shortens one of the role's extents, so the
+/// role's own dims cannot serve, and a list per call spills to the heap above
+/// the inline rank.
+pub(super) struct BoxRows<'a> {
+    pub range: Range<usize>,
+    pub dims: &'a mut [usize],
+}
 
-/// The length of the box of `r..end` that starts at `r`, at most `cap` rows,
-/// over the ascending `levels` (`levels[0] = 1`, each dividing the next) of
-/// a role of `total` rows: the largest level `P` with `P | r` and
-/// `P <= min(end - r, cap)`, as many multiples of it as fit before the next
-/// multiple of the level above it (of `total` at the top), `end` and `cap`.
+/// The length of the box of the nonempty `r..end` that starts at `r`, over a
+/// role of extents `extents`: the largest level `P` (a product of leading
+/// extents) with `P | r` and `P <= end - r`, as many multiples of it as fit
+/// before the next multiple of the level above it and `end`. O(rank).
 #[inline]
-pub(super) fn next_box(levels: &[usize], total: usize, r: usize, end: usize, cap: usize) -> usize {
-    let room = (end - r).min(cap);
-    let m = levels
-        .iter()
-        .rposition(|&level| r.is_multiple_of(level) && level <= room)
-        .unwrap_or(0);
-    let (level, upper) = (levels[m], levels.get(m + 1).copied().unwrap_or(total));
-    let limit = end.min(r - r % upper + upper);
-    level * ((limit - r) / level).min(cap / level)
+pub(super) fn next_box(extents: &[usize], r: usize, end: usize) -> usize {
+    let (mut level, mut upper) = (1, 1);
+    for &extent in extents {
+        // Levels divide each other: past the first that fails, all fail.
+        if !r.is_multiple_of(upper) || upper > end - r {
+            break;
+        }
+        level = upper;
+        upper *= extent;
+    }
+    level * ((end.min(r - r % upper + upper) - r) / level)
 }
 
 /// `role` restricted to its index rows `rows`, which must be a box (see the
 /// module docs), and the shifts of its destination and source offsets. The
 /// box keeps the axes below its own and shortens its own axis; the axes
-/// above it become the offset shifts. O(rank); copies at most rank dims into
-/// `dims`.
+/// above it become the offset shifts. O(rank); writes the box's dims to the
+/// front of `dims`, which holds the role's rank.
 #[inline]
 pub(super) fn role_box<'a>(
     role: BakedFusedLayout<'a>,
     rows: Range<usize>,
-    dims: &'a mut BoxDims,
+    dims: &'a mut [usize],
 ) -> (BakedFusedLayout<'a>, isize, isize) {
     let (extents, dst_strides, src_strides) = (role.dims(), role.dst_strides(), role.src_strides());
     let (start, len) = (rows.start, rows.len());
@@ -501,18 +519,17 @@ pub(super) fn role_box<'a>(
     }
     let extent = len / weight;
     debug_assert!((start / weight) % extents[axis] + extent <= extents[axis]);
-    dims.clear();
-    dims.extend_from_slice(&extents[..axis]);
+    dims[..axis].copy_from_slice(&extents[..axis]);
+    dims[axis] = extent;
     // A one-row box of an inner axis is the axes below it alone.
     let keep = if extent > 1 || axis == 0 {
-        dims.push(extent);
         axis + 1
     } else {
         axis
     };
     (
         BakedFusedLayout::from_compiled_normalized_slices(
-            dims,
+            &dims[..keep],
             &dst_strides[..keep],
             &src_strides[..keep],
         ),
@@ -521,30 +538,23 @@ pub(super) fn role_box<'a>(
     )
 }
 
-/// Calls `write(box, dst_shift, src_shift)` for the boxes covering `rows` of
-/// `role`, in row order.
+/// Calls `write(box, dst_shift, src_shift)` for the boxes covering `range` of
+/// `role`, in row order. Allocates nothing at any rank.
 #[inline(always)]
 pub(super) fn for_each_box(
     role: BakedFusedLayout<'_>,
-    rows: Range<usize>,
+    BoxRows { range, dims }: BoxRows<'_>,
     mut write: impl FnMut(BakedFusedLayout<'_>, isize, isize) -> Result<(), OperationError>,
 ) -> Result<(), OperationError> {
-    // A whole role is its own box: no level table, which spills to the heap
-    // above the inline rank.
-    if rows.start == 0 && !rows.is_empty() && rows.end == role.dims().iter().product::<usize>() {
+    // A whole role is its own box.
+    if range.start == 0 && !range.is_empty() && range.end == role.dims().iter().product::<usize>() {
         return write(role, 0, 0);
     }
-    let mut levels = BoxDims::new();
-    let mut total = 1;
-    for &extent in role.dims() {
-        levels.push(total);
-        total *= extent;
-    }
-    let mut dims = BoxDims::new();
-    let mut r = rows.start;
-    while r < rows.end {
-        let len = next_box(&levels, total, r, rows.end, usize::MAX);
-        let (layout, dst, src) = role_box(role, r..r + len, &mut dims);
+    let dims = box_index(dims, &role)?;
+    let mut r = range.start;
+    while r < range.end {
+        let len = next_box(role.dims(), r, range.end);
+        let (layout, dst, src) = role_box(role, r..r + len, dims);
         write(layout, dst, src)?;
         r += len;
     }
@@ -598,6 +608,7 @@ pub(super) fn lane_direct<W, T, D>(
     gemms: (&[LaneGemm], &[u32]),
     scratch: &mut Vec<Vec<D>>,
     fused_indices: &mut [usize],
+    box_dims: &mut [usize],
     store: &mut LanePieces,
     tables: &mut SplitTables,
 ) -> Result<(), OperationError>
@@ -646,6 +657,7 @@ where
         kernels: writer.kernels(),
         zero_strides: Vec::new(),
         index: LaneIndex::Shared(fused_indices),
+        box_dims: LaneIndex::Shared(box_dims),
     };
     let mut states = vec![(); lanes];
     let split = split(lanes, |lane, cut| work.cut(lane, cut), tables);
@@ -677,8 +689,8 @@ struct LaneDirect<'a, 't, 'd, W, T, D> {
 }
 
 /// The lanes `first..` of a split: their piece slices (one row of the table
-/// per lane), tile scratch (one buffer per lane), kernel state and
-/// traversal scratch.
+/// per lane), tile scratch (one buffer per lane), kernel state, traversal
+/// scratch and box dims.
 struct Lane<'t, 'd, T, D, K> {
     pieces: &'t mut [&'d mut [T]],
     scratch: &'t mut [Vec<D>],
@@ -686,6 +698,7 @@ struct Lane<'t, 'd, T, D, K> {
     kernels: K,
     zero_strides: Vec<isize>,
     index: LaneIndex<'t>,
+    box_dims: LaneIndex<'t>,
 }
 
 impl<'t, 'd, W, T, D> LaneDirect<'_, 't, 'd, W, T, D>
@@ -709,6 +722,7 @@ where
             kernels: self.writer.kernels(),
             zero_strides: Vec::new(),
             index: lane.index.split_off(cut.left, cut.threads, self.rank),
+            box_dims: lane.box_dims.split_off(cut.left, cut.threads, self.rank),
         })
     }
 }
@@ -742,9 +756,11 @@ where
             kernels,
             zero_strides,
             index,
+            box_dims,
         } = lane;
         let pieces = &mut pieces[(job - *first) * count..][..count];
         let index = &mut index.get()[..self.rank];
+        let box_dims = &mut box_dims.get()[..self.rank];
         let mut exec = exec;
         // A box never widens, so the gate is never asked.
         let mut gate = LeafGate::new(0);
@@ -775,7 +791,10 @@ where
                 exec.token(),
                 &mut gate,
                 index,
-                Some(per_strip * strips.start..per_strip * strips.end),
+                Some(BoxRows {
+                    range: per_strip * strips.start..per_strip * strips.end,
+                    dims: box_dims,
+                }),
             )?;
         }
         let Some(groups) = &self.groups else {
@@ -798,6 +817,7 @@ where
                 kernels,
                 zero_strides,
                 index,
+                box_dims,
                 &mut exec,
                 // A tile is cache-sized: within a lane it never forks.
                 NonZeroUsize::MIN,

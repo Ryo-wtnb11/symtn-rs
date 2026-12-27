@@ -19,9 +19,9 @@ use tenferro_cpu::CpuBatchStrategy;
 const LANES: [usize; 5] = [1, 2, 3, 4, 8];
 
 /// One canonical destination, a column-major source whose blocks hold the
-/// destination axes rotated by one (`source_axes[a] = (a + 1) % rank`) or,
-/// for a restricted part, the canonical source of the parent destination's
-/// own structure, and two transforms. In `real` and `conjugated` block `b` is a Single of
+/// destination axes permuted ([`rotated`], [`reversed`]) or, for a restricted
+/// part, the canonical source of the parent destination's own structure, and
+/// two transforms. In `real` and `conjugated` block `b` is a Single of
 /// coefficient `0.75 + b / 8` unless `b % 4 == 3`, which is inactive. In
 /// `grouped` the active blocks of one shape form recoupling groups of up to
 /// three (a lone one stays a Single), so groups span coupled sectors.
@@ -45,14 +45,14 @@ fn case<R: MultiplicityFreeFusionRule>(
     codomain: Vec<SectorLeg>,
     domain: Vec<SectorLeg>,
 ) -> Case {
-    let nout = codomain.len();
+    let (nout, nin) = (codomain.len(), domain.len());
     let dst = FusionTreeHomSpace::new(
         FusionProductSpace::new(codomain),
         FusionProductSpace::new(domain),
     )
     .coupled_subblock_structure_from_leg_degeneracies(rule)
     .unwrap();
-    case_of(name, nout, dst, true)
+    case_of(name, nout, dst, rotated(nout + nin))
 }
 
 /// [`case`] on the source `dst` itself, each transform restricted to every
@@ -71,7 +71,7 @@ fn restricted_case<R: MultiplicityFreeFusionRule>(
     )
     .coupled_subblock_structure_from_leg_degeneracies(rule)
     .unwrap();
-    let whole = case_of(name, nout, dst, false);
+    let whole = case_of(name, nout, dst, None);
     let part = |transform| crate::transform_structure::without_middle_sector(transform, nout);
     let real = part(&whole.real);
     let grouped = [part(&whole.grouped[0]), part(&whole.grouped[1])];
@@ -97,14 +97,28 @@ fn restricted_case<R: MultiplicityFreeFusionRule>(
     }
 }
 
-/// [`case`] of the destination `dst` of `nout` codomain legs, its source
-/// axes rotated or, without `rotated`, its source `dst` itself.
-fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>, rotated: bool) -> Case {
+/// The source axes `(a + 1) % rank`.
+fn rotated(rank: usize) -> Option<Vec<usize>> {
+    Some((0..rank).map(|a| (a + 1) % rank).collect())
+}
+
+/// The source axes `rank - 1 - a`: no two axes of a block fuse.
+fn reversed(rank: usize) -> Option<Vec<usize>> {
+    Some((0..rank).rev().collect())
+}
+
+/// [`case`] of the destination `dst` of `nout` codomain legs on the source
+/// axes `axes` or, without them, on the source `dst` itself.
+fn case_of(
+    name: &'static str,
+    nout: usize,
+    dst: Arc<BlockStructure>,
+    axes: Option<Vec<usize>>,
+) -> Case {
     let rank = dst.rank();
-    let axes = (0..rank)
-        .map(|a| if rotated { (a + 1) % rank } else { a })
-        .collect::<Vec<_>>();
-    let src = if rotated {
+    let permuted = axes.is_some();
+    let axes = axes.unwrap_or_else(|| (0..rank).collect());
+    let src = if permuted {
         let shapes = (0..dst.block_count()).map(|b| {
             let shape = dst.block(b).unwrap().shape().to_vec();
             let mut rotated = vec![0; rank];
@@ -172,8 +186,9 @@ fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>, rotated: b
     }
 }
 
-/// U(1), SU(2), U(1) × SU(2) and fZ2 ⊠ U(1) destinations of ranks 3 to 6:
-/// one with an empty domain, one whose outer domain leg has degeneracy one,
+/// U(1), SU(2), U(1) × SU(2) and fZ2 ⊠ U(1) destinations of ranks 3 to 6
+/// and one of rank 9 ([`rank_nine_case`]): one with an empty domain, one whose
+/// outer domain leg has degeneracy one,
 /// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of several
 /// tiles on this host, with a partial last one, and one of a rule with
 /// fusion multiplicity two (`x ⊗ x → x`), whose vertex-labelled trees
@@ -303,7 +318,7 @@ pub(super) fn cases() -> Vec<Case> {
                 &generic_toy_fusion::ToyGenericRule::<0>,
             )
             .unwrap();
-            case_of("fusion multiplicity two, rank 4", 2, dst, true)
+            case_of("fusion multiplicity two, rank 4", 2, dst, rotated(4))
         },
         restricted_case(
             "U(1) rank 3, restricted part",
@@ -311,7 +326,32 @@ pub(super) fn cases() -> Vec<Case> {
             vec![u1_leg(-1..=2, 3), u1_leg(0..=1, 1)],
             vec![u1_leg(-1..=3, 2)],
         ),
+        rank_nine_case(),
     ]
+}
+
+/// Two U(1) blocks of nine axes of which no two fuse, above the inline fused
+/// rank: eight of extent 2 and a last one long enough that the group of both
+/// blocks outgrows one f64 tile of its four columns on this host.
+fn rank_nine_case() -> Case {
+    let leg = |charges: core::ops::RangeInclusive<i32>, dim: usize| {
+        let sector = |q| SectorId::from(U1Irrep::new(q).unwrap());
+        SectorLeg::new(charges.map(|q| (sector(q), dim)), false)
+    };
+    let last = symtn_dense::LaneGemm::tile_bytes().div_ceil(4 * 8 * 256) + 1;
+    let dst = FusionTreeHomSpace::new(
+        FusionProductSpace::new([leg(0..=1, 2), leg(0..=0, 2), leg(0..=0, 2), leg(0..=0, 2)]),
+        FusionProductSpace::new([
+            leg(0..=1, 2),
+            leg(0..=0, 2),
+            leg(0..=0, 2),
+            leg(0..=0, 2),
+            leg(0..=0, last),
+        ]),
+    )
+    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .unwrap();
+    case_of("U(1) rank 9, no axes fuse", 4, dst, reversed(9))
 }
 
 #[path = "../../../../tests/support/generic_toy_fusion.rs"]
@@ -610,40 +650,44 @@ fn warm_lane_replay_allocates_nothing() {
     let wide = widest_group(&case);
     assert!(wide.recoupling_plan().jobs().iter().any(|job| job.cols > 8));
     for transform in [&case.grouped[0], &wide] {
-        warm_lane_replay(&case, transform);
+        assert!(!transform.recoupling_plan().is_empty());
+        warm_lane_replay(&case, transform, 4);
     }
 }
 
-fn warm_lane_replay(case: &Case, transform: &TreeTransformStructure<f64>) {
-    let lanes = 4;
-    assert!(!transform.recoupling_plan().is_empty());
+/// What: a warm replay whose lanes each take part of a Single of nine
+/// unfusable axes, above the inline fused rank, allocates nothing.
+#[test]
+fn warm_lanes_of_a_rank_nine_single_allocate_nothing() {
+    let case = rank_nine_case();
+    assert_eq!(case.real.layouts().max_fused_rank(), 9);
+    warm_lane_replay(&case, &case.real, 4);
+}
+
+/// What: a warm replay whose tiles each take part of the pack and scatter
+/// roles of a group of nine unfusable axes allocates nothing, on one lane and
+/// in a lane fork.
+#[test]
+fn warm_tiles_of_a_rank_nine_group_allocate_nothing() {
+    let case = rank_nine_case();
+    let group = &case.grouped[0];
+    assert_eq!(group.layouts().max_fused_rank(), 9);
+    let job = &group.recoupling_plan().jobs()[0];
+    let bytes = job.rows * (job.contracted + job.cols) * core::mem::size_of::<f64>();
+    assert!(bytes > symtn_dense::LaneGemm::tile_bytes());
+    for lanes in [1, 4] {
+        warm_lane_replay(&case, group, lanes);
+    }
+}
+
+/// Asserts that an overwrite and an accumulation of `transform`, warm on
+/// `lanes` lanes, allocate nothing on any thread.
+fn warm_lane_replay(case: &Case, transform: &TreeTransformStructure<f64>, lanes: usize) {
     assert!(transform.lane_geometry().unwrap().unwrap().lane_cap() >= lanes);
     let source = (0..case.src.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
-    let mut dst = vec![f64::NAN; case.dst.required_len()];
-    let mut kernels = StridedHostKernelAdapter::default();
-    let mut dense = DefaultDenseExecutor::new();
-    let mut workspace = TreeTransformWorkspace::default();
     let mut engine = engine_of(lanes);
-    let mut replay = |engine: &mut dyn Engine| {
-        tree_transform_structure_overwrite_with_structural_recoupling_raw(
-            engine,
-            &mut kernels,
-            &mut dense,
-            &mut workspace,
-            transform,
-            &case.dst,
-            &case.src,
-            &mut dst,
-            &source,
-            1.0,
-            &[],
-        )
-        .unwrap();
-    };
-    // The engine's movement constants are installed: one call warms it.
-    replay(&mut engine);
     let members = |engine: &mut symtn_dense::CpuEngine, set: fn()| {
         crate::host_pool::region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
             exec.broadcast(|_| set())
@@ -651,10 +695,49 @@ fn warm_lane_replay(case: &Case, transform: &TreeTransformStructure<f64>) {
         .unwrap()
         .unwrap()
     };
-    members(&mut engine, crate::counting_alloc::join);
-    let ((), calls) = crate::counting_alloc::measure_joined(|| replay(&mut engine));
-    members(&mut engine, crate::counting_alloc::leave);
-    assert_eq!(calls, 0);
+    for beta in [None, Some(0.5)] {
+        let mut dst = vec![1.0; case.dst.required_len()];
+        let mut kernels = StridedHostKernelAdapter::default();
+        let mut dense = DefaultDenseExecutor::new();
+        let mut workspace = TreeTransformWorkspace::default();
+        let mut replay = |engine: &mut dyn Engine| {
+            match beta {
+                None => tree_transform_structure_overwrite_with_structural_recoupling_raw(
+                    engine,
+                    &mut kernels,
+                    &mut dense,
+                    &mut workspace,
+                    transform,
+                    &case.dst,
+                    &case.src,
+                    &mut dst,
+                    &source,
+                    1.0,
+                    &[],
+                ),
+                Some(beta) => tree_transform_structure_with_structural_recoupling_raw(
+                    engine,
+                    &mut kernels,
+                    &mut dense,
+                    &mut workspace,
+                    transform,
+                    &case.dst,
+                    &case.src,
+                    &mut dst,
+                    &source,
+                    1.0,
+                    beta,
+                ),
+            }
+            .unwrap();
+        };
+        // The engine's movement constants are installed: one call warms it.
+        replay(&mut engine);
+        members(&mut engine, crate::counting_alloc::join);
+        let ((), calls) = crate::counting_alloc::measure_joined(|| replay(&mut engine));
+        members(&mut engine, crate::counting_alloc::leave);
+        assert_eq!(calls, 0, "{}, {lanes} lanes, beta {beta:?}", case.name);
+    }
 }
 
 /// What: under a forced `Inner` policy on four workers, a canonical
@@ -739,7 +822,7 @@ fn scaled<D: Copy + core::ops::Mul<Output = D> + From<f64>>(
 /// recoupling groups (an overwrite with destination scales, a `beta = 0.5`
 /// accumulation, the owned output) equal the per-block oracle within dtype
 /// rounding, across U(1), SU(2), U(1) x SU(2) and fZ2 x U(1) destinations of
-/// ranks 3 to 6 (the empty-domain one has no two blocks of one shape, so
+/// ranks 3 to 9 (the empty-domain one has no two blocks of one shape, so
 /// only Singles). One fixture's group spans several tiles, ends in a partial
 /// one, and is split over several lanes.
 #[test]

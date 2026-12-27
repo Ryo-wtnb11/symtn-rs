@@ -23,9 +23,9 @@ fn walk(layout: BakedFusedLayout<'_>, dst: isize, src: isize) -> Vec<(isize, isi
     order.into_iter().map(|i| at[i]).collect()
 }
 
-/// What: for every range of a role and every cap, the boxes `next_box`
-/// yields are nonempty, at most the cap, consecutive and cover the range,
-/// and `role_box` of each addresses exactly the range's elements: by a dense
+/// What: for every range of a role, the boxes `next_box` yields are nonempty,
+/// consecutive, cover the range and are at most two per axis and one more, and
+/// `role_box` of each addresses exactly the range's elements: by a dense
 /// destination's strides the rows themselves, by a permuted source's strides
 /// the rows' mixed-radix image.
 #[test]
@@ -37,13 +37,12 @@ fn boxes_cover_any_range_exactly() {
         vec![2, 2, 2, 2],
         vec![7, 3],
     ] {
-        let mut levels = Vec::new();
+        let mut dst_strides = Vec::new();
         let mut total = 1;
         for &extent in &dims {
-            levels.push(total);
+            dst_strides.push(total as isize);
             total *= extent;
         }
-        let dst_strides = levels.iter().map(|&w| w as isize).collect::<Vec<_>>();
         // The source holds the axes in reverse order.
         let mut src_strides = vec![0isize; dims.len()];
         let mut weight = 1;
@@ -63,23 +62,24 @@ fn boxes_cover_any_range_exactly() {
             BakedFusedLayout::from_compiled_normalized_slices(&dims, &dst_strides, &src_strides);
         for start in 0..total {
             for end in start + 1..=total {
-                for cap in [1, 2, 5, usize::MAX] {
-                    let mut r = start;
-                    let mut dims_box = BoxDims::new();
-                    while r < end {
-                        let len = next_box(&levels, total, r, end, cap);
-                        assert!(
-                            len >= 1 && len <= cap && r + len <= end,
-                            "{dims:?} {r}..{end}"
-                        );
-                        let (part, dst, src) = role_box(role, r..r + len, &mut dims_box);
-                        let expected = (r..r + len)
-                            .map(|row| (row as isize, source_of(row)))
-                            .collect::<Vec<_>>();
-                        assert_eq!(walk(part, dst, src), expected, "{dims:?} box {r}+{len}");
-                        r += len;
-                    }
+                let mut r = start;
+                let mut box_dims = vec![0; dims.len()];
+                let mut boxes = 0;
+                while r < end {
+                    let len = next_box(&dims, r, end);
+                    assert!(len >= 1 && r + len <= end, "{dims:?} {r}..{end}");
+                    let (part, dst, src) = role_box(role, r..r + len, &mut box_dims);
+                    let expected = (r..r + len)
+                        .map(|row| (row as isize, source_of(row)))
+                        .collect::<Vec<_>>();
+                    assert_eq!(walk(part, dst, src), expected, "{dims:?} box {r}+{len}");
+                    r += len;
+                    boxes += 1;
                 }
+                assert!(
+                    boxes <= 2 * dims.len() + 1,
+                    "{dims:?} {start}..{end}: {boxes} boxes"
+                );
             }
         }
     }

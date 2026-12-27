@@ -126,7 +126,7 @@ where
     validate_replay_storage_len(dst_structure, dst_data.len())?;
     validate_replay_storage_len(src_structure, src_data.len())?;
     let task = structure.task_view()?;
-    workspace.prepare_fused_indices(1, structure.layouts().max_fused_rank())?;
+    workspace.prepare_fused_scratch(1, structure.layouts().max_fused_rank())?;
     scale_inactive_destinations(
         exec.reborrow(),
         kernels,
