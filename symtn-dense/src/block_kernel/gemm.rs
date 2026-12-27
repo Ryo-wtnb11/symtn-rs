@@ -500,8 +500,8 @@ struct Units<'a> {
     members: usize,
     /// The destination's member stride.
     stride: usize,
-    /// The most members whose three operands fit one cache window.
-    window: usize,
+    /// The bytes of one member's three operands.
+    member_bytes: usize,
 }
 
 impl Units<'_> {
@@ -616,6 +616,14 @@ impl Units<'_> {
         heaviest
     }
 
+    /// The most members whose three operands fit one cache window.
+    ///
+    /// Why not a field: the first query in a process reads the cache hierarchy
+    /// from the system, which only a call that batches members has to pay.
+    fn window(&self) -> usize {
+        (LaneGemm::tile_bytes() / self.member_bytes.max(1)).max(1)
+    }
+
     /// Cuts `units` into provider calls: `call(members, blocks)` runs each
     /// block of `order[blocks]` over `members` (the first one and their
     /// count). Whole members go together, in near-equal windows; the blocks of
@@ -635,7 +643,10 @@ impl Units<'_> {
                 call((member, 1), block..end)?;
                 at += end - block;
             } else {
-                let count = whole.div_ceil(whole.div_ceil(self.window));
+                let count = match whole {
+                    1 => 1,
+                    _ => whole.div_ceil(whole.div_ceil(self.window())),
+                };
                 call((member, count), 0..r)?;
                 at += count * r;
             }
@@ -1047,7 +1058,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
             weights,
             members,
             stride: strides[0],
-            window: (LaneGemm::tile_bytes() / member_bytes.max(1)).max(1),
+            member_bytes,
         };
         let place = members == 1 && lanes > 1 || !units.divide(exec, total, lanes, cuts);
         if place {
@@ -1302,7 +1313,7 @@ mod tests {
             weights,
             members,
             stride: 0,
-            window: 5,
+            member_bytes: LaneGemm::tile_bytes() / 5,
         }
     }
 
@@ -1361,7 +1372,7 @@ mod tests {
                         units
                             .calls(cut[0]..cut[1], |(first, count), range| {
                                 assert_eq!(first * blocks.len() + range.start, next, "{label}");
-                                assert!(count <= units.window, "{label}");
+                                assert!(count <= 5, "{label}");
                                 parts += usize::from(range.len() < blocks.len());
                                 next += (count - 1) * blocks.len() + range.len();
                                 Ok::<_, ()>(())
