@@ -321,9 +321,10 @@ where
     /// The inverse of every member: member `i` of the result is
     /// [`TensorMap::inv`] of member `i`, on its space `domain <- codomain`.
     ///
-    /// `rows` and `cols` must be the members' current split, as for
-    /// [`Self::svd_compact`]. On a serial engine the result is the eager one
-    /// bit for bit.
+    /// `rows` and `cols` are that method's: the current split is read in
+    /// place, and any other first permutes all members in one replay. On the
+    /// current split of a serial engine the result is the eager one bit for
+    /// bit.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -359,14 +360,15 @@ where
     ///   [`MemberFault::Singular`]. To name them, a coupled sector whose batch
     ///   failed is solved again member by member;
     /// - [`BatchError::Operation`] for codomain and domain that are not
-    ///   isomorphic and for leg roles other than the current split.
+    ///   isomorphic and for leg roles the permute of a member refuses.
     ///
     /// As for one tensor, a non-finite entry is not refused.
     ///
     /// # CUDA storage
     ///
     /// Each member is the device tensor's inverse, by one body with it: see
-    /// [`TensorMap::inv`]. Which blocks are batched depends on the member count,
+    /// [`TensorMap::inv`]. The permute of another split has the limit
+    /// [`Self::qr_compact`] states for more than one member. Which blocks are batched depends on the member count,
     /// so a member can differ from its own inverse by rounding; where the choice
     /// is the same, the count changes no copy, transfer or batched call. The
     /// singular members are named from the statuses of the factorizations.
@@ -376,21 +378,22 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, BatchError> {
-        self.admit_split("inv", rows, cols)?;
-        require_isomorphic(&self.space, INV_NOT_ISOMORPHIC)?;
-        let routes = inverse_routes(&self.space)?;
-        let storage = S::stack_inv(EXEC, &mut cx.engines(), self, &routes)?;
-        let output = routes.payload.into_iter().next();
-        Ok(self.with_space(output.ok_or_else(missing_factor)?.space, storage)?)
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            require_isomorphic(&t.space, INV_NOT_ISOMORPHIC)?;
+            let routes = inverse_routes(&t.space)?;
+            let storage = S::stack_inv(EXEC, engines, t, &routes)?;
+            let output = routes.payload.into_iter().next();
+            Ok(t.with_space(output.ok_or_else(missing_factor)?.space, storage)?)
+        })
     }
 
     /// Solves `self * x = rhs` for every member: member `i` of the result is
     /// [`TensorMap::solve`] of member `i` of `self` and member `i` of `rhs`,
     /// on the space `domain(self) <- domain(rhs)`.
     ///
-    /// `rows`, `cols` and `rhs_rows`, `rhs_cols` must be the current splits of
-    /// the two stacks, as for [`Self::svd_compact`]. On a serial engine the
-    /// result is the eager one bit for bit.
+    /// `rows`, `cols` and `rhs_rows`, `rhs_cols` are the leg roles of the two
+    /// stacks, as for [`Self::inv`]. On the current splits of a serial engine
+    /// the result is the eager one bit for bit.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -412,7 +415,7 @@ where
     ///
     /// # Cost
     ///
-    /// As for [`Self::inv`]. Both stacks are read in place.
+    /// As for [`Self::inv`]. A stack on its current split is read in place.
     ///
     /// # Errors
     ///
@@ -421,8 +424,8 @@ where
     /// - [`BatchError::MemberRejected`] lists every member with a singular
     ///   divisor as [`MemberFault::Singular`], as [`Self::inv`] does;
     /// - [`BatchError::Operation`] with [`Error::RuleMismatch`] for stacks of
-    ///   different rules, then for leg roles other than the current splits,
-    ///   different member counts, unequal codomains and a divisor whose
+    ///   different rules, then for leg roles a permute refuses, different
+    ///   member counts, unequal codomains and a divisor whose
     ///   codomain and domain are not isomorphic.
     ///
     /// As for one tensor, a non-finite entry is not refused.
@@ -442,16 +445,18 @@ where
         if self.space.space().rule_identity() != rhs.space.space().rule_identity() {
             return Err(Error::RuleMismatch.into());
         }
-        self.admit_split("solve", rows, cols)?;
-        rhs.admit_split("solve", rhs_rows, rhs_cols)?;
-        common_members(self, rhs)?;
-        admit_solve(&self.space, &rhs.space)?;
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |a, engines| {
+            rhs.with_leg_roles(engines, rhs_rows, rhs_cols, |rhs, engines| {
+                common_members(a, rhs)?;
+                admit_solve(&a.space, &rhs.space)?;
 
-        let op = LeftSolve::new(&self.space, (&self.storage, self.member_len), &rhs.space)?;
-        let routes = op.rhs_routes(&rhs.space)?;
-        let storage = S::stack_solve(EXEC, &mut cx.engines(), &op, rhs, &routes)?;
-        // As in eager, the result keeps the divisor's provider.
-        Ok(self.with_space(op.solution_space(&self.space)?, storage)?)
+                let op = LeftSolve::new(&a.space, (&a.storage, a.member_len), &rhs.space)?;
+                let routes = op.rhs_routes(&rhs.space)?;
+                let storage = S::stack_solve(EXEC, engines, &op, rhs, &routes)?;
+                // As in eager, the result keeps the divisor's provider.
+                Ok(a.with_space(op.solution_space(&a.space)?, storage)?)
+            })
+        })
     }
 }
 
@@ -548,10 +553,9 @@ where
     /// The exponential of every member: member `i` of the result is
     /// [`TensorMap::exp`] of member `i`, on its space.
     ///
-    /// `rows` and `cols` must be the members' current split, as for
-    /// [`Self::svd_compact`]. The algorithm is chosen per member as eager
-    /// chooses it per tensor, and on a serial engine the result is the eager
-    /// one bit for bit.
+    /// Leg roles are [`Self::inv`]'s. The algorithm is chosen per member as
+    /// eager chooses it per tensor, and on the current split of a serial engine
+    /// the result is the eager one bit for bit.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -588,8 +592,7 @@ where
     /// # Errors
     ///
     /// The call fails as a whole with [`BatchError::Operation`], for the
-    /// reasons of [`TensorMap::exp`] and for leg roles other than the current
-    /// split. A non-finite entry of any member is refused before any solve.
+    /// reasons of [`TensorMap::exp`]. A non-finite entry of any member is refused before any solve.
     ///
     /// # CUDA storage
     ///
@@ -605,16 +608,17 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, BatchError> {
-        self.admit_split("exp", rows, cols)?;
-        let family = EndomorphismFamily::Exp;
-        family
-            .require_endomorphism(self.space.space().homspace())
-            .map_err(Error::from)?;
-        let regions = regions_of(&self.space)?;
-        validate_endomorphism_region_stacking(&regions, family).map_err(Error::from)?;
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            let family = EndomorphismFamily::Exp;
+            family
+                .require_endomorphism(t.space.space().homspace())
+                .map_err(Error::from)?;
+            let regions = regions_of(&t.space)?;
+            validate_endomorphism_region_stacking(&regions, family).map_err(Error::from)?;
 
-        let routes = exp_routes(&self.space)?;
-        let storage = S::stack_exp(EXEC, &mut cx.engines(), self, &routes)?;
-        Ok(self.with_space(self.space.clone(), storage)?)
+            let routes = exp_routes(&t.space)?;
+            let storage = S::stack_exp(EXEC, engines, t, &routes)?;
+            Ok(t.with_space(t.space.clone(), storage)?)
+        })
     }
 }

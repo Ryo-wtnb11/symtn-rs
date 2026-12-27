@@ -545,6 +545,21 @@ where
         D: TensorScalar,
         R::Mode: TypedTensorTransformDispatch<R, D>;
 
+    /// `permute(rows, cols)` of every member of `stack`, for its leg roles
+    /// ([`Self::with_factor_view`] is the tensor's). No stack holds a storage
+    /// without its own body, which keeps this refusal.
+    fn permute_stack(
+        _: ExecToken,
+        _: &mut Engines<'_>,
+        _: &StackedTensorMap<R, D, Self>,
+        _: &[usize],
+        _: &[usize],
+    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+        Err(Error::UnsupportedOnDevice(
+            "a stack on this storage has no permute".into(),
+        ))
+    }
+
     /// Compact QR of `t`'s current split.
     fn qr_compact(
         _: ExecToken,
@@ -771,6 +786,16 @@ where
         R::Mode: TypedTensorTransformDispatch<R, D>,
     {
         t.with_leg_roles(engines, rows, cols, op)
+    }
+
+    fn permute_stack(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+        stack.permuted(engines, rows, cols)
     }
 
     fn qr_compact(

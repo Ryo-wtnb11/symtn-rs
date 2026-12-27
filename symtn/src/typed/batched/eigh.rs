@@ -28,12 +28,10 @@ where
     /// spaces, ascending order and gauge. `d` is a dense stack; read its
     /// eigenvalues with [`Self::diagview`].
     ///
-    /// `rows`, `cols` and `hermitian_tol` are that method's. A stack has no
-    /// batched permute, so `rows` and `cols` must be the members' current
-    /// split (`0..nout` and `nout..rank`). On a serial Host engine the
-    /// factors are the eager ones bit for bit; on a pooled one they may
-    /// differ in the last bits where the solver runs a block at another
-    /// thread width than eager.
+    /// `rows`, `cols` and `hermitian_tol` are that method's, with the *Leg
+    /// roles* of [`Self::qr_compact`]. On the current split of a serial Host
+    /// engine the factors are the eager ones bit for bit; on a pooled one, or
+    /// after a permute, they may differ in the last bits.
     ///
     /// ```
     /// use symtn::sector::{charge, U1FusionRule};
@@ -68,7 +66,7 @@ where
     /// **Host**: every member is admitted (the eager Hermitian and
     /// finite-input rules) before any member is solved. The solve is one
     /// executor batch with one strided `[n, n, B]` input per nonempty coupled
-    /// sector, read in place. Two output buffers are allocated. The solver's
+    /// sector. Two output buffers are allocated. The solver's
     /// output (as large as `v` plus the eigenvalues) stays in the caller's
     /// CPU engine between calls while it fits the engine's limit
     /// ([`crate::scratch`]); beyond the limit it is allocated per call. The
@@ -104,8 +102,7 @@ where
     ///   found before any solve, or every member with a non-finite
     ///   eigenvalue, found after the solves.
     /// - [`BatchError::Operation`] is the error the eager operation reports,
-    ///   and [`Error::InvalidArgument`] for leg roles other than the current
-    ///   split. Each member's first failing coupled sector decides, as in
+    ///   also for leg roles its permute refuses. Each member's first failing coupled sector decides, as in
     ///   eager: on Host an eigensolver that does not converge is the error of
     ///   the whole call. The solver does not say which member of a sector
     ///   failed, so when members are already rejected the sector is solved
@@ -120,15 +117,16 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self, StackedTensorMap<R, RealOf<D>, S::Spectrum>>, BatchError> {
-        self.admit_split("eigh_full", rows, cols)?;
-        // Checked before the admission of a member, which reads every
-        // `InvalidArgument` of the region check as a non-Hermitian member.
-        hermitian_tol.validate().map_err(Error::from)?;
-        let solved = self.solve_blocks(cx, rows, cols, &EighFull { hermitian_tol })?;
-        let (mut factors, spectrum) = self.stacks(solved)?;
-        Ok(Eigh {
-            d: spectrum.ok_or_else(missing_factor)?,
-            v: factors.next().ok_or_else(missing_factor)?,
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            // Checked before the admission of a member, which reads every
+            // `InvalidArgument` of the region check as a non-Hermitian member.
+            hermitian_tol.validate().map_err(Error::from)?;
+            let solved = t.solve_blocks(engines, &EighFull { hermitian_tol })?;
+            let (mut factors, spectrum) = t.stacks(solved)?;
+            Ok(Eigh {
+                d: spectrum.ok_or_else(missing_factor)?,
+                v: factors.next().ok_or_else(missing_factor)?,
+            })
         })
     }
 }
@@ -153,8 +151,8 @@ where
     /// member order: with `n = values.len() / self.len()`, member `i` has
     /// `values[i * n..(i + 1) * n]`.
     ///
-    /// The members are admitted as by [`Self::eigh_full`]. `rows` and `cols`
-    /// must be their current split. On a serial Host engine the values are the
+    /// The members are admitted as by [`Self::eigh_full`], with its leg roles.
+    /// On the current split of a serial Host engine the values are the
     /// eager ones bit for bit. They agree with the `d` of `eigh_full` to
     /// rounding only: the solver takes another path without vectors.
     ///
@@ -183,7 +181,7 @@ where
     /// # Cost
     ///
     /// One executor batch with one strided `[n, n, B]` input per nonempty
-    /// coupled sector, read in place, and one allocation per sector for the
+    /// coupled sector, and one allocation per sector for the
     /// result, whatever the member count `B`. No eigenvector is computed.
     ///
     /// # Errors
@@ -205,9 +203,10 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<RealSpectra<R, D>, BatchError> {
-        self.admit_split("eigh_vals", rows, cols)?;
-        hermitian_tol.validate().map_err(Error::from)?;
-        self.values(cx, rows, cols, &EighVals { hermitian_tol })
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            hermitian_tol.validate().map_err(Error::from)?;
+            t.values(engines, &EighVals { hermitian_tol })
+        })
     }
 }
 

@@ -219,8 +219,7 @@ where
     /// method's, `rcond` times the largest singular value of the member over
     /// all its coupled sectors, so no member's cutoff depends on another.
     ///
-    /// `rows` and `cols` must be the members' current split, as for
-    /// [`Self::svd_compact`]. The result agrees with the eager one to
+    /// Leg roles are [`Self::svd_compact`]'s. The result agrees with the eager one to
     /// rounding.
     ///
     /// ```
@@ -254,8 +253,7 @@ where
     /// # Errors
     ///
     /// The call fails as a whole with [`BatchError::Operation`], for the
-    /// reasons of [`TensorMap::pinv`] and for leg roles other than the current
-    /// split.
+    /// reasons of [`TensorMap::pinv`].
     ///
     /// # CUDA storage
     ///
@@ -269,11 +267,12 @@ where
         cols: &[usize],
         rcond: f64,
     ) -> Result<Self, BatchError> {
-        self.admit_split("pinv", rows, cols)?;
-        admit_rcond(rcond)?;
-        let (routes, factors) = self.solve_blocks(cx, rows, cols, &PinvSvd)?;
-        let (space, plan) = pinv_plan(&self.space, routes, self.members)?;
-        let storage = S::pinv_products(EXEC, &mut cx.engines(), &plan, factors, rcond)?;
-        Ok(self.with_space(space, storage)?)
+        self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
+            admit_rcond(rcond)?;
+            let (routes, factors) = t.solve_blocks(engines, &PinvSvd)?;
+            let (space, plan) = pinv_plan(&t.space, routes, t.members)?;
+            let storage = S::pinv_products(EXEC, engines, &plan, factors, rcond)?;
+            Ok(t.with_space(space, storage)?)
+        })
     }
 }

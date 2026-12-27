@@ -4,7 +4,7 @@ use super::factor::{missing_factor, solve_stack_host, StackOp, StackRoutes};
 use super::*;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::factorize::RealSpectra;
-use crate::typed::{ExecContext, ExecToken, EXEC};
+use crate::typed::{ExecToken, EXEC};
 
 /// One list per solved coupled sector, in the source's order: the values of
 /// every member, one member after the other.
@@ -144,17 +144,14 @@ where
     D: FactorScalar,
     S: SpectraExec<R, D>,
 {
-    /// The spectra of the values-only `op` on the matrix view `rows <- cols`,
-    /// which must be the current split.
+    /// The spectra of the values-only `op` on the current split.
     pub(super) fn values<O: StackOp<R, D, Spectrum = RealOf<D>>>(
         &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        rows: &[usize],
-        cols: &[usize],
+        engines: &mut Engines<'_>,
         op: &O,
     ) -> Result<RealSpectra<R, D>, BatchError> {
-        let routes = self.routes(rows, cols, op)?;
-        let solved = S::stack_values(EXEC, &mut cx.engines(), self, &routes, op)?;
+        let routes = op.routes(&self.space)?;
+        let solved = S::stack_values(EXEC, engines, self, &routes, op)?;
         Ok(sector_spectra(&self.space, &routes, solved)?)
     }
 }

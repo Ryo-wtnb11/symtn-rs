@@ -10,13 +10,13 @@ use symtn::{ContractSpec, Direction};
 
 use crate::numerics;
 use symtn::bounds::TensorScalar;
-use symtn::error::{CheckedGenericPlanError, OperationError};
+use symtn::error::{BatchError, CheckedGenericPlanError, OperationError};
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
     CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
     SectorId, SectorVec, TypedSectorAdmission,
 };
-use symtn::{Complex64, Error, GradedSpace, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, StackedTensorMap, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -1398,6 +1398,18 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
             .unwrap(),
     ] {
         assert!(anyonic_permute(&error), "{error:?}");
+    }
+
+    let stack = StackedTensorMap::pack(std::slice::from_ref(&square)).unwrap();
+    assert!(stack.inv(engine, &[0], &[1]).is_ok());
+    let expected = square.inv(engine, &[1], &[0]).err().unwrap();
+    assert!(anyonic_permute(&expected), "{expected:?}");
+    for error in [
+        stack.inv(engine, &[1], &[0]).err(),
+        stack.exp(engine, &[1], &[0]).err(),
+        stack.solve(engine, &[0], &[1], &stack, &[1], &[0]).err(),
+    ] {
+        assert_eq!(error, Some(BatchError::Operation(expected.clone())));
     }
 }
 

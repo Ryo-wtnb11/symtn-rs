@@ -78,6 +78,16 @@ pub(in crate::typed) type IntoReplay<D, C> = fn(
     D,
 ) -> Result<(), TransformExecError>;
 
+pub(in crate::typed) type MembersReplay<D, C> = fn(
+    &mut dyn Engine,
+    &mut crate::engine_lease::TensorExecutionContext,
+    &symtn_tensors::TreeTransformStructure<C>,
+    &Arc<BlockStructure>,
+    &Arc<BlockStructure>,
+    &[D],
+    usize,
+) -> Result<Vec<D>, TransformExecError>;
+
 #[allow(clippy::too_many_arguments)]
 fn host_owned_replay<L, D, C>(
     engine: &mut dyn Engine,
@@ -134,7 +144,28 @@ where
         .map_err(TransformExecError::Replay)
 }
 
-/// The Host tree-transform replays of lane `L`.
+fn host_members_replay<L, D, C>(
+    engine: &mut dyn Engine,
+    context: &mut crate::engine_lease::TensorExecutionContext,
+    structure: &symtn_tensors::TreeTransformStructure<C>,
+    destination: &Arc<BlockStructure>,
+    source: &Arc<BlockStructure>,
+    data: &[D],
+    members: usize,
+) -> Result<Vec<D>, TransformExecError>
+where
+    L: HostTreeLane<D, C>,
+    D: symtn_tensors::DenseRecouplingScalar
+        + RecouplingCoefficientAction<C>
+        + symtn_tensors::ConjugateValue,
+    C: symtn_tensors::DenseBlockScalar,
+{
+    L::lane(context)?
+        .replay_tree_transform_dyn_members(engine, structure, destination, source, data, members)
+        .map_err(TransformExecError::Replay)
+}
+
+/// The Host tree-transform replays of one payload on lane `L`.
 pub(in crate::typed) fn host_transform_replays<L, D, C>() -> (OwnedReplay<D, C>, IntoReplay<D, C>)
 where
     L: HostTreeLane<D, C>,
@@ -163,6 +194,8 @@ pub struct TreeReplay<'a, D, C> {
     pub(in crate::typed) lease: &'a mut crate::engine_lease::ContextLease,
     pub(in crate::typed) owned: OwnedReplay<D, C>,
     pub(in crate::typed) into: IntoReplay<D, C>,
+    /// The owned replay of every member of a stack.
+    pub(in crate::typed) members: MembersReplay<D, C>,
     pub(in crate::typed) structure: &'a symtn_tensors::TreeTransformStructure<C>,
     pub(in crate::typed) destination: &'a Arc<BlockStructure>,
     pub(in crate::typed) source: &'a Arc<BlockStructure>,
@@ -204,6 +237,7 @@ where
             lease,
             owned,
             into,
+            members: host_members_replay::<L, D, C>,
             structure,
             destination,
             source,

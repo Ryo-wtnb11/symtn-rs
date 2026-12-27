@@ -153,7 +153,10 @@ solver's lanes; on CUDA they follow the solves, split between grouped and
 vendor GEMMs as a contraction's core step is. Those of `pinv` are one GEMM
 batch with the member count and strides on the Host, and split the same way on
 CUDA. `exp` chooses its algorithm per member, as the eager one does per
-tensor. `svd_trunc` decides every member alone
+tensor. Every one of them takes the leg roles of its `TensorMap` form: the
+members' current split is read in place, and any other is one permute of all
+members, by the transform a stacked contraction uses, before the factorization.
+`svd_trunc` decides every member alone
 and cuts all of them to one bond, the union of the kept states: members with
 different bonds would not be a stack. On CUDA an eager factorization is the
 stacked one of a single member: both run one device core over a list of

@@ -381,6 +381,20 @@ where
         )
     }
 
+    fn transform_members<S: TransformExec<R, Self> + StackExec<Self>>(
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, Self, S>,
+        operation: &TreeTransformOperation,
+    ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
+        tree_transform_multiplicity_free::<R, Self, S, _>(
+            engines,
+            &stack.space,
+            stack.member_len,
+            operation,
+            |engines, replay| S::replay_members(engines, replay, &stack.storage, stack.members),
+        )
+    }
+
     #[cfg(feature = "autodiff")]
     fn transformed_space(
         engines: &mut Engines<'_>,

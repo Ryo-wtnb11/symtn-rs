@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "cgc-gen")]
-use symtn::sector::LieIrrep;
+use symtn::{sector::LieIrrep, StackedTensorMap};
 
 #[cfg(feature = "cgc-gen")]
 fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
@@ -168,6 +168,24 @@ fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, labe
         .solve(engine, &[0, 1], &[2, 3], &permuted_rhs, &[0, 1], &[2, 3])
         .unwrap();
     assert_eq!(moved.dense_data().unwrap(), composed.dense_data().unwrap());
+
+    // Two members of a stack on the moved split, the second divisor doubled.
+    let doubled = divisor.scale(engine, 2.0).unwrap();
+    let divisors = StackedTensorMap::pack(&[divisor.clone(), doubled]).unwrap();
+    let right = StackedTensorMap::pack(&[rhs.clone(), rhs.clone()]).unwrap();
+    let stacked = divisors
+        .solve(engine, &[1, 0], &[3, 2], &right, &[1, 0], &[3, 2])
+        .unwrap();
+    for (member, scale) in [(0, 1.0), (1, 0.5)] {
+        let expected = moved.scale(engine, scale).unwrap();
+        let actual = stacked.member(engine, member).unwrap();
+        numerics::assert_slices_close(
+            "stacked solve on the moved split",
+            actual.dense_data().unwrap(),
+            expected.dense_data().unwrap(),
+            endomorphism_terms(expected.dense_data().unwrap().len()),
+        );
+    }
 
     let complex_divisor = divisor.convert::<Complex64>(engine).unwrap();
     let complex_rhs = rhs

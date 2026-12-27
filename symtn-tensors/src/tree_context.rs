@@ -474,6 +474,41 @@ where
         )?;
         Ok(data)
     }
+
+    /// The owned replay with `alpha = 1` of each of the `members` consecutive
+    /// sources in `src_data`: the member replay of a stacked contraction.
+    ///
+    /// This concrete cross-crate entrypoint is internal and unstable despite
+    /// being public for `symtn`; downstream callers must not rely on it.
+    #[doc(hidden)]
+    pub fn replay_tree_transform_dyn_members(
+        &mut self,
+        engine: &mut dyn Engine,
+        structure: &TreeTransformStructure<C>,
+        dst_structure: &Arc<BlockStructure>,
+        src_structure: &Arc<BlockStructure>,
+        src_data: &[D],
+        members: usize,
+    ) -> Result<Vec<D>, OperationError> {
+        let len = dst_structure.required_len().checked_mul(members);
+        let mut data = crate::zeroed_payload(len.ok_or(OperationError::ElementCountOverflow)?);
+        symtn_operations::tree_transform_members_raw(
+            engine,
+            &mut symtn_operations::StridedHostKernelAdapter::default(),
+            self.backend.dense_mut(),
+            &mut self.workspace,
+            structure,
+            dst_structure,
+            src_structure,
+            &mut data,
+            src_data,
+            members,
+            &[],
+            D::one(),
+            D::zero(),
+        )?;
+        Ok(data)
+    }
 }
 
 /// A staged destination with its resolved structure, between staging and

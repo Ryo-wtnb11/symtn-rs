@@ -883,7 +883,7 @@ fn every_singular_member_is_named() {
 
 /// A good call returns the same bits as the first call of its engine, warm and
 /// right after a call that failed on a singular member, a non-finite entry or
-/// a wrong split.
+/// malformed leg roles.
 #[test]
 fn a_failed_call_leaves_the_engine_usable() {
     let pool = symtn::Pool::builder().threads(4).build().unwrap();
@@ -913,7 +913,7 @@ fn a_failed_call_leaves_the_engine_usable() {
         for (what, bad, cols, refused) in [
             ("singular", &singular, &[1][..], [true, true, false]),
             ("non-finite", &infinite, &[1], [false, false, true]),
-            ("split", &good, &[0], [true; 3]),
+            ("legs", &good, &[0], [true; 3]),
         ] {
             assert_eq!(call(bad, cols).map(|r| r.is_none()), refused, "{what}");
             assert_eq!(call(&good, &[1]), first, "after {what}");
@@ -2013,52 +2013,252 @@ fn common_bond_of_tied_spectra() {
     }
 }
 
+/// Leg roles other than the current split of a member. Those of four legs keep
+/// an endomorphism one: they recouple its trees, but for a Hermitian tensor,
+/// which only an exchange within each side keeps Hermitian.
+fn moved_split(rank: usize, hermitian: bool) -> (Vec<usize>, Vec<usize>) {
+    match rank {
+        2 => (vec![1], vec![0]),
+        3 => (vec![2, 0], vec![1]),
+        _ if hermitian => (vec![1, 0], vec![3, 2]),
+        _ => (vec![1, 2], vec![0, 3]),
+    }
+}
+
+/// On another split than the current one, member `i` is the tensor form's
+/// result on member `i`, to rounding, and meets the law of the permuted member.
+fn check_moved_members<R: Rule, D: Scalar>(
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    check_rows_moved(table(), what, hermitian, members);
+    check_rows_moved(general_table(), what, hermitian, members);
+    check_spectra_and_solve_moved(what, hermitian, members);
+}
+
+fn check_rows_moved<R: Rule, D: Scalar, F: Scalar>(
+    table: Vec<Row<R, D, F>>,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols) = moved_split(members[0].rank(), hermitian);
+    let permuted: Vec<_> = members[..3]
+        .iter()
+        .map(|t| t.permute(engine, &rows, &cols).unwrap())
+        .collect();
+    for row in table {
+        if !defined(row.on, hermitian, &permuted[0]) {
+            continue;
+        }
+        for count in [1, 3] {
+            let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+            let factors = row.stack.unwrap()(engine, &packed, (&rows, &cols)).unwrap();
+            assert_eq!(factors.len(), count);
+            for (i, factors) in factors.iter().enumerate() {
+                let what = format!("{} {what} moved member {i} of {count}", row.name);
+                let own = row.tensor.unwrap()(engine, &members[i], (&rows, &cols)).unwrap();
+                for (actual, expected) in factors.iter().zip(&own) {
+                    close(engine, &what, actual, expected);
+                }
+                (row.law)(engine, &what, &permuted[i], factors);
+            }
+        }
+    }
+}
+
+fn check_spectra_and_solve_moved<R: Rule, D: Scalar>(
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    let engine = &mut CpuEngine::serial();
+    let members = &members[..3];
+    let (rows, cols) = moved_split(members[0].rank(), hermitian);
+    let stack = StackedTensorMap::pack(members).unwrap();
+    macro_rules! same_values {
+        ($vals:ident $(, $arg:expr)?) => {
+            let spectra = stack.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
+            for (i, t) in members.iter().enumerate() {
+                let own = t.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
+                assert_eq!(spectra.len(), own.len(), "{what}: sectors");
+                for (all, own) in spectra.iter().zip(&own) {
+                    assert!(all.sector == own.sector, "{what}: sector");
+                    let n = own.values.len();
+                    for (&value, &own) in all.values[i * n..][..n].iter().zip(&own.values) {
+                        let error = (Complex64::from(value) - Complex64::from(own)).norm();
+                        assert!(error < 1e-10, "{} {what} member {i}: {error:e}", stringify!($vals));
+                    }
+                }
+            }
+        };
+    }
+    same_values!(svd_vals);
+
+    let permuted: Vec<_> = members
+        .iter()
+        .map(|t| t.permute(engine, &rows, &cols).unwrap())
+        .collect();
+    let truncation = Truncation::rank(3);
+    let (kept, _) = stack.svd_trunc(engine, &rows, &cols, &truncation).unwrap();
+    let current = split(&permuted[0]);
+    let (own, _) = StackedTensorMap::pack(&permuted)
+        .unwrap()
+        .svd_trunc(engine, &current.0, &current.1, &truncation)
+        .unwrap();
+    for i in 0..members.len() {
+        let what = format!("svd_trunc {what} moved member {i}");
+        for (actual, expected) in [(&kept.u, &own.u), (&kept.vh, &own.vh)] {
+            let actual = actual.member(engine, i).unwrap();
+            let expected = expected.member(engine, i).unwrap();
+            close(engine, &what, &actual, &expected);
+        }
+    }
+
+    if hermitian {
+        same_values!(eigh_vals, HermitianTol::DEFAULT);
+    }
+    if !defined(Domain::Endomorphism, hermitian, &permuted[0]) {
+        return;
+    }
+    same_values!(eig_vals);
+    // The right-hand side has its rows last, so both operands move.
+    let rhs: Vec<_> = right_hand_sides(engine, &permuted)
+        .iter()
+        .map(|b| match b.rank() {
+            2 => b.permute(engine, &[1], &[0]).unwrap(),
+            _ => b.permute(engine, &[2], &[0, 1]).unwrap(),
+        })
+        .collect();
+    let (rhs_rows, rhs_cols): Split = match rhs[0].rank() {
+        2 => (&[1], &[0]),
+        _ => (&[1, 2], &[0]),
+    };
+    let b = StackedTensorMap::pack(&rhs).unwrap();
+    let x = stack.solve(engine, &rows, &cols, &b, rhs_rows, rhs_cols);
+    let x = x.unwrap();
+    for (i, (a, b)) in members.iter().zip(&rhs).enumerate() {
+        let what = format!("solve {what} moved member {i}");
+        let x = x.member(engine, i).unwrap();
+        let own = a.solve(engine, &rows, &cols, b, rhs_rows, rhs_cols);
+        close(engine, &what, &x, &own.unwrap());
+        let b = b.permute(engine, rhs_rows, rhs_cols).unwrap();
+        product(engine, &what, &permuted[i], &x, &b);
+    }
+}
+
 #[test]
-fn stack_refuses_another_split() {
+fn stack_members_on_another_split() {
+    for_each_group!(check_moved_members);
+}
+
+/// As on the Host.
+#[cfg(feature = "cuda")]
+fn check_cuda_moved_members<R: Rule, D: Scalar>(
+    cuda: &mut CudaEngine,
+    what: &str,
+    hermitian: bool,
+    members: &[TensorMap<R, D>],
+) {
+    let engine = &mut CpuEngine::serial();
+    let (rows, cols) = moved_split(members[0].rank(), hermitian);
+    let permuted: Vec<_> = members[..3]
+        .iter()
+        .map(|t| t.permute(engine, &rows, &cols).unwrap())
+        .collect();
+    for row in table::<R, D>() {
+        let Some(stack) = row.cuda_stack else {
+            continue;
+        };
+        if !defined(row.on, hermitian, &permuted[0]) {
+            continue;
+        }
+        for count in [1, 3] {
+            let what = format!("{} {what} moved, {count} members", row.name);
+            let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+            // The recoupling blocks of these legs are far below the size at
+            // which a vendor GEMM is worth its launch, so none is refused.
+            let factors = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
+            assert_eq!(factors.len(), count, "{what}");
+            for (factors, t) in factors.iter().zip(&permuted) {
+                (row.law)(engine, &what, t, factors);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_stack_members_on_another_split() {
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check_cuda_moved_members, cuda);
+}
+
+/// Malformed leg roles are the error of the tensor form.
+#[test]
+fn stack_refuses_malformed_legs_as_a_tensor() {
     let engine = &mut CpuEngine::serial();
     let (v, _) = u1_legs();
     let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
-    let stack = StackedTensorMap::pack(&[t]).unwrap();
-    let swapped: Split = (&[1], &[0]);
-    let mut results = Vec::new();
-    for row in table() {
-        results.push((row.name, row.stack.unwrap()(engine, &stack, swapped).err()));
+    let stack = StackedTensorMap::pack(std::slice::from_ref(&t)).unwrap();
+    let (duplicate, out_of_range, missing): (Split, Split, Split) =
+        ((&[0], &[0]), (&[0], &[2]), (&[0], &[]));
+    for legs in [duplicate, out_of_range, missing] {
+        let (rows, cols) = legs;
+        let mut results = Vec::new();
+        for row in table() {
+            let own = row.tensor.unwrap()(engine, &t, legs).err();
+            results.push((
+                row.name,
+                row.stack.unwrap()(engine, &stack, legs).err(),
+                own,
+            ));
+        }
+        for row in general_table() {
+            let own = row.tensor.unwrap()(engine, &t, legs).err();
+            results.push((
+                row.name,
+                row.stack.unwrap()(engine, &stack, legs).err(),
+                own,
+            ));
+        }
+        macro_rules! both {
+            ($method:ident($($arg:expr),*)) => {
+                results.push((
+                    stringify!($method),
+                    stack.$method(engine, $($arg),*).err(),
+                    t.$method(engine, $($arg),*).err(),
+                ))
+            };
+        }
+        both!(svd_vals(rows, cols));
+        both!(eig_vals(rows, cols));
+        both!(svd_trunc(rows, cols, &Truncation::rank(1)));
+        // The leg roles come before the cutoff and the tolerance.
+        let malformed = HermitianTol::relative(f64::NAN);
+        both!(pinv(rows, cols, f64::NAN));
+        both!(eigh_full(rows, cols, malformed));
+        both!(eigh_vals(rows, cols, malformed));
+        for (a, b) in [(legs, (&[0][..], &[1][..])), ((&[0], &[1]), legs)] {
+            let actual = stack.solve(engine, a.0, a.1, &stack, b.0, b.1).err();
+            let own = t.solve(engine, a.0, a.1, &t, b.0, b.1).err();
+            results.push(("solve", actual, own));
+        }
+        for (name, actual, own) in results {
+            assert!(
+                matches!(
+                    &own,
+                    Some(Error::Operation(error))
+                        if matches!(**error, OperationError::InvalidPermutation { .. })
+                ),
+                "{name} {legs:?}: {own:?}"
+            );
+            assert_eq!(actual, own.map(BatchError::Operation), "{name} {legs:?}");
+        }
     }
-    for row in general_table() {
-        results.push((row.name, row.stack.unwrap()(engine, &stack, swapped).err()));
-    }
-    let (rows, cols) = swapped;
-    results.push(("svd_vals", stack.svd_vals(engine, rows, cols).err()));
-    results.push(("eig_vals", stack.eig_vals(engine, rows, cols).err()));
-    for (name, result) in results {
-        refused_split(name, result);
-    }
-    let solve = stack.solve(engine, &[1], &[0], &stack, &[0], &[1]);
-    refused_split("solve", solve.err());
-    let solve = stack.solve(engine, &[0], &[1], &stack, &[1], &[0]);
-    refused_split("solve", solve.err());
-    let result = stack.svd_trunc(engine, &[1], &[0], &Truncation::rank(1));
-    refused_split("svd_trunc", result.err());
-    // The leg roles come before the cutoff and the tolerance, as for a tensor.
-    let result = stack.pinv(engine, &[1], &[0], f64::NAN);
-    refused_split("pinv", result.err());
-    let malformed = HermitianTol::relative(f64::NAN);
-    let result = stack.eigh_full(engine, &[1], &[0], malformed);
-    refused_split("eigh_full", result.err());
-    let result = stack.eigh_vals(engine, &[1], &[0], malformed);
-    refused_split("eigh_vals", result.err());
-}
-
-/// The refusal names the called method.
-fn refused_split(name: &str, error: Option<BatchError>) {
-    assert!(
-        matches!(
-            &error,
-            Some(BatchError::Operation(Error::InvalidArgument(message)))
-                if message.contains(&format!("stacked {name} "))
-        ),
-        "{name}: {error:?}"
-    );
 }
 
 /// The error of the tensor form on the non-finite member. `eigh_full` and

@@ -176,7 +176,7 @@ where
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + CudaAdmission<R>,
+    R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
 {
     /// The Host compact factor plan of this tensor's matrix view: the one
@@ -471,7 +471,7 @@ where
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + CudaAdmission<R>,
+    R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
 {
     /// [`TensorMap::qr_compact`] on the current split.
@@ -520,7 +520,7 @@ where
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + CudaAdmission<R>,
+    R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
 {
     /// The factors of `O` on the current split, with the routes that place
@@ -797,7 +797,7 @@ where
 impl<R, D> FactorExec<R, D> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
-    R::Mode: FusionMode<R> + CudaAdmission<R>,
+    R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
 {
     type Spectrum = CudaStorage<RealOf<D>>;
@@ -815,6 +815,16 @@ where
         R::Mode: TypedTensorTransformDispatch<R, D>,
     {
         t.with_leg_roles(engines, rows, cols, op)
+    }
+
+    fn permute_stack(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        stack: &StackedTensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+        stack.permuted(engines, rows, cols)
     }
 
     fn qr_compact(

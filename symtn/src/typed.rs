@@ -131,6 +131,7 @@ use crate::tensor_product::{
 };
 
 mod batched;
+use batched::StackExec;
 pub use batched::{
     BatchError, MemberFault, PayloadRepresentation, SignatureField, StackTruncation,
     StackedTensorMap, StructureSignature,

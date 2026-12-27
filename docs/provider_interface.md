@@ -237,8 +237,9 @@ coefficient data and does not reject a group by rank: generation is deferred
 to the first query that needs it. The tier limits bound retained cache
 entries, not temporary generation memory. The categorical scalar is
 `f64`, and tensor execution uses the ordinary supported real/complex Host
-payloads; physical expansion and CUDA execution are provided only in
-multiplicity-free mode.
+payloads and, in either mode, the
+[device operations listed below](#outer-multiplicity). Physical expansion is
+provided only in multiplicity-free mode.
 Sp fundamental representations have FS indicator -1 and twist +1; this is
 bosonic braiding, not fermionic parity.
 

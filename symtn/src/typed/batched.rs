@@ -9,6 +9,8 @@
 
 use crate::typed::Engines;
 use crate::typed::ExecContext;
+use crate::typed::RecouplingCoefficientAction;
+use crate::typed::{TransformExecError, TreeReplay};
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -253,7 +255,7 @@ impl StructureSignature {
 /// }
 /// ```
 pub struct StackedTensorMap<R, D, S = Vec<D>> {
-    space: BoundDynamicFusionMapSpace<R>,
+    pub(super) space: BoundDynamicFusionMapSpace<R>,
     signature: StructureSignature,
     pub(super) storage: S,
     pub(super) members: usize,
@@ -643,9 +645,39 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
         stack: &StackedTensorMap<R, D, Self>,
         diagonals: &[super::inspection::BlockDiagonal],
     ) -> Result<Vec<Vec<D>>, Error>;
+
+    /// The payload of `replay` on each of the `members` members in `source`.
+    fn replay_members<C: Copy + Send + Sync + 'static>(
+        engines: &mut Engines<'_>,
+        replay: TreeReplay<'_, D, C>,
+        source: &Self,
+        members: usize,
+    ) -> Result<Self, TransformExecError>
+    where
+        D: TensorScalar + RecouplingCoefficientAction<C>;
 }
 
 impl<D: Copy> StackExec<D> for Vec<D> {
+    fn replay_members<C: Copy + Send + Sync + 'static>(
+        engines: &mut Engines<'_>,
+        replay: TreeReplay<'_, D, C>,
+        source: &Self,
+        members: usize,
+    ) -> Result<Self, TransformExecError>
+    where
+        D: TensorScalar + RecouplingCoefficientAction<C>,
+    {
+        (replay.members)(
+            super::host_engine(engines),
+            replay.lease.context(),
+            replay.structure,
+            replay.destination,
+            replay.source,
+            source,
+            members,
+        )
+    }
+
     fn select_members<R>(
         engines: &mut Engines<'_>,
         stack: &StackedTensorMap<R, D>,
@@ -791,6 +823,36 @@ pub(super) fn dense_payload<R, D, S>(
 
 #[cfg(feature = "cuda")]
 impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
+    fn replay_members<C: Copy + Send + Sync + 'static>(
+        engines: &mut Engines<'_>,
+        replay: TreeReplay<'_, D, C>,
+        source: &Self,
+        members: usize,
+    ) -> Result<Self, TransformExecError>
+    where
+        D: TensorScalar + RecouplingCoefficientAction<C>,
+    {
+        let mut lease = crate::engine_lease::cuda_call(super::cuda_engine(engines, source))?;
+        let (cuda, executor) = lease.split();
+        super::ensure_cuda_owns(cuda, "transform", &[&source.0])?;
+        let len = replay.destination.required_len();
+        let mut output = CudaStorage::zeros_members(cuda, len, members).map_err(Error::from)?;
+        executor.replay_with_destination_scales(
+            cuda,
+            replay.structure,
+            replay.destination,
+            replay.source,
+            &mut output,
+            source,
+            D::from_real(1.0),
+            super::CudaTreeTransformDestination::Overwrite,
+            &[],
+            members,
+        )?;
+        drop(lease);
+        Ok(output)
+    }
+
     fn select_members<R>(
         engines: &mut Engines<'_>,
         stack: &StackedTensorMap<R, D, Self>,
