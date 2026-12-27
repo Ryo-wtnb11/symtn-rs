@@ -890,7 +890,7 @@ fn walk_fused_layout<T>(
         conjugate,
         dst_data,
         src_data,
-        BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides, None),
+        BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides),
         dst_offset,
         src_offset,
         index,
@@ -1038,7 +1038,7 @@ where
 /// and `CopyPlan::compile` then re-proves them with an allocating exact check.
 /// Separated layouts are the ones both decide in `O(rank²)` without
 /// allocating; interleaved layouts keep symtn's `O(n)` loop.
-fn destination_axes_separated(shape: &[usize], strides: &[isize]) -> bool {
+pub(crate) fn destination_axes_separated(shape: &[usize], strides: &[isize]) -> bool {
     if shape.contains(&0) {
         return true;
     }

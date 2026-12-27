@@ -713,11 +713,12 @@ pub fn symtn_operations::TreeTransformLayoutTable::entry(&self, usize) -> &symtn
 impl core::clone::Clone for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::clone(&self) -> symtn_operations::TreeTransformLayoutTable
 impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutTable
-pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &Self) -> bool
+pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &symtn_operations::TreeTransformLayoutTable) -> bool
 impl core::default::Default for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::default() -> symtn_operations::TreeTransformLayoutTable
 impl core::fmt::Debug for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutTable
 #[non_exhaustive] pub struct symtn_operations::transform_structure::TreeTransformLayoutView<'a>
 pub symtn_operations::transform_structure::TreeTransformLayoutView::block_strides: &'a [isize]
 pub symtn_operations::transform_structure::TreeTransformLayoutView::dims: &'a [usize]
@@ -1484,11 +1485,12 @@ pub fn symtn_operations::TreeTransformLayoutTable::entry(&self, usize) -> &symtn
 impl core::clone::Clone for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::clone(&self) -> symtn_operations::TreeTransformLayoutTable
 impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutTable
-pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &Self) -> bool
+pub fn symtn_operations::TreeTransformLayoutTable::eq(&self, &symtn_operations::TreeTransformLayoutTable) -> bool
 impl core::default::Default for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::default() -> symtn_operations::TreeTransformLayoutTable
 impl core::fmt::Debug for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutTable
 #[non_exhaustive] pub struct symtn_operations::TreeTransformLayoutView<'a>
 pub symtn_operations::TreeTransformLayoutView::block_strides: &'a [isize]
 pub symtn_operations::TreeTransformLayoutView::dims: &'a [usize]

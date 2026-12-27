@@ -35,7 +35,7 @@ fn leaf_gate_matches_strided_parallel_width() {
                     }
                     around.extend(at.saturating_sub(64)..at + 64);
                 }
-                // A gate bounded by the largest planned role is exact up
+                // A gate bounded by the largest wide role is exact up
                 // to that bound; bound it just past the boundary.
                 let bound = around.last().copied().unwrap_or(4096);
                 let mut bounded = sealed::LeafGate::new(bound);
@@ -61,6 +61,26 @@ fn leaf_gate_matches_strided_parallel_width() {
             });
         }
     }
+}
+
+/// What: a layout Strided refuses to plan (two elements at one destination
+/// offset, which compile never lets through) is an error that writes nothing
+/// and leaves the engine usable.
+#[test]
+fn a_refused_plan_leaves_the_engine_usable() {
+    let mut pool = crate::host_pool::eager_test_pool(2);
+    let mut write = |strides: &[isize]| {
+        let role = BakedFusedLayout::from_compiled_normalized_slices(&[2, 2], strides, &[1, 2]);
+        let mut dst = [0.0_f64; 4];
+        let src = [1.0, 2.0, 3.0, 4.0];
+        let result = pool.with_exec(|exec| wide_overwrite(role, &mut dst, &src, 0, 0, exec, |x| x));
+        (result, dst)
+    };
+    let (refused, untouched) = write(&[1, 1]);
+    assert!(matches!(refused, Err(OperationError::StridedKernel { .. })));
+    assert_eq!(untouched, [0.0; 4]);
+    let (written, dst) = write(&[2, 1]);
+    assert_eq!((written, dst), (Ok(()), [1.0, 3.0, 2.0, 4.0]));
 }
 
 #[test]

@@ -86,9 +86,10 @@ pub struct BakedFusedLayout<'a> {
     pub dims: &'a [usize],
     pub dst_strides: &'a [isize],
     pub src_strides: &'a [isize],
-    /// Strided's compiled replay of exactly this layout, retained by the
-    /// layout table for the roles a threaded leaf may replay.
-    pub(crate) plan: Option<&'a UpdatePlan>,
+    /// Whether a leaf gate may give this whole role more than one worker:
+    /// set by the layout table only, for the roles it proved a Strided plan
+    /// compiles for without allocating.
+    pub(crate) may_widen: bool,
 }
 
 impl<'a> BakedFusedLayout<'a> {
@@ -120,7 +121,7 @@ impl<'a> BakedFusedLayout<'a> {
                 dims,
                 dst_strides,
                 src_strides,
-                plan: None,
+                may_widen: false,
             });
         }
         if dims == [1] && dst_strides == [0] && src_strides == [0] {
@@ -128,7 +129,7 @@ impl<'a> BakedFusedLayout<'a> {
                 dims,
                 dst_strides,
                 src_strides,
-                plan: None,
+                may_widen: false,
             });
         }
         if dims.iter().any(|&dim| dim <= 1) {
@@ -141,7 +142,7 @@ impl<'a> BakedFusedLayout<'a> {
             dims,
             dst_strides,
             src_strides,
-            plan: None,
+            may_widen: false,
         })
     }
 
@@ -149,16 +150,14 @@ impl<'a> BakedFusedLayout<'a> {
         dims: &'a [usize],
         dst_strides: &'a [isize],
         src_strides: &'a [isize],
-        plan: Option<&'a UpdatePlan>,
     ) -> Self {
         // Why not revalidate here: the compiler validates these exact arena
-        // slices, and compiles `plan` from them, before publishing the
-        // immutable layout table.
+        // slices before publishing the immutable layout table.
         Self {
             dims,
             dst_strides,
             src_strides,
-            plan,
+            may_widen: false,
         }
     }
 
@@ -195,39 +194,42 @@ pub(super) fn validate_strided_ranks(
     Ok(())
 }
 
-/// The compiled plan a leaf replays `role` (of `elements` elements) with on
-/// `exec`: present when the role carries a plan and `gate` (Strided's own
+/// Whether a leaf writes `role` (of `elements` elements) across `exec` by a
+/// Strided plan: the layout table marked the role and `gate` (Strided's own
 /// copy cost rule, the rule `UpdatePlan` itself applies) gives `exec` more
 /// than one worker. Callers ask only for overwrites.
-///
-/// Why not replay the plan at width one: it then runs the same serial loop
-/// as the baked walk. Why roles above `RAW_FUSED_RANK_LIMIT` carry no plan:
-/// strided's spilled replay allocates a cursor per worker range, while the
-/// baked walk reuses the replay workspace's index.
 ///
 /// Why `#[inline]`: every role write asks this, from other modules' item
 /// loops; out of line, the serial answer costs each role a call (measured
 /// per Direct item on the owned permute replay). Inlined, a serial token
 /// answers with two loads and a compare in the caller.
 #[inline]
-pub(crate) fn admitted_plan<'a>(
-    role: BakedFusedLayout<'a>,
+pub(crate) fn leaf_widens(
+    role: BakedFusedLayout<'_>,
     elements: usize,
     exec: &crate::host_pool::Exec<'_>,
     gate: &mut LeafGate,
-) -> Option<&'a UpdatePlan> {
-    let plan = role.plan?;
-    gate.widens(exec, elements).then_some(plan)
+) -> bool {
+    role.may_widen && gate.widens(exec, elements)
 }
 
-/// `dst = map(src)` over `baked` by its compiled `plan` on `exec`. The
+/// Strided's plan of `baked`, on the stack: `baked` is a role the layout
+/// table marked as one that may widen, so it compiles without allocating.
+///
+/// Why not retain it: only a leaf that gets more than one worker reads it, and
+/// compiling costs O(rank), little against the dispatch that leaf pays.
+fn wide_plan(baked: BakedFusedLayout<'_>) -> Result<UpdatePlan, OperationError> {
+    UpdatePlan::compile(baked.dims, baked.dst_strides, baked.src_strides)
+        .map_err(crate::strided::error)
+}
+
+/// `dst = map(src)` over `baked` by its Strided plan on `exec`. The
 /// plan's alpha is one and its beta zero, so the destination is never read
 /// and `map` is the whole element action, exactly as in [`span`].
 ///
 /// [`span`]: super::movement::span
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn planned_overwrite<T, F>(
-    plan: &UpdatePlan,
+pub(crate) fn wide_overwrite<T, F>(
     baked: BakedFusedLayout<'_>,
     dst: &mut [T],
     src: &[T],
@@ -244,15 +246,15 @@ where
         .map_err(crate::strided::error)?;
     let mut destination = RawStridedMut::new(dst, baked.dims, baked.dst_strides, dst_offset)
         .map_err(crate::strided::error)?;
-    plan.execute(&mut destination, &source, T::one(), T::zero(), map, exec)
+    wide_plan(baked)?
+        .execute(&mut destination, &source, T::one(), T::zero(), map, exec)
         .map_err(crate::strided::error)
 }
 
-/// [`planned_overwrite`] into uninitialized memory: every element `baked`
+/// [`wide_overwrite`] into uninitialized memory: every element `baked`
 /// addresses is written once, with alpha one so `map` is the whole action.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn planned_write_uninit<T, F>(
-    plan: &UpdatePlan,
+pub(crate) fn wide_write_uninit<T, F>(
     baked: BakedFusedLayout<'_>,
     dst: &mut [core::mem::MaybeUninit<T>],
     src: &[T],
@@ -269,7 +271,8 @@ where
         .map_err(crate::strided::error)?;
     let mut destination = RawStridedMut::new(dst, baked.dims, baked.dst_strides, dst_offset)
         .map_err(crate::strided::error)?;
-    plan.execute_uninit(&mut destination, &source, T::one(), map, exec)
+    wide_plan(baked)?
+        .execute_uninit(&mut destination, &source, T::one(), map, exec)
         .map_err(crate::strided::error)
 }
 

@@ -2,7 +2,6 @@ use super::movement::{
     span, with_payload_map, with_transform_map, Accumulate, Axpby, Init, Update, Write,
 };
 use super::*;
-use strided_kernel::UpdatePlan;
 
 pub(crate) mod sealed {
     use super::*;
@@ -19,7 +18,7 @@ pub(crate) mod sealed {
     /// blocks it admits pay for the full width search.
     ///
     /// Why lazy: the O(budget + log bound) scan runs only when an overwrite of
-    /// a role with a retained plan reaches admission, so a call of planless or
+    /// a role that may widen reaches admission, so a call of narrow or
     /// accumulating blocks pays nothing. A gate serves the blocks of one
     /// thread, because a token's dispatch cost depends on the calling
     /// thread: one per call for the calling thread's unsplit lists, one per
@@ -30,7 +29,7 @@ pub(crate) mod sealed {
     /// split's `Sync` slots before the leaf runs; exclusive access gives the
     /// same single-owner memo.
     pub struct LeafGate {
-        /// The largest element count any planned role this gate admits has.
+        /// The largest element count any role this gate admits has.
         bound: usize,
         /// The last scan, keyed by the token shape it was taken on.
         memo: Option<GateScan>,
@@ -151,8 +150,8 @@ pub(crate) mod sealed {
     }
 
     /// The caller gate's root key of one width decision: the largest
-    /// planned role and the cheapest dispatch cost above one slot of the
-    /// decision's place, `None` without a planned role, a second slot or
+    /// role that may widen and the cheapest dispatch cost above one slot of the
+    /// decision's place, `None` without such a role, a second slot or
     /// team authority. Built only when a decision is built: a retained
     /// decision already holds what it decides.
     ///
@@ -196,30 +195,28 @@ pub(crate) mod sealed {
 
     /// Unnameable outside this crate, so its methods are crate-internal.
     ///
-    /// Compiled replay calls these for an overwrite whose role's plan its
-    /// leaf gate admitted: an adapter that replays plans runs it across
+    /// Compiled replay calls these for an overwrite its leaf gate admitted:
+    /// an adapter that widens leaves runs it across
     /// `exec`; the default returns `None`, leaving the block to the public
     /// primitive's serial walk.
     pub trait Sealed {
-        fn replays_plans(&self) -> bool {
+        fn widens_leaves(&self) -> bool {
             false
         }
 
         /// A Single block's overwrite `dst = scale * op(src)` by the role's
-        /// admitted `plan`. Replay never plans an accumulate: the plan's
+        /// Strided plan. Replay never plans an accumulate: the plan's
         /// `alpha * f(x) + beta * y` multiplies `f(x)` by a payload-typed one,
         /// which is not the exact `y + f(x)` of `transform_strided_baked`.
         ///
         /// Why a hook rather than a branch in `transform_strided_baked`: a
         /// threaded structural scale shares its coefficient across workers,
-        /// which needs `C: Sync`, and that public method also serves unplanned
-        /// callers, whose coefficient type carries no such bound and whose
-        /// layouts carry no plan.
+        /// which needs `C: Sync`, and that public method also serves serial
+        /// callers, whose coefficient type carries no such bound.
         #[allow(clippy::too_many_arguments)]
-        fn planned_transform<T, C>(
+        fn wide_transform<T, C>(
             &mut self,
             _exec: crate::host_pool::Exec<'_>,
-            _plan: &UpdatePlan,
             _role: BakedFusedLayout<'_>,
             _dst_data: &mut [T],
             _src_data: &[T],
@@ -243,35 +240,6 @@ pub(crate) mod sealed {
         {
             None
         }
-
-        /// A recoupling scatter column's overwrite `dst = alpha * packed` by
-        /// the role's admitted `plan`, with the identity and zero arms of
-        /// `copy_scale_strided_baked`.
-        #[allow(clippy::too_many_arguments)]
-        fn planned_scatter<T>(
-            &mut self,
-            _exec: crate::host_pool::Exec<'_>,
-            _plan: &UpdatePlan,
-            _role: BakedFusedLayout<'_>,
-            _dst_data: &mut [T],
-            _packed: &[T],
-            _dst_offset: isize,
-            _packed_offset: isize,
-            _alpha: T,
-        ) -> Option<Result<(), OperationError>>
-        where
-            T: Copy
-                + Send
-                + Sync
-                + Add<T, Output = T>
-                + Mul<T, Output = T>
-                + PartialEq
-                + Zero
-                + One
-                + ConjugateValue,
-        {
-            None
-        }
     }
 
     /// Test observation of the gates of one watched call, on every thread:
@@ -279,7 +247,7 @@ pub(crate) mod sealed {
     ///
     /// Why a flag carried by the gate rather than a key matched at the count:
     /// a size key such as the gate's bound is shared by any concurrent test
-    /// whose planned roles reach the same size, and a thread-local key misses
+    /// whose wide roles reach the same size, and a thread-local key misses
     /// the forked leaves that run on pool workers. A gate built on the
     /// watching thread is marked watched, so every gate of the watched call
     /// counts and no gate of another call does.
@@ -374,8 +342,8 @@ pub(crate) mod sealed {
 ///
 /// Token contract: `exec` is the caller's share of the engine token. Every
 /// primitive here is one serial walk; compiled replay widens an overwrite of
-/// a Single block or scatter column onto the role's retained Strided plan
-/// before calling them, when Strided's own copy cost rule admits it.
+/// a Single block onto the role's Strided plan before calling them, when
+/// Strided's own copy cost rule admits it.
 ///
 /// Bounds contract: the `*_baked` methods validate only ranks. The caller
 /// guarantees that every offset reachable through the views (or through
@@ -701,7 +669,6 @@ impl StridedHostKernelAdapter {
                     scratch.dims(),
                     scratch.dst_strides(),
                     scratch.src_strides(),
-                    None,
                 )
             }
         };
@@ -749,15 +716,14 @@ impl StridedHostKernelAdapter {
 }
 
 impl sealed::Sealed for StridedHostKernelAdapter {
-    fn replays_plans(&self) -> bool {
+    fn widens_leaves(&self) -> bool {
         true
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn planned_transform<T, C>(
+    fn wide_transform<T, C>(
         &mut self,
         exec: crate::host_pool::Exec<'_>,
-        plan: &UpdatePlan,
         role: BakedFusedLayout<'_>,
         dst_data: &mut [T],
         src_data: &[T],
@@ -780,46 +746,7 @@ impl sealed::Sealed for StridedHostKernelAdapter {
             + RecouplingCoefficientAction<C>,
     {
         Some(with_transform_map!(T, scale, source_conjugate, |map| {
-            planned_overwrite(
-                plan, role, dst_data, src_data, dst_offset, src_offset, exec, map,
-            )
-        }))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn planned_scatter<T>(
-        &mut self,
-        exec: crate::host_pool::Exec<'_>,
-        plan: &UpdatePlan,
-        role: BakedFusedLayout<'_>,
-        dst_data: &mut [T],
-        packed: &[T],
-        dst_offset: isize,
-        packed_offset: isize,
-        alpha: T,
-    ) -> Option<Result<(), OperationError>>
-    where
-        T: Copy
-            + Send
-            + Sync
-            + Add<T, Output = T>
-            + Mul<T, Output = T>
-            + PartialEq
-            + Zero
-            + One
-            + ConjugateValue,
-    {
-        Some(with_payload_map!(T, alpha, false, |map| {
-            planned_overwrite(
-                plan,
-                role,
-                dst_data,
-                packed,
-                dst_offset,
-                packed_offset,
-                exec,
-                map,
-            )
+            wide_overwrite(role, dst_data, src_data, dst_offset, src_offset, exec, map)
         }))
     }
 }

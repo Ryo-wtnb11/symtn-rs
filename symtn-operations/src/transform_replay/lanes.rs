@@ -515,7 +515,6 @@ pub(super) fn role_box<'a>(
             dims,
             &dst_strides[..keep],
             &src_strides[..keep],
-            None,
         ),
         dst,
         src,
@@ -747,7 +746,7 @@ where
         let pieces = &mut pieces[(job - *first) * count..][..count];
         let index = &mut index.get()[..self.rank];
         let mut exec = exec;
-        // A box is never a compiled plan's role, so the gate is never asked.
+        // A box never widens, so the gate is never asked.
         let mut gate = LeafGate::new(0);
         // Only the items of the classes this lane writes a part of.
         for &item in self.geometry.lane_items(job, self.bounds) {

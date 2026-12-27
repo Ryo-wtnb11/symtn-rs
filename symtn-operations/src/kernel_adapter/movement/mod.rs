@@ -1,4 +1,4 @@
-//! The host span walk: a two-operand block move that neither a whole planned
+//! The host span walk: a two-operand block move that neither a whole widened
 //! role (Strided's `UpdatePlan`) nor Strided's raw kernels serve (see
 //! `host_scalar_kernels::combine_fused_layout`) walks its fused layout
 //! through [`span`], generic over the destination [`Store`] and the
