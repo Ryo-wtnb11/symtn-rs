@@ -9,34 +9,33 @@ use symtn::{CpuEngine, Direction, Error, GradedSpace, TensorMap};
 
 type T = TensorMap<U1, f64>;
 
-fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
-}
-
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     let t = T::rand_with_seed(engine, [&v, &v], [&v], 3)?; // V (x) V <- V
 
     let swapped = t.permute(engine, &[1, 0], &[2])?;
-    assert!(distance(&swapped.permute(engine, &[1, 0], &[2])?, &t, engine)? < 1e-12);
+    let back = swapped.permute(engine, &[1, 0], &[2])?;
+    assert!(back.sub(engine, &t)?.norm(engine)? < 1e-12);
 
     // Planar moves bend legs across the boundary, which dualizes them.
     let rotated = t.transpose(engine, &[2], &[1, 0])?; // TensorKit `transpose(t)`
     assert_eq!(rotated.codomain(), [v.dual()?]);
-    assert!(distance(&rotated.transpose(engine, &[2, 1], &[0])?, &t, engine)? < 1e-12);
+    let back = rotated.transpose(engine, &[2, 1], &[0])?;
+    assert!(back.sub(engine, &t)?.norm(engine)? < 1e-12);
     let state = t.repartition(engine, 3)?; // V (x) V (x) V* <- ()
     assert_eq!(state.codomain()[2], v.dual()?);
-    assert!(distance(&state.repartition(engine, 2)?, &t, engine)? < 1e-12);
+    let back = state.repartition(engine, 2)?;
+    assert!(back.sub(engine, &t)?.norm(engine)? < 1e-12);
 
     let dagger = t.adjoint(engine)?; // V <- V (x) V
     assert_eq!((dagger.codomain_rank(), dagger.domain_rank()), (1, 2));
-    assert!(distance(&dagger.adjoint(engine)?, &t, engine)? < 1e-12);
+    assert!(dagger.adjoint(engine)?.sub(engine, &t)?.norm(engine)? < 1e-12);
 
     let flipped = t.flip(engine, &[0], Direction::Forward)?;
     assert!(flipped.codomain()[0].is_dual());
     let unflipped = flipped.flip(engine, &[0], Direction::Inverse)?;
-    assert!(distance(&unflipped, &t, engine)? < 1e-12);
+    assert!(unflipped.sub(engine, &t)?.norm(engine)? < 1e-12);
 
     // Two odd fermions: exchanging them, or twisting one, gives a minus sign.
     let f = GradedSpace::new(FermionParity, [(FermionParityIrrep::ODD, 1)])?;

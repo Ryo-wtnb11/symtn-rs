@@ -48,7 +48,7 @@ where
     /// for (i, a) in members.iter().enumerate() {
     ///     let (q, r) = (q.member(engine, i)?, r.member(engine, i)?);
     ///     let rebuilt = q.compose(engine, &r)?;
-    ///     assert!(rebuilt.axpby(engine, 1.0, a, -1.0)?.norm(engine)? < 1e-12);
+    ///     assert!(rebuilt.sub(engine, a)?.norm(engine)? < 1e-12);
     /// }
     /// # Ok::<(), symtn::Error>(())
     /// ```

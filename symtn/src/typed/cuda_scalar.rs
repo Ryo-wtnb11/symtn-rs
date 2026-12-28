@@ -25,6 +25,8 @@ use super::*;
 ///     let _ = lhs.inner(engine, rhs);
 ///     let _ = lhs.scale(engine, 2.0);
 ///     let _ = lhs.axpby(engine, 2.0, rhs, -3.0);
+///     let _ = lhs.add(engine, rhs);
+///     let _ = lhs.sub(engine, rhs);
 ///     let _ = lhs.zeros_like(engine);
 ///     let _ = lhs.compose(engine, rhs);
 ///     let _ = lhs.trace_pairs(engine, &[(0, 1)]);

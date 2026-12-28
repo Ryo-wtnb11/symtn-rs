@@ -6,15 +6,11 @@
 
 use symtn::sector::{charge, U1};
 use symtn::{
-    AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace, Svd, TensorMap,
+    AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace, TensorMap,
     Truncation,
 };
 
 type T = TensorMap<U1, f64>;
-
-fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
-}
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
@@ -45,19 +41,21 @@ fn main() -> Result<(), Error> {
         policy: DegeneracyPolicy::Strict,
     })?;
     let at = s.variable(&a)?;
-    let (Svd { s: sv, .. }, _) = at.svd_trunc(s, &[0], &[1], &Truncation::rank(2))?;
-    let root_sum = sv.diagonal_pow(s, 0.5)?.tr(s)?;
+    let (svd, _) = at.svd_trunc(s, &[0], &[1], &Truncation::rank(2))?;
+    let root_sum = svd.s.diagonal_pow(s, 0.5)?.tr(s)?;
     let svd_grad = s.grad(&root_sum, &at)?;
     assert!(s.cautions().is_empty()); // no near-degenerate pair was met
     let (grad, slope) = (s.value(&grad)?, s.value(&slope)?);
     let (hessian_delta, svd_grad) = (s.value(&hessian_delta)?, s.value(&svd_grad)?);
 
-    assert!(distance(&grad, &x.scale(engine, 2.0)?, engine)? < 1e-12);
+    let want = x.scale(engine, 2.0)?;
+    assert!(grad.sub(engine, &want)?.norm(engine)? < 1e-12);
     assert!((slope - 2.0 * x.inner(engine, &delta)?).abs() < 1e-12);
-    assert!(distance(&hessian_delta, &delta.scale(engine, 2.0)?, engine)? < 1e-12);
+    let want = delta.scale(engine, 2.0)?;
+    assert!(hessian_delta.sub(engine, &want)?.norm(engine)? < 1e-12);
     // d tr(S^(1/2)) / dA = sum over kept i of u_i v_i^T / (2 sqrt(s_i)); 0.5 was cut.
     let want = diag(engine, vec![0.5 / 3f64.sqrt(), 0.5], vec![0.0])?;
-    assert!(distance(&svd_grad, &want, engine)? < 1e-12);
+    assert!(svd_grad.sub(engine, &want)?.norm(engine)? < 1e-12);
 
     println!("d tr(S^(1/2)) / dA = {:?}", svd_grad.diagview(engine)?);
     println!("autodiff: assertions passed");

@@ -231,7 +231,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 ///
 /// | For | Methods |
 /// |---|---|
-/// | Linear | [`scale`](TensorMap::scale), [`axpby`](TensorMap::axpby), [`axpby_into`](TensorMap::axpby_into), [`zeros_like`](TensorMap::zeros_like) |
+/// | Linear | [`scale`](TensorMap::scale), [`add`](TensorMap::add), [`sub`](TensorMap::sub), [`axpby`](TensorMap::axpby), [`axpby_into`](TensorMap::axpby_into), [`zeros_like`](TensorMap::zeros_like) |
 /// | Reductions | [`norm`](TensorMap::norm), [`norm_with`](TensorMap::norm_with), [`normalize`](TensorMap::normalize), [`inner`](TensorMap::inner) |
 /// | Legs | [`permute`](TensorMap::permute), [`braid`](TensorMap::braid), [`transpose`](TensorMap::transpose), [`repartition`](TensorMap::repartition), each with its `_into`; [`adjoint`](TensorMap::adjoint), [`twist`](TensorMap::twist) |
 /// | Products | [`compose`](TensorMap::compose); [`contract`](TensorMap::contract), [`planar_contract`](TensorMap::planar_contract), each with its `_into` |

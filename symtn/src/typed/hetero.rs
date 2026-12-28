@@ -12,8 +12,8 @@
 //! one orchestrator: every part is admitted before any works, the Host part
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
-//! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`), `twist`, `materialize`, and `qr_compact`,
+//! The elementwise family (`scale`, `add`, `sub`, `axpby`, `axpby_into`,
+//! `zeros_like`, `inner`, `norm`), `twist`, `materialize`, and `qr_compact`,
 //! `svd_compact` and `eigh_full` (on the current split) exist, each body running on a part through its
 //! [`symtn_core::PartRegions`]; the tree transforms (`permute`, `braid`,
 //! `transpose`, `repartition` and their `_into`) and `trace_pairs` (and
@@ -361,6 +361,8 @@ impl Eq for Residency {}
 /// fn mixed_elementwise(hx: &mut HeteroEngine, t: &TensorMap<U1, f64, Mixed<f64>>) {
 ///     let _ = t.scale(hx, 2.0);
 ///     let _ = t.axpby(hx, 2.0, t, -1.0);
+///     let _ = t.add(hx, t);
+///     let _ = t.sub(hx, t);
 ///     let _ = t.zeros_like(hx);
 ///     let _ = t.inner(hx, t);
 ///     let _ = t.norm(hx);

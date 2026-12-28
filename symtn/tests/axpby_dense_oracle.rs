@@ -172,6 +172,27 @@ fn axpby_matches_dense_expansion_on_host() {
     symmetry!(engine, fz2u1_legs(), block_case, host!(engine));
 }
 
+/// Hand values on three charge blocks, real and imaginary parts distinct.
+#[test]
+fn add_and_sub_values() {
+    let engine = &mut CpuEngine::serial();
+    let v = GradedSpace::new(U1, [-1, 0, 1].map(|q| (charge(q), 1))).unwrap();
+    let mut diag = |entries: [(f64, f64); 3]| {
+        let mut entries = entries.into_iter().map(|(re, im)| Complex64::new(re, im));
+        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&v], [&v], |_, _| {
+            entries.next().unwrap()
+        })
+        .unwrap()
+    };
+    let x = diag([(1.0, 2.0), (-3.0, 0.5), (4.0, -1.0)]);
+    let y = diag([(0.5, -1.0), (2.0, 2.0), (-1.0, 3.0)]);
+    let sum = diag([(1.5, 1.0), (-1.0, 2.5), (3.0, 2.0)]);
+    let difference = diag([(0.5, 3.0), (-5.0, -1.5), (5.0, -4.0)]);
+    let data = |t: TensorMap<U1, Complex64>| t.dense_data().unwrap().to_vec();
+    assert_eq!(data(x.add(engine, &y).unwrap()), data(sum));
+    assert_eq!(data(x.sub(engine, &y).unwrap()), data(difference));
+}
+
 #[cfg(feature = "cuda")]
 macro_rules! device {
     ($cuda:ident) => {

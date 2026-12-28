@@ -233,7 +233,7 @@ where
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
-    /// let twice = id.axpby(engine, 1.0, &id, 1.0)?;
+    /// let twice = id.axpby(engine, 3.0, &id, -1.0)?;
     /// assert!((twice.norm_with(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
     /// assert_eq!(twice.norm_with(engine, f64::INFINITY)?, 2.0);
     /// assert_eq!(id.inner(engine, &id)?, 2.0);

@@ -11,10 +11,6 @@ use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWor
 
 type T = TensorMap<U1, f64>;
 
-fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
-}
-
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let bond = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)])?;
@@ -30,24 +26,24 @@ fn main() -> Result<(), Error> {
     let (ad, eo) = (a.adjoint(engine)?, e.otimes(engine, &o)?);
     let pairwise = ad.compose(engine, &eo)?.compose(engine, &a)?;
     let scale = pairwise.norm(engine)?;
-    assert!(distance(&next, &pairwise, engine)? < 1e-12 * scale);
+    assert!(next.sub(engine, &pairwise)?.norm(engine)? < 1e-12 * scale);
 
     // The same notation as a reusable Network and its operands, in written order.
     let (network, operands) = network!([b; c] := conj(a)[x, p; b] * e[x; y] * o[p; s] * a[y, s; c]);
     let same = network.contract(engine, &operands)?;
-    assert!(distance(&same, &next, engine)? < 1e-12 * scale);
+    assert!(same.sub(engine, &next)?.norm(engine)? < 1e-12 * scale);
 
     // Plan once with an optimizer, then execute (repeatedly) with a workspace.
     let planned = network.plan(&operands, &GreedyDenseOptimizer)?;
     let mut workspace = NetworkExecutionWorkspace::default();
     let executed = planned.execute(engine, &operands, &mut workspace)?;
-    assert!(distance(&executed, &next, engine)? < 1e-12 * scale);
+    assert!(executed.sub(engine, &next)?.norm(engine)? < 1e-12 * scale);
 
     // Slicing the bond label `x` runs the plan once per piece of `x` and sums.
     let sliced = network.plan(&operands, &Sliced::labels(GreedyDenseOptimizer, ["x"]))?;
     let pieces = sliced.slices().map_or(1, |slices| slices.nslices());
     let summed = sliced.execute(engine, &operands, &mut workspace)?;
-    assert!(pieces > 1 && distance(&summed, &next, engine)? < 1e-12 * scale);
+    assert!(pieces > 1 && summed.sub(engine, &next)?.norm(engine)? < 1e-12 * scale);
 
     let (steps, cost) = (planned.plan().steps().len(), planned.plan().total_cost());
     println!("plan: {steps} pairwise steps, cost {cost}; sliced into {pieces} pieces");

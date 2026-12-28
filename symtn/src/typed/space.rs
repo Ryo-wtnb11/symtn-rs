@@ -526,7 +526,7 @@ where
     ///
     /// // The best rank-2 approximation, and the weight it discards.
     /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
-    /// let residual = t.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;
+    /// let residual = t.sub(engine, &approximation)?.norm(engine)?;
     /// assert!((residual - found.error).abs() < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```

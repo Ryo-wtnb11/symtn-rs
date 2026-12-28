@@ -951,9 +951,11 @@ pub fn symtn::TensorMap<R, D, S>::materialize(&self, &mut impl symtn::ExecContex
 impl<R, D, S> symtn::TensorMap<R, D, S> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64>
 pub fn symtn::TensorMap<R, D, S>::leg_dims(&self) -> core::result::Result<alloc::vec::Vec<usize>, symtn::Error>
 impl<R, D, S> symtn::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedAdjointSpace<R>, D: symtn::bounds::TensorScalar, S: ElementwiseExec<R, D>
+pub fn symtn::TensorMap<R, D, S>::add(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::TensorMap<R, D, S>) -> core::result::Result<Self, symtn::Error>
 pub fn symtn::TensorMap<R, D, S>::axpby(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, D, &symtn::TensorMap<R, D, S>, D) -> core::result::Result<Self, symtn::Error>
 pub fn symtn::TensorMap<R, D, S>::axpby_into(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, symtn::Dest<'_, Self, D>) -> core::result::Result<(), symtn::Error>
 pub fn symtn::TensorMap<R, D, S>::scale(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, impl symtn::typed::linear_ops::ScaleFactor<R, D, S>) -> core::result::Result<Self, symtn::Error>
+pub fn symtn::TensorMap<R, D, S>::sub(&self, &mut impl symtn::ExecContext + ?core::marker::Sized, &symtn::TensorMap<R, D, S>) -> core::result::Result<Self, symtn::Error>
 impl<R, D, S> symtn::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedAdjointSpace<R>, D: symtn::bounds::TensorScalar, S: symtn::typed::storage::TypedStorage<R, D>
 pub fn symtn::TensorMap<R, D, S>::adjoint(&self, &mut impl symtn::ExecContext + ?core::marker::Sized) -> core::result::Result<Self, symtn::Error>
 impl<R, D, S> symtn::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::__network::TypedSpaceModeDispatch<R> + symtn::__network::TypedAdjointSpace<R>, D: symtn::bounds::TensorScalar, S: symtn::typed::reduction_ops::ReduceExec<R, D> + ElementwiseExec<R, D>, <S as symtn::typed::reduction_ops::ReduceExec>::Norm: ScaleByInverse<R, D, S>
