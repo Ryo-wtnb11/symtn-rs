@@ -1739,24 +1739,24 @@ where
     ///
     /// ```rust
     /// use std::{io, sync::Arc};
-    /// use symtn::sector::{charge, U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1, U1Irrep};
     /// use symtn::{DecodeLimits, GradedSpace, TensorMap};
     /// use symtn::bounds::TypedPersistenceCodec;
     ///
-    /// struct U1Codec(Arc<U1FusionRule>);
+    /// struct U1Codec(Arc<U1>);
     ///
     /// fn invalid_data() -> io::Error {
     ///     io::Error::new(io::ErrorKind::InvalidData, "invalid U(1) snapshot")
     /// }
     ///
-    /// impl TypedPersistenceCodec<U1FusionRule> for U1Codec {
+    /// impl TypedPersistenceCodec<U1> for U1Codec {
     ///     type Error = io::Error;
     ///
-    ///     fn rule_key(&self, _: &U1FusionRule) -> Result<Vec<u8>, Self::Error> {
+    ///     fn rule_key(&self, _: &U1) -> Result<Vec<u8>, Self::Error> {
     ///         Ok(b"u1".to_vec())
     ///     }
     ///
-    ///     fn resolve_rule(&self, key: &[u8]) -> Result<Arc<U1FusionRule>, Self::Error> {
+    ///     fn resolve_rule(&self, key: &[u8]) -> Result<Arc<U1>, Self::Error> {
     ///         (key == b"u1")
     ///             .then(|| Arc::clone(&self.0))
     ///             .ok_or_else(invalid_data)
@@ -1764,7 +1764,7 @@ where
     ///
     ///     fn encode_sector(
     ///         &self,
-    ///         _: &U1FusionRule,
+    ///         _: &U1,
     ///         sector: &U1Irrep,
     ///     ) -> Result<Vec<u8>, Self::Error> {
     ///         Ok(sector.charge().to_le_bytes().to_vec())
@@ -1772,7 +1772,7 @@ where
     ///
     ///     fn decode_sector(
     ///         &self,
-    ///         _: &U1FusionRule,
+    ///         _: &U1,
     ///         bytes: &[u8],
     ///     ) -> Result<U1Irrep, Self::Error> {
     ///         let bytes = bytes.try_into().map_err(|_| invalid_data())?;
@@ -1782,7 +1782,7 @@ where
     ///
     /// # fn main() -> Result<(), symtn::Error> {
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let provider = Arc::new(U1FusionRule);
+    /// let provider = Arc::new(U1);
     /// let codec = U1Codec(Arc::clone(&provider));
     /// let space = GradedSpace::new(
     ///     Arc::clone(&provider),
@@ -1799,14 +1799,14 @@ where
     /// assert_eq!(restored_space.sectors()?, space.sectors()?);
     /// assert!(std::ptr::eq(restored_space.rule(), provider.as_ref()));
     ///
-    /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+    /// let tensor = TensorMap::<U1, f64>::from_subblock_fn(
     ///     engine,
     ///     [&space],
     ///     [&space],
     ///     |_, indices| indices.iter().sum::<usize>() as f64,
     /// )?;
     /// let tensor_bytes = tensor.to_bytes_with(&codec)?;
-    /// let restored_tensor = TensorMap::<U1FusionRule, f64>::from_bytes_with(
+    /// let restored_tensor = TensorMap::<U1, f64>::from_bytes_with(
     ///     engine,
     ///     &tensor_bytes,
     ///     DecodeLimits::default(),
@@ -1895,7 +1895,7 @@ where
     /// Returns a fully validated space from a [`Self::to_bytes`] snapshot.
     ///
     /// The rule is rebuilt from the file's key; `R` fixes only the rule
-    /// family, so a Z_3 file read as [`ZNFusionRule`](crate::sector::ZNFusionRule)
+    /// family, so a Z_3 file read as [`ZN`](crate::sector::ZN)
     /// yields a Z_3 space. A key of another family, an unknown gauge
     /// convention, or an invalid label fails with [`DecodeError::Codec`] and
     /// a [`PersistedRuleError`]. Limits and the remaining checks are those
@@ -2002,13 +2002,13 @@ macro_rules! tensor_persistence_impl {
             /// # Example
             ///
             /// ```rust
-            /// use symtn::sector::{charge, U1FusionRule};
+            /// use symtn::sector::{charge, U1};
             /// use symtn::{DecodeLimits, GradedSpace, TensorMap};
             ///
             /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
             /// let engine = &mut symtn::CpuEngine::serial();
-            /// let space = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-            /// let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+            /// let space = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
+            /// let tensor = TensorMap::<U1, f64>::from_subblock_fn(
             ///     engine,
             ///     [&space],
             ///     [&space],
@@ -2016,7 +2016,7 @@ macro_rules! tensor_persistence_impl {
             /// )?;
             ///
             /// let bytes = tensor.to_bytes()?;
-            /// let restored = TensorMap::<U1FusionRule, f64>::from_bytes(
+            /// let restored = TensorMap::<U1, f64>::from_bytes(
             ///     engine,
             ///     &bytes,
             ///     DecodeLimits::default(),

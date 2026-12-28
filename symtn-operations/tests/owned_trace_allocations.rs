@@ -1,8 +1,7 @@
 use std::cell::Cell;
 
 use symtn_core::{
-    BlockSpec, BlockStructure, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg,
-    ZNFusionRule,
+    BlockSpec, BlockStructure, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, ZN,
 };
 use symtn_operations::{try_tensortrace_owned_raw, OwnedTraceTerm};
 
@@ -22,7 +21,7 @@ fn padded_structure() -> BlockStructure {
 }
 
 fn incomplete_coupled_structure() -> (BlockStructure, BlockStructure) {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = || SectorLeg::new([(SectorId::new(0), 1), (SectorId::new(1), 1)], false);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg(), leg()]),

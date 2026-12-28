@@ -149,9 +149,9 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
     }
 }
 
-impl<R> TraceStaging<R> for MultiplicityFreeAdmissionMode
+impl<R> TraceStaging<R> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra,
     R::Scalar: symtn_tensors::DenseRecouplingScalar,
@@ -221,12 +221,10 @@ where
     }
 }
 
-impl<R> TraceStaging<R> for CheckedGenericAdmissionMode
+impl<R> TraceStaging<R> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
 {
     type Coeff = f64;
 
@@ -289,9 +287,9 @@ where
 }
 
 #[allow(private_bounds)]
-impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -346,12 +344,10 @@ where
 }
 
 #[allow(private_bounds)]
-impl<R, D> TypedTensorTraceDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorTraceDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
     fn trace<S: TraceExec<R, D>>(
@@ -757,11 +753,11 @@ where
     /// leaves the device unchanged.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert_eq!(id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?, 2.0);
     /// # Ok::<(), symtn::Error>(())
@@ -1014,8 +1010,8 @@ where
                 #[cfg(test)]
                 super::probe::hit(super::probe::Event::ContractRoutePlanned);
                 adjoints = [
-                    lhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
-                    rhs.lazy_adjoint::<MultiplicityFreeAdmissionMode>()?,
+                    lhs.lazy_adjoint::<MultiplicityFreeFusion>()?,
+                    rhs.lazy_adjoint::<MultiplicityFreeFusion>()?,
                 ];
                 let mut staged = symtn_tensors::StagedContract::multiplicity_free(
                     lhs.staged(&adjoints[0]),
@@ -1129,7 +1125,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1158,7 +1154,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,

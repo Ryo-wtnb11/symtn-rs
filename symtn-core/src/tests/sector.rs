@@ -28,8 +28,8 @@ fn sector_leg_treats_zero_degeneracy_as_an_absent_sector() {
         )
     };
     assert_eq!(
-        hom(explicit_zero).fusion_tree_keys(&ZNFusionRule::new(2).unwrap()),
-        hom(omitted).fusion_tree_keys(&ZNFusionRule::new(2).unwrap())
+        hom(explicit_zero).fusion_tree_keys(&ZN::new(2).unwrap()),
+        hom(omitted).fusion_tree_keys(&ZN::new(2).unwrap())
     );
 }
 
@@ -242,7 +242,7 @@ fn checked_tensorcontract_matches_all_closed_rules_and_leg_orientations() {
         &[(z2_even(), 1), (z2_odd(), 3)],
     );
     assert_checked_contract_all_orientations(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         z2,
         z2_bad,
         SectorLeg::new([(z2_even(), 1)], false),
@@ -252,14 +252,14 @@ fn checked_tensorcontract_matches_all_closed_rules_and_leg_orientations() {
         &[(z2_even(), 3), (z2_odd(), 1)],
     );
     assert_checked_contract_all_orientations(
-        &FermionParityFusionRule,
+        &FermionParity,
         fz2,
         fz2_bad,
         SectorLeg::new([(z2_even(), 1)], false),
     );
     let (u1_leg, u1_bad) = fixture(&[(u1(-2), 1), (u1(1), 2)], &[(u1(-2), 1), (u1(1), 3)]);
     assert_checked_contract_all_orientations(
-        &U1FusionRule,
+        &U1,
         u1_leg,
         u1_bad,
         SectorLeg::new([(u1(0), 1)], false),
@@ -286,13 +286,8 @@ fn checked_tensorcontract_matches_all_closed_rules_and_leg_orientations() {
 
     #[cfg(target_pointer_width = "64")]
     {
-        type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let rule = Rule::with_codec(
-            U1FusionRule,
-            ZNFusionRule::new(2).unwrap(),
-            TensorKitProductCodec,
-        )
-        .unwrap();
+        type Rule = Product<U1, ZN, TensorKitProductCodec>;
+        let rule = Rule::with_codec(U1, ZN::new(2).unwrap(), TensorKitProductCodec).unwrap();
         let first = TensorKitProductCodec::encode(u1(-2), z2_even());
         let second = TensorKitProductCodec::encode(u1(1), z2_odd());
         let vacuum = TensorKitProductCodec::encode(u1(0), z2_even());
@@ -382,12 +377,12 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     };
 
     let u1_hom = build(&[(u1(-2), 2), (u1(1), 1)]);
-    assert_direct_leg_degeneracy_structure_matches_reference(&U1FusionRule, &u1_hom);
-    assert_coupled_grid_layout_matches_key_reconstruction(&U1FusionRule, &u1_hom);
+    assert_direct_leg_degeneracy_structure_matches_reference(&U1, &u1_hom);
+    assert_coupled_grid_layout_matches_key_reconstruction(&U1, &u1_hom);
 
     let parity_hom = build(&[(SectorId::new(0), 3), (SectorId::new(1), 2)]);
-    assert_direct_leg_degeneracy_structure_matches_reference(&FermionParityFusionRule, &parity_hom);
-    assert_coupled_grid_layout_matches_key_reconstruction(&FermionParityFusionRule, &parity_hom);
+    assert_direct_leg_degeneracy_structure_matches_reference(&FermionParity, &parity_hom);
+    assert_coupled_grid_layout_matches_key_reconstruction(&FermionParity, &parity_hom);
 
     let su2_hom = build(&[
         (symtn_core::SectorId::new(0), 2),
@@ -396,8 +391,7 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     assert_direct_leg_degeneracy_structure_matches_reference(&su2_provider_rule, &su2_hom);
     assert_coupled_grid_layout_matches_key_reconstruction(&su2_provider_rule, &su2_hom);
 
-    let product_rule =
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product_rule = symtn_sectors::Product::new(FermionParity, U1).unwrap();
     let product_hom = build(&[
         (
             product_rule.encode_component_ids(SectorId::new(0), u1(-1)),
@@ -412,17 +406,17 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     assert_coupled_grid_layout_matches_key_reconstruction(&product_rule, &product_hom);
 
     let scalar = FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
-    assert_direct_leg_degeneracy_structure_matches_reference(&U1FusionRule, &scalar);
-    assert_coupled_grid_layout_matches_key_reconstruction(&U1FusionRule, &scalar);
+    assert_direct_leg_degeneracy_structure_matches_reference(&U1, &scalar);
+    assert_coupled_grid_layout_matches_key_reconstruction(&U1, &scalar);
 
     let rank_one = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(0), 5)], true)]),
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
     );
-    assert_direct_leg_degeneracy_structure_matches_reference(&U1FusionRule, &rank_one);
-    assert_coupled_grid_layout_matches_key_reconstruction(&U1FusionRule, &rank_one);
+    assert_direct_leg_degeneracy_structure_matches_reference(&U1, &rank_one);
+    assert_coupled_grid_layout_matches_key_reconstruction(&U1, &rank_one);
     let rank_one_block = rank_one
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_eq!(rank_one_block.required_len(), 5);
     assert_eq!(rank_one_block.block(0).unwrap().shape(), &[5]);
@@ -434,7 +428,7 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
         FusionProductSpace::new([SectorLeg::new([(u1(0), 7)], true)]),
     );
     let rank_one_domain_block = rank_one_domain
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_eq!(rank_one_domain_block.required_len(), 7);
     assert_eq!(rank_one_domain_block.block(0).unwrap().shape(), &[7]);
@@ -448,8 +442,8 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
         ]),
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
     );
-    assert_direct_leg_degeneracy_structure_matches_reference(&U1FusionRule, &empty_domain);
-    assert_coupled_grid_layout_matches_key_reconstruction(&U1FusionRule, &empty_domain);
+    assert_direct_leg_degeneracy_structure_matches_reference(&U1, &empty_domain);
+    assert_coupled_grid_layout_matches_key_reconstruction(&U1, &empty_domain);
 }
 
 #[test]
@@ -469,13 +463,13 @@ fn external_sector_lookup_rejects_a_short_sector_tuple() {
 
     assert_eq!(
         homspace
-            .fusion_tree_keys_from_external_sectors(&ZNFusionRule::new(2).unwrap(), &sectors)
+            .fusion_tree_keys_from_external_sectors(&ZN::new(2).unwrap(), &sectors)
             .unwrap_err(),
         metadata_error
     );
     assert_eq!(
         homspace
-            .unique_fusion_tree_key_from_external_sectors(&ZNFusionRule::new(2).unwrap(), &sectors)
+            .unique_fusion_tree_key_from_external_sectors(&ZN::new(2).unwrap(), &sectors)
             .unwrap_err(),
         metadata_error
     );
@@ -492,7 +486,7 @@ fn sector_leg_dual_shares_the_sector_data_the_dual_fixes() {
         leg.hash(&mut state);
         state.finish()
     };
-    let rule = U1FusionRule;
+    let rule = U1;
 
     let fixed = SectorLeg::new([(u1(-1), 2), (u1(0), 3), (u1(1), 2)], false);
     let dual = fixed.dual(&rule);
@@ -553,10 +547,10 @@ fn sector_leg_dual_is_shared_for_non_self_dual_self_dual_and_product_rules() {
     for is_dual in [false, true] {
         let u1_leg = SectorLeg::new([(u1(-2), 1), (u1(0), 3), (u1(1), 5)], is_dual);
         let u1_expected = SectorLeg::new([(u1(2), 1), (u1(0), 3), (u1(-1), 5)], !is_dual);
-        assert_shared_dual(&U1FusionRule, &u1_leg, &u1_expected);
-        assert_eq!(u1_leg.try_dual(&U1FusionRule), Ok(u1_expected.clone()));
+        assert_shared_dual(&U1, &u1_leg, &u1_expected);
+        assert_eq!(u1_leg.try_dual(&U1), Ok(u1_expected.clone()));
         assert!(u1_leg
-            .try_dual(&U1FusionRule)
+            .try_dual(&U1)
             .unwrap()
             .shares_sector_data_with(&u1_leg));
 
@@ -564,8 +558,8 @@ fn sector_leg_dual_is_shared_for_non_self_dual_self_dual_and_product_rules() {
         let su2_expected = SectorLeg::new([(su2(0), 2), (su2(1), 1), (su2(2), 4)], !is_dual);
         assert_shared_dual(&su2_provider_rule, &su2_leg, &su2_expected);
 
-        type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let product = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
+        type Fz2U1 = Product<FermionParity, U1>;
+        let product = Fz2U1::new(FermionParity, U1).unwrap();
         let sector = |parity, charge| product.encode_component_ids(parity, u1(charge));
         let product_leg = SectorLeg::new(
             [
@@ -595,7 +589,7 @@ fn sector_leg_dual_under_a_different_rule_ignores_the_shared_map() {
     // the rule that filled a leg's dual map gets its own dual, and the
     // shared map keeps serving the filling rule.
     let leg = SectorLeg::new([(u1(-1), 2), (u1(1), 4)], false);
-    let u1_dual = leg.dual(&U1FusionRule);
+    let u1_dual = leg.dual(&U1);
     let identity_dual = leg.dual(&su2_provider_rule);
     assert_eq!(
         identity_dual,
@@ -605,8 +599,8 @@ fn sector_leg_dual_under_a_different_rule_ignores_the_shared_map() {
         u1_dual.dual(&su2_provider_rule),
         SectorLeg::new([(u1(-1), 4), (u1(1), 2)], false)
     );
-    assert_eq!(leg.dual(&U1FusionRule), u1_dual);
-    assert!(leg.dual(&U1FusionRule).shares_sector_data_with(&leg));
+    assert_eq!(leg.dual(&U1), u1_dual);
+    assert!(leg.dual(&U1).shares_sector_data_with(&leg));
     assert_eq!(u1_dual.degeneracies(), &[4, 2]);
 
     // What: the other fill order.
@@ -616,7 +610,7 @@ fn sector_leg_dual_under_a_different_rule_ignores_the_shared_map() {
         SectorLeg::new([(u1(-1), 2), (u1(1), 4)], true)
     );
     assert_eq!(
-        leg.dual(&U1FusionRule),
+        leg.dual(&U1),
         SectorLeg::new([(u1(-1), 4), (u1(1), 2)], true)
     );
 }
@@ -635,7 +629,7 @@ fn sector_leg_dual_race_loser_shares_only_an_agreeing_map() {
             degeneracies: Box::new([4, 2]),
             images: Box::new([u1(1), u1(-1)]),
         }),
-        filled_by: U1FusionRule.rule_identity(),
+        filled_by: U1.rule_identity(),
     };
     let identity_map = || DualSectorMap {
         images: Box::new([u1(-1), u1(1)]),
@@ -647,7 +641,7 @@ fn sector_leg_dual_race_loser_shares_only_an_agreeing_map() {
 
     // Loser agrees with the winner: shares the winner's map.
     let leg = SectorLeg::new(pairs, false);
-    leg.dual(&U1FusionRule);
+    leg.dual(&U1);
     let dual = leg.install_dual_map(u1_map());
     assert_eq!(dual, u1_dual);
     assert!(dual.shares_sector_data_with(&leg));
@@ -663,18 +657,18 @@ fn sector_leg_dual_race_loser_shares_only_an_agreeing_map() {
     // Loser's identity map, winner's moved map: the source storage with
     // the flag flipped, not the winner's moved map.
     let leg = SectorLeg::new(pairs, false);
-    leg.dual(&U1FusionRule);
+    leg.dual(&U1);
     let dual = leg.install_dual_map(identity_map());
     assert_eq!(dual, identity_dual);
     assert!(dual.shares_sector_data_with(&leg));
-    assert_eq!(leg.dual(&U1FusionRule), u1_dual);
+    assert_eq!(leg.dual(&U1), u1_dual);
 }
 
 #[test]
 fn sector_leg_charge_does_not_grow_when_the_dual_map_is_filled() {
     // What: a cache charges a leg when it admits it; filling the shared
     // dual map later, including spilled storage, stays inside that charge.
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = SectorLeg::new(
         (0..12).map(|charge| (u1(charge), 1 + charge as usize)),
         false,

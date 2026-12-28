@@ -8,8 +8,8 @@ use symtn::ContractSpec;
 use crate::common::one;
 use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission, U1FusionRule,
+    CheckedFusionAlgebra, MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, SectorCodec,
+    TypedSectorAdmission, U1,
 };
 use symtn::{Complex64, GradedSpace, TensorMap};
 
@@ -22,7 +22,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -50,7 +50,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -104,11 +104,7 @@ where
 /// composition and arbitrary-axis contraction.
 #[test]
 fn c64_contract_matches_real_imag_decomposition() {
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)]).unwrap();
     assert_complex_contract_identity(&u1);
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();

@@ -34,7 +34,7 @@ include!("common/predicate_chains.rs");
 include!("common/predicate_chain_coefficients.rs");
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap, Truncation};
 
 use single_precision_oracle::{
@@ -1220,9 +1220,9 @@ mod compact_diagonal {
                 fn compact_receivers_match_the_widened_oracle() {
                     let engine = &mut symtn_dense::CpuEngine::serial();
                     let leg = u1_leg_with([2, 3, 2]);
-                    let narrow: TensorMap<U1FusionRule, $narrow> =
+                    let narrow: TensorMap<U1, $narrow> =
                         TensorMap::diagonal(engine, &leg, spectra()).unwrap();
-                    let wide: TensorMap<U1FusionRule, $wide> =
+                    let wide: TensorMap<U1, $wide> =
                         TensorMap::diagonal(engine, &leg, spectra()).unwrap();
                     let terms = 7;
 
@@ -1311,9 +1311,9 @@ fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
         (U1Irrep::new(0).unwrap(), &[4.0, 1.0, 0.5]),
         (U1Irrep::new(1).unwrap(), &[3.0, 0.25]),
     ];
-    let narrow: TensorMap<U1FusionRule, f32> =
+    let narrow: TensorMap<U1, f32> =
         TensorMap::diagonal(engine, &leg, values.map(|(sector, v)| (sector, v.to_vec()))).unwrap();
-    let wide: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(
+    let wide: TensorMap<U1, f64> = TensorMap::diagonal(
         engine,
         &leg,
         values.map(|(sector, v)| (sector, v.iter().copied().map(f64::from).collect())),
@@ -1387,12 +1387,12 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
             1.0
         }
     };
-    let wide: TensorMap<U1FusionRule, f64> =
+    let wide: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             entry(trees.coupled().charge(), index)
         })
         .unwrap();
-    let narrow: TensorMap<U1FusionRule, f32> =
+    let narrow: TensorMap<U1, f32> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             entry(trees.coupled().charge(), index) as f32
         })
@@ -1402,7 +1402,7 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
     let got = svd_trunc!(engine, narrow, &policy);
     let expected = svd_trunc!(engine, wide, &policy);
 
-    let kept = |t: &symtn::GradedSpace<U1FusionRule>| -> usize {
+    let kept = |t: &symtn::GradedSpace<U1>| -> usize {
         t.sectors()
             .unwrap()
             .iter()
@@ -1464,8 +1464,7 @@ fn double_precision_truncation_decisions_and_errors_match_hand_values() {
         ]
         .map(|(sector, values)| (sector, values.to_vec()))
     };
-    let tensor: TensorMap<U1FusionRule, f64> =
-        TensorMap::diagonal(engine, &leg, spectra()).unwrap();
+    let tensor: TensorMap<U1, f64> = TensorMap::diagonal(engine, &leg, spectra()).unwrap();
     let view = tensor.diagview(engine).unwrap();
 
     // Hand errors: the discarded tail of the 9-value spectrum

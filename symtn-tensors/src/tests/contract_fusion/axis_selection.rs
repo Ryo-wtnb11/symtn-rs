@@ -19,7 +19,7 @@ fn forced_axis_order_candidates_have_identical_u1_result() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: both paired caller orders and both operand orientations produce
     // the same U1 contraction result.
-    let rule = U1FusionRule;
+    let rule = U1;
     let sectors = [
         SectorId::from(U1Irrep::new(-1).unwrap()),
         SectorId::from(U1Irrep::new(0).unwrap()),
@@ -148,7 +148,7 @@ fn forced_axis_order_candidates_have_identical_u1_result() {
 #[test]
 fn forced_orientations_match_asymmetric_u1_reduced_block_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = U1FusionRule;
+    let rule = U1;
     let neutral = SectorId::from(U1Irrep::new(0).unwrap());
     let leg = |dimension| SectorLeg::new([(neutral, dimension)], false);
     let lhs_hom = FusionTreeHomSpace::new(
@@ -364,7 +364,7 @@ fn reverse_winner_is_independent_of_first_cached_consumer() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let space = |dimensions: [usize; 4]| {
         let homspace = FusionTreeHomSpace::from_sector_ids(
             [(0, dimensions[0]), (0, dimensions[1])],
@@ -649,7 +649,7 @@ fn paired_axis_selector_rejects_invalid_axes_before_scoring_or_mutation() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = || SectorLeg::new([(SectorId::from(U1Irrep::new(0).unwrap()), 1)], false);
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg(), leg()]),
@@ -692,7 +692,7 @@ fn paired_axis_selector_rejects_invalid_axes_before_scoring_or_mutation() {
 fn crossed_axis_selection_preserves_real_fermion_parity_complex_result() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: both crossed caller pair orders produce one odd FermionParity result.
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let sectors = [SectorId::new(0), SectorId::new(1)];
     let leg = || SectorLeg::new(sectors.map(|sector| (sector, 1)), false);
     let hom = FusionTreeHomSpace::new(
@@ -840,12 +840,8 @@ fn crossed_axis_selection_preserves_real_fermion_parity_complex_result() {
 #[test]
 fn crossed_axis_selection_preserves_asymmetric_fz2_u1_su2_result() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = FpU1Su2Rule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let sector = rule.encode_component_ids(
         left_rule.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(0).unwrap())),
         symtn_core::SectorId::new(1),

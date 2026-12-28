@@ -65,7 +65,7 @@ impl symtn_core::testing::Provider for NetworkResetU1 {}
 impl symtn_core::TypedSectorAdmission for NetworkResetU1 {
     type Sector = <Self as symtn_core::SectorCodec>::Sector;
     type Error = symtn_core::FusionAlgebraError;
-    type Mode = symtn_core::MultiplicityFreeAdmissionMode;
+    type Mode = symtn_core::MultiplicityFreeFusion;
     fn typed_rule_identity(&self) -> symtn_core::RuleIdentity {
         symtn_core::FusionRule::rule_identity(self)
     }
@@ -88,19 +88,19 @@ impl FusionRule for NetworkResetU1 {
         RuleIdentity::of_type::<Self>()
     }
     fn fusion_style(&self) -> FusionStyleKind {
-        symtn_core::U1FusionRule.fusion_style()
+        symtn_core::U1.fusion_style()
     }
     fn braiding_style(&self) -> BraidingStyleKind {
-        symtn_core::U1FusionRule.braiding_style()
+        symtn_core::U1.braiding_style()
     }
     fn vacuum(&self) -> SectorId {
-        symtn_core::U1FusionRule.vacuum()
+        symtn_core::U1.vacuum()
     }
     fn dual(&self, s: SectorId) -> SectorId {
-        symtn_core::U1FusionRule.dual(s)
+        symtn_core::U1.dual(s)
     }
     fn fusion_channels(&self, a: SectorId, b: SectorId) -> SectorVec {
-        symtn_core::U1FusionRule.fusion_channels(a, b)
+        symtn_core::U1.fusion_channels(a, b)
     }
 }
 impl MultiplicityFreeFusionRule for NetworkResetU1 {}
@@ -109,14 +109,14 @@ impl CheckedFusionAlgebra for NetworkResetU1 {
         if self.reset_on_dual.swap(false, Ordering::SeqCst) {
             symtn_core::clear_structure_caches();
         }
-        symtn_core::U1FusionRule.try_dual_sector(s)
+        symtn_core::U1.try_dual_sector(s)
     }
     fn try_fusion_channels(
         &self,
         a: SectorId,
         b: SectorId,
     ) -> Result<SectorVec, FusionAlgebraError> {
-        symtn_core::U1FusionRule.try_fusion_channels(a, b)
+        symtn_core::U1.try_fusion_channels(a, b)
     }
     fn try_nsymbol(
         &self,
@@ -124,16 +124,16 @@ impl CheckedFusionAlgebra for NetworkResetU1 {
         b: SectorId,
         c: SectorId,
     ) -> Result<usize, FusionAlgebraError> {
-        symtn_core::U1FusionRule.try_nsymbol(a, b, c)
+        symtn_core::U1.try_nsymbol(a, b, c)
     }
 }
 impl SectorCodec for NetworkResetU1 {
     type Sector = symtn_core::U1Irrep;
     fn encode_sector(&self, s: &Self::Sector) -> Result<SectorId, FusionAlgebraError> {
-        symtn_core::U1FusionRule.encode_sector(s)
+        symtn_core::U1.encode_sector(s)
     }
     fn decode_sector(&self, s: SectorId) -> Result<Self::Sector, FusionAlgebraError> {
-        symtn_core::U1FusionRule.decode_sector(s)
+        symtn_core::U1.decode_sector(s)
     }
 }
 impl MultiplicityFreeFusionSymbols for NetworkResetU1 {
@@ -147,30 +147,30 @@ impl MultiplicityFreeFusionSymbols for NetworkResetU1 {
         e: SectorId,
         f: SectorId,
     ) -> f64 {
-        symtn_core::U1FusionRule.f_symbol_scalar(a, b, c, d, e, f)
+        symtn_core::U1.f_symbol_scalar(a, b, c, d, e, f)
     }
     fn r_symbol_scalar(&self, a: SectorId, b: SectorId, c: SectorId) -> f64 {
-        symtn_core::U1FusionRule.r_symbol_scalar(a, b, c)
+        symtn_core::U1.r_symbol_scalar(a, b, c)
     }
 }
 impl MultiplicityFreeRigidSymbols for NetworkResetU1 {
     fn dim_scalar(&self, s: SectorId) -> f64 {
-        symtn_core::U1FusionRule.dim_scalar(s)
+        symtn_core::U1.dim_scalar(s)
     }
     fn inv_dim_scalar(&self, s: SectorId) -> f64 {
-        symtn_core::U1FusionRule.inv_dim_scalar(s)
+        symtn_core::U1.inv_dim_scalar(s)
     }
     fn sqrt_dim_scalar(&self, s: SectorId) -> f64 {
-        symtn_core::U1FusionRule.sqrt_dim_scalar(s)
+        symtn_core::U1.sqrt_dim_scalar(s)
     }
     fn inv_sqrt_dim_scalar(&self, s: SectorId) -> f64 {
-        symtn_core::U1FusionRule.inv_sqrt_dim_scalar(s)
+        symtn_core::U1.inv_sqrt_dim_scalar(s)
     }
     fn twist_scalar(&self, s: SectorId) -> f64 {
-        symtn_core::U1FusionRule.twist_scalar(s)
+        symtn_core::U1.twist_scalar(s)
     }
     fn frobenius_schur_phase_scalar(&self, s: SectorId) -> f64 {
-        symtn_core::U1FusionRule.frobenius_schur_phase_scalar(s)
+        symtn_core::U1.frobenius_schur_phase_scalar(s)
     }
 }
 
@@ -245,7 +245,7 @@ impl symtn_core::testing::Provider for CountingFibonacci {}
 impl symtn_core::TypedSectorAdmission for CountingFibonacci {
     type Sector = <Self as symtn_core::SectorCodec>::Sector;
     type Error = symtn_core::FusionAlgebraError;
-    type Mode = symtn_core::MultiplicityFreeAdmissionMode;
+    type Mode = symtn_core::MultiplicityFreeFusion;
     fn typed_rule_identity(&self) -> symtn_core::RuleIdentity {
         symtn_core::FusionRule::rule_identity(self)
     }
@@ -620,7 +620,7 @@ fn unique_planning_scratch_is_charged_and_released() {
     ) {
         return;
     }
-    use symtn_core::U1FusionRule;
+    use symtn_core::U1;
     // (planning bytes, the whole lease's ledger)
     let ledger = |engine: &mut symtn_dense::CpuEngine| {
         crate::typed::with_context_lease::<Vec<f64>, _>(
@@ -638,7 +638,7 @@ fn unique_planning_scratch_is_charged_and_released() {
     };
     let fixture = |q: i64| {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let leg = GradedSpace::new(U1FusionRule, [(charge(q), 1), (charge(-q), 1)]).unwrap();
+        let leg = GradedSpace::new(U1, [(charge(q), 1), (charge(-q), 1)]).unwrap();
         let a: TensorMap<_, f64> =
             TensorMap::rand_with_seed(engine, [&leg, &leg, &leg], [&leg, &leg, &leg], 1).unwrap();
         let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 2).unwrap();
@@ -725,10 +725,10 @@ fn movement_decisions_evict_the_least_recently_used_structure() {
         return;
     }
     let setup = &mut symtn_dense::CpuEngine::serial();
-    let sources: Vec<TensorMap<symtn_core::U1FusionRule, f64>> = (1..=17)
+    let sources: Vec<TensorMap<symtn_core::U1, f64>> = (1..=17)
         .map(|charge| {
             let space = GradedSpace::new(
-                symtn_core::U1FusionRule,
+                symtn_core::U1,
                 [-charge, 0, charge].map(|charge| (symtn_core::U1Irrep::new(charge).unwrap(), 2)),
             )
             .unwrap();

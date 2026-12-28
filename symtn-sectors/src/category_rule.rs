@@ -19,11 +19,11 @@ use fusion_symbols::category::{
 
 use crate::{
     BraidingStyleKind, CanonicalUnitFusionRule, CategoricalScalar, CheckedCanonicalUnitFusionRule,
-    CheckedFusionAlgebra, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionAlgebraError, FusionRule, FusionStyleKind, GenericFArray,
-    GenericRMatrix, MultiplicityFreeAdmissionMode, MultiplicityFreeFusionRule,
-    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec,
-    SectorId, SectorOrderKey, SectorVec, SymbolShapeError, TypedSectorAdmission,
+    CheckedFusionAlgebra, CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    FusionAlgebraError, FusionRule, FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix,
+    MultiplicityFreeFusion, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
+    MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec,
+    SymbolShapeError, TypedSectorAdmission,
 };
 
 /// The categorical operation whose inputs [`CategoryCodec::admit`] admits.
@@ -68,13 +68,11 @@ mod private {
     }
 }
 
-impl private::AdmissionMode<FusionAlgebraError> for MultiplicityFreeAdmissionMode {
+impl private::AdmissionMode<FusionAlgebraError> for MultiplicityFreeFusion {
     const MULTIPLICITY_FREE: bool = true;
 }
 
-impl<E: std::error::Error + Send + Sync + 'static> private::AdmissionMode<E>
-    for CheckedGenericAdmissionMode
-{
+impl<E: std::error::Error + Send + Sync + 'static> private::AdmissionMode<E> for GenericFusion {
     const MULTIPLICITY_FREE: bool = false;
 }
 
@@ -287,7 +285,7 @@ where
     type Sector: Clone + Eq + Ord + core::hash::Hash + fmt::Debug;
     /// The error of typed admission and of checked Generic queries.
     type Error: std::error::Error + Send + Sync + 'static;
-    /// [`MultiplicityFreeAdmissionMode`] or [`CheckedGenericAdmissionMode`].
+    /// [`MultiplicityFreeFusion`] or [`GenericFusion`].
     type Mode;
     /// [`CanonicalUnitAdmission`] or [`UncertifiedUnitAdmission`].
     type Unit;
@@ -475,8 +473,8 @@ pub(crate) fn try_map_array<T, U, E, const N: usize>(
 /// The codec of an enumerable category: labels are the category's objects
 /// and an id is the object's enumeration index.
 ///
-/// `M` selects [`MultiplicityFreeAdmissionMode`] or
-/// [`CheckedGenericAdmissionMode`]; `U` selects canonical-unit admission. The
+/// `M` selects [`MultiplicityFreeFusion`] or
+/// [`GenericFusion`]; `U` selects canonical-unit admission. The
 /// error is [`FusionAlgebraError`] in both modes:
 ///
 /// | failure | error |
@@ -681,12 +679,12 @@ where
 /// The fusion rule of a `fusion_symbols` category under a [`CategoryCodec`].
 ///
 /// ```
-/// use fusion_symbols::finite::ZN;
-/// use symtn_sectors::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode};
+/// use fusion_symbols::finite;
+/// use symtn_sectors::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion};
 ///
 /// let z3 = CategoryRule::try_new(
-///     ZN::new(3).unwrap(),
-///     EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
+///     finite::ZN::new(3).unwrap(),
+///     EnumeratedCodec::<MultiplicityFreeFusion>::new(),
 /// )
 /// .unwrap();
 /// ```
@@ -706,22 +704,22 @@ where
 /// input. A category whose `Hash` writes less than its `Eq` compares would
 /// give two unequal categories one identity.
 ///
-/// [`MultiplicityFreeAdmissionMode`]: crate::MultiplicityFreeAdmissionMode
-/// [`CheckedGenericAdmissionMode`]: crate::CheckedGenericAdmissionMode
+/// [`MultiplicityFreeFusion`]: crate::MultiplicityFreeFusion
+/// [`GenericFusion`]: crate::GenericFusion
 ///
 /// An admission mode is chosen by the codec type, so an invalid combination
 /// does not compile. A checked Generic rule is not a multiplicity-free rule:
 ///
 /// ```compile_fail
-/// use fusion_symbols::finite::ZN;
+/// use fusion_symbols::finite;
 /// use symtn_sectors::{
-///     CategoryRule, CheckedGenericAdmissionMode, EnumeratedCodec, FusionRule,
+///     CategoryRule, EnumeratedCodec, FusionRule, GenericFusion,
 /// };
 ///
 /// fn multiplicity_free<R: FusionRule>(_: &R) {}
 /// let rule = CategoryRule::try_new(
-///     ZN::new(3).unwrap(),
-///     EnumeratedCodec::<CheckedGenericAdmissionMode>::new(),
+///     finite::ZN::new(3).unwrap(),
+///     EnumeratedCodec::<GenericFusion>::new(),
 /// )
 /// .unwrap();
 /// multiplicity_free(&rule);
@@ -730,47 +728,47 @@ where
 /// A mode outside the two admission modes is not admitted,
 ///
 /// ```compile_fail
-/// use fusion_symbols::finite::ZN;
+/// use fusion_symbols::finite;
 /// use symtn_sectors::{CategoryRule, EnumeratedCodec};
 ///
 /// struct OtherMode;
-/// let _ = CategoryRule::try_new(ZN::new(3).unwrap(), EnumeratedCodec::<OtherMode>::new());
+/// let _ = CategoryRule::try_new(finite::ZN::new(3).unwrap(), EnumeratedCodec::<OtherMode>::new());
 /// ```
 ///
 /// nor is a multiplicity-free codec with another error:
 ///
 /// ```compile_fail
-/// use fusion_symbols::finite::ZN;
+/// use fusion_symbols::finite;
 /// use symtn_sectors::{
-///     CanonicalUnitAdmission, CategoryCodec, CategoryRule, MultiplicityFreeAdmissionMode,
+///     CanonicalUnitAdmission, CategoryCodec, CategoryRule, MultiplicityFreeFusion,
 /// };
 ///
 /// fn admit<K>(codec: K)
 /// where
 ///     K: CategoryCodec<
-///         ZN,
-///         Mode = MultiplicityFreeAdmissionMode,
+///         finite::ZN,
+///         Mode = MultiplicityFreeFusion,
 ///         Unit = CanonicalUnitAdmission,
 ///         Error = std::fmt::Error,
 ///     >,
 /// {
-///     let _ = CategoryRule::try_new(ZN::new(3).unwrap(), codec);
+///     let _ = CategoryRule::try_new(finite::ZN::new(3).unwrap(), codec);
 /// }
 /// ```
 ///
 /// Canonical-unit markers require canonical-unit admission:
 ///
 /// ```compile_fail
-/// use fusion_symbols::finite::ZN;
+/// use fusion_symbols::finite;
 /// use symtn_sectors::{
-///     CanonicalUnitFusionRule, CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode,
+///     CanonicalUnitFusionRule, CategoryRule, EnumeratedCodec, MultiplicityFreeFusion,
 ///     UncertifiedUnitAdmission,
 /// };
 ///
 /// fn canonical<R: CanonicalUnitFusionRule>(_: &R) {}
 /// let rule = CategoryRule::try_new(
-///     ZN::new(3).unwrap(),
-///     EnumeratedCodec::<MultiplicityFreeAdmissionMode, UncertifiedUnitAdmission>::new(),
+///     finite::ZN::new(3).unwrap(),
+///     EnumeratedCodec::<MultiplicityFreeFusion, UncertifiedUnitAdmission>::new(),
 /// )
 /// .unwrap();
 /// canonical(&rule);
@@ -1057,15 +1055,15 @@ macro_rules! category_provider_via_adapter {
     )+};
 }
 category_provider_via_adapter!(
-    crate::U1FusionRule => fusion_symbols::lie::U1,
-    crate::TrivialFusionRule => fusion_symbols::finite::ZN,
-    crate::FermionParityFusionRule => fusion_symbols::fermion::FermionParity,
-    crate::CU1FusionRule => fusion_symbols::lie::CU1
+    crate::U1 => fusion_symbols::lie::U1,
+    crate::Trivial => fusion_symbols::finite::ZN,
+    crate::FermionParity => fusion_symbols::fermion::FermionParity,
+    crate::CU1 => fusion_symbols::lie::CU1
 );
 
 category_provider_via_adapter!(
-    crate::LieGroupFusionRule => fusion_symbols::lie::LieGroup,
-    crate::LieGroupFusionRule<crate::MultiplicityFreeAdmissionMode> => fusion_symbols::lie::LieGroup
+    crate::Lie<crate::GenericFusion> => fusion_symbols::lie::LieGroup,
+    crate::Lie<crate::MultiplicityFreeFusion> => fusion_symbols::lie::LieGroup
 );
 
 impl<C, K> CategoryProvider for CategoryRule<C, K>
@@ -1186,7 +1184,7 @@ pub(crate) mod forward {
             BraidingStyle::Fermionic => BraidingStyleKind::Fermionic,
             BraidingStyle::Anyonic => BraidingStyleKind::Anyonic,
             // `admit_styles` rejects unknown styles in CategoryRule and
-            // ProductFusionRule admission; built-in rules wrap categories
+            // Product admission; built-in rules wrap categories
             // whose styles are fixed by construction.
             style => unreachable!("admission excludes the {style:?} braiding style"),
         }
@@ -1581,7 +1579,7 @@ impl<C, K> FusionRule for CategoryRule<C, K>
 where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
-    K: CategoryCodec<C, Mode = MultiplicityFreeAdmissionMode, Error = FusionAlgebraError>,
+    K: CategoryCodec<C, Mode = MultiplicityFreeFusion, Error = FusionAlgebraError>,
 {
     fn rule_identity(&self) -> RuleIdentity {
         self.identity().clone()
@@ -1620,7 +1618,7 @@ impl<C, K> CheckedFusionAlgebra for CategoryRule<C, K>
 where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
-    K: CategoryCodec<C, Mode = MultiplicityFreeAdmissionMode, Error = FusionAlgebraError>,
+    K: CategoryCodec<C, Mode = MultiplicityFreeFusion, Error = FusionAlgebraError>,
 {
     fn try_dual_sector(&self, sector: SectorId) -> Result<SectorId, FusionAlgebraError> {
         forward::dual(self, sector)
@@ -1648,7 +1646,7 @@ impl<C, K> SectorCodec for CategoryRule<C, K>
 where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
-    K: CategoryCodec<C, Mode = MultiplicityFreeAdmissionMode, Error = FusionAlgebraError>,
+    K: CategoryCodec<C, Mode = MultiplicityFreeFusion, Error = FusionAlgebraError>,
 {
     type Sector = K::Sector;
 
@@ -1665,7 +1663,7 @@ impl<C, K> MultiplicityFreeFusionRule for CategoryRule<C, K>
 where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
-    K: CategoryCodec<C, Mode = MultiplicityFreeAdmissionMode, Error = FusionAlgebraError>,
+    K: CategoryCodec<C, Mode = MultiplicityFreeFusion, Error = FusionAlgebraError>,
 {
 }
 
@@ -1674,7 +1672,7 @@ where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
     C::Scalar: CategoricalScalar + Send + Sync,
-    K: CategoryCodec<C, Mode = MultiplicityFreeAdmissionMode, Error = FusionAlgebraError>,
+    K: CategoryCodec<C, Mode = MultiplicityFreeFusion, Error = FusionAlgebraError>,
 {
     type Scalar = C::Scalar;
 
@@ -1715,7 +1713,7 @@ where
     C::Error: Send + Sync + 'static,
     K: Sync,
     C::Scalar: CategoricalScalar + Send + Sync,
-    K: CategoryCodec<C, Mode = MultiplicityFreeAdmissionMode, Error = FusionAlgebraError>,
+    K: CategoryCodec<C, Mode = MultiplicityFreeFusion, Error = FusionAlgebraError>,
 {
     fn dim_scalar(&self, sector: SectorId) -> Self::Scalar {
         violated(
@@ -1787,7 +1785,7 @@ where
     C::Error: Send + Sync + 'static,
     K: CategoryCodec<
         C,
-        Mode = MultiplicityFreeAdmissionMode,
+        Mode = MultiplicityFreeFusion,
         Error = FusionAlgebraError,
         Unit = CanonicalUnitAdmission,
     >,
@@ -1798,7 +1796,7 @@ impl<C, K> CheckedGenericFusion for CategoryRule<C, K>
 where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
-    K: CategoryCodec<C, Mode = CheckedGenericAdmissionMode>,
+    K: CategoryCodec<C, Mode = GenericFusion>,
 {
     type Error = K::Error;
 
@@ -1861,7 +1859,7 @@ where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
     C::Scalar: CategoricalScalar + Send + Sync,
-    K: CategoryCodec<C, Mode = CheckedGenericAdmissionMode>,
+    K: CategoryCodec<C, Mode = GenericFusion>,
 {
     type Scalar = C::Scalar;
 
@@ -1929,7 +1927,7 @@ where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
     C::Scalar: CategoricalScalar + Send + Sync,
-    K: CategoryCodec<C, Mode = CheckedGenericAdmissionMode>,
+    K: CategoryCodec<C, Mode = GenericFusion>,
 {
     fn try_twist_scalar(&self, sector: SectorId) -> Result<Self::Scalar, Self::Error> {
         forward::twist(self, sector)
@@ -1940,7 +1938,7 @@ impl<C, K> CheckedCanonicalUnitFusionRule for CategoryRule<C, K>
 where
     C: FusionCategory + 'static,
     C::Error: Send + Sync + 'static,
-    K: CategoryCodec<C, Mode = CheckedGenericAdmissionMode, Unit = CanonicalUnitAdmission>,
+    K: CategoryCodec<C, Mode = GenericFusion, Unit = CanonicalUnitAdmission>,
 {
 }
 
@@ -1965,7 +1963,7 @@ macro_rules! multiplicity_free_adapter_impls {
             impl $crate::TypedSectorAdmission for $rule {
                 type Sector = $sector;
                 type Error = FusionAlgebraError;
-                type Mode = $crate::MultiplicityFreeAdmissionMode;
+                type Mode = $crate::MultiplicityFreeFusion;
 
                 fn typed_rule_identity(&self) -> RuleIdentity {
                     self.identity().clone()

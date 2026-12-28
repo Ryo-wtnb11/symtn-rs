@@ -61,8 +61,8 @@ fn every_shipped_entry_constructs_with_its_own_identity() {
     }
     assert_eq!(identities.len(), 74);
     for closed in [
-        symtn_sectors::ZNFusionRule::new(2).unwrap().rule_identity(),
-        symtn_sectors::ZNFusionRule::new(3).unwrap().rule_identity(),
+        symtn_sectors::ZN::new(2).unwrap().rule_identity(),
+        symtn_sectors::ZN::new(3).unwrap().rule_identity(),
     ] {
         assert!(!identities.contains(&closed));
     }

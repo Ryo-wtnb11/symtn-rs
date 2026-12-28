@@ -3,7 +3,7 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -16,7 +16,7 @@ fn measured<T>(payload_bytes: usize, operation: impl FnOnce() -> T) -> usize {
     allocs.matched_calls as usize
 }
 
-fn leg(rule: &Arc<U1FusionRule>, degeneracy: usize) -> GradedSpace<U1FusionRule> {
+fn leg(rule: &Arc<U1>, degeneracy: usize) -> GradedSpace<U1> {
     GradedSpace::new(Arc::clone(rule), [(charge(0), degeneracy)]).unwrap()
 }
 
@@ -26,7 +26,7 @@ fn leg(rule: &Arc<U1FusionRule>, degeneracy: usize) -> GradedSpace<U1FusionRule>
 fn typed_otimes_allocates_one_output_payload_and_no_dense_kron_temporary() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let lhs_codomain = leg(&rule, 24);
     let lhs_domain = leg(&rule, 20);
     let rhs_codomain = leg(&rule, 18);

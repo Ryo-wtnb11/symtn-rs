@@ -14,8 +14,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
-    U1FusionRule, U1Irrep,
+    charge, FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1,
 };
 use symtn::{Engine, GradedSpace, TensorMap};
 
@@ -158,11 +157,7 @@ fn u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
-        GradedSpace::new(
-            U1FusionRule,
-            sectors.iter().map(|&(q, n)| (charge(q.into()), n)),
-        )
-        .unwrap()
+        GradedSpace::new(U1, sectors.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
     };
     check_rule!(
         engine,
@@ -198,7 +193,7 @@ fn fermion_u1_degeneracy_change_rebuilds_without_the_coefficient_cache() {
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
     let leg = |sectors: &[(i32, usize)]| {
-        let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+        let rule = Product::new(FermionParity, U1).unwrap();
         GradedSpace::new(
             rule,
             sectors.iter().map(|&(q, d)| {
@@ -228,11 +223,9 @@ fn checked_generic_su3_degeneracy_change_reuses_the_composed_coefficients() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = |sectors: &[([i64; 2], usize)]| {
         GradedSpace::new(
             Arc::clone(&provider),

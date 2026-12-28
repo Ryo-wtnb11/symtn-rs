@@ -355,10 +355,10 @@ impl Eq for Residency {}
 /// contractions run on it; an operation outside them does not compile:
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{HeteroEngine, Mixed, TensorMap};
 ///
-/// fn mixed_elementwise(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
+/// fn mixed_elementwise(hx: &mut HeteroEngine, t: &TensorMap<U1, f64, Mixed<f64>>) {
 ///     let _ = t.scale(hx, 2.0);
 ///     let _ = t.axpby(hx, 2.0, t, -1.0);
 ///     let _ = t.zeros_like(hx);
@@ -381,12 +381,12 @@ impl Eq for Residency {}
 /// ```
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
 ///
 /// fn no_mixed_stack(
 ///     hx: &mut HeteroEngine,
-///     s: &StackedTensorMap<U1FusionRule, f64, Mixed<f64>>,
+///     s: &StackedTensorMap<U1, f64, Mixed<f64>>,
 ///     spec: ContractSpec<'_>,
 /// ) {
 ///     let _ = s.contract(hx, s, spec);
@@ -394,10 +394,10 @@ impl Eq for Residency {}
 /// ```
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{Mixed, TensorMap};
 ///
-/// fn no_mixed_slice(t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
+/// fn no_mixed_slice(t: &TensorMap<U1, f64, Mixed<f64>>) {
 ///     let _ = t.dense_data();
 /// }
 /// ```

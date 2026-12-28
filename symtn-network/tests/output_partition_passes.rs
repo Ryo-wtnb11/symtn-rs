@@ -8,7 +8,7 @@
 //! contract-then-permute also costs; the engine keeps the temporary, so a
 //! warm call allocates the result alone.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{ContractSpec, Engine, GradedSpace, TensorMap};
 
 use crate::network_support;
@@ -27,12 +27,12 @@ fn output_sized_allocs<T>(f: impl FnOnce() -> T) -> usize {
     allocs.matched_calls as usize
 }
 
-type Map = TensorMap<U1FusionRule, f64>;
+type Map = TensorMap<U1, f64>;
 
 /// `a: p ⊗ q ← c`, `b: c ← r` (cold plan cache and pool).
 /// Distinct prime degeneracies keep the output payload size unique.
 fn operands(engine: &mut dyn Engine) -> (Map, Map) {
-    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let space = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (p, q, c, r) = (space(13), space(17), space(19), space(23));
     (
         Map::rand_with_seed(engine, [&p, &q], [&c], 1).unwrap(),

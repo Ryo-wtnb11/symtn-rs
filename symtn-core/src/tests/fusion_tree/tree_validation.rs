@@ -8,11 +8,11 @@ fn rule_aware_tree_validation_covers_rank_shape_style_and_vertices() {
     // vacuum and rejects every representable malformed tree field.
     let empty_vacuum = FusionTreeKey::new([], z2_even(), [], [], []);
     empty_vacuum
-        .validate_for_rule(&ZNFusionRule::new(2).unwrap())
+        .validate_for_rule(&ZN::new(2).unwrap())
         .unwrap();
     assert_eq!(
         FusionTreeKey::new([], z2_odd(), [], [], [])
-            .validate_for_rule(&ZNFusionRule::new(2).unwrap())
+            .validate_for_rule(&ZN::new(2).unwrap())
             .unwrap_err(),
         CoreError::MalformedFusionTree {
             message: "rank-0 fusion tree coupled sector must equal the vacuum",
@@ -20,12 +20,10 @@ fn rule_aware_tree_validation_covers_rank_shape_style_and_vertices() {
     );
 
     let rank_one = FusionTreeKey::new([z2_odd()], z2_odd(), [true], [], []);
-    rank_one
-        .validate_for_rule(&ZNFusionRule::new(2).unwrap())
-        .unwrap();
+    rank_one.validate_for_rule(&ZN::new(2).unwrap()).unwrap();
     assert_eq!(
         FusionTreeKey::new([z2_odd()], z2_even(), [true], [], [])
-            .validate_for_rule(&ZNFusionRule::new(2).unwrap())
+            .validate_for_rule(&ZN::new(2).unwrap())
             .unwrap_err(),
         CoreError::MalformedFusionTree {
             message: "rank-1 fusion tree coupled sector must equal its uncoupled sector",
@@ -60,8 +58,7 @@ fn rule_aware_tree_validation_covers_rank_shape_style_and_vertices() {
     ];
     for (tree, message) in bad_shapes {
         assert_eq!(
-            tree.validate_for_rule(&ZNFusionRule::new(2).unwrap())
-                .unwrap_err(),
+            tree.validate_for_rule(&ZN::new(2).unwrap()).unwrap_err(),
             CoreError::MalformedFusionTree { message }
         );
     }
@@ -83,8 +80,7 @@ fn rule_aware_tree_validation_covers_rank_shape_style_and_vertices() {
         ),
     ] {
         assert_eq!(
-            tree.validate_for_rule(&ZNFusionRule::new(2).unwrap())
-                .unwrap_err(),
+            tree.validate_for_rule(&ZN::new(2).unwrap()).unwrap_err(),
             CoreError::MalformedFusionTree {
                 message: "fusion tree contains an inadmissible fusion vertex",
             }
@@ -98,7 +94,7 @@ fn rule_aware_constructor_enforces_one_based_vertex_bounds() {
     // both multiplicity-free and Generic rules.
     assert_eq!(
         FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             [z2_odd(), z2_odd()],
             z2_even(),
             [false; 2],
@@ -137,7 +133,7 @@ fn checked_tree_constructors_report_builtin_closure_without_unwinding() {
     // failures instead of entering the infallible provider path.
     assert_eq!(
         FusionTreeKey::try_new_for_rule_checked(
-            &U1FusionRule,
+            &U1,
             [u1(i32::MAX), u1(1)],
             u1(0),
             [false; 2],
@@ -182,7 +178,7 @@ fn checked_tree_distinguishes_absent_channels_from_algebra_failure() {
             [],
             [MultiplicityIndex::ONE],
         )
-        .validate_for_rule_checked(&U1FusionRule),
+        .validate_for_rule_checked(&U1),
         Err(CheckedFusionSpaceError::Core(Box::new(
             CoreError::MalformedFusionTree {
                 message: "fusion tree contains an inadmissible fusion vertex",
@@ -198,7 +194,7 @@ fn checked_tree_distinguishes_absent_channels_from_algebra_failure() {
             [],
             [MultiplicityIndex::ONE],
         )
-        .validate_for_rule_checked(&ZNFusionRule::new(2).unwrap()),
+        .validate_for_rule_checked(&ZN::new(2).unwrap()),
         Err(CheckedFusionSpaceError::FusionAlgebra(Box::new(
             FusionAlgebraError::InvalidSector { sector: invalid }
         )))
@@ -206,8 +202,8 @@ fn checked_tree_distinguishes_absent_channels_from_algebra_failure() {
 
     #[cfg(target_pointer_width = "64")]
     {
-        type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+        type Rule = Product<FermionParity, U1>;
+        let rule = Rule::new(FermionParity, U1).unwrap();
         let left = TensorKitProductCodec::encode(z2_even(), u1(i32::MAX));
         let right = TensorKitProductCodec::encode(z2_odd(), u1(1));
         let coupled = TensorKitProductCodec::encode(z2_odd(), u1(0));
@@ -244,7 +240,7 @@ fn checked_tree_matches_closed_builtin_and_nested_product_rules() {
     // What: checked validation accepts the same valid raw trees as the
     // established validator across built-in and recursive product rules.
     assert_checked_tree_matches_infallible(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         FusionTreeKey::new(
             [z2_odd(); 2],
             z2_even(),
@@ -254,7 +250,7 @@ fn checked_tree_matches_closed_builtin_and_nested_product_rules() {
         ),
     );
     assert_checked_tree_matches_infallible(
-        &FermionParityFusionRule,
+        &FermionParity,
         FusionTreeKey::new(
             [z2_odd(); 2],
             z2_even(),
@@ -264,7 +260,7 @@ fn checked_tree_matches_closed_builtin_and_nested_product_rules() {
         ),
     );
     assert_checked_tree_matches_infallible(
-        &U1FusionRule,
+        &U1,
         FusionTreeKey::new(
             [u1(2), u1(-1)],
             u1(1),
@@ -296,10 +292,10 @@ fn checked_tree_matches_closed_builtin_and_nested_product_rules() {
 
     #[cfg(target_pointer_width = "64")]
     {
-        type InnerRule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        type Rule = ProductFusionRule<InnerRule, Su2Rule>;
+        type InnerRule = Product<FermionParity, U1>;
+        type Rule = Product<InnerRule, Su2Rule>;
         let rule = Rule::new(
-            InnerRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+            InnerRule::new(FermionParity, U1).unwrap(),
             su2_provider_rule.clone(),
         )
         .unwrap();
@@ -341,19 +337,19 @@ fn tree_pair_validation_requires_exact_coupled_sector() {
         FusionTreeKey::new([], u1(0), [], [], []),
         FusionTreeKey::new([], u1(0), [], [], []),
     );
-    empty_pair.validate_for_rule(&U1FusionRule).unwrap();
+    empty_pair.validate_for_rule(&U1).unwrap();
     FusionTreePairKey::pair(
         FusionTreeKey::new([], u1(0), [], [], []),
         FusionTreeKey::new([u1(0)], u1(0), [false], [], []),
     )
-    .validate_for_rule(&U1FusionRule)
+    .validate_for_rule(&U1)
     .unwrap();
     assert_eq!(
         FusionTreePairKey::pair(
             FusionTreeKey::new([], u1(0), [], [], []),
             FusionTreeKey::new([u1(1)], u1(1), [false], [], []),
         )
-        .validate_for_rule(&U1FusionRule)
+        .validate_for_rule(&U1)
         .unwrap_err(),
         CoreError::MalformedFusionTree {
             message: "fusion tree pair requires matching coupled sectors",
@@ -361,7 +357,7 @@ fn tree_pair_validation_requires_exact_coupled_sector() {
     );
 
     let codomain = FusionTreeKey::try_new_for_rule(
-        &U1FusionRule,
+        &U1,
         [u1(1), u1(2)],
         u1(3),
         [false; 2],
@@ -370,7 +366,7 @@ fn tree_pair_validation_requires_exact_coupled_sector() {
     )
     .unwrap();
     let same_c_domain = FusionTreeKey::try_new_for_rule(
-        &U1FusionRule,
+        &U1,
         [u1(4), u1(-1)],
         u1(3),
         [true, false],
@@ -379,10 +375,10 @@ fn tree_pair_validation_requires_exact_coupled_sector() {
     )
     .unwrap();
     FusionTreePairKey::pair(codomain.clone(), same_c_domain)
-        .validate_for_rule(&U1FusionRule)
+        .validate_for_rule(&U1)
         .unwrap();
     let dual_c_domain = FusionTreeKey::try_new_for_rule(
-        &U1FusionRule,
+        &U1,
         [u1(-4), u1(1)],
         u1(-3),
         [false; 2],
@@ -392,7 +388,7 @@ fn tree_pair_validation_requires_exact_coupled_sector() {
     .unwrap();
     assert_eq!(
         FusionTreePairKey::pair(codomain, dual_c_domain)
-            .validate_for_rule(&U1FusionRule)
+            .validate_for_rule(&U1)
             .unwrap_err(),
         CoreError::MalformedFusionTree {
             message: "fusion tree pair requires matching coupled sectors",
@@ -442,7 +438,7 @@ fn unique_block_moves_recheck_style_and_prepared_source_rank() {
 
     let unique_pair = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             [u1(1), u1(-1)],
             u1(0),
             [false; 2],
@@ -450,12 +446,11 @@ fn unique_block_moves_recheck_style_and_prepared_source_rank() {
             [MultiplicityIndex::ONE],
         )
         .unwrap(),
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [], u1(0), [], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [], u1(0), [], [], []).unwrap(),
     );
     let unique_structure = packed_fixture_structure(2, [(unique_pair, vec![1, 1])]).unwrap();
     let unique_proof =
-        LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, &unique_structure)
-            .unwrap();
+        LocallyValidatedFusionTreeBlockStructure::try_new(&U1, &unique_structure).unwrap();
     let rank_one_identity = PreparedTreePairOperation::prepare_transpose(1, 0, &[0], &[]).unwrap();
     assert_eq!(
         UniqueBlockMoves::new(
@@ -486,9 +481,9 @@ fn rule_validation_preserves_builtin_multiplicity_free_keys() {
     }
 
     assert_preserved(
-        &U1FusionRule,
+        &U1,
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             [u1(1), u1(-2), u1(3)],
             u1(2),
             [false; 3],
@@ -524,9 +519,9 @@ fn rule_validation_preserves_builtin_multiplicity_free_keys() {
         .unwrap(),
     );
     assert_preserved(
-        &FermionParityFusionRule,
+        &FermionParity,
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule,
+            &FermionParity,
             [z2_odd(); 3],
             z2_odd(),
             [false, true, false],
@@ -535,8 +530,8 @@ fn rule_validation_preserves_builtin_multiplicity_free_keys() {
         )
         .unwrap(),
     );
-    type ProductRule = ProductFusionRule<U1FusionRule, Su2Rule>;
-    let product = ProductRule::new(U1FusionRule, su2_provider_rule.clone()).unwrap();
+    type ProductRule = Product<U1, Su2Rule>;
+    let product = ProductRule::new(U1, su2_provider_rule.clone()).unwrap();
     let left = product.encode_component_ids(u1(1), half);
     let right = product.encode_component_ids(u1(-1), half);
     let coupled = product.encode_component_ids(u1(0), su2(0));
@@ -627,18 +622,18 @@ fn unique_direct_braid_eligibility_excludes_rank_zero() {
     // What: the canonical empty tree carries the vacuum, but no rank-zero
     // operation is eligible for a direct braid rebuild.
     let empty = FusionTreeKey::try_new_for_rule(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         [],
-        ZNFusionRule::new(2).unwrap().vacuum(),
+        ZN::new(2).unwrap().vacuum(),
         [],
         [],
         [],
     )
     .unwrap();
 
-    assert_eq!(empty.coupled(), ZNFusionRule::new(2).unwrap().vacuum());
+    assert_eq!(empty.coupled(), ZN::new(2).unwrap().vacuum());
     assert!(!is_unique_direct_braid_source(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         empty.as_view()
     ));
 }

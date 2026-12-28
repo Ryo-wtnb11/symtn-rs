@@ -4,7 +4,7 @@
 use fusion_symbols::finite::ZNIrrep;
 use fusion_symbols::lie::{CU1Irrep, HalfInt, U1Irrep};
 
-use crate::{CU1FusionRule, FusionAlgebraError, TypedSectorAdmission, U1FusionRule, ZNFusionRule};
+use crate::{FusionAlgebraError, TypedSectorAdmission, CU1, U1, ZN};
 
 /// A value that names a sector label of rule `R`: TensorKit's
 /// `convert(I, c)` in the `GradedSpace{I}` constructors.
@@ -15,11 +15,11 @@ use crate::{CU1FusionRule, FusionAlgebraError, TypedSectorAdmission, U1FusionRul
 ///
 /// | Rule | Accepted value |
 /// |---|---|
-/// | [`U1FusionRule`] | [`charge(q)`](charge), `q` in the `i32` range |
-/// | [`ZNFusionRule`] | [`charge(q)`](charge), reduced modulo the rule's `N` |
-/// | [`LieGroupFusionRule`](crate::LieGroupFusionRule) | `HalfInt` spin, written `spin(1) / 2` ([`spin`](crate::spin); SU(2), SO(3)); `[i64; N]` Dynkin labels; `([i64; N], [i64; K])` Dynkin labels and torus charges; `&LieIrrep` |
-/// | [`CU1FusionRule`] | `(HalfInt, u8)` |
-/// | [`ProductFusionRule`](crate::ProductFusionRule) | a pair `(x, y)` of values its factors accept, nesting |
+/// | [`U1`] | [`charge(q)`](charge), `q` in the `i32` range |
+/// | [`ZN`] | [`charge(q)`](charge), reduced modulo the rule's `N` |
+/// | [`Lie`](crate::Lie) | `HalfInt` spin, written `spin(1) / 2` ([`spin`](crate::spin); SU(2), SO(3)); `[i64; N]` Dynkin labels; `([i64; N], [i64; K])` Dynkin labels and torus charges; `&LieIrrep` |
+/// | [`CU1`] | `(HalfInt, u8)` |
+/// | [`Product`](crate::Product) | a pair `(x, y)` of values its factors accept, nesting |
 ///
 /// A bare integer is not a label: in a `(label, degeneracy)` pair both
 /// members would be anonymous integers, so an integer label is written as
@@ -30,10 +30,10 @@ use crate::{CU1FusionRule, FusionAlgebraError, TypedSectorAdmission, U1FusionRul
 /// a bound on a rule's own label is `R::Sector: IntoSector<R>`.
 ///
 /// ```
-/// use symtn_sectors::{charge, IntoSector, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
+/// use symtn_sectors::{charge, IntoSector, U1, U1Irrep, ZN, ZNIrrep};
 ///
-/// assert_eq!(charge(3).into_sector(&U1FusionRule), Ok(U1Irrep::new(3).unwrap()));
-/// let z3 = ZNFusionRule::new(3).unwrap();
+/// assert_eq!(charge(3).into_sector(&U1), Ok(U1Irrep::new(3).unwrap()));
+/// let z3 = ZN::new(3).unwrap();
 /// assert_eq!(charge(-1).into_sector(&z3), Ok(ZNIrrep::new(2, 3).unwrap()));
 /// ```
 // Why the marker parameter: Z_N's and CU(1)'s labels are
@@ -85,13 +85,13 @@ pub(crate) fn unrepresentable(
 pub struct Charge(i64);
 
 /// The integer label `q` of a U(1) or Z_N rule, as in
-/// `GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])`.
+/// `GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])`.
 pub const fn charge(q: i64) -> Charge {
     Charge(q)
 }
 
-impl IntoSector<U1FusionRule, marker::Value> for Charge {
-    fn into_sector(self, rule: &U1FusionRule) -> Result<U1Irrep, FusionAlgebraError> {
+impl IntoSector<U1, marker::Value> for Charge {
+    fn into_sector(self, rule: &U1) -> Result<U1Irrep, FusionAlgebraError> {
         i32::try_from(self.0)
             .ok()
             .and_then(|q| U1Irrep::new(q).ok())
@@ -99,14 +99,14 @@ impl IntoSector<U1FusionRule, marker::Value> for Charge {
     }
 }
 
-impl IntoSector<ZNFusionRule, marker::Value> for Charge {
-    fn into_sector(self, rule: &ZNFusionRule) -> Result<ZNIrrep, FusionAlgebraError> {
+impl IntoSector<ZN, marker::Value> for Charge {
+    fn into_sector(self, rule: &ZN) -> Result<ZNIrrep, FusionAlgebraError> {
         ZNIrrep::new(self.0, rule.category().modulus()).map_err(|_| unrepresentable(rule, self.0))
     }
 }
 
-impl IntoSector<CU1FusionRule, marker::Value> for (HalfInt, u8) {
-    fn into_sector(self, rule: &CU1FusionRule) -> Result<CU1Irrep, FusionAlgebraError> {
+impl IntoSector<CU1, marker::Value> for (HalfInt, u8) {
+    fn into_sector(self, rule: &CU1) -> Result<CU1Irrep, FusionAlgebraError> {
         CU1Irrep::new(self.0, self.1).map_err(|_| unrepresentable(rule, self))
     }
 }

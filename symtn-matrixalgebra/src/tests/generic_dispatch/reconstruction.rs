@@ -109,10 +109,7 @@ where
 
 #[test]
 fn tsvd_fusion_reconstructs_z2_tensor_coupled_layout() {
-    run_tsvd_reconstruction_case(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    run_tsvd_reconstruction_case(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
 }
 
 #[test]
@@ -127,7 +124,7 @@ fn tsvd_fusion_reconstructs_su2_tensor() {
 #[test]
 fn tsvd_fusion_reconstructs_u1_tensor() {
     run_tsvd_reconstruction_case(
-        &U1FusionRule,
+        &U1,
         &[
             SectorId::from(U1Irrep::new(-1).unwrap()),
             SectorId::from(U1Irrep::new(0).unwrap()),
@@ -139,16 +136,13 @@ fn tsvd_fusion_reconstructs_u1_tensor() {
 #[test]
 fn tsvd_fusion_reconstructs_fermion_parity_tensor() {
     // What: the canonical direct SVD preserves both fermion-parity sectors.
-    run_tsvd_reconstruction_case(
-        &FermionParityFusionRule,
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    run_tsvd_reconstruction_case(&FermionParity, &[SectorId::new(0), SectorId::new(1)]);
 }
 
 #[test]
 fn tsvd_fusion_reconstructs_product_rule_tensor() {
     // What: direct sector spans are keyed by the encoded product SectorId.
-    let rule = symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = symtn_core::Product::new(FermionParity, U1).unwrap();
     let sectors = [
         rule.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         rule.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
@@ -262,13 +256,12 @@ fn lowest_u1_sector_not_relabelled() {
     // alone and as a product component, instead of wrapping it into another
     // sector.
     let minimum = SectorId::from(U1Irrep::new(i32::MIN + 1).unwrap());
-    assert_factors_keep_sector(U1FusionRule, minimum);
+    assert_factors_keep_sector(U1, minimum);
 
     // The product codec cannot represent this pair in a 32-bit id.
     #[cfg(target_pointer_width = "64")]
     {
-        let rule =
-            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+        let rule = symtn_core::Product::new(FermionParity, U1).unwrap();
         let minimum = rule
             .try_encode_component_ids(SectorId::new(1), minimum)
             .unwrap();
@@ -287,7 +280,7 @@ fn leftorth_fusion_reconstructs_z2_and_su2_tensors() {
         ),
     ] {
         if rule_case == 0 {
-            let rule = ZNFusionRule::new(2).unwrap();
+            let rule = ZN::new(2).unwrap();
             let tensor = tsvd_test_tensor(&rule, &sectors);
             let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
             let Qr { q, r } = qr_compact(
@@ -318,7 +311,7 @@ fn leftorth_fusion_reconstructs_z2_and_su2_tensors() {
 fn rightorth_fusion_reconstructs_z2_and_su2_tensors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     {
-        let rule = ZNFusionRule::new(2).unwrap();
+        let rule = ZN::new(2).unwrap();
         let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
         let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
         let Lq { l, q } = lq_compact(
@@ -409,7 +402,7 @@ fn full_factorizations_agree_with_compact_on_matching_square_support() {
     // What: on square support the full factorizations need no completion and
     // agree with the compact ones (path agreement under the workspace rule,
     // 2 = the block dimension); each builds only its returned buffers.
-    let rule = U1FusionRule;
+    let rule = U1;
     let neutral = SectorId::from(U1Irrep::new(0).unwrap());
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(neutral, 2)], false)]),
@@ -458,7 +451,7 @@ fn full_factorizations_agree_with_compact_on_matching_square_support() {
 #[test]
 fn full_factorizations_skip_dense_backend_for_disjoint_support() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = U1FusionRule;
+    let rule = U1;
     let positive = SectorId::from(U1Irrep::new(1).unwrap());
     let neutral = SectorId::from(U1Irrep::new(0).unwrap());
     let homspace = FusionTreeHomSpace::new(
@@ -489,8 +482,8 @@ fn full_factorizations_skip_dense_backend_for_disjoint_support() {
     .unwrap();
 }
 
-fn lowered_z2_binding(tensor: &TestTensor<f64>) -> BoundDynamicFusionMapSpace<ZNFusionRule> {
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+fn lowered_z2_binding(tensor: &TestTensor<f64>) -> BoundDynamicFusionMapSpace<ZN> {
+    let provider = Arc::new(ZN::new(2).unwrap());
     let raw = tensor.fusion_space().clone();
     let hom = raw.homspace().clone();
     // Why not caller-supplied per-tree shapes: the shape-admission bridge is
@@ -506,21 +499,18 @@ fn ordinary_factorizations_and_composition_inherit_lowered_layout_strategy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: cold compact SVD, compact QR, full EIGH, adjoint, and factor
     // composition all retain the ordinary built-in layout-build strategy.
-    let tensor = hermitian_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    let tensor = hermitian_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
     let bound = lowered_z2_binding(&tensor);
     let expert = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         tensor.fusion_space().clone(),
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
     )
     .unwrap();
     let malformed = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(SectorId::new(99), 1)], false)]),
         FusionProductSpace::new([]),
     );
-    let derive = |space: &BoundDynamicFusionMapSpace<ZNFusionRule>| {
+    let derive = |space: &BoundDynamicFusionMapSpace<ZN>| {
         space
             .derive_from_final_homspace(malformed.clone())
             .map(drop)
@@ -557,17 +547,12 @@ fn every_factorization_and_matrix_function_retains_each_callers_exact_provider_a
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: each owned output keeps the caller's provider allocation, not an
     // equal provider of the same type seen by an earlier call.
-    let hermitian = hermitian_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-    let general = tsvd_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    let hermitian =
+        hermitian_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
+    let general = tsvd_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
     let rectangular = rectangular_svd_tensor(7, 5);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let mut output_providers = |provider: &Arc<ZNFusionRule>| {
+    let mut output_providers = |provider: &Arc<ZN>| {
         let hermitian = bound_tensor(Arc::clone(provider), &hermitian);
         let general = bound_tensor(Arc::clone(provider), &general);
         let rectangular = bound_tensor(Arc::clone(provider), &rectangular);
@@ -610,8 +595,8 @@ fn every_factorization_and_matrix_function_retains_each_callers_exact_provider_a
         .map(|(op, arc)| (op, Arc::clone(arc)))
     };
 
-    let first_provider = Arc::new(ZNFusionRule::new(2).unwrap());
-    let second_provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let first_provider = Arc::new(ZN::new(2).unwrap());
+    let second_provider = Arc::new(ZN::new(2).unwrap());
     for provider in [&first_provider, &second_provider] {
         for (op, output) in output_providers(provider) {
             assert!(Arc::ptr_eq(&output, provider), "{op}");
@@ -758,7 +743,7 @@ fn compact_factorizations_reject_a_malformed_destination_batch() {
     // it; the solver-first QR/LQ batches let a later solver failure win
     // over an earlier malformed output, while compact SVD reports the
     // lowest failing sector.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let bound = bound_tensor(Arc::new(rule), &tensor);
     let input = bound.as_ref();
@@ -832,7 +817,7 @@ fn direct_factor_destinations_are_the_published_allocations() {
     // What: the direct-region QR, LQ, SVD and eigh batches hand each sector a
     // destination inside the factor buffer the operation publishes, so a
     // delivered factor reaches the result with no further payload copy.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let bound = bound_tensor(Arc::new(rule), &tensor);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
@@ -863,7 +848,7 @@ fn direct_factor_destinations_are_the_published_allocations() {
     let eigh = crate::factorize::eigh_full(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &hermitian),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &hermitian),
     )
     .unwrap();
     let staged = recording.staged_destinations();

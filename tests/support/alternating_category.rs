@@ -7,7 +7,7 @@
 use fusion_symbols::category::{BraidingStyle, EnumerationError, FusionCategory, FusionStyle};
 use num_complex::Complex64;
 
-use crate::sector_types::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode};
+use crate::sector_types::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion};
 
 /// `(a₁, a₂, p)`.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -21,8 +21,7 @@ pub struct Alternating {
     pub simple: bool,
 }
 
-pub type AlternatingRule =
-    CategoryRule<Alternating, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+pub type AlternatingRule = CategoryRule<Alternating, EnumeratedCodec<MultiplicityFreeFusion>>;
 
 pub fn alternating(simple: bool) -> AlternatingRule {
     CategoryRule::try_new(Alternating { simple }, EnumeratedCodec::new()).unwrap()

@@ -134,11 +134,11 @@ where
     /// `p = 2`, with its storages, costs, rescaling and errors.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// assert!((id.norm(engine)? - 2.0_f64.sqrt()).abs() < 1e-12);
     /// # Ok::<(), symtn::Error>(())
@@ -227,11 +227,11 @@ where
     ///   for Unique fusion).
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let twice = id.axpby(engine, 1.0, &id, 1.0)?;
     /// assert!((twice.norm_with(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
@@ -367,11 +367,11 @@ where
     /// as in TensorKit.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
     /// let unit = id.normalize(engine)?;
     /// assert!((unit.norm(engine)? - 1.0).abs() < 1e-12);
@@ -893,7 +893,7 @@ where
     ///
     /// ```
     /// use symtn::sector::{
-    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
     /// use symtn::{Complex64, GradedSpace, TensorMap};
@@ -902,7 +902,7 @@ where
     /// let category = TableCategory::fibonacci();
     /// let rule = CategoryRule::try_new(
     ///     category,
-    ///     EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
+    ///     EnumeratedCodec::<MultiplicityFreeFusion>::new(),
     /// )
     /// .unwrap();
     /// let tau_label = rule.decode_sector(SectorId::new(1)).unwrap();

@@ -13,8 +13,8 @@
 mod counting_alloc;
 
 use symtn::sector::{
-    CheckedGenericFusion, CheckedGenericRigidSymbols, FusionRule, LieGroupFusionRule,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeFusionSymbols, SectorCodec, SectorId,
+    CheckedGenericFusion, CheckedGenericRigidSymbols, FusionRule, GenericFusion, Lie,
+    MultiplicityFreeFusion, MultiplicityFreeFusionSymbols, SectorCodec, SectorId,
     TypedSectorAdmission,
 };
 
@@ -33,7 +33,7 @@ trait Queries {
     fn f(&self, ids: [SectorId; 6]) -> f64;
 }
 
-impl Queries for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
+impl Queries for Lie<MultiplicityFreeFusion> {
     fn encode(&self, twice: usize) -> SectorId {
         let label = self.category().irrep(&[twice as i64]).unwrap();
         self.encode_sector(&label).unwrap()
@@ -49,7 +49,7 @@ impl Queries for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
     }
 }
 
-impl Queries for LieGroupFusionRule {
+impl Queries for Lie<GenericFusion> {
     fn encode(&self, twice: usize) -> SectorId {
         let label = self.category().irrep(&[twice as i64]).unwrap();
         self.try_encode_label(&label).unwrap()
@@ -198,11 +198,10 @@ fn main() {
     println!("case={case} max_twice_spin={max} allocation_scope=caller_thread_requested");
     match rule {
         "su2" => run(case, query, max, || {
-            LieGroupFusionRule::multiplicity_free(fusion_symbols::lie::GroupId::su(2).unwrap())
-                .unwrap()
+            Lie::multiplicity_free(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap()
         }),
         "su2cg" => run(case, query, max, || {
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap()
+            Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap()
         }),
         _ => panic!("unknown rule: {rule}"),
     }

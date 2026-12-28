@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn network_degeneracy_restriction_copies_nonprefix_rectangles_and_lazy_adjoint() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let zero = U1Irrep::new(0).unwrap();
     let rows = GradedSpace::new(Arc::clone(&provider), [(zero, 3)]).unwrap();
     let columns = GradedSpace::new(Arc::clone(&provider), [(zero, 4)]).unwrap();
@@ -67,7 +67,7 @@ fn network_degeneracy_restriction_keeps_its_validation_order_after_the_shared_ke
     // The shared per-sector kernel must not move any of this path's own
     // checks: axis/duplicate, then empty range, then sector presence, then
     // the degeneracy bound, all before a destination exists.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let zero = U1Irrep::new(0).unwrap();
     let leg = GradedSpace::new(Arc::clone(&provider), [(zero, 3)]).unwrap();
     let source: TensorMap<_, f64> =
@@ -123,7 +123,7 @@ fn network_degeneracy_restriction_keeps_its_validation_order_after_the_shared_ke
 #[test]
 fn network_degeneracy_restriction_maps_effective_nonselfdual_domain_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let plus = U1Irrep::new(1).unwrap();
     let space = GradedSpace::new(Arc::clone(&provider), [(plus, 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
@@ -156,7 +156,7 @@ fn network_degeneracy_restriction_maps_effective_nonselfdual_domain_sector() {
 #[test]
 fn network_degeneracy_restriction_conjugates_complex_lazy_adjoint() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let zero = U1Irrep::new(0).unwrap();
     let rows = GradedSpace::new(Arc::clone(&provider), [(zero, 2)]).unwrap();
     let columns = GradedSpace::new(Arc::clone(&provider), [(zero, 3)]).unwrap();
@@ -202,7 +202,7 @@ fn network_degeneracy_restriction_conjugates_complex_lazy_adjoint() {
 #[test]
 fn network_scatter_seals_authority_split_and_zero_block_legs_before_mutation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let zero = U1Irrep::new(0).unwrap();
     let full = GradedSpace::new(Arc::clone(&provider), [(zero, 2)]).unwrap();
     let mut destination =
@@ -212,7 +212,7 @@ fn network_scatter_seals_authority_split_and_zero_block_legs_before_mutation() {
         .unwrap();
     let before = destination.dense_data().unwrap().to_vec();
 
-    let other_provider = Arc::new(U1FusionRule);
+    let other_provider = Arc::new(U1);
     let other = GradedSpace::new(other_provider, [(zero, 2)]).unwrap();
     let wrong_authority = TensorMap::<_, f64>::zeros(engine, [&other], [&other]).unwrap();
     assert!(matches!(destination
@@ -252,7 +252,7 @@ fn network_scatter_seals_authority_split_and_zero_block_legs_before_mutation() {
 fn network_scatter_reads_complex_lazy_adjoint_parent_without_materializing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let densified = probe::record();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let plus = U1Irrep::new(1).unwrap();
     let rows = GradedSpace::new(Arc::clone(&provider), [(plus, 2)]).unwrap();
     let columns = GradedSpace::new(provider, [(plus, 3)]).unwrap();

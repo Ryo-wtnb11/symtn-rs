@@ -62,18 +62,17 @@ where
     }
     let space = src_space.transformed_with_primer(rule, operation, layout_primer)?;
     let dst_structure = Arc::clone(space.structure());
-    let transform_structure =
-        <MultiplicityFreeAdmissionMode as PlanningAlgebra<R>>::tree_structure(
-            engine,
-            planning,
-            rule,
-            operation,
-            &dst_structure,
-            TreeStructureSource::Stored {
-                structure: src_storage_structure,
-                storage_conjugate: false,
-            },
-        )?;
+    let transform_structure = <MultiplicityFreeFusion as PlanningAlgebra<R>>::tree_structure(
+        engine,
+        planning,
+        rule,
+        operation,
+        &dst_structure,
+        TreeStructureSource::Stored {
+            structure: src_storage_structure,
+            storage_conjugate: false,
+        },
+    )?;
     Ok(DynamicFusionTransformedSourceEntry {
         space: Arc::new(space),
         replay_structure: Arc::clone(src_storage_structure),
@@ -98,15 +97,14 @@ where
 {
     let space = source.transformed_space(rule, operation, layout_primer)?;
     let dst_structure = Arc::clone(space.structure());
-    let transform_structure =
-        <MultiplicityFreeAdmissionMode as PlanningAlgebra<R>>::tree_structure(
-            engine,
-            planning,
-            rule,
-            operation,
-            &dst_structure,
-            TreeStructureSource::Oriented(source),
-        )?;
+    let transform_structure = <MultiplicityFreeFusion as PlanningAlgebra<R>>::tree_structure(
+        engine,
+        planning,
+        rule,
+        operation,
+        &dst_structure,
+        TreeStructureSource::Oriented(source),
+    )?;
     Ok(DynamicFusionTransformedSourceEntry {
         space: Arc::new(space),
         replay_structure: Arc::clone(source.storage_space().structure()),
@@ -140,7 +138,7 @@ where
     let space = DynamicFusionMapSpace::core_dst_with_primer(rule, lhs, rhs, plan, layout_primer)?;
     let src_structure = Arc::clone(space.structure());
     let output_transform_structure =
-        <MultiplicityFreeAdmissionMode as PlanningAlgebra<R>>::tree_structure(
+        <MultiplicityFreeFusion as PlanningAlgebra<R>>::tree_structure(
             engine,
             planning,
             rule,

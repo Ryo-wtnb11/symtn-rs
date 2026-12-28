@@ -25,12 +25,12 @@ where
     /// then writes its `O(Σ_c k_c)` values.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
-    ///     U1FusionRule,
+    ///     U1,
     ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 7)?;
@@ -232,11 +232,11 @@ where
     /// required.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(t.dense_data()?.len(), 4);
     /// let adjoint = t.adjoint(engine)?;

@@ -68,14 +68,10 @@ fn sector_block_offset<R: MultiplicityFreeFusionRule>(
 
 #[test]
 fn product_sector_lookup_handles_simple_fusion_channels_without_manual_tree_keys() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type FpU1Su2Rule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type FpU1Su2Rule = Product<FpU1Rule, Su2Rule>;
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = FpU1Su2Rule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let left_sector = |parity, charge| left_rule.encode_component_ids(parity, u1(charge));
     let sector = |parity, charge, twice_spin| {
         rule.encode_component_ids(left_sector(parity, charge), su2(twice_spin))
@@ -106,7 +102,7 @@ fn product_sector_lookup_handles_simple_fusion_channels_without_manual_tree_keys
 
 #[test]
 fn sector_lookup_matches_z2_unique() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new(
             [(SectorId::new(0), 1), (SectorId::new(1), 1)],
@@ -156,7 +152,7 @@ fn sector_lookup_dualizes_z4_domain_sector() {
 
 #[test]
 fn sector_lookup_handles_fermionic_z2_key() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let hom = FusionTreeHomSpace::from_sector_ids([(1, 1)], [(1, 1)]);
     let structure = hom
         .coupled_subblock_structure(&rule, 1, [vec![1, 1]])

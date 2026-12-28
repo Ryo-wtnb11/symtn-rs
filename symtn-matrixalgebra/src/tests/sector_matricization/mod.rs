@@ -2,7 +2,7 @@ use super::*;
 use crate::generic_toy_fusion::ToyGenericRule;
 use crate::probe::GenericPairPublicationProbe;
 use std::cell::RefCell;
-use symtn_core::{BlockSpec, FusionTreePairKey, ZNFusionRule};
+use symtn_core::{BlockSpec, FusionTreePairKey, ZN};
 
 fn generic_pair(coupled: usize, row_vertex: usize, col_vertex: usize) -> FusionTreePairKey {
     FusionTreePairKey::try_pair_from_sector_ids(

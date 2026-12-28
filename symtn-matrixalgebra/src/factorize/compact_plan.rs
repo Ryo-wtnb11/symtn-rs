@@ -371,8 +371,7 @@ where
 {
     let space = input.space();
     let regions = input_regions(space.structure(), space.nout())?;
-    let plan =
-        route_compact_factors::<MultiplicityFreeAdmissionMode, R>(input, source_layout, regions)?;
+    let plan = route_compact_factors::<MultiplicityFreeFusion, R>(input, source_layout, regions)?;
     // The direct path publishes each dense factor region positionally, so it
     // is sound only when each factor lists the source's trees in the source's
     // order. Why an internal error, not a by-tree scatter: the source and both

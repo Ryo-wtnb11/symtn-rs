@@ -225,27 +225,27 @@ impl FusionRule for UniqueFAdmissibilityProbe {
     }
 
     fn fusion_style(&self) -> FusionStyleKind {
-        ZNFusionRule::new(2).unwrap().fusion_style()
+        ZN::new(2).unwrap().fusion_style()
     }
 
     fn braiding_style(&self) -> BraidingStyleKind {
-        ZNFusionRule::new(2).unwrap().braiding_style()
+        ZN::new(2).unwrap().braiding_style()
     }
 
     fn vacuum(&self) -> SectorId {
-        ZNFusionRule::new(2).unwrap().vacuum()
+        ZN::new(2).unwrap().vacuum()
     }
 
     fn dual(&self, sector: SectorId) -> SectorId {
-        ZNFusionRule::new(2).unwrap().dual(sector)
+        ZN::new(2).unwrap().dual(sector)
     }
 
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        ZNFusionRule::new(2).unwrap().fusion_channels(left, right)
+        ZN::new(2).unwrap().fusion_channels(left, right)
     }
 
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
-        ZNFusionRule::new(2).unwrap().nsymbol(left, right, coupled)
+        ZN::new(2).unwrap().nsymbol(left, right, coupled)
     }
 }
 
@@ -267,24 +267,12 @@ impl MultiplicityFreeFusionSymbols for UniqueFAdmissibilityProbe {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push([left, middle, right, coupled, left_coupled, right_coupled]);
-        let admissible = ZNFusionRule::new(2)
-            .unwrap()
-            .nsymbol(left, middle, left_coupled)
-            != 0
-            && ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left_coupled, right, coupled)
-                != 0
-            && ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(middle, right, right_coupled)
-                != 0
-            && ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left, right_coupled, coupled)
-                != 0;
+        let admissible = ZN::new(2).unwrap().nsymbol(left, middle, left_coupled) != 0
+            && ZN::new(2).unwrap().nsymbol(left_coupled, right, coupled) != 0
+            && ZN::new(2).unwrap().nsymbol(middle, right, right_coupled) != 0
+            && ZN::new(2).unwrap().nsymbol(left, right_coupled, coupled) != 0;
         if admissible {
-            ZNFusionRule::new(2).unwrap().f_symbol_scalar(
+            ZN::new(2).unwrap().f_symbol_scalar(
                 left,
                 middle,
                 right,
@@ -298,37 +286,33 @@ impl MultiplicityFreeFusionSymbols for UniqueFAdmissibilityProbe {
     }
 
     fn r_symbol_scalar(&self, left: SectorId, right: SectorId, coupled: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2)
-            .unwrap()
-            .r_symbol_scalar(left, right, coupled)
+        ZN::new(2).unwrap().r_symbol_scalar(left, right, coupled)
     }
 }
 
 impl MultiplicityFreeRigidSymbols for UniqueFAdmissibilityProbe {
     fn dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().dim_scalar(sector)
+        ZN::new(2).unwrap().dim_scalar(sector)
     }
 
     fn inv_dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().inv_dim_scalar(sector)
+        ZN::new(2).unwrap().inv_dim_scalar(sector)
     }
 
     fn sqrt_dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().sqrt_dim_scalar(sector)
+        ZN::new(2).unwrap().sqrt_dim_scalar(sector)
     }
 
     fn inv_sqrt_dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().inv_sqrt_dim_scalar(sector)
+        ZN::new(2).unwrap().inv_sqrt_dim_scalar(sector)
     }
 
     fn twist_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().twist_scalar(sector)
+        ZN::new(2).unwrap().twist_scalar(sector)
     }
 
     fn frobenius_schur_phase_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2)
-            .unwrap()
-            .frobenius_schur_phase_scalar(sector)
+        ZN::new(2).unwrap().frobenius_schur_phase_scalar(sector)
     }
 }
 
@@ -356,73 +340,28 @@ fn unique_multi_fmove_callers_preserve_admissible_z2_results() {
     // retain exact output trees, coefficients, and conjugation direction.
     assert_eq!(
         multi_fmove_surgery(&UniqueK(&rule), &long),
-        multi_fmove_surgery(&UniqueK(&ZNFusionRule::new(2).unwrap()), &long)
+        multi_fmove_surgery(&UniqueK(&ZN::new(2).unwrap()), &long)
     );
     let calls = rule.take_calls();
     assert!(!calls.is_empty());
     for &[left, middle, right, coupled, left_coupled, right_coupled] in &calls {
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left, middle, left_coupled),
-            0
-        );
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left_coupled, right, coupled),
-            0
-        );
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(middle, right, right_coupled),
-            0
-        );
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left, right_coupled, coupled),
-            0
-        );
+        assert_ne!(ZN::new(2).unwrap().nsymbol(left, middle, left_coupled), 0);
+        assert_ne!(ZN::new(2).unwrap().nsymbol(left_coupled, right, coupled), 0);
+        assert_ne!(ZN::new(2).unwrap().nsymbol(middle, right, right_coupled), 0);
+        assert_ne!(ZN::new(2).unwrap().nsymbol(left, right_coupled, coupled), 0);
     }
 
     assert_eq!(
         multi_fmove_inv_surgery(&UniqueK(&rule), &(odd, false), even, &short),
-        multi_fmove_inv_surgery(
-            &UniqueK(&ZNFusionRule::new(2).unwrap()),
-            &(odd, false),
-            even,
-            &short
-        )
+        multi_fmove_inv_surgery(&UniqueK(&ZN::new(2).unwrap()), &(odd, false), even, &short)
     );
     let calls = rule.take_calls();
     assert!(!calls.is_empty());
     for &[left, middle, right, coupled, left_coupled, right_coupled] in &calls {
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left, middle, left_coupled),
-            0
-        );
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left_coupled, right, coupled),
-            0
-        );
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(middle, right, right_coupled),
-            0
-        );
-        assert_ne!(
-            ZNFusionRule::new(2)
-                .unwrap()
-                .nsymbol(left, right_coupled, coupled),
-            0
-        );
+        assert_ne!(ZN::new(2).unwrap().nsymbol(left, middle, left_coupled), 0);
+        assert_ne!(ZN::new(2).unwrap().nsymbol(left_coupled, right, coupled), 0);
+        assert_ne!(ZN::new(2).unwrap().nsymbol(middle, right, right_coupled), 0);
+        assert_ne!(ZN::new(2).unwrap().nsymbol(left, right_coupled, coupled), 0);
     }
 }
 

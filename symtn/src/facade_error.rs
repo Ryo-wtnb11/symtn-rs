@@ -6,8 +6,7 @@ use std::sync::Arc;
 use symtn_core::CheckedGenericStructureError;
 use symtn_core::{
     CU1Error, CategoryAdmissionError, CoreError, Device, FusionAlgebraError, GroupError,
-    HalfIntError, LieError, LieGroupFusionRuleError, ProductFusionRuleError, TableError, U1Error,
-    ZNError,
+    HalfIntError, LieError, LieRuleError, ProductRuleError, TableError, U1Error, ZNError,
 };
 use symtn_matrixalgebra::seam::CheckedGenericFactorPlanError;
 use symtn_matrixalgebra::TruncationError;
@@ -389,9 +388,9 @@ external! {
     impl for LieError;
     impl for TableError;
     impl for GroupError;
-    impl for LieGroupFusionRuleError;
+    impl for LieRuleError;
     impl<E> for CategoryAdmissionError<E>;
-    impl<L, R> for ProductFusionRuleError<L, R>;
+    impl<L, R> for ProductRuleError<L, R>;
     impl<C, P> for crate::error::EncodeError<C, P>;
     impl<C, F> for crate::error::DecodeError<C, F>;
     impl for crate::error::PoolError;

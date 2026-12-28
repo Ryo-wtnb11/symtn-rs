@@ -6,7 +6,7 @@
 use std::hint::black_box;
 use symtn::HermitianTol;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -22,10 +22,10 @@ fn structure_misses() -> u64 {
 /// Rank-4 U(1) tensor with five coupled sectors (charges -2..=2) and
 /// degeneracy `degeneracy` per leg sector, so every factor region table is
 /// nontrivial.
-fn tensor(degeneracy: usize) -> TensorMap<U1FusionRule, f64> {
+fn tensor(degeneracy: usize) -> TensorMap<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(
-        U1FusionRule,
+        U1,
         [-1, 0, 1].map(|charge| (symtn::sector::charge(charge), degeneracy)),
     )
     .unwrap();

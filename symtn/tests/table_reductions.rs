@@ -13,7 +13,7 @@ use crate::su2::su2_rule;
 use symtn::Engine;
 
 use num_complex::Complex64;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::tables::*;
@@ -206,8 +206,8 @@ fn unique_fusion_norm_and_inner_never_read_the_dimension() {
     // TensorKit `inner` (`vectorinterface.jl:124`) and `norm` (`linalg.jl:281`) skip `dim(c)`
     // for `UniqueFusion`, where every quantum dimension is one; symtn's
     // Unique reductions do too, so only `tr` and `dim` meet the tilt.
-    let (v, t) = operands!(engine, Embedded::<_, true>(U1FusionRule), u1_sectors());
-    let (_, real) = operands!(engine, U1FusionRule, u1_sectors());
+    let (v, t) = operands!(engine, Embedded::<_, true>(U1), u1_sectors());
+    let (_, real) = operands!(engine, U1, u1_sectors());
     assert_eq!(
         t.norm(engine).unwrap().to_bits(),
         real.norm(engine).unwrap().to_bits()
@@ -244,7 +244,7 @@ macro_rules! assert_same_reductions {
 #[test]
 fn a_real_complex_embedding_reduces_exactly_as_the_real_symbol_rule() {
     let engine = &mut symtn::CpuEngine::serial();
-    assert_same_reductions!(engine, U1FusionRule, u1_sectors());
+    assert_same_reductions!(engine, U1, u1_sectors());
     assert_same_reductions!(engine, su2_rule(), su2_sectors());
 }
 

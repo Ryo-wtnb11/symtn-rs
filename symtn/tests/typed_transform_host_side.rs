@@ -86,8 +86,8 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
         .join(": ")
     };
 
-    let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
-    let z3 = Arc::new(symtn::sector::ZNFusionRule::new(3).unwrap());
+    let z2 = Arc::new(symtn::sector::ZN::new(2).unwrap());
+    let z3 = Arc::new(symtn::sector::ZN::new(3).unwrap());
     let z2_leg = GradedSpace::new(
         Arc::clone(&z2),
         [(ZNIrrep::new(0, z2.category().modulus()).unwrap(), 2)],

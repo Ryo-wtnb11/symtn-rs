@@ -14,7 +14,7 @@ fn adjoint_operand_logical_homspace_swaps_sides_without_dualizing() {
     let b = || SectorLeg::new([(u1(2), 1), (u1(0), 3)], true);
     let c = || SectorLeg::new([(u1(3), 1), (u1(1), 2)], false);
     let parent = DynamicFusionMapSpace::from_final_homspace(
-        &U1FusionRule,
+        &U1,
         FusionTreeHomSpace::new(
             FusionProductSpace::new([a(), b()]),
             FusionProductSpace::new([c()]),

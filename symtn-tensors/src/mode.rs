@@ -30,9 +30,9 @@ use symtn_dense::Engine;
 
 use num_traits::{One, Zero};
 use symtn_core::{
-    BlockKey, BlockStructure, BraidingStyleKind, CheckedFusionAlgebra, CheckedGenericAdmissionMode,
-    CheckedGenericFusion, CheckedGenericRigidSymbols, CheckedGenericStructureError, CoreError,
-    FusionStyleKind, FusionTreeHomSpace, FusionTreeKey, MultiplicityFreeAdmissionMode,
+    BlockKey, BlockStructure, BraidingStyleKind, CheckedFusionAlgebra, CheckedGenericFusion,
+    CheckedGenericRigidSymbols, CheckedGenericStructureError, CoreError, FusionStyleKind,
+    FusionTreeHomSpace, FusionTreeKey, GenericFusion, MultiplicityFreeFusion,
     MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace, Permuted, PermutedMemoTicket,
     RuleIdentity, SectorId,
 };
@@ -69,8 +69,8 @@ use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
 mod sealed {
     pub trait Sealed {}
-    impl Sealed for symtn_core::MultiplicityFreeAdmissionMode {}
-    impl Sealed for symtn_core::CheckedGenericAdmissionMode {}
+    impl Sealed for symtn_core::MultiplicityFreeFusion {}
+    impl Sealed for symtn_core::GenericFusion {}
 }
 
 /// Mode-specific steps every provider of a mode supports.
@@ -101,7 +101,7 @@ pub trait RigidCoefficientAlgebra<R>: CoefficientAlgebra<R> {
     fn dim(provider: &R, sector: SectorId) -> Result<f64, Self::Error>;
 }
 
-impl<R> CoefficientAlgebra<R> for MultiplicityFreeAdmissionMode
+impl<R> CoefficientAlgebra<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols,
 {
@@ -160,7 +160,7 @@ const NON_REAL_QUANTUM_DIMENSION: &str =
     "quantum dimension is not real: dimension-weighted reductions and truncation \
      require a unitary category";
 
-impl<R> RigidCoefficientAlgebra<R> for MultiplicityFreeAdmissionMode
+impl<R> RigidCoefficientAlgebra<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: QuantumDimensionWeight,
@@ -175,7 +175,7 @@ where
     }
 }
 
-impl<R> CoefficientAlgebra<R> for CheckedGenericAdmissionMode
+impl<R> CoefficientAlgebra<R> for GenericFusion
 where
     R: CheckedGenericFusion,
 {
@@ -189,7 +189,7 @@ where
     }
 }
 
-impl<R> RigidCoefficientAlgebra<R> for CheckedGenericAdmissionMode
+impl<R> RigidCoefficientAlgebra<R> for GenericFusion
 where
     R: CheckedGenericRigidSymbols<Scalar = f64>,
 {
@@ -594,7 +594,7 @@ impl<T> MultiplicityFreePlanningScalar for T where
 {
 }
 
-impl<R> PlanningAlgebra<R> for MultiplicityFreeAdmissionMode
+impl<R> PlanningAlgebra<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: MultiplicityFreePlanningScalar,
@@ -947,7 +947,7 @@ where
     }
 }
 
-impl<R> ContractStaging<R> for MultiplicityFreeAdmissionMode
+impl<R> ContractStaging<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
     R::Scalar: MultiplicityFreePlanningScalar,
@@ -1063,7 +1063,7 @@ where
     }
 }
 
-impl<R> PlanningAlgebra<R> for CheckedGenericAdmissionMode
+impl<R> PlanningAlgebra<R> for GenericFusion
 where
     R: CheckedGenericRigidSymbols<Scalar = f64>,
 {

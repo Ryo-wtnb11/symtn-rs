@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use symtn_core::SectorId;
 use symtn_core::{
-    structure_cache_info, CoreError, FermionParityFusionRule, FermionParityIrrep,
-    FusionProductSpace, FusionTreeHomSpace, SectorLeg, StructureCacheKind, U1FusionRule, U1Irrep,
+    structure_cache_info, CoreError, FermionParity, FermionParityIrrep, FusionProductSpace,
+    FusionTreeHomSpace, SectorLeg, StructureCacheKind, U1Irrep, U1,
 };
 use symtn_tensors::{BoundDynamicFusionMapSpace, OperationError};
 
@@ -22,7 +22,7 @@ fn lowered_complete_cache_preflight_preserves_statistics_and_hits() {
     let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
 
     let error = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace,
     )
     .unwrap_err();
@@ -33,7 +33,7 @@ fn lowered_complete_cache_preflight_preserves_statistics_and_hits() {
         before
     );
 
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let odd = SectorId::from(FermionParityIrrep::ODD);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(odd, 1)], false)]),

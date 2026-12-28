@@ -21,7 +21,7 @@ use report::Report;
 
 use num_complex::{Complex32, Complex64};
 use numerics::Numeric;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Eigh, GradedSpace, HermitianTol, LeftPolar, Qr, TensorMap};
 
 /// Every coupled block of the projection `p` of the single-leg
@@ -37,7 +37,7 @@ fn assert_projection<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
@@ -162,8 +162,8 @@ macro_rules! check_family {
     }};
 }
 
-fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap()
+fn u1_leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap()
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
@@ -199,14 +199,12 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     let engine = &mut symtn::CpuEngine::serial();
     use std::cell::Cell;
 
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let materialized_adjoint =
-        |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>| {
+        |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>| {
             let logical = t
                 .adjoint(engine)
                 .unwrap()
@@ -223,11 +221,11 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
             })
             .unwrap()
         };
-    let identity_like = |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>| {
+    let identity_like = |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>| {
         TensorMap::isomorphism(engine, t.codomain().iter(), t.domain().iter()).unwrap()
     };
     let is_identity =
-        |engine: &mut dyn symtn::Engine, gram: TensorMap<LieGroupFusionRule, f64>, tol: f64| {
+        |engine: &mut dyn symtn::Engine, gram: TensorMap<Lie<GenericFusion>, f64>, tol: f64| {
             let identity = identity_like(engine, &gram);
             gram.axpby(engine, 1.0, &identity, -1.0)
                 .unwrap()
@@ -237,12 +235,12 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
         };
     // `t† ∘ t == id`, and for unitarity also `t ∘ t† == id`.
     let is_isometric =
-        |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>, tol: f64| {
+        |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>, tol: f64| {
             let gram = materialized_adjoint(engine, t).compose(engine, t).unwrap();
             is_identity(engine, gram, tol)
         };
     let is_unitary =
-        |engine: &mut dyn symtn::Engine, t: &TensorMap<LieGroupFusionRule, f64>, tol: f64| {
+        |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>, tol: f64| {
             is_isometric(engine, t, tol) && {
                 let materialized_adjoint_out = materialized_adjoint(engine, t);
                 let gram = t.compose(engine, &materialized_adjoint_out).unwrap();

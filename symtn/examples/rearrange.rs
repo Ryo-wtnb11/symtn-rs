@@ -4,10 +4,10 @@
 //!
 //! Run with `cargo run -p symtn --example rearrange`.
 
-use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, U1};
 use symtn::{CpuEngine, Direction, Error, GradedSpace, TensorMap};
 
-type T = TensorMap<U1FusionRule, f64>;
+type T = TensorMap<U1, f64>;
 
 fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
     a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
@@ -15,7 +15,7 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     let t = T::rand_with_seed(engine, [&v, &v], [&v], 3)?; // V (x) V <- V
 
     let swapped = t.permute(engine, &[1, 0], &[2])?;
@@ -39,7 +39,7 @@ fn main() -> Result<(), Error> {
     assert!(distance(&unflipped, &t, engine)? < 1e-12);
 
     // Two odd fermions: exchanging them, or twisting one, gives a minus sign.
-    let f = GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 1)])?;
+    let f = GradedSpace::new(FermionParity, [(FermionParityIrrep::ODD, 1)])?;
     let pair = TensorMap::<_, f64>::from_subblock_fn(engine, [&f, &f], [], |_, _| 1.0)?;
     let permuted = pair.permute(engine, &[1, 0], &[])?;
     let braided = pair.braid(engine, &[1, 0], &[], &[0, 1])?;

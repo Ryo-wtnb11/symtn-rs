@@ -5,7 +5,7 @@
 //! contraction in `tests/engine_suites/contract.rs`).
 
 use super::*;
-use crate::sector::{charge, U1FusionRule};
+use crate::sector::{charge, U1};
 use crate::typed::{ContractSpec, GradedSpace, TensorMap};
 use symtn_dense::Engine;
 
@@ -28,9 +28,9 @@ fn exact(len: usize, salt: usize) -> Vec<f64> {
 fn assert_members_are_eager(
     engine: &mut dyn Engine,
     what: &str,
-    dst: &StackedTensorMap<U1FusionRule, f64>,
-    lhs: &StackedTensorMap<U1FusionRule, f64>,
-    rhs: &StackedTensorMap<U1FusionRule, f64>,
+    dst: &StackedTensorMap<U1, f64>,
+    lhs: &StackedTensorMap<U1, f64>,
+    rhs: &StackedTensorMap<U1, f64>,
     spec: ContractSpec<'_>,
     members: usize,
 ) {
@@ -59,7 +59,7 @@ fn check_members(
     codomain: &[usize],
     copy_c: bool,
 ) {
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],

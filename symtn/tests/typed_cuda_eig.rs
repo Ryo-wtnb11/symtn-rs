@@ -16,14 +16,14 @@ use num_complex::{Complex32, Complex64};
 use symtn::bounds::{AdvancedLinalgScalar, CudaFactorizationPayload, FactorScalar};
 use symtn::error::BatchError;
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{CpuEngine, CudaEngine, CudaStorage, Eig, Error, StackedTensorMap, TensorMap};
 
 use crate::common::{cuda_engine, DevicePayload};
 use crate::legs::u1_leg;
 
-type Host<D> = TensorMap<U1FusionRule, D>;
-type Device<D> = TensorMap<U1FusionRule, D, CudaStorage<D>>;
+type Host<D> = TensorMap<U1, D>;
+type Device<D> = TensorMap<U1, D, CudaStorage<D>>;
 type Factors<D> = Eig<Device<<D as FactorScalar>::Eig>>;
 
 trait EigPayload:

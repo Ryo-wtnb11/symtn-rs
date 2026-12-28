@@ -23,8 +23,8 @@ use crate::su2::{su2_irrep, su2_rule};
 use symtn::HermitianTol;
 
 use symtn::sector::{
-    CheckedGenericFusion, FermionParityFusionRule, FermionParityIrrep, FusionRule, ProductSector,
-    SectorOrderKey, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    CheckedGenericFusion, FermionParity, FermionParityIrrep, FusionRule, ProductSector,
+    SectorOrderKey, U1Irrep, ZNIrrep, U1, ZN,
 };
 use symtn::{Eigh, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
 use symtn_core::InfallibleGeneric;
@@ -100,7 +100,7 @@ fn one_small_value_budget() -> Truncation {
 fn u1_opposite_charge_tie_keeps_the_positive_charge_under_rank() {
     // isless: 0 < +1 < -1. symtn ids are 0, 2, 1, so id order kept -1.
     let kept = kept!(
-        U1FusionRule,
+        U1,
         [(u1(0), [3.0]), (u1(1), [2.0]), (u1(-1), [2.0])],
         Truncation::rank(2)
     );
@@ -111,7 +111,7 @@ fn u1_opposite_charge_tie_keeps_the_positive_charge_under_rank() {
 fn u1_opposite_charge_tie_discards_the_positive_charge_under_discard_weight() {
     // Ascending stable sort discards the isless-earlier +1 first.
     let kept = kept!(
-        U1FusionRule,
+        U1,
         [(u1(0), [1.0]), (u1(1), [0.1]), (u1(-1), [0.1])],
         one_small_value_budget()
     );
@@ -122,7 +122,7 @@ fn u1_opposite_charge_tie_discards_the_positive_charge_under_discard_weight() {
 fn u1_tie_inside_and_across_sectors_follows_the_flat_order() {
     // Sorted: 3 (0), 2 (+1), 2 (-1), 1 (+1), 1 (-1).
     let kept = kept!(
-        U1FusionRule,
+        U1,
         [(u1(0), [3.0]), (u1(1), [2.0, 1.0]), (u1(-1), [2.0, 1.0])],
         Truncation::rank(4)
     );
@@ -132,9 +132,7 @@ fn u1_tie_inside_and_across_sectors_follows_the_flat_order() {
 #[test]
 fn u1_x_z2_opposite_charge_tie_follows_the_product_order() {
     // Product isless over findindex - 1: (+1, 0) -> (3, 0), (-1, 0) -> (4, 0).
-    let rule = || {
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap()
-    };
+    let rule = || symtn_sectors::Product::new(U1, ZN::new(2).unwrap()).unwrap();
     let sector = |charge| ProductSector::new(u1(charge), ZNIrrep::new(0, 2).unwrap());
     let rank = kept!(
         rule(),
@@ -157,7 +155,7 @@ fn u1_x_u1_tie_uses_tensorkit_positions_not_integer_ranks() {
     // charges alone (+1 -> 1, -1 -> 2) would tie the degrees at 2 and put
     // (+1, +1) first.
     let kept = kept!(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(U1, U1).unwrap(),
         [
             (ProductSector::new(u1(1), u1(1)), [1.0]),
             (ProductSector::new(u1(-1), u1(0)), [1.0]),
@@ -174,9 +172,9 @@ fn nested_product_tie_follows_the_flattened_tensorkit_order() {
     // lexicographically first. Comparing the nested pair ((fP, SU2), fP) would
     // put (odd, 0, odd) first. The spin-1 sector weighs 3, so rank 3 keeps
     // exactly the sector that comes first.
-    let rule = symtn_sectors::ProductFusionRule::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-        FermionParityFusionRule,
+    let rule = symtn_sectors::Product::new(
+        symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap(),
+        FermionParity,
     )
     .unwrap();
     let kept = kept!(
@@ -215,7 +213,7 @@ fn su2_tie_keeps_the_smaller_spin_first() {
 
 #[test]
 fn zn_tie_keeps_the_smaller_charge_first() {
-    let rule = ZNFusionRule::new(3).unwrap();
+    let rule = ZN::new(3).unwrap();
     let kept = kept!(
         rule.clone(),
         [
@@ -231,7 +229,7 @@ fn zn_tie_keeps_the_smaller_charge_first() {
 #[test]
 fn untied_truncation_is_decided_by_magnitude_alone() {
     let kept = kept!(
-        U1FusionRule,
+        U1,
         [
             (u1(0), [3.0]),
             (u1(1), [1.5]),
@@ -248,10 +246,9 @@ fn svd_and_eigh_truncation_keep_tensorkits_sector_at_a_tie() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // TensorKit: svd_trunc/eigh_trunc(id(Rep[U1](0 => 1, 1 => 1, -1 => 1)),
     // truncrank(2)) both return Rep[U1](0 => 1, 1 => 1).
-    let leg = GradedSpace::new(U1FusionRule, [(u1(0), 1), (u1(1), 1), (u1(-1), 1)]).unwrap();
-    let source: TensorMap<U1FusionRule, f64> =
-        TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
-    let expected = GradedSpace::new(U1FusionRule, [(u1(0), 1), (u1(1), 1)]).unwrap();
+    let leg = GradedSpace::new(U1, [(u1(0), 1), (u1(1), 1), (u1(-1), 1)]).unwrap();
+    let source: TensorMap<U1, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
+    let expected = GradedSpace::new(U1, [(u1(0), 1), (u1(1), 1)]).unwrap();
     // The truncated factorizations are `*_full`/`svd_compact` -> `diagview` ->
     // `find_truncated` -> `restrict_*`; the kept bond is the restricted leg.
     let Svd { u, s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
@@ -277,16 +274,13 @@ fn svd_and_eigh_truncation_keep_tensorkits_sector_at_a_tie() {
 #[test]
 fn u1_order_keys_are_tensorkit_findindex_positions() {
     let keys: Vec<SectorOrderKey> = [0, 1, -1, 2, -2]
-        .map(|charge| U1FusionRule.sector_order_key(u1(charge).into()))
+        .map(|charge| U1.sector_order_key(u1(charge).into()))
         .into();
     let expected: Vec<SectorOrderKey> = [0, 3, 4, 7, 8].map(SectorOrderKey::position).into();
     assert_eq!(keys, expected);
     // The checked-Generic truncation path reads the key through this adapter.
     assert_eq!(
-        CheckedGenericFusion::sector_order_key(
-            &InfallibleGeneric::new(&U1FusionRule),
-            u1(-1).into()
-        ),
+        CheckedGenericFusion::sector_order_key(&InfallibleGeneric::new(&U1), u1(-1).into()),
         SectorOrderKey::position(4)
     );
 }
@@ -296,7 +290,7 @@ fn u1_ties_within_and_across_sectors_discard_the_earliest_flat_entry() {
     // Flat ascending order of the three 0.1s: (0, 1), (0, 2), (+1, 0). The
     // budget 0.12^2 fits one, so TensorKit discards position 1 of charge 0.
     let kept = positions!(
-        U1FusionRule,
+        U1,
         [(u1(0), [1.0, 0.1, 0.1]), (u1(1), [0.1])],
         truncerror_atol(0.12, 1.03)
     );
@@ -319,7 +313,7 @@ fn su2_within_sector_tie_discards_the_earlier_position_with_dim_weights() {
 fn rank_keeps_the_largest_magnitudes_wherever_they_are_stored() {
     // eigh-like ascending storage: the 2.0 of charge 0 is its last entry.
     let kept = positions!(
-        U1FusionRule,
+        U1,
         [(u1(0), [0.5, 2.0]), (u1(1), [2.0, 1.0])],
         Truncation::rank(2)
     );
@@ -327,7 +321,7 @@ fn rank_keeps_the_largest_magnitudes_wherever_they_are_stored() {
     // Signed values select by |v|: 3 (0, 2), then the 2s in flat order,
     // (0, 3) before (+1, 0) before (+1, 1).
     let kept = positions!(
-        U1FusionRule,
+        U1,
         [(u1(0), [-1.0, 0.5, 3.0, -2.0]), (u1(1), [2.0, -2.0])],
         Truncation::rank(3)
     );
@@ -350,9 +344,9 @@ fn truncspace_keeps_tensorkits_set_in_stored_order() {
     // (`Truncation::space`); sorting it by the keep order recovers
     // TensorKit's index vector exactly.
     let values = [vec![2.0, -3.0, 0.5, -2.5], vec![1.0, -1.5]];
-    let target = GradedSpace::new(U1FusionRule, [(u1(0), 3), (u1(1), 1)]).unwrap();
+    let target = GradedSpace::new(U1, [(u1(0), 3), (u1(1), 1)]).unwrap();
     let kept = positions!(
-        U1FusionRule,
+        U1,
         [(u1(0), [2.0, -3.0, 0.5, -2.5]), (u1(1), [1.0, -1.5])],
         Truncation::space(target.truncspace())
     );
@@ -376,7 +370,7 @@ fn every_spectrum_dtype_selects_the_same_tensorkit_positions() {
     // every magnitude (and so every tie) is exactly the f64 one.
     use num_complex::{Complex32, Complex64};
     let values = [vec![-1.0, 0.5, 3.0, -2.0], vec![2.0, -2.0]];
-    let leg = GradedSpace::new(U1FusionRule, [(u1(0), 4), (u1(1), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(u1(0), 4), (u1(1), 2)]).unwrap();
     let expected = [vec![2, 3], vec![0]];
     macro_rules! check {
         ($engine:ident, $convert:expr) => {{

@@ -662,11 +662,11 @@ pub trait MultiplicityFreeFusionSymbols: MultiplicityFreeFusionRule {
     /// gate on them (`FibonacciAnyon`, `IsingAnyon`), so their off-shell value
     /// is `0`; the SU(2) irrep does not gate and defers to `WignerSymbols.racahW`.
     /// Every shipped symtn provider returns `0` off-shell as well: the
-    /// Abelian rules and `CU1FusionRule` return the `fusion-symbols` value,
+    /// Abelian rules and `CU1` return the `fusion-symbols` value,
     /// the Lie rule too (`0` for an inadmissible 6j), and a table
     /// `CategoryRule` its table entry (`0`). A label outside a provider's sector domain
     /// panics for every shipped provider.
-    /// `ProductFusionRule` uses the `fusion-symbols` product value after
+    /// `Product` uses the `fusion-symbols` product value after
     /// admitting the factor ids; a rejected id panics.
     fn f_symbol_scalar(
         &self,
@@ -693,7 +693,7 @@ pub trait MultiplicityFreeFusionSymbols: MultiplicityFreeFusionRule {
     /// SU(2) rules through `fusion-symbols`, a table `CategoryRule` from its
     /// table).
     /// Out-of-domain labels panic for every shipped provider.
-    /// `ProductFusionRule` uses the `fusion-symbols` product value after
+    /// `Product` uses the `fusion-symbols` product value after
     /// admitting the factor ids; a rejected id panics.
     ///
     /// # Braided rules only
@@ -992,11 +992,11 @@ pub trait TypedSectorAdmission: crate::seal::Provider + 'static {
 
 /// Admission selector for multiplicity-free category rules.
 #[derive(Debug)]
-pub struct MultiplicityFreeAdmissionMode;
+pub struct MultiplicityFreeFusion;
 
 /// Admission selector for checked Generic category rules.
 #[derive(Debug)]
-pub struct CheckedGenericAdmissionMode;
+pub struct GenericFusion;
 
 /// Fallible categorical symbol access for Generic-fusion plan lowering.
 ///
@@ -1448,7 +1448,7 @@ impl<Left, Right> ProductSector<Left, Right> {
 /// For every representable pair, `decode(encode(left, right))` must return
 /// that pair; every decodable ID must round-trip through `encode`; and
 /// distinct representable pairs must not alias. Violating these laws breaks
-/// `ProductFusionRule`'s fusion, dual, and symbol semantics.
+/// `Product`'s fusion, dual, and symbol semantics.
 pub trait ProductSectorCodec {
     fn try_encode(left: SectorId, right: SectorId) -> Option<SectorId>;
 
@@ -1493,7 +1493,7 @@ impl std::error::Error for ProductSectorCodecError {}
 
 /// Cantor-pairing product codec.
 ///
-/// This is the default codec of [`ProductFusionRule`](crate::ProductFusionRule)
+/// This is the default codec of [`Product`](crate::Product)
 /// in every layer.
 /// Nested Cantor decoding is
 /// magnitude-dependent and its representable component domain shrinks as

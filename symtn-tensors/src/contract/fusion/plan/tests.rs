@@ -9,10 +9,7 @@ use crate::contract::dynamic_space::{encoded_layout_primer, MetadataOutput, Meta
 use crate::contract::{DynamicFusionMapSpace, FusionOperand};
 use crate::probe::{self, Event};
 use crate::{TreeTransformOperation, TreeTransformOperationKind};
-use symtn_core::{
-    FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg,
-    U1FusionRule,
-};
+use symtn_core::{FermionParity, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1};
 use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
 std::thread_local! {
@@ -20,7 +17,7 @@ std::thread_local! {
 }
 
 fn rejecting_contract_preflight(
-    _rule: &U1FusionRule,
+    _rule: &U1,
     request: MetadataRequest<'_>,
 ) -> Result<MetadataOutput, crate::OperationError> {
     OPERAND_PREFLIGHT_CALLS.set(OPERAND_PREFLIGHT_CALLS.get() + 1);
@@ -34,7 +31,7 @@ fn rejecting_contract_preflight(
     })
 }
 
-fn single_sector_space(rule: &U1FusionRule, dimensions: [usize; 4]) -> DynamicFusionMapSpace {
+fn single_sector_space(rule: &U1, dimensions: [usize; 4]) -> DynamicFusionMapSpace {
     let homspace = FusionTreeHomSpace::from_sector_ids(
         [(0, dimensions[0]), (0, dimensions[1])],
         [(0, dimensions[2]), (0, dimensions[3])],
@@ -46,7 +43,7 @@ fn selected_contract_axes(
     lhs_dimensions: [usize; 4],
     rhs_dimensions: [usize; 4],
 ) -> (Vec<usize>, Vec<usize>) {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = single_sector_space(&rule, lhs_dimensions);
     let rhs = single_sector_space(&rule, rhs_dimensions);
     let dst = single_sector_space(
@@ -86,17 +83,17 @@ fn selected_contract_axes(
 fn operand_plan_preserves_the_bound_layout_capability() {
     // What: prelowered candidate planning reaches the bound dispatcher
     // exactly once through an unprepared contraction-HomSpace request.
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs_typed = single_sector_space(&rule, [2, 3, 4, 5]);
     let rhs_typed = single_sector_space(&rule, [5, 4, 6, 7]);
     let lhs = lhs_typed;
     let rhs = rhs_typed;
     let dst = single_sector_space(&rule, [2, 3, 6, 7]);
     let lhs_layout = FusionOperand::direct(&lhs)
-        .prepare(&rule, encoded_layout_primer::<U1FusionRule>)
+        .prepare(&rule, encoded_layout_primer::<U1>)
         .unwrap();
     let rhs_layout = FusionOperand::direct(&rhs)
-        .prepare(&rule, encoded_layout_primer::<U1FusionRule>)
+        .prepare(&rule, encoded_layout_primer::<U1>)
         .unwrap();
     let axes = || TensorContractSpec::with_default_output_order(&[2, 3], &[1, 0]);
 
@@ -163,7 +160,7 @@ fn rhs_sorted_candidate_wins_when_lhs_is_the_smaller_replay() {
 
 #[test]
 fn canonical_selector_chooses_reverse_when_it_avoids_both_forward_transforms() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = single_sector_space(&rule, [2, 3, 5, 7]);
     let rhs = single_sector_space(&rule, [11, 13, 3, 2]);
     let dst = single_sector_space(&rule, [11, 13, 5, 7]);
@@ -229,7 +226,7 @@ fn equal_cost_keeps_lhs_first_across_repeats_and_thread_counts() {
 
 #[test]
 fn complete_selector_skips_loser_layouts() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = single_sector_space(&rule, [16, 16, 2, 3]);
     let rhs = single_sector_space(&rule, [3, 2, 1, 1]);
     let dst = single_sector_space(&rule, [16, 16, 1, 1]);
@@ -264,7 +261,7 @@ fn complete_selector_skips_loser_layouts() {
 
 #[test]
 fn complete_fz2_twist_cost_matches_exact_probe() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let odd = SectorId::new(1);
     let space = |codomain_dual: bool, domain_dual: bool| {
         DynamicFusionMapSpace::from_final_homspace(
@@ -321,7 +318,7 @@ fn complete_fz2_twist_cost_matches_exact_probe() {
 fn asymmetric_u1_candidates_expose_separate_source_components() {
     // What: each paired U1 candidate reports the exact source it must
     // materialize, rather than exposing only the winning total.
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = single_sector_space(&rule, [16, 16, 2, 3]);
     let rhs = single_sector_space(&rule, [3, 2, 1, 1]);
     let dst = single_sector_space(&rule, [16, 16, 1, 1]);
@@ -365,7 +362,7 @@ fn asymmetric_u1_candidates_expose_separate_source_components() {
 fn nonidentity_output_is_one_checked_score_component() {
     // What: a requested nonidentity output order contributes exactly one
     // complete destination buffer to every current candidate.
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = single_sector_space(&rule, [11, 13, 2, 3]);
     let rhs = single_sector_space(&rule, [3, 2, 5, 7]);
     let dst = single_sector_space(&rule, [13, 11, 7, 5]);
@@ -396,7 +393,7 @@ fn nonidentity_output_is_one_checked_score_component() {
 fn source_conjugation_is_an_explicit_candidate_fact() {
     // What: adjoint lowering records storage conjugation independently
     // from axis order and charges the affected source exactly once.
-    let rule = U1FusionRule;
+    let rule = U1;
     let sector = SectorId::from(symtn_core::U1Irrep::new(0).unwrap());
     let vector_space = || {
         DynamicFusionMapSpace::from_final_homspace(

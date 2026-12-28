@@ -23,10 +23,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::GradedSpace;
 
 /// `K` of the `K * sqrt(n) * eps` bound in the module docs.
@@ -224,14 +221,14 @@ pub fn assert_scalars_agree_scaled(
 }
 
 /// U(1): abelian, several blocks, nontrivial degeneracies.
-pub fn u1_leg() -> GradedSpace<U1FusionRule> {
+pub fn u1_leg() -> GradedSpace<U1> {
     u1_leg_with([2, 3, 2])
 }
 
 /// [`u1_leg`] with chosen per-sector degeneracies, for rectangular fixtures.
-pub fn u1_leg_with(degeneracies: [usize; 3]) -> GradedSpace<U1FusionRule> {
+pub fn u1_leg_with(degeneracies: [usize; 3]) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         [
             (charge(-1), degeneracies[0]),
             (charge(0), degeneracies[1]),
@@ -241,13 +238,13 @@ pub fn u1_leg_with(degeneracies: [usize; 3]) -> GradedSpace<U1FusionRule> {
     .unwrap()
 }
 
-pub type FermionU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-pub type FermionSu2Rule = ProductFusionRule<FermionU1Rule, Su2Rule>;
+pub type FermionU1Rule = Product<FermionParity, U1>;
+pub type FermionSu2Rule = Product<FermionU1Rule, Su2Rule>;
 
 pub fn fermion_su2_provider() -> Arc<FermionSu2Rule> {
     Arc::new(
-        symtn_sectors::ProductFusionRule::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(
+            symtn_sectors::Product::new(FermionParity, U1).unwrap(),
             su2_rule(),
         )
         .unwrap(),

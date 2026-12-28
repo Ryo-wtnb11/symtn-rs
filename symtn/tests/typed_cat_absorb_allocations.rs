@@ -9,7 +9,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 use symtn::Side;
 
-use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
+use symtn::sector::{U1Irrep, ZNIrrep, U1, ZN};
 use symtn::{Complex64, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -35,23 +35,23 @@ fn typed_cat_uses_one_output_allocation_without_scratch() {
     // What: a warmed typed catdomain owns exactly one output-sized payload
     // and no per-block allocations — the plan executes into the single final
     // buffer.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codomain = u1_on(&provider, &[(0, 127)]);
     let left = u1_on(&provider, &[(0, 251)]);
     let right = u1_on(&provider, &[(0, 263)]);
     let mut state = 0x5eed_0580u64;
-    let lhs: TensorMap<U1FusionRule, f64> =
+    let lhs: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&codomain], [&left], |_, _| {
             pseudo_random(&mut state)
         })
         .unwrap();
     let mut state = 0x5eed_0581u64;
-    let rhs: TensorMap<U1FusionRule, f64> =
+    let rhs: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&codomain], [&right], |_, _| {
             pseudo_random(&mut state)
         })
         .unwrap();
-    let warm: TensorMap<U1FusionRule, f64> = lhs.cat(engine, &rhs, Side::Domain).unwrap();
+    let warm: TensorMap<U1, f64> = lhs.cat(engine, &rhs, Side::Domain).unwrap();
     let output_payload = std::mem::size_of_val(warm.dense_data().unwrap());
 
     let (allocated, payload_allocations) = measured_allocations(output_payload, || {
@@ -71,9 +71,9 @@ fn typed_absorb_clones_the_destination_once() {
     let _serial = crate::counting_alloc::serial();
     // What: a warmed typed absorb allocates the destination clone and nothing
     // per block — the merge-join writes prefixes in place.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let mut state = 0x5eed_0582u64;
-    let destination: TensorMap<U1FusionRule, f64> = TensorMap::from_subblock_fn(
+    let destination: TensorMap<U1, f64> = TensorMap::from_subblock_fn(
         engine,
         [&u1_on(&provider, &[(0, 251)])],
         [&u1_on(&provider, &[(0, 127)])],
@@ -81,7 +81,7 @@ fn typed_absorb_clones_the_destination_once() {
     )
     .unwrap();
     let mut state = 0x5eed_0583u64;
-    let source: TensorMap<U1FusionRule, f64> = TensorMap::from_subblock_fn(
+    let source: TensorMap<U1, f64> = TensorMap::from_subblock_fn(
         engine,
         [&u1_on(&provider, &[(0, 263)])],
         [&u1_on(&provider, &[(0, 101)])],
@@ -108,19 +108,19 @@ fn typed_cat_reads_compact_operands_without_source_sized_buffers() {
     let _serial = crate::counting_alloc::serial();
     const DEGENERACY: usize = 128;
     let leg = GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap();
     let mut state = 0x5eed_0584u64;
-    let tensor: TensorMap<ZNFusionRule, f64> =
+    let tensor: TensorMap<ZN, f64> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| pseudo_random(&mut state))
             .unwrap();
     // Warm every layout cache with a throwaway spectrum factor.
-    let warmup: TensorMap<ZNFusionRule, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
+    let warmup: TensorMap<ZN, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
     black_box(warmup.cat(engine, &warmup, Side::Domain).unwrap());
 
-    let s: TensorMap<ZNFusionRule, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
+    let s: TensorMap<ZN, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
     let dense_payload = DEGENERACY * DEGENERACY * std::mem::size_of::<f64>();
     let output_payload = 2 * dense_payload;
     let expected = output_payload as u64;
@@ -143,7 +143,7 @@ fn typed_braid_and_absorb_allocate_only_one_dense_output_for_compact_input() {
     let _serial = crate::counting_alloc::serial();
     const DEGENERACY: usize = 128;
     let leg = GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap();
@@ -178,7 +178,7 @@ fn typed_braid_and_absorb_allocate_only_one_dense_output_for_compact_input() {
 fn typed_absorb_smaller_compact_source_avoids_its_dense_buffer() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(ZN::new(2).unwrap());
     let wide =
         GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 128)]).unwrap();
     let narrow = GradedSpace::new(provider, [(ZNIrrep::new(0, 2).unwrap(), 64)]).unwrap();
@@ -209,13 +209,13 @@ fn typed_absorb_smaller_compact_source_avoids_its_dense_buffer() {
 fn typed_lazy_adjoint_cat_allocates_only_the_output_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let common = u1_on(&provider, &[(0, 64)]);
     let left = u1_on(&provider, &[(0, 192)]);
     let right = u1_on(&provider, &[(0, 320)]);
-    let lhs_parent: TensorMap<U1FusionRule, Complex64> =
+    let lhs_parent: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&left], [&common], 388_001).unwrap();
-    let rhs_parent: TensorMap<U1FusionRule, Complex64> =
+    let rhs_parent: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&right], [&common], 388_002).unwrap();
 
     let warm_lhs = lhs_parent.adjoint(engine).unwrap();
@@ -280,7 +280,7 @@ fn compact_braid_to_dual_sectors_allocates_like_the_self_dual_braid() {
     // destination block is still found without an allocation, so the warm
     // call costs exactly what the self-dual Z2 braid of the same shape does.
     let z2 = GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [
             (ZNIrrep::new(0, 2).unwrap(), 2),
             (ZNIrrep::new(1, 2).unwrap(), 3),
@@ -295,7 +295,7 @@ fn compact_braid_to_dual_sectors_allocates_like_the_self_dual_braid() {
             (ZNIrrep::new(1, 2).unwrap(), vec![3.0, 4.0, 5.0]),
         ],
     );
-    let u1 = u1_on(&Arc::new(U1FusionRule), &[(-1, 2), (1, 3)]);
+    let u1 = u1_on(&Arc::new(U1), &[(-1, 2), (1, 3)]);
     let dual_moving = warm_compact_braid_calls!(
         engine,
         &u1,

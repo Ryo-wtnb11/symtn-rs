@@ -7,10 +7,7 @@ use symtn::{Engine, HermitianTol};
 use symtn::__network::NetworkReuseClass;
 use symtn::bounds::TypedPersistenceCodec;
 use symtn::error::DecodeError;
-use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, TypedSectorAdmission, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, TypedSectorAdmission, U1Irrep, U1};
 use symtn::{Complex32, Complex64, DecodeLimits, GradedSpace, PersistedScalar, TensorMap};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,17 +95,17 @@ impl TypedPersistenceCodec<Su2Rule> for Su2Codec {
 }
 
 struct U1Codec {
-    provider: Arc<U1FusionRule>,
+    provider: Arc<U1>,
 }
 
-impl TypedPersistenceCodec<U1FusionRule> for U1Codec {
+impl TypedPersistenceCodec<U1> for U1Codec {
     type Error = CodecError;
 
-    fn rule_key(&self, _provider: &U1FusionRule) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, _provider: &U1) -> Result<Vec<u8>, Self::Error> {
         Ok(b"u1".to_vec())
     }
 
-    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<U1FusionRule>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<U1>, Self::Error> {
         if key == b"u1" {
             Ok(Arc::clone(&self.provider))
         } else {
@@ -116,19 +113,11 @@ impl TypedPersistenceCodec<U1FusionRule> for U1Codec {
         }
     }
 
-    fn encode_sector(
-        &self,
-        _provider: &U1FusionRule,
-        sector: &U1Irrep,
-    ) -> Result<Vec<u8>, Self::Error> {
+    fn encode_sector(&self, _provider: &U1, sector: &U1Irrep) -> Result<Vec<u8>, Self::Error> {
         Ok(sector.charge().to_le_bytes().to_vec())
     }
 
-    fn decode_sector(
-        &self,
-        _provider: &U1FusionRule,
-        bytes: &[u8],
-    ) -> Result<U1Irrep, Self::Error> {
+    fn decode_sector(&self, _provider: &U1, bytes: &[u8]) -> Result<U1Irrep, Self::Error> {
         let bytes: [u8; 4] = bytes.try_into().map_err(|_| CodecError::InvalidSector)?;
         U1Irrep::new(i32::from_le_bytes(bytes)).map_err(|_| CodecError::InvalidSector)
     }
@@ -555,7 +544,7 @@ fn graded_space_roundtrip_keeps_duality_exact_arc_and_deterministic_bytes() {
 #[test]
 fn non_self_dual_u1_space_roundtrip_does_not_dualize_twice() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
@@ -564,7 +553,7 @@ fn non_self_dual_u1_space_roundtrip_does_not_dualize_twice() {
         .unwrap();
     assert_eq!(source.sectors().unwrap(), [U1Irrep::new(-3).unwrap()]);
 
-    let restored = GradedSpace::<U1FusionRule>::from_bytes_with(
+    let restored = GradedSpace::<U1>::from_bytes_with(
         engine,
         &source.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -1240,17 +1229,17 @@ fn single_bits(index: usize) -> f32 {
 }
 
 struct FermionCodec {
-    provider: Arc<FermionParityFusionRule>,
+    provider: Arc<FermionParity>,
 }
 
-impl TypedPersistenceCodec<FermionParityFusionRule> for FermionCodec {
+impl TypedPersistenceCodec<FermionParity> for FermionCodec {
     type Error = CodecError;
 
-    fn rule_key(&self, _provider: &FermionParityFusionRule) -> Result<Vec<u8>, Self::Error> {
+    fn rule_key(&self, _provider: &FermionParity) -> Result<Vec<u8>, Self::Error> {
         Ok(b"fermion-parity".to_vec())
     }
 
-    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<FermionParityFusionRule>, Self::Error> {
+    fn resolve_rule(&self, key: &[u8]) -> Result<Arc<FermionParity>, Self::Error> {
         if key == b"fermion-parity" {
             Ok(Arc::clone(&self.provider))
         } else {
@@ -1260,7 +1249,7 @@ impl TypedPersistenceCodec<FermionParityFusionRule> for FermionCodec {
 
     fn encode_sector(
         &self,
-        _provider: &FermionParityFusionRule,
+        _provider: &FermionParity,
         sector: &FermionParityIrrep,
     ) -> Result<Vec<u8>, Self::Error> {
         Ok(vec![sector.is_odd() as u8])
@@ -1268,7 +1257,7 @@ impl TypedPersistenceCodec<FermionParityFusionRule> for FermionCodec {
 
     fn decode_sector(
         &self,
-        _provider: &FermionParityFusionRule,
+        _provider: &FermionParity,
         bytes: &[u8],
     ) -> Result<FermionParityIrrep, Self::Error> {
         match bytes {
@@ -1324,7 +1313,7 @@ macro_rules! single_precision_roundtrip {
             }
 
             // U(1): non-self-dual legs, so a dualization error would move sectors.
-            let provider = Arc::new(U1FusionRule);
+            let provider = Arc::new(U1);
             let codec = U1Codec {
                 provider: Arc::clone(&provider),
             };
@@ -1413,7 +1402,7 @@ macro_rules! single_precision_roundtrip {
             );
 
             // Fermion parity: odd sectors carry fermionic twists.
-            let provider = Arc::new(FermionParityFusionRule);
+            let provider = Arc::new(FermionParity);
             let codec = FermionCodec {
                 provider: Arc::clone(&provider),
             };
@@ -1545,20 +1534,8 @@ macro_rules! impl_round_trip {
     )+};
 }
 
-impl_round_trip!(
-    f32,
-    U1FusionRule,
-    Su2Rule,
-    FermionParityFusionRule,
-    GenericToy
-);
-impl_round_trip!(
-    Complex32,
-    U1FusionRule,
-    Su2Rule,
-    FermionParityFusionRule,
-    GenericToy
-);
+impl_round_trip!(f32, U1, Su2Rule, FermionParity, GenericToy);
+impl_round_trip!(Complex32, U1, Su2Rule, FermionParity, GenericToy);
 
 single_precision_roundtrip!(
     f32_roundtrips_every_representation_and_provider_bit_exactly,
@@ -1576,7 +1553,7 @@ single_precision_roundtrip!(
 /// than a conversion.
 macro_rules! assert_decode_as {
     ($engine:ident, $codec:expr, $bytes:expr, $stored:ty, $requested:ty) => {{
-        let result = TensorMap::<U1FusionRule, $requested>::from_bytes_with($engine,
+        let result = TensorMap::<U1, $requested>::from_bytes_with($engine,
             $bytes,
             DecodeLimits::default(),
             $codec,
@@ -1610,7 +1587,7 @@ macro_rules! assert_only_decodes_as {
 #[test]
 fn every_scalar_mismatch_direction_is_typed_and_precedes_provider_resolution() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
@@ -1668,14 +1645,14 @@ fn every_scalar_mismatch_direction_is_typed_and_precedes_provider_resolution() {
 
     // A tensor snapshot is never a graded space, whatever its scalar tag.
     assert!(
-        matches!(GradedSpace::<U1FusionRule>::from_bytes_with(engine, &f32_bytes, DecodeLimits::default(), &codec), Err(DecodeError::InvalidFormat(m)) if m.contains("wrong object kind"))
+        matches!(GradedSpace::<U1>::from_bytes_with(engine, &f32_bytes, DecodeLimits::default(), &codec), Err(DecodeError::InvalidFormat(m)) if m.contains("wrong object kind"))
     );
 }
 
 #[test]
 fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
@@ -1698,14 +1675,13 @@ fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
     let right = input.right_polar(engine, &[0], &[1]).unwrap();
     for factor in [qr.q, qr.r, lq.l, lq.q, left.w, left.p, right.p, right.wh] {
         let bytes = factor.to_bytes_with(&codec).unwrap();
-        let restored: TensorMap<_, Complex64> =
-            TensorMap::<U1FusionRule, Complex64>::from_bytes_with(
-                engine,
-                &bytes,
-                DecodeLimits::default(),
-                &codec,
-            )
-            .unwrap();
+        let restored: TensorMap<_, Complex64> = TensorMap::<U1, Complex64>::from_bytes_with(
+            engine,
+            &bytes,
+            DecodeLimits::default(),
+            &codec,
+        )
+        .unwrap();
         assert_eq!(restored.codomain(), input.codomain());
         assert_eq!(restored.domain(), input.domain());
         assert_eq!(
@@ -1720,7 +1696,7 @@ fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
 #[test]
 fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
@@ -1743,13 +1719,9 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     .unwrap();
     let factor = input.svd_full(engine, &[0], &[1]).unwrap().s;
     let bytes = factor.to_bytes_with(&codec).unwrap();
-    let restored = TensorMap::<U1FusionRule, f64>::from_bytes_with(
-        engine,
-        &bytes,
-        DecodeLimits::default(),
-        &codec,
-    )
-    .unwrap();
+    let restored =
+        TensorMap::<U1, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
+            .unwrap();
     assert_eq!(restored.codomain(), factor.codomain());
     assert_eq!(restored.domain(), factor.domain());
     assert_ne!(restored.domain(), input.domain());
@@ -1765,7 +1737,7 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
 fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
     // Purpose: a decoded payload first touched on the team holds bit for bit
     // what the serial engine restores.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codec = U1Codec {
         provider: Arc::clone(&provider),
     };
@@ -1774,7 +1746,7 @@ fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
         [(charge(-1), 3), (charge(0), 4), (charge(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+    let source = TensorMap::<U1, f64>::from_subblock_fn(
         &mut symtn_dense::CpuEngine::serial(),
         [&leg, &leg],
         [&leg],
@@ -1783,18 +1755,13 @@ fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
     .unwrap();
     let bytes = source.to_bytes_with(&codec).unwrap();
     let decoded = |engine: &mut symtn_dense::CpuEngine| {
-        TensorMap::<U1FusionRule, f64>::from_bytes_with(
-            engine,
-            &bytes,
-            DecodeLimits::default(),
-            &codec,
-        )
-        .unwrap()
-        .dense_data()
-        .unwrap()
-        .iter()
-        .map(|value| value.to_bits())
-        .collect::<Vec<_>>()
+        TensorMap::<U1, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
+            .unwrap()
+            .dense_data()
+            .unwrap()
+            .iter()
+            .map(|value| value.to_bits())
+            .collect::<Vec<_>>()
     };
     assert_eq!(
         decoded(&mut symtn_operations::host_pool::eager_test_engine(4)),

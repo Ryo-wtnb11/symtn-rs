@@ -6,9 +6,7 @@
 
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
-use symtn::sector::{
-    ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{Product, ProductSector, Trivial, TrivialIrrep, U1Irrep, U1};
 use symtn::{CpuEngine, GradedSpace, TensorMap};
 
 use crate::legs::u1_leg;
@@ -29,15 +27,15 @@ impl Entry for Complex64 {
     }
 }
 
-fn space(dim: usize) -> GradedSpace<TrivialFusionRule> {
-    GradedSpace::new(TrivialFusionRule, dim).unwrap()
+fn space(dim: usize) -> GradedSpace<Trivial> {
+    GradedSpace::new(Trivial, dim).unwrap()
 }
 
 /// Dimension 0 included, whose pair is omitted.
 #[test]
 fn dimension_equals_trivial_sector_pair() {
     for dim in [0, 3] {
-        let pair = GradedSpace::new(TrivialFusionRule, [(TrivialIrrep, dim)]).unwrap();
+        let pair = GradedSpace::new(Trivial, [(TrivialIrrep, dim)]).unwrap();
         assert_eq!(space(dim), pair);
     }
 }
@@ -99,7 +97,7 @@ fn trivial_times_u1_stores_u1_blocks() {
             value(trees.coupled().charge(), x)
         })
         .unwrap();
-    let rule = ProductFusionRule::new(TrivialFusionRule, U1FusionRule).unwrap();
+    let rule = Product::new(Trivial, U1).unwrap();
     let product = GradedSpace::new(
         rule,
         charges.map(|(q, n)| {

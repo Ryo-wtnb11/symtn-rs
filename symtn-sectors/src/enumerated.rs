@@ -12,18 +12,18 @@
 use std::sync::LazyLock;
 
 use fusion_symbols::{
-    fermion::{FermionParity, FermionParityIrrep},
-    finite::{ZNIrrep, ZN},
-    lie::{CU1Irrep, CU1},
+    fermion::{self, FermionParityIrrep},
+    finite::{self, ZNIrrep},
+    lie::{self, CU1Irrep},
 };
 
 use crate::category_rule::AdapterAccess;
 use crate::{
-    CategoryRule, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeAdmissionMode, RuleIdentity,
+    CategoryRule, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeFusion, RuleIdentity,
     SectorId,
 };
 
-type Enumerated = EnumeratedCodec<MultiplicityFreeAdmissionMode>;
+type Enumerated = EnumeratedCodec<MultiplicityFreeFusion>;
 
 /// TensorKit's `ZNIrrep{N}` fusion rule; `Z2Irrep` is `N = 2`.
 ///
@@ -31,18 +31,18 @@ type Enumerated = EnumeratedCodec<MultiplicityFreeAdmissionMode>;
 /// `ZNIrrep::new(charge, modulus)`; the modulus is the category's.
 ///
 /// ```
-/// use symtn_sectors::{SectorCodec, SectorId, ZNFusionRule, ZNIrrep};
+/// use symtn_sectors::{SectorCodec, SectorId, ZN, ZNIrrep};
 ///
-/// let z3 = ZNFusionRule::new(3).unwrap();
+/// let z3 = ZN::new(3).unwrap();
 /// let modulus = z3.category().modulus();
 /// let two = ZNIrrep::new(-1, modulus).unwrap();
 /// assert_eq!(z3.encode_sector(&two), Ok(SectorId::new(2)));
 /// ```
-pub type ZNFusionRule = CategoryRule<ZN, Enumerated>;
+pub type ZN = CategoryRule<finite::ZN, Enumerated>;
 
 /// TensorKit's `FermionParity` fusion rule.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct FermionParityFusionRule;
+pub struct FermionParity;
 
 /// TensorKit's `CU1Irrep` fusion rule.
 ///
@@ -51,11 +51,11 @@ pub struct FermionParityFusionRule;
 /// as TensorKit's `Nsymbol` is: it compares charges and never builds the
 /// unrepresentable channel.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct CU1FusionRule;
+pub struct CU1;
 
 /// A data-less rule over a unit-struct category under the enumerated codec.
 macro_rules! unit_enumerated_rule {
-    ($rule:ident, $category:ident, $sector:ty) => {
+    ($rule:ident, $category:path, $sector:ty) => {
         const _: () = {
             static IDENTITY: LazyLock<RuleIdentity> = LazyLock::new(RuleIdentity::of_type::<$rule>);
             const CODEC: Enumerated = EnumeratedCodec::new();
@@ -86,21 +86,22 @@ macro_rules! unit_enumerated_rule {
     };
 }
 
-unit_enumerated_rule!(FermionParityFusionRule, FermionParity, FermionParityIrrep);
-unit_enumerated_rule!(CU1FusionRule, CU1, CU1Irrep);
+unit_enumerated_rule!(FermionParity, fermion::FermionParity, FermionParityIrrep);
+unit_enumerated_rule!(CU1, lie::CU1, CU1Irrep);
 
-impl ZNFusionRule {
+impl ZN {
     /// The Z_N rule of `modulus`.
     ///
     /// # Errors
     ///
     /// `UnrepresentableSectorLabel` for a zero modulus.
     pub fn new(modulus: u32) -> Result<Self, FusionAlgebraError> {
-        let category =
-            ZN::new(modulus).map_err(|_| FusionAlgebraError::UnrepresentableSectorLabel {
+        let category = finite::ZN::new(modulus).map_err(|_| {
+            FusionAlgebraError::UnrepresentableSectorLabel {
                 rule: RuleIdentity::of_type::<Self>(),
                 label: "Z_N modulus must be nonzero".into(),
-            })?;
+            }
+        })?;
         // Z_N is multiplicity-free, has a known braiding style and a
         // canonical unit at enumeration index 0, so the codec admits it.
         Ok(CategoryRule::try_new(category, EnumeratedCodec::new())

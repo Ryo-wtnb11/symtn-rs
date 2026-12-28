@@ -22,7 +22,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Eig, Engine, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
 
 use single_precision_oracle::{
@@ -534,7 +534,7 @@ advanced_suite!(
 #[test]
 fn compact_complex32_reciprocal_does_not_underflow() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 3)]).unwrap();
     let tiny = 2.0f32.powi(-80);
     let diagonal: TensorMap<_, Complex32> = TensorMap::diagonal(
         engine,

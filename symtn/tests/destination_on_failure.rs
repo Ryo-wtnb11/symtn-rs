@@ -19,7 +19,7 @@ use symtn::Dest;
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::error::PayloadRepresentation;
-use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
+use symtn::sector::{U1Irrep, ZNIrrep, U1, ZN};
 use symtn::{ContractSpec, Duality, Error, GradedSpace, Side, TensorMap};
 
 /// A fresh tensor on `like`'s legs filled with distinct sentinels,
@@ -101,12 +101,8 @@ fn host_snap<R>(t: &TensorMap<R, f64>) -> (Vec<u64>, usize) {
     )
 }
 
-fn legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let v = GradedSpace::new(
-        U1FusionRule,
-        [(charge(0), 2), (charge(1), 1), (charge(-1), 2)],
-    )
-    .unwrap();
+fn legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1), (charge(-1), 2)]).unwrap();
     let w = v.dual().unwrap();
     (v, w)
 }
@@ -547,8 +543,8 @@ macro_rules! u1_suite {
 macro_rules! rule_suite {
     ($engine:ident, $ops:ident, $lift:expr, $snap:expr) => {{
         let lift = $lift;
-        let z2 = Arc::new(ZNFusionRule::new(2).unwrap());
-        let z3 = Arc::new(ZNFusionRule::new(3).unwrap());
+        let z2 = Arc::new(ZN::new(2).unwrap());
+        let z3 = Arc::new(ZN::new(3).unwrap());
         let a = GradedSpace::new(
             Arc::clone(&z2),
             [
@@ -567,7 +563,7 @@ macro_rules! rule_suite {
         .unwrap();
         let host_t = TensorMap::<_, f64>::rand_with_seed($engine, [&a, &a], [&a, &a], 3).unwrap();
         let t = lift($ops, &host_t);
-        let rank2 = |e: &mut _, leg: &GradedSpace<ZNFusionRule>| {
+        let rank2 = |e: &mut _, leg: &GradedSpace<ZN>| {
             lift(
                 e,
                 &sentinel!(TensorMap::<_, f64>::rand_with_seed(
@@ -579,7 +575,7 @@ macro_rules! rule_suite {
                 .unwrap()),
             )
         };
-        let rank4 = |e: &mut _, leg: &GradedSpace<ZNFusionRule>| {
+        let rank4 = |e: &mut _, leg: &GradedSpace<ZN>| {
             lift(
                 e,
                 &sentinel!(TensorMap::<_, f64>::rand_with_seed(
@@ -670,13 +666,9 @@ macro_rules! rule_suite {
 #[test]
 fn every_host_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let lift = |e: &mut symtn_dense::CpuEngine, x: &TensorMap<U1FusionRule, f64>| {
-        x.materialize(e).unwrap()
-    };
+    let lift = |e: &mut symtn_dense::CpuEngine, x: &TensorMap<U1, f64>| x.materialize(e).unwrap();
     u1_suite!(engine, engine, lift, |_, t| host_snap(t));
-    let lift = |e: &mut symtn_dense::CpuEngine, x: &TensorMap<ZNFusionRule, f64>| {
-        x.materialize(e).unwrap()
-    };
+    let lift = |e: &mut symtn_dense::CpuEngine, x: &TensorMap<ZN, f64>| x.materialize(e).unwrap();
     rule_suite!(engine, engine, lift, |_, t| host_snap(t));
 }
 
@@ -692,7 +684,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
     let t = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1).unwrap();
     // Inspection and fixture construction run on their own engine, so the
     // operation under test keeps the test's.
-    let diag_snap = |d: &TensorMap<U1FusionRule, f64>| {
+    let diag_snap = |d: &TensorMap<U1, f64>| {
         d.diagview(&mut symtn_dense::CpuEngine::serial())
             .unwrap()
             .iter()
@@ -779,7 +771,7 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
 
     // A lazy-adjoint destination: its parent's bytes are the destination's.
     let parent = sentinel!(t);
-    let lazy_snap = |_: &TensorMap<U1FusionRule, f64>| host_snap(&parent);
+    let lazy_snap = |_: &TensorMap<U1, f64>| host_snap(&parent);
     rejects!(
         lazy_snap,
         "permute_into lazy dst",
@@ -890,20 +882,16 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
 #[test]
 fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::CpuEngine::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
-    let su2 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-    );
+    let su2 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap());
     let v = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
     let w = v.dual().unwrap();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &w], [&v], 1).unwrap();
     let permuted = t.permute(engine, &[1], &[2, 0]).unwrap();
     let fresh = || sentinel!(permuted);
     // The same shape under SU(3)'s identity: only the rule differs.
-    let su3 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let su3_leg = |dual: bool| {
         let leg = GradedSpace::new(
             Arc::clone(&su3),
@@ -937,7 +925,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         })
         .unwrap()
     };
-    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<Lie<GenericFusion>, f64>| {
         t.permute_into(engine, &[1], &[2, 0], Dest::scaled(d, 1.0, 0.5))
     };
 
@@ -959,7 +947,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         ],
     )
     .unwrap();
-    let compact_snap = |d: &TensorMap<LieGroupFusionRule, f64>| {
+    let compact_snap = |d: &TensorMap<Lie<GenericFusion>, f64>| {
         d.diagview(&mut symtn_dense::CpuEngine::serial())
             .unwrap()
             .iter()
@@ -976,7 +964,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         |d: &mut _| into(engine, d)
     );
     rejects!(
-        |d: &TensorMap<LieGroupFusionRule, f64>| {
+        |d: &TensorMap<Lie<GenericFusion>, f64>| {
             host_snap(
                 &d.materialize(&mut symtn_dense::CpuEngine::serial())
                     .unwrap(),
@@ -995,7 +983,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         "checked permute_into alias",
         t.clone(),
         Error::DestinationShared,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let source = d.clone();
             source.permute_into(engine, &[0, 1], &[2], Dest::scaled(d, 1.0, 0.5))
         }
@@ -1014,7 +1002,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         wrong,
         Error::Operation(operation)
             if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
             drop(clone);
@@ -1026,7 +1014,7 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
         "checked permute_into shared",
         fresh(),
         Error::DestinationShared,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
             drop(clone);
@@ -1043,12 +1031,10 @@ fn checked_transform_into_leaves_a_rejected_destination_bit_identical() {
 #[test]
 fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::CpuEngine::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
     use symtn::ContractSpec;
 
-    let su2 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-    );
+    let su2 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap());
     let v = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
     let w = v.dual().unwrap();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &w], [&v], 1).unwrap();
@@ -1057,9 +1043,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
     let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let contracted = t.contract(engine, &r, spec).unwrap();
     let fresh = || sentinel!(contracted);
-    let su3 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let su3_leg = GradedSpace::new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let foreign_rule =
         sentinel!(
@@ -1067,7 +1051,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
                 .unwrap()
         );
     let wrong = sentinel!(t);
-    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<Lie<GenericFusion>, f64>| {
         t.contract_into(engine, &r, spec, Dest::scaled(d, 1.0, 0.5))
     };
 
@@ -1081,7 +1065,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         |d: &mut _| into(engine, d)
     );
     rejects!(
-        |d: &TensorMap<LieGroupFusionRule, f64>| {
+        |d: &TensorMap<Lie<GenericFusion>, f64>| {
             host_snap(
                 &d.materialize(&mut symtn_dense::CpuEngine::serial())
                     .unwrap(),
@@ -1100,7 +1084,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into alias",
         fresh(),
         Error::DestinationShared,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let lhs = d.clone();
             lhs.contract_into(engine, &r, spec, Dest::scaled(d, 1.0, 0.5))
         }
@@ -1110,7 +1094,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into alias of a lazy operand's parent",
         fresh(),
         Error::DestinationShared,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let lazy = d.adjoint(engine).unwrap();
             t.contract_into(engine, &lazy, spec, Dest::scaled(d, 1.0, 0.5))
         }
@@ -1120,7 +1104,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into legs not dual",
         fresh(),
         _,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| t.contract_into(
             engine,
             &undual,
             spec,
@@ -1132,12 +1116,12 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into legs not dual before wrong space",
         wrong.clone(),
         error if matches!(
-            crate::common::plan_cause::<symtn::sector::LieGroupFusionRuleError>(error),
+            crate::common::plan_cause::<symtn::sector::LieRuleError>(error),
             Some(symtn::error::CheckedGenericPlanError::Core(
                 symtn::error::CoreError::ContractedLegDualityMismatch { .. }
             ))
         ),
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| t.contract_into(
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| t.contract_into(
             engine,
             &undual,
             spec,
@@ -1158,7 +1142,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         wrong,
         Error::Operation(operation)
             if matches!(**operation, symtn::error::OperationError::SpaceMismatch { .. }),
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
             drop(clone);
@@ -1170,7 +1154,7 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
         "checked contract_into shared",
         fresh(),
         Error::DestinationShared,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let clone = d.clone();
             let result = into(engine, d);
             drop(clone);
@@ -1189,11 +1173,9 @@ fn checked_contract_into_leaves_a_rejected_destination_bit_identical() {
 #[test]
 fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn::CpuEngine::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
-    let su2 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-    );
+    let su2 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap());
     let v = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 2), (su_irrep(&[1]), 1)]).unwrap();
     let w = GradedSpace::new(Arc::clone(&su2), [(su_irrep(&[0]), 1), (su_irrep(&[2]), 2)]).unwrap();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &w], [&v], 1).unwrap();
@@ -1201,17 +1183,15 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
     let undual = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &w], [&w], 4).unwrap();
     let traced = t.trace_pairs(engine, &[(0, 2)]).unwrap();
     let fresh = || sentinel!(traced);
-    let su3 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let su3_leg = GradedSpace::new(su3, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let foreign_rule =
         sentinel!(TensorMap::<_, f64>::rand_with_seed(engine, [&su3_leg], [&su3_leg], 3).unwrap());
     let wrong = sentinel!(TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 5).unwrap());
-    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let into = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<Lie<GenericFusion>, f64>| {
         t.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(d, 1.0, 0.5))
     };
-    let shared = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<LieGroupFusionRule, f64>| {
+    let shared = |engine: &mut dyn symtn::Engine, d: &mut TensorMap<Lie<GenericFusion>, f64>| {
         let clone = d.clone();
         let result = into(engine, d);
         drop(clone);
@@ -1236,14 +1216,14 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         "checked trace_pairs_into leg out of range",
         fresh(),
         Error::Operation(_),
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| t.trace_pairs_into(
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| t.trace_pairs_into(
             engine,
             &[(0, 9)],
             Dest::scaled(d, 1.0, 0.5)
         )
     );
     rejects!(
-        |d: &TensorMap<LieGroupFusionRule, f64>| {
+        |d: &TensorMap<Lie<GenericFusion>, f64>| {
             host_snap(
                 &d.materialize(&mut symtn_dense::CpuEngine::serial())
                     .unwrap(),
@@ -1262,7 +1242,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         "checked trace_pairs_into alias of a lazy source's parent",
         sentinel!(t),
         Error::DestinationShared,
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let lazy = d.adjoint(engine).unwrap();
             lazy.trace_pairs_into(engine, &[(0, 1)], Dest::scaled(d, 1.0, 0.5))
         }
@@ -1272,7 +1252,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         "checked trace_pairs_into legs not dual",
         fresh(),
         Error::CheckedGenericPlan(_),
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| {
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| {
             let into = undual.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(d, 1.0, 0.5));
             // Eager's own staging error, in the same wrapper.
             let eager = undual.trace_pairs(engine, &[(0, 2)]).unwrap_err();
@@ -1285,7 +1265,7 @@ fn checked_trace_pairs_into_leaves_a_rejected_destination_bit_identical() {
         "checked trace_pairs_into space before legs not dual",
         wrong.clone(),
         error if space(error),
-        |d: &mut TensorMap<LieGroupFusionRule, f64>| undual.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(d, 1.0, 0.5))
+        |d: &mut TensorMap<Lie<GenericFusion>, f64>| undual.trace_pairs_into(engine, &[(0, 2)], Dest::scaled(d, 1.0, 0.5))
     );
     rejects!(
         host_snap,
@@ -1456,9 +1436,9 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
             .map(|x| x.to_bits())
             .collect()
     }
-    let lift = |e: &mut symtn::CudaEngine, x: &TensorMap<U1FusionRule, f64>| x.place(e).unwrap();
+    let lift = |e: &mut symtn::CudaEngine, x: &TensorMap<U1, f64>| x.place(e).unwrap();
     u1_suite!(engine, cuda, lift, device_snap);
-    let lift = |e: &mut symtn::CudaEngine, x: &TensorMap<ZNFusionRule, f64>| x.place(e).unwrap();
+    let lift = |e: &mut symtn::CudaEngine, x: &TensorMap<ZN, f64>| x.place(e).unwrap();
     rule_suite!(engine, cuda, lift, device_snap);
 
     // A lazy-adjoint `axpby_into` source is admitted on the device;
@@ -1484,8 +1464,7 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
     let square = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2).unwrap();
     let device_square = square.place(cuda).unwrap();
     let parent = sentinel!(square).place(cuda).unwrap();
-    let lazy_snap = |e: &mut dyn symtn::Engine,
-                     _: &TensorMap<U1FusionRule, f64, CudaStorage<f64>>| {
+    let lazy_snap = |e: &mut dyn symtn::Engine, _: &TensorMap<U1, f64, CudaStorage<f64>>| {
         device_snap(e, &parent)
     };
     let unit = ContractSpec::new(&[1], &[0], &[0], &[1]);

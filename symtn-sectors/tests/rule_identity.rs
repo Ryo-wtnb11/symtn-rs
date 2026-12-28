@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use symtn_sectors::{
     BraidingStyleKind, FusionRule, FusionStyleKind, MultiplicityFreeFusionRule, RuleIdentity,
-    SectorId, SectorVec, ZNFusionRule,
+    SectorId, SectorVec, ZN,
 };
 
 #[derive(Clone, Debug)]
@@ -111,16 +111,12 @@ fn canonical_identity_keeps_prehash_and_provider_type_as_determinants() {
 
 #[test]
 fn product_rule_identity_includes_stateful_child_identity() {
-    let first = symtn_sectors::ProductFusionRule::new(
-        symtn_sectors::ZNFusionRule::new(3).unwrap(),
-        ZNFusionRule::new(2).unwrap(),
-    )
-    .unwrap();
-    let second = symtn_sectors::ProductFusionRule::new(
-        symtn_sectors::ZNFusionRule::new(4).unwrap(),
-        ZNFusionRule::new(2).unwrap(),
-    )
-    .unwrap();
+    let first =
+        symtn_sectors::Product::new(symtn_sectors::ZN::new(3).unwrap(), ZN::new(2).unwrap())
+            .unwrap();
+    let second =
+        symtn_sectors::Product::new(symtn_sectors::ZN::new(4).unwrap(), ZN::new(2).unwrap())
+            .unwrap();
 
     assert_ne!(first.rule_identity(), second.rule_identity());
 }

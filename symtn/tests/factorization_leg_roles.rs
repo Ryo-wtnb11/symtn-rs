@@ -16,9 +16,7 @@ use symtn::HermitianTol;
 
 use num_complex::Complex64;
 use symtn::error::OperationError;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
 
 use crate::report;
@@ -42,17 +40,9 @@ fn transforms() -> usize {
     (info.hits() + info.misses()) as usize
 }
 
-fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let v = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
-    )
-    .unwrap();
-    let w = GradedSpace::new(
-        U1FusionRule,
-        [(charge(0), 1), (charge(1), 2), (charge(2), 1)],
-    )
-    .unwrap();
+fn u1_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
+    let v = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap();
+    let w = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 2), (charge(2), 1)]).unwrap();
     (v, w.dual().unwrap())
 }
 
@@ -70,12 +60,10 @@ fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     (v, w.dual().unwrap())
 }
 
-type Fz2U1 = symtn::sector::ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = symtn::sector::Product<FermionParity, U1>;
 
 fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -365,10 +353,8 @@ fn leg_roles_equal_the_permute_composition() {
 fn checked_generic_leg_roles_equal_the_permute_composition() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::LieGroupFusionRule;
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    use symtn::sector::Lie;
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)],

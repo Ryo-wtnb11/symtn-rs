@@ -2,9 +2,9 @@
 
 `symtn` is the public facade crate of symtn. Ordinary applications import
 `GradedSpace`, `TensorMap`, `CpuEngine` and `Truncation` from the crate root,
-and the built-in symmetries such as `U1FusionRule` from `symtn::sector`;
-`TrivialFusionRule` (TensorKit's `Trivial`, spaces `ℂ^n`) is the rule of
-tensors without symmetry. The bounds of generic functions are in
+and the built-in symmetries such as `U1` from `symtn::sector`;
+`Trivial` is the rule of tensors without symmetry, as in TensorKit (spaces
+`ℂ^n`). The bounds of generic functions are in
 `symtn::bounds` and the causes an `Error` carries in `symtn::error`. Every
 public item has exactly one path.
 
@@ -28,14 +28,15 @@ For index notation and network planning, add `symtn-network` and run its
 are in [tensor-map mathematics](src/mathematics.md).
 
 The host provider is Tenferro's faer-backed CPU stack (`cpu-faer`); see the
-[backend policy](../docs/backend_policy.md). `cuda` adds the typed CUDA surface. `LieGroupFusionRule` uses
+[backend policy](../docs/backend_policy.md). `cuda` adds the typed CUDA surface. `Lie::su2()` is the SU(2) rule and
+`Lie::su(n)?` the SU(N) rule for `n >= 3`, which needs `cgc-gen`; `Lie::multiplicity_free` and
+`Lie::generic` take the `GroupId` of any group. `Lie` uses
 fusion-symbols categories of every simple type, A–G, their products, tori and U(n),
 labelled by fusion-symbols' `LieIrrep` with explicit `GroupId` global forms, both
 re-exported from `symtn::sector`. Without `cgc-gen` it serves groups whose simple
 factors are A1, B1, C1 or D2; constructing another group then fails with
-`LieGroupFusionRuleError::Provider` wrapping fusion-symbols'
-`LieError::Unsupported { requires: "lie-generated" }`.
-A rule from `LieGroupFusionRule::multiplicity_free` serves multiplicity-free groups (SU(2), U(2), tori, D2 and their products) on the
+`LieRuleError::MissingFeature`.
+A rule from `Lie::multiplicity_free` serves multiplicity-free groups (SU(2), U(2), tori, D2 and their products) on the
 multiplicity-free tensor pipeline, CUDA included, with a physical carrier
 basis for dense conversion (TensorKit's descending-`m` SU(2) order per
 rank-one factor). The [provider interface](../docs/provider_interface.md) lists

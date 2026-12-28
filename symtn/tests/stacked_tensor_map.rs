@@ -86,10 +86,7 @@ fn rule_instance_drift_names_the_member_and_field() {
     let engine = &mut symtn::CpuEngine::serial();
     let mut tensor = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(rank).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
         );
         let leg = GradedSpace::new(rule, [(trivial, 2)]).unwrap();
         TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap()
@@ -105,7 +102,7 @@ fn rule_instance_drift_names_the_member_and_field() {
 fn lazy_adjoint_and_compact_diagonal_members_are_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let bond = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2), (q(1), 1)]).unwrap();
+    let bond = GradedSpace::new(fixtures::U1, [(q(0), 2), (q(1), 1)]).unwrap();
     let square =
         TensorMap::<_, f64>::rand_with_seed(engine, [&bond], [&bond], 0x9E37_79B9_7F4A_7C15)
             .unwrap();
@@ -129,7 +126,7 @@ fn lazy_adjoint_and_compact_diagonal_members_are_rejected() {
 
 #[test]
 fn empty_batch_is_rejected() {
-    let empty: [&TensorMap<fixtures::U1FusionRule, f64>; 0] = [];
+    let empty: [&TensorMap<fixtures::U1, f64>; 0] = [];
     assert!(matches!(
         StackedTensorMap::pack(&empty),
         Err(Error::InvalidArgument(_))
@@ -185,7 +182,7 @@ fn select_holds_the_chosen_members_in_order() {
 fn select_rejects_out_of_range_and_empty_selections() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let bond = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2), (q(1), 1)]).unwrap();
+    let bond = GradedSpace::new(fixtures::U1, [(q(0), 2), (q(1), 1)]).unwrap();
     let members = members!(engine, &bond, f64, 3);
     let stack = StackedTensorMap::pack(&members).unwrap();
     assert_eq!(
@@ -202,8 +199,8 @@ fn select_rejects_out_of_range_and_empty_selections() {
 fn select_of_a_blockless_structure_is_empty() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
-    let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
+    let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
+    let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
     let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
     let stack = StackedTensorMap::pack(&[&empty, &empty]).unwrap();

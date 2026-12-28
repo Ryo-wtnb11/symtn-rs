@@ -48,10 +48,10 @@ use std::time::Duration;
 
 use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
 use su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::sector::{ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{Product, ProductSector, U1Irrep, U1};
 use symtn::{CpuEngine, Dest, GradedSpace, Pool, TensorMap};
 
-type U1Su2 = ProductFusionRule<U1FusionRule, Su2Rule>;
+type U1Su2 = Product<U1, Su2Rule>;
 
 struct Config {
     threads: usize,
@@ -121,7 +121,7 @@ macro_rules! heff_c {
 /// weight `exp(−(q² + 4j²)/8)`, `D` multiplets in total), `P = (±1, ½)`,
 /// `W = (0, 0)² ⊕ (0, 1)`.
 fn u1su2_spaces(d: usize) -> [GradedSpace<U1Su2>; 3] {
-    let rule = Arc::new(U1Su2::new(U1FusionRule, su2_rule()).unwrap());
+    let rule = Arc::new(U1Su2::new(U1, su2_rule()).unwrap());
     let s =
         |q: i32, doubled: usize| ProductSector::new(U1Irrep::new(q).unwrap(), su2_irrep(doubled));
     let space = |pairs: Vec<(ProductSector<U1Irrep, _>, usize)>| {
@@ -285,16 +285,16 @@ macro_rules! impl_permutable {
         }
     )*};
 }
-impl_permutable!(U1FusionRule, Su2Rule, U1Su2, network_fixtures::Fz2U1);
+impl_permutable!(U1, Su2Rule, U1Su2, network_fixtures::Fz2U1);
 #[cfg(feature = "cgc-gen")]
-impl_permutable!(symtn::sector::LieGroupFusionRule);
+impl_permutable!(symtn::sector::Lie<symtn::sector::GenericFusion>);
 
 /// SU(3) heff spaces (see the module docs): `D` multiplets over the irreps
 /// `[p, q]`, `p + q ≤ 2`, weighted `exp(−(p + q)²/4)`.
 #[cfg(feature = "cgc-gen")]
-fn su3_spaces(d: usize) -> [GradedSpace<symtn::sector::LieGroupFusionRule>; 3] {
-    use symtn::sector::{GroupId, LieGroupFusionRule};
-    let rule = Arc::new(LieGroupFusionRule::generic(GroupId::su(3).unwrap()).unwrap());
+fn su3_spaces(d: usize) -> [GradedSpace<symtn::sector::Lie<symtn::sector::GenericFusion>>; 3] {
+    use symtn::sector::{GroupId, Lie};
+    let rule = Arc::new(Lie::generic(GroupId::su(3).unwrap()).unwrap());
     let irrep = |p: i64, q: i64| rule.category().irrep(&[p, q]).unwrap();
     let labels: Vec<(i64, i64, f64)> = (0..=2i64)
         .flat_map(|p| (0..=2 - p).map(move |q| (p, q, (-((p + q) * (p + q)) as f64 / 4.0).exp())))

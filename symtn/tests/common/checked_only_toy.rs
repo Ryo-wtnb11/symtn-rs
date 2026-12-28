@@ -5,7 +5,7 @@
 // query is counted. Included with `include!` so the integration tests and the
 // crate's own unit tests share one copy; the includer brings into scope
 // `fmt`, `Arc`, `AtomicBool`, `AtomicUsize`, `Ordering`, `SectorId`,
-// `SectorVec`, `BraidingStyleKind`, `CheckedGenericAdmissionMode`,
+// `SectorVec`, `BraidingStyleKind`, `GenericFusion`,
 // `CheckedGenericFusion`, `CheckedGenericRigidSymbols`, `FusionStyleKind`,
 // `GenericFArray`, `GenericRMatrix`, `RuleIdentity`, `TypedSectorAdmission`
 // and `TensorMap`, and resolves `symtn::...` paths (`use crate as symtn;`
@@ -480,7 +480,7 @@ impl symtn::sector::CheckedGenericPivotal for CheckedOnlyToy {
 impl TypedSectorAdmission for CheckedOnlyToy {
     type Sector = Label;
     type Error = ToyError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)

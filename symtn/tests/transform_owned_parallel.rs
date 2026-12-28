@@ -8,7 +8,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, ProductSector, U1Irrep, U1};
 use symtn::{CpuEngine, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -37,7 +37,7 @@ fn parallel_engine() -> CpuEngine {
     symtn_operations::host_pool::eager_test_engine(THREADS)
 }
 
-type U1Su2 = symtn::sector::ProductFusionRule<U1FusionRule, Su2Rule>;
+type U1Su2 = symtn::sector::Product<U1, Su2Rule>;
 
 /// U(1) x SU(2): every non-trivial permutation recouples (Multi scatter
 /// groups) and the degeneracies put the payload past the backend's parallel
@@ -67,7 +67,7 @@ fn u1_su2_space(provider: &Arc<U1Su2>) -> GradedSpace<U1Su2> {
     .unwrap()
 }
 
-fn u1_space(provider: &Arc<U1FusionRule>) -> GradedSpace<U1FusionRule> {
+fn u1_space(provider: &Arc<U1>) -> GradedSpace<U1> {
     GradedSpace::new(
         Arc::clone(provider),
         [(charge(-1), 36), (charge(0), 48), (charge(1), 36)],
@@ -118,8 +118,7 @@ fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let parallel_engine = &mut parallel_engine();
-    let provider =
-        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
+    let provider = Arc::new(symtn_sectors::Product::new(U1, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
     let real: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1217).unwrap();
@@ -141,7 +140,7 @@ fn u1_owned_transforms_are_bit_identical_across_thread_counts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let parallel_engine = &mut parallel_engine();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = u1_space(&provider);
     let real: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1219).unwrap();
@@ -181,8 +180,7 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     // allocates the lane runner's tables and lane scratch, which the serial
     // path does not have.)
     let parallel_engine = &mut parallel_engine();
-    let provider =
-        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
+    let provider = Arc::new(symtn_sectors::Product::new(U1, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
     let source: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1221).unwrap();

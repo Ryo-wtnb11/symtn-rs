@@ -74,17 +74,11 @@ fn transpose_tree_pair_block_matches_fz2_odd_pivotal_oracle() {
         ]),
         FusionProductSpace::new([SectorLeg::new([(z2_even(), 1)], false)]),
     );
-    let sources = hom.fusion_tree_keys(&FermionParityFusionRule);
+    let sources = hom.fusion_tree_keys(&FermionParity);
     assert!(!sources.is_empty());
 
     // What: cycling a dual odd leg retains the Frobenius-Schur/pivotal sign.
-    assert_compact_transpose_matches_full_key_oracle(
-        &FermionParityFusionRule,
-        &sources,
-        &[1, 2],
-        &[0],
-        true,
-    );
+    assert_compact_transpose_matches_full_key_oracle(&FermionParity, &sources, &[1, 2], &[0], true);
 }
 
 #[test]
@@ -149,7 +143,7 @@ fn fusion_tree_homspace_uses_tensorkit_parent_iterator_order_not_ord_sort() {
 
 #[test]
 fn fusion_tree_homspace_uses_visible_dual_space_sector_label_like_tensorkit() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let minus_one = U1Irrep::new(-1).unwrap();
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(minus_one, 1)], true)]),

@@ -31,7 +31,7 @@ use super::*;
 /// that composes two spectra (real tensors) names that bound as well.
 ///
 /// ```
-/// use symtn::sector::{charge, LieGroupFusionRule, U1FusionRule};
+/// use symtn::sector::{charge, GenericFusion, Lie, U1};
 /// use symtn::{Error, ExecContext, GradedSpace, TensorMap};
 /// use symtn::bounds::{FactorizationScalar, TensorRule};
 ///
@@ -54,17 +54,17 @@ use super::*;
 /// }
 ///
 /// let engine = &mut symtn::CpuEngine::serial();
-/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+/// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
 /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// assert!(svd_residual(engine, &t)? < 1e-12);
 ///
 /// // A checked Generic rule satisfies the same bound.
 /// fn generic_over<R: TensorRule<f64>>() {}
-/// generic_over::<LieGroupFusionRule>();
+/// generic_over::<Lie<GenericFusion>>();
 ///
 /// // A table category does at `Complex64`.
-/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
-/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
+/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
 /// fn complex_over<R: TensorRule<symtn::Complex64>>() {}
 /// complex_over::<Table>();
 /// # Ok::<(), symtn::Error>(())
@@ -192,7 +192,7 @@ where
 ///
 /// ```
 /// use symtn::sector::{
-///     CheckedGenericAdmissionMode, CheckedGenericRigidSymbols, TypedSectorAdmission,
+///     CheckedGenericRigidSymbols, GenericFusion, TypedSectorAdmission,
 /// };
 /// use symtn::TensorMap;
 ///
@@ -200,7 +200,7 @@ where
 /// where
 ///     R: TypedSectorAdmission<
 ///             Error = <R as symtn::sector::CheckedGenericFusion>::Error,
-///             Mode = CheckedGenericAdmissionMode,
+///             Mode = GenericFusion,
 ///         > + CheckedGenericRigidSymbols<Scalar = f64>,
 /// {
 ///     let _ = tensor.transpose(engine, &[1], &[0]);
@@ -706,12 +706,12 @@ where
 }
 
 mod typed_admission_private {
-    use super::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
+    use super::{GenericFusion, MultiplicityFreeFusion};
 
     pub trait Sealed {}
 
-    impl Sealed for MultiplicityFreeAdmissionMode {}
-    impl Sealed for CheckedGenericAdmissionMode {}
+    impl Sealed for MultiplicityFreeFusion {}
+    impl Sealed for GenericFusion {}
 }
 
 #[doc(hidden)]
@@ -796,9 +796,9 @@ where
     ) -> Result<TensorMap<R, D>, Error>;
 }
 
-impl<R, D> TypedTensorUnitDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorUnitDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec
@@ -824,12 +824,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorUnitDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorUnitDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedCanonicalUnitFusionRule,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedCanonicalUnitFusionRule,
     D: TensorScalar,
 {
     fn insert_unit(

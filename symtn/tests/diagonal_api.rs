@@ -4,13 +4,13 @@ use std::sync::Arc;
 use symtn::sector::charge;
 use symtn::HermitianTol;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{Complex64, Eigh, GradedSpace, SectorSpectrum, TensorMap};
 
 #[test]
 fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let bond = GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 1)])
+    let bond = GradedSpace::new(U1, [(charge(-1), 2), (charge(1), 1)])
         .unwrap()
         .dual()
         .unwrap();
@@ -29,7 +29,7 @@ fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
     let pairs = values
         .iter()
         .map(|entry| (entry.sector, entry.values.clone()));
-    let tensor = TensorMap::<U1FusionRule, Complex64>::diagonal(engine, &bond, pairs).unwrap();
+    let tensor = TensorMap::<U1, Complex64>::diagonal(engine, &bond, pairs).unwrap();
     assert_eq!(tensor.codomain()[0], bond);
     assert_eq!(tensor.domain()[0], bond);
     assert!(symtn::expert::is_diagonal(engine, &tensor, 0.0).unwrap());
@@ -46,19 +46,18 @@ fn typed_diagonal_preserves_canonical_positions_and_dual_leg() {
 #[test]
 fn typed_real_c64_eigenvalue_readback_stays_compact() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let source =
-        TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
-            Complex64::new(
-                if index[0] == index[1] {
-                    (index[0] + 1) as f64
-                } else {
-                    0.0
-                },
-                0.0,
-            )
-        })
-        .unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
+    let source = TensorMap::<U1, Complex64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
+        Complex64::new(
+            if index[0] == index[1] {
+                (index[0] + 1) as f64
+            } else {
+                0.0
+            },
+            0.0,
+        )
+    })
+    .unwrap();
     let Eigh { d: diagonal, .. } = source
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
         .unwrap();
@@ -116,8 +115,8 @@ fn typed_diagonal_canonicalizes_labels_and_dense_predicate_handles_nonfinite_off
     )
     .is_invalid_argument("declared more than once"));
 
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let dense = TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
+    let v = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
+    let dense = TensorMap::<U1, f64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
         if index == [0, 1] {
             f64::NAN
         } else {
@@ -126,22 +125,21 @@ fn typed_diagonal_canonicalizes_labels_and_dense_predicate_handles_nonfinite_off
     })
     .unwrap();
     assert!(!symtn::expert::is_diagonal(engine, &dense, 1.0).unwrap());
-    let finite =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
-            if index[0] == index[1] {
-                4.0
-            } else if index == [0, 1] {
-                0.25
-            } else {
-                0.0
-            }
-        })
-        .unwrap();
+    let finite = TensorMap::<U1, f64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
+        if index[0] == index[1] {
+            4.0
+        } else if index == [0, 1] {
+            0.25
+        } else {
+            0.0
+        }
+    })
+    .unwrap();
     assert!(!symtn::expert::is_diagonal(engine, &finite, 0.05).unwrap());
     assert!(symtn::expert::is_diagonal(engine, &finite, 0.1).unwrap());
-    let exact = TensorMap::<U1FusionRule, f64>::isomorphism(engine, [&v], [&v]).unwrap();
+    let exact = TensorMap::<U1, f64>::isomorphism(engine, [&v], [&v]).unwrap();
     assert!(symtn::expert::is_diagonal(engine, &exact, 0.0).unwrap());
-    let inf = TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
+    let inf = TensorMap::<U1, f64>::from_subblock_fn(engine, [&v], [&v], |_, index| {
         if index == [1, 0] {
             f64::INFINITY
         } else {
@@ -152,7 +150,7 @@ fn typed_diagonal_canonicalizes_labels_and_dense_predicate_handles_nonfinite_off
     assert!(!symtn::expert::is_diagonal(engine, &inf, 1.0).unwrap());
     assert!(symtn::expert::is_diagonal(engine, &dense, -1.0)
         .is_invalid_argument("finite and nonnegative"));
-    let vector = TensorMap::<U1FusionRule, f64>::zeros(engine, [&v], []).unwrap();
+    let vector = TensorMap::<U1, f64>::zeros(engine, [&v], []).unwrap();
     assert!(symtn::expert::is_diagonal(engine, &vector, f64::NAN)
         .is_invalid_argument("finite and nonnegative"));
 }

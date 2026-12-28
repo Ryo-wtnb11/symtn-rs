@@ -19,7 +19,7 @@
 use symtn::HermitianTol;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Eigh, GradedSpace, Svd, TensorMap};
 
 use crate::fixtures;
@@ -40,7 +40,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
     for charges in [1_usize, 9] {
         let half = charges as i32 / 2;
         let leg = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (-half..=half).map(|charge| (symtn::sector::charge(charge.into()), 3)),
         )
         .unwrap();

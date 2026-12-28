@@ -1,16 +1,16 @@
-//! `LieGroupFusionRule::rule_identity` returns the identity stored at construction:
+//! `Lie::rule_identity` returns the identity stored at construction:
 //! no allocation per call.
 
 #![cfg(feature = "cgc-gen")]
 
 use crate::counting_alloc;
 
-use symtn_sectors::{CheckedGenericFusion, LieGroupFusionRule};
+use symtn_sectors::{CheckedGenericFusion, Lie};
 
 #[test]
 fn rule_identity_does_not_allocate() {
     let _serial = crate::counting_alloc::serial();
-    let rule = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let rule = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let (identity, allocs) = counting_alloc::measure(|| rule.rule_identity());
     assert_eq!(allocs.calls, 0);
     assert_eq!(identity, rule.rule_identity());
@@ -23,9 +23,8 @@ fn large_rank_identity_does_not_materialize_the_lattice() {
     // The identity hashes the sparse canonical GroupId; a dense A_10000
     // character lattice would hold 10^8 entries.
     let rank = 10_000;
-    let (rule, allocs) = counting_alloc::measure(|| {
-        LieGroupFusionRule::generic(GroupId::su(rank + 1).unwrap()).unwrap()
-    });
+    let (rule, allocs) =
+        counting_alloc::measure(|| Lie::generic(GroupId::su(rank + 1).unwrap()).unwrap());
     // At most O(rank); the sparse GroupId and value identity are rank-independent.
     let bound = 4 * rank * size_of::<i64>() + 16 * 1024;
     assert!(allocs.bytes <= bound as u64, "{allocs:?} > {bound}");

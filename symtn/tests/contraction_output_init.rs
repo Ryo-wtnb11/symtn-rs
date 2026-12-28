@@ -19,7 +19,7 @@ use num_complex::Complex64;
 
 use crate::numerics;
 use symtn::bounds::TensorScalar;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, TensorMap};
 
 trait Bits: TensorScalar + Debug + numerics::Numeric {
@@ -38,7 +38,7 @@ impl Bits for Complex64 {
     }
 }
 
-fn u1(provider: &Arc<U1FusionRule>, sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+fn u1(provider: &Arc<U1>, sectors: &[(i32, usize)]) -> GradedSpace<U1> {
     GradedSpace::new(
         Arc::clone(provider),
         sectors.iter().map(|&(q, d)| (charge(q.into()), d)),
@@ -110,7 +110,7 @@ macro_rules! check_owned {
 
 fn u1_case<D: Bits>(seed: u64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let open = u1(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let bond = u1(&provider, &[(0, 2)]);
     let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&open], [&bond], seed).unwrap();

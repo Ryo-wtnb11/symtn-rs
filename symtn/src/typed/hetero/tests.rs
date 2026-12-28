@@ -1,6 +1,6 @@
 use super::*;
 use crate::sector::charge;
-use crate::sector::{U1FusionRule, U1Irrep};
+use crate::sector::{U1Irrep, U1};
 
 fn hx() -> HeteroEngine {
     HeteroEngine::new(CpuEngine::serial(), []).unwrap()
@@ -8,16 +8,12 @@ fn hx() -> HeteroEngine {
 
 /// Three coupled sectors of distinct sizes: 9, 1 and 4 elements in block
 /// (sector id) order.
-fn fixture(engine: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 3), (charge(1), 2)],
-    )
-    .unwrap();
+fn fixture(engine: &mut CpuEngine) -> TensorMap<U1, f64> {
+    let leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 3), (charge(1), 2)]).unwrap();
     TensorMap::rand_with_seed(engine, [&leg], [&leg], 7).unwrap()
 }
 
-fn bits(engine: &mut CpuEngine, tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
+fn bits(engine: &mut CpuEngine, tensor: &TensorMap<U1, f64>) -> Vec<u64> {
     let dense = tensor.materialize(engine).unwrap();
     dense
         .dense_data()
@@ -107,9 +103,9 @@ fn host_op_on_cpu_engine() {
 fn rule_sees_blocks() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let rows = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let cols = GradedSpace::new(U1FusionRule, [(charge(0), 5), (charge(1), 1)]).unwrap();
-    let tensor = TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&rows], [&cols], 1).unwrap();
+    let rows = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let cols = GradedSpace::new(U1, [(charge(0), 5), (charge(1), 1)]).unwrap();
+    let tensor = TensorMap::<U1, f64>::rand_with_seed(cpu, [&rows], [&cols], 1).unwrap();
     for source in [tensor.clone(), tensor.adjoint(cpu).unwrap()] {
         let expected: Vec<_> = source
             .blocks()
@@ -130,7 +126,7 @@ fn rule_sees_blocks() {
 }
 
 /// The values of a Mixed tensor, gathered on the Host.
-fn mixed_bits(tensor: TensorMap<U1FusionRule, f64, Mixed<f64>>) -> Vec<u64> {
+fn mixed_bits(tensor: TensorMap<U1, f64, Mixed<f64>>) -> Vec<u64> {
     let cpu = &mut CpuEngine::serial();
     let host = tensor.place(cpu).unwrap();
     bits(cpu, &host)
@@ -146,7 +142,7 @@ fn host_part_elementwise() {
     let x = fixture(cpu);
     let transposed = x.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     let y = x.axpby(cpu, -0.5, &transposed, 0.25).unwrap();
-    let on_host = |t: &TensorMap<U1FusionRule, f64>, hx: &mut HeteroEngine| {
+    let on_host = |t: &TensorMap<U1, f64>, hx: &mut HeteroEngine| {
         t.place(&mut hx.by(|_| Device::Host)).unwrap()
     };
     let (mx, my) = (on_host(&x, &mut hx), on_host(&y, &mut hx));
@@ -468,17 +464,14 @@ fn host_part_inner() {
     assert!((first - expected).abs() <= 1e-12 * expected.abs().max(1.0));
 }
 
-type FermionicRule =
-    symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>;
+type FermionicRule = symtn_sectors::Product<crate::sector::FermionParity, U1>;
 
 /// fZ2 ⊠ U(1) legs on one rule, `(parity, charge): degeneracy`:
 /// `V = {(even, 0): 2, (odd, 1): 2, (odd, -1): 1}` and
 /// `W = {(even, 0): 1, (odd, 1): 3, (even, 1): 2}`.
 fn fermionic_legs() -> (GradedSpace<FermionicRule>, GradedSpace<FermionicRule>) {
-    use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    use crate::sector::{FermionParity, FermionParityIrrep, ProductSector};
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
     let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
@@ -1118,18 +1111,16 @@ fn host_part_svd_eigh() {
 mod eigh_ranking;
 
 /// The shared ranking payload ([`eigh_ranking::entry`]) and its data.
-fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, Vec<f64>) {
-    let leg = GradedSpace::new(U1FusionRule, (-2..4).map(|q| (charge(q), 2))).unwrap();
-    let probe =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
+fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1, f64>, Vec<f64>) {
+    let leg = GradedSpace::new(U1, (-2..4).map(|q| (charge(q), 2))).unwrap();
+    let probe = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
     let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
-    let h =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
-            eigh_ranking::entry(block(trees.coupled()), index[0], index[1])
-        })
-        .unwrap();
+    let h = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
+        eigh_ranking::entry(block(trees.coupled()), index[0], index[1])
+    })
+    .unwrap();
     let data = h.dense_data().unwrap().to_vec();
     (h, data)
 }
@@ -1150,8 +1141,8 @@ fn eigh_fault_ranking() {
             .into();
     let space = h.logical_space();
     let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
-        <U1FusionRule as TypedSectorAdmission>::Mode,
-        U1FusionRule,
+        <U1 as TypedSectorAdmission>::Mode,
+        U1,
     >(space)
     .unwrap();
     let regions = plan.source_regions();
@@ -1175,12 +1166,12 @@ fn eigh_fault_ranking() {
     };
     assert_eq!(holder(|x| x == 7.0), stand_in);
     assert_eq!(holder(f64::is_nan), Device::Host);
-    let structure = |space: &BoundDynamicFusionMapSpace<U1FusionRule>| {
+    let structure = |space: &BoundDynamicFusionMapSpace<U1>| {
         (Arc::clone(space.space().structure()), space.space().nout())
     };
     let (input_structure, nout) = structure(space);
     let from = Residency::new(input_structure, nout, regions, &devices);
-    let mapped = |space: &BoundDynamicFusionMapSpace<U1FusionRule>,
+    let mapped = |space: &BoundDynamicFusionMapSpace<U1>,
                   factor_regions: &[CoupledSectorRegion]| {
         let (structure, nout) = structure(space);
         from.by_sector(regions, structure, nout, factor_regions)
@@ -1189,7 +1180,7 @@ fn eigh_fault_ranking() {
     let left = mapped(&plan.left_space(space).unwrap(), plan.left_regions());
     let right = mapped(&plan.right_space(space).unwrap(), plan.right_regions());
     let bond_space = plan
-        .bond_space::<<U1FusionRule as TypedSectorAdmission>::Mode, U1FusionRule>(space)
+        .bond_space::<<U1 as TypedSectorAdmission>::Mode, U1>(space)
         .unwrap();
     let bond_regions = sector_regions(bond_space.space().structure(), 1).unwrap();
     let bond = mapped(&bond_space, &bond_regions);
@@ -1292,12 +1283,8 @@ fn checked_generic_host_part_qr() {
 
 /// A rank-(2, 1) U(1) tensor with a dual leg, so a permute moves blocks
 /// between coupled sectors.
-fn rank3(engine: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
-    )
-    .unwrap();
+fn rank3(engine: &mut CpuEngine) -> TensorMap<U1, f64> {
+    let leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap();
     let dual = leg.dual().unwrap();
     TensorMap::rand_with_seed(engine, [&leg, &dual], [&leg], 11).unwrap()
 }
@@ -1311,11 +1298,10 @@ fn transforms_of_a_host_part() {
     let mut hx = hx();
     let x = rank3(cpu);
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
-    let all_host = |t: &TensorMap<U1FusionRule, f64, Mixed<f64>>| {
+    let all_host = |t: &TensorMap<U1, f64, Mixed<f64>>| {
         assert!(t.residency().devices().iter().all(|&d| d == Device::Host));
     };
-    let check = |mixed: TensorMap<U1FusionRule, f64, Mixed<f64>>,
-                 host: TensorMap<U1FusionRule, f64>| {
+    let check = |mixed: TensorMap<U1, f64, Mixed<f64>>, host: TensorMap<U1, f64>| {
         all_host(&mixed);
         let cpu = &mut CpuEngine::serial();
         assert_eq!(mixed_bits(mixed), bits(cpu, &host));
@@ -1366,16 +1352,11 @@ fn transforms_of_a_host_part() {
 fn trace_of_a_host_part() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
-    )
-    .unwrap();
-    let x: TensorMap<U1FusionRule, f64> =
+    let leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap();
+    let x: TensorMap<U1, f64> =
         TensorMap::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 13).unwrap();
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
-    let check = |mixed: TensorMap<U1FusionRule, f64, Mixed<f64>>,
-                 host: TensorMap<U1FusionRule, f64>| {
+    let check = |mixed: TensorMap<U1, f64, Mixed<f64>>, host: TensorMap<U1, f64>| {
         assert!(mixed
             .residency()
             .devices()
@@ -1516,16 +1497,14 @@ fn contractions_of_a_host_part() {
 
     #[cfg(feature = "cgc-gen")]
     {
-        use crate::sector::LieGroupFusionRule;
+        use crate::sector::Lie;
         let su3 = |labels: &[i64]| {
             fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())
                 .unwrap()
                 .irrep(labels)
                 .unwrap()
         };
-        let rule = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let octet =
             GradedSpace::new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)]).unwrap();
         let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&octet, &octet], [&octet], 5).unwrap();

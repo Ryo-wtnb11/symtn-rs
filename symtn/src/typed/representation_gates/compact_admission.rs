@@ -13,7 +13,7 @@ use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::{Complex32, Complex64};
-use symtn_core::LieGroupFusionRule;
+use symtn_core::Lie;
 use symtn_matrixalgebra::FactorScalar;
 
 /// Route class and bit pattern of a result. Value lists are sorted by
@@ -186,7 +186,7 @@ where
 {
     let mut all: Vec<(&str, Rows)> = Vec::new();
 
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let bond = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     for (name, bond) in [("u1", bond.clone()), ("u1 dual", bond.dual().unwrap())] {
         let t: TensorMap<_, D> =
@@ -201,9 +201,7 @@ where
         TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
     all.push(("su2", matrix!(engine, t, rcond)));
 
-    let su3 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let bond = GradedSpace::new(
         Arc::clone(&su3),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],

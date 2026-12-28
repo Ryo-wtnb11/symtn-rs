@@ -32,7 +32,7 @@ fn invalid(id: usize) -> Result<usize, FusionAlgebraError> {
 
 #[test]
 fn enumerated_rules_check_left_right_then_coupled() {
-    let z5 = ZNFusionRule::new(5).unwrap();
+    let z5 = ZN::new(5).unwrap();
     assert_eq!(z5.try_nsymbol(s(5), s(6), s(7)), invalid(5));
     assert_eq!(z5.try_nsymbol(s(0), s(6), s(7)), invalid(6));
     assert_eq!(z5.try_nsymbol(s(0), s(0), s(7)), invalid(7));
@@ -40,7 +40,7 @@ fn enumerated_rules_check_left_right_then_coupled() {
         z5.try_fusion_channels(s(5), s(6)),
         Err(FusionAlgebraError::InvalidSector { sector: s(5) })
     );
-    let fz2 = FermionParityFusionRule;
+    let fz2 = FermionParity;
     assert_eq!(fz2.try_nsymbol(s(2), s(3), s(4)), invalid(2));
     assert_eq!(fz2.try_nsymbol(s(0), s(3), s(4)), invalid(3));
     assert_eq!(fz2.try_nsymbol(s(0), s(0), s(4)), invalid(4));
@@ -58,19 +58,19 @@ fn table_checks_left_right_then_coupled() {
 fn u1_validates_every_label_before_reporting_overflow() {
     let excluded = u32::MAX as usize;
     assert_eq!(
-        U1FusionRule.try_nsymbol(u1(i32::MAX), u1(1), s(excluded)),
+        U1.try_nsymbol(u1(i32::MAX), u1(1), s(excluded)),
         invalid(excluded)
     );
     // Stricter than TensorKit's N = 0: the sum itself is unrepresentable.
     assert_eq!(
-        U1FusionRule.try_nsymbol(u1(i32::MAX), u1(1), u1(0)),
+        U1.try_nsymbol(u1(i32::MAX), u1(1), u1(0)),
         Err(FusionAlgebraError::FusionNotRepresentable {
             left: u1(i32::MAX),
             right: u1(1),
         })
     );
     assert_eq!(
-        U1FusionRule.try_fusion_channels(u1(i32::MIN + 1), u1(-1)),
+        U1.try_fusion_channels(u1(i32::MIN + 1), u1(-1)),
         Err(FusionAlgebraError::FusionNotRepresentable {
             left: u1(i32::MIN + 1),
             right: u1(-1),
@@ -85,7 +85,7 @@ fn u1_validates_every_label_before_reporting_overflow() {
 #[test]
 fn multiplicity_free_lie_errors_use_the_fusion_algebra_vocabulary() {
     use fusion_symbols::lie::GroupId;
-    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
+    let mf = |group| Lie::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     let past = u32::MAX as usize + 1;
     assert_eq!(
@@ -147,34 +147,33 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
             value: 0
         })
     ));
-    let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let su3 = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     assert!(matches!(
         su3.encode_irrep_with_charges(&[1, 0, 0], &[]),
-        Err(LieGroupFusionRuleError::LabelLength {
+        Err(LieRuleError::LabelLength {
             expected: 2,
             found: 3
         })
     ));
     assert!(matches!(
         su3.encode_irrep_with_charges(&[0, -1], &[]),
-        Err(LieGroupFusionRuleError::NegativeLabel {
+        Err(LieRuleError::NegativeLabel {
             index: 1,
             value: -1
         })
     ));
 
-    let su2 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
+    let su2 = Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
     assert!(matches!(
         su2.try_fusion_channels(s(u32::MAX as usize), s(1)),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { .. })
+        Err(LieRuleError::UnrepresentableLabel { .. })
     ));
 
     #[cfg(target_pointer_width = "64")]
     {
-        let su2 =
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
+        let su2 = Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
         let first = u32::MAX as usize + 1;
-        let unrepresentable = |result: Result<SectorVec, LieGroupFusionRuleError>, id: usize| matches!(result, Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [id as i64]);
+        let unrepresentable = |result: Result<SectorVec, LieRuleError>, id: usize| matches!(result, Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [id as i64]);
         assert!(unrepresentable(
             su2.try_fusion_channels(s(first), s(first + 1)),
             first
@@ -185,15 +184,15 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
         ));
         assert!(matches!(
             su2.try_nsymbol(s(first), s(first + 1), s(first + 2)),
-            Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [first as i64]
+            Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [first as i64]
         ));
         assert!(matches!(
             su2.try_nsymbol(s(0), s(0), s(first + 2)),
-            Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [first as i64 + 2]
+            Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [first as i64 + 2]
         ));
         assert!(matches!(
             su2.try_dual(s(first)),
-            Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [first as i64]
+            Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [first as i64]
         ));
     }
 }
@@ -201,11 +200,7 @@ fn lie_group_errors_are_typed_and_checked_left_right_coupled() {
 #[test]
 fn product_errors_follow_outer_decode_then_left_factor_then_right_factor() {
     // Cantor (2, 3) = 17: both components invalid for Z2; the left factor wins.
-    let z2_z2 = symtn_sectors::ProductFusionRule::new(
-        ZNFusionRule::new(2).unwrap(),
-        ZNFusionRule::new(2).unwrap(),
-    )
-    .unwrap();
+    let z2_z2 = symtn_sectors::Product::new(ZN::new(2).unwrap(), ZN::new(2).unwrap()).unwrap();
     assert_eq!(z2_z2.try_nsymbol(s(17), s(0), s(0)), invalid(2));
     assert_eq!(
         z2_z2.try_fusion_channels(s(17), s(0)),
@@ -226,8 +221,7 @@ fn product_errors_follow_outer_decode_then_left_factor_then_right_factor() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn product_left_factor_overflow_beats_right_factor_domain_error() {
-    let u1_z2 =
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, ZNFusionRule::new(2).unwrap()).unwrap();
+    let u1_z2 = symtn_sectors::Product::new(U1, ZN::new(2).unwrap()).unwrap();
     // Cantor (zigzag(i32::MAX), 3) = 9223372047592194047; Cantor (zigzag(1), 0) = 5.
     assert_eq!(
         u1_z2.try_nsymbol(s(9_223_372_047_592_194_047), s(5), s(0)),
@@ -241,9 +235,8 @@ fn product_left_factor_overflow_beats_right_factor_domain_error() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn product_codec_decode_beats_factor_errors() {
-    type U1Fz2 = ProductFusionRule<U1FusionRule, FermionParityFusionRule, ParityProductCodec>;
-    let rule =
-        U1Fz2::with_codec(U1FusionRule, FermionParityFusionRule, ParityProductCodec).unwrap();
+    type U1Fz2 = Product<U1, FermionParity, ParityProductCodec>;
+    let rule = U1Fz2::with_codec(U1, FermionParity, ParityProductCodec).unwrap();
     let bad_u1 = ParityProductCodec::encode(s(u32::MAX as usize), s(0));
     assert_eq!(
         rule.try_nsymbol(bad_u1, s(0), s(5)),
@@ -260,7 +253,7 @@ fn product_codec_decode_beats_factor_errors() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn product_fusion_reports_an_unpairable_channel_after_both_factors() {
-    let u1_u1 = symtn_sectors::ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
+    let u1_u1 = symtn_sectors::Product::new(U1, U1).unwrap();
     let q = 3 << 28;
     let x = u1_u1
         .encode_sector(&ProductSector::new(
@@ -281,9 +274,9 @@ fn product_fusion_reports_an_unpairable_channel_after_both_factors() {
 
 #[test]
 fn product_with_a_fusion_only_factor_panics_with_the_table_message() {
-    let rule = symtn_sectors::ProductFusionRule::new(
+    let rule = symtn_sectors::Product::new(
         table_by_uuid("37fa4e9c-97c6-11f1-8ce9-19309dfc597c"),
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
     )
     .unwrap();
     assert_eq!(rule.braiding_style(), BraidingStyleKind::NoBraiding);

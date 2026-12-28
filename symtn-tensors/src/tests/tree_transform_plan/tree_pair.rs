@@ -130,7 +130,7 @@ fn tree_pair_operation_key_uses_tensorkit_global_source_axes() {
         )
         .unwrap(),
     );
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let src_tree = expect_tree_key(&src_key);
 
     let local_domain_identity = unique_move_coefficient(
@@ -177,7 +177,7 @@ fn unique_tree_pair_reuses_completed_transformers_with_complete_storage_keys() {
     // The cache API requires the built-in rule-key marker and rigid symbols;
     // use the production Z2 rule, whose semantics match the local UniqueZ2
     // oracle while satisfying both bounds without adding test-only adapters.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     assert_eq!(rule.fusion_style(), FusionStyleKind::Unique);
     let src_tree = expect_tree_key(&src_key);
     let operation = TreeTransformOperation::permute([0, 2], [1]);
@@ -234,7 +234,7 @@ fn unique_tree_pair_reuses_completed_transformers_with_complete_storage_keys() {
 
 #[test]
 fn fermionic_storage_conjugation_uses_distinct_reusable_structures() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let odd = SectorId::new(1);
     let tree = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
@@ -269,10 +269,10 @@ fn fermionic_storage_conjugation_uses_distinct_reusable_structures() {
 fn u1_unique_tree_pair_reuses_completed_transformer_but_expert_layouts_stay_eager() {
     let positive = SectorId::from(U1Irrep::new(1).unwrap());
     let negative = SectorId::from(U1Irrep::new(-1).unwrap());
-    let vacuum = U1FusionRule.vacuum();
+    let vacuum = U1.vacuum();
     let source = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             [positive, negative],
             vacuum,
             [false, false],
@@ -280,11 +280,11 @@ fn u1_unique_tree_pair_reuses_completed_transformer_but_expert_layouts_stay_eage
             [MultiplicityIndex::ONE],
         )
         .unwrap(),
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [], vacuum, [], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [], vacuum, [], [], []).unwrap(),
     );
     let destination = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             [negative, positive],
             vacuum,
             [false, false],
@@ -292,7 +292,7 @@ fn u1_unique_tree_pair_reuses_completed_transformer_but_expert_layouts_stay_eage
             [MultiplicityIndex::ONE],
         )
         .unwrap(),
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [], vacuum, [], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [], vacuum, [], [], []).unwrap(),
     );
     let src_structure = Arc::new(
         packed_fixture_structure(2, [(BlockKey::from(source.clone()), vec![1, 1])]).unwrap(),
@@ -306,22 +306,8 @@ fn u1_unique_tree_pair_reuses_completed_transformer_but_expert_layouts_stay_eage
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     mark_canonical([dst_structure.as_ref(), src_structure.as_ref()]);
 
-    let first = resolve_tree_pair(
-        &U1FusionRule,
-        &operation,
-        &dst_structure,
-        &src_structure,
-        false,
-    )
-    .unwrap();
-    let second = resolve_tree_pair(
-        &U1FusionRule,
-        &operation,
-        &dst_structure,
-        &src_structure,
-        false,
-    )
-    .unwrap();
+    let first = resolve_tree_pair(&U1, &operation, &dst_structure, &src_structure, false).unwrap();
+    let second = resolve_tree_pair(&U1, &operation, &dst_structure, &src_structure, false).unwrap();
     // What: U(1) reuses the completed transformer of canonical structures.
     assert!(same_core(&first, &second));
 
@@ -331,10 +317,8 @@ fn u1_unique_tree_pair_reuses_completed_transformer_but_expert_layouts_stay_eage
         Arc::new(packed_fixture_structure(2, [(BlockKey::from(source), vec![1, 1])]).unwrap());
     let expert_dst =
         Arc::new(packed_fixture_structure(2, [(BlockKey::from(destination), vec![1, 1])]).unwrap());
-    let first_eager =
-        resolve_tree_pair(&U1FusionRule, &operation, &expert_dst, &expert_src, false).unwrap();
-    let second_eager =
-        resolve_tree_pair(&U1FusionRule, &operation, &expert_dst, &expert_src, false).unwrap();
+    let first_eager = resolve_tree_pair(&U1, &operation, &expert_dst, &expert_src, false).unwrap();
+    let second_eager = resolve_tree_pair(&U1, &operation, &expert_dst, &expert_src, false).unwrap();
     assert!(!same_core(&first_eager, &second_eager));
     assert_eq!(first_eager, second_eager);
     assert_eq!(first_eager.blocks(), first.blocks());
@@ -359,7 +343,7 @@ fn tree_pair_transform_public_helper_executes_split_changing_permute() {
     let src_tree = expect_tree_key(&src_key);
     let operation = TreeTransformOperation::permute([0, 2], [1]);
     let (dst_tree, coefficient) =
-        single_permuted_tree_pair(&ZNFusionRule::new(2).unwrap(), &src_tree, &[0, 2], &[1]);
+        single_permuted_tree_pair(&ZN::new(2).unwrap(), &src_tree, &[0, 2], &[1]);
     let dst_key = BlockKey::from(dst_tree);
     let src_structure = packed_fixture_structure(3, [(src_key, vec![1, 1, 1])]).unwrap();
     let dst_structure = packed_fixture_structure(3, [(dst_key.clone(), vec![1, 1, 1])]).unwrap();
@@ -370,15 +354,7 @@ fn tree_pair_transform_public_helper_executes_split_changing_permute() {
     let mut dst =
         TestTensor::<f64>::from_vec_with_structure(vec![2.0], dst_space, dst_structure).unwrap();
 
-    eager_tree_transform_into(
-        &ZNFusionRule::new(2).unwrap(),
-        operation,
-        &mut dst,
-        &src,
-        3.0,
-        5.0,
-    )
-    .unwrap();
+    eager_tree_transform_into(&ZN::new(2).unwrap(), operation, &mut dst, &src, 3.0, 5.0).unwrap();
 
     assert_eq!(dst.structure().block(0).unwrap().key(), &dst_key);
     assert_eq!(dst.data(), &[3.0 * coefficient * 7.0 + 5.0 * 2.0]);
@@ -402,8 +378,7 @@ fn tree_pair_transform_public_helper_compiles_against_actual_destination_structu
     );
     let src_tree = expect_tree_key(&src_key);
     let operation = TreeTransformOperation::permute([0, 2], [1]);
-    let (dst_tree, _) =
-        single_permuted_tree_pair(&ZNFusionRule::new(2).unwrap(), &src_tree, &[0, 2], &[1]);
+    let (dst_tree, _) = single_permuted_tree_pair(&ZN::new(2).unwrap(), &src_tree, &[0, 2], &[1]);
     let expected_missing = BlockKey::from(dst_tree);
     let src_structure = packed_fixture_structure(3, [(src_key.clone(), vec![1, 1, 1])]).unwrap();
     let wrong_dst_structure = packed_fixture_structure(3, [(src_key, vec![1, 1, 1])]).unwrap();
@@ -414,8 +389,8 @@ fn tree_pair_transform_public_helper_compiles_against_actual_destination_structu
     let dst = TestTensor::<f64>::from_vec_with_structure(vec![0.0], dst_space, wrong_dst_structure)
         .unwrap();
 
-    let err = uncached_tree_pair_structure(&ZNFusionRule::new(2).unwrap(), operation, &dst, &src)
-        .unwrap_err();
+    let err =
+        uncached_tree_pair_structure(&ZN::new(2).unwrap(), operation, &dst, &src).unwrap_err();
 
     assert_eq!(
         err,
@@ -1386,11 +1361,8 @@ fn product_resolution_compiles_distinct_degeneracy_shapes() {
 #[test]
 fn tree_transform_execution_context_replays_product_tree_pair_transforms() {
     let (rule, src_space, dst_space, _) = fz2_u1_su2_tree_pair_fixture();
-    let equivalent_rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    let equivalent_rule =
+        FpU1Su2Rule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let operation = TreeTransformOperation::permute([1, 0], [2]);
     let mut src =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space.clone()).unwrap();

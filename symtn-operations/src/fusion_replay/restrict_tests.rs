@@ -10,7 +10,7 @@
 
 use num_complex::Complex64;
 use symtn_core::{CoupledSectorRegion, FusionProductSpace, FusionTreeHomSpace, SectorLeg};
-use symtn_core::{ZNFusionRule, ZNIrrep};
+use symtn_core::{ZNIrrep, ZN};
 
 use super::*;
 use crate::ConjugateValue;
@@ -51,7 +51,7 @@ fn space(codomain: &[usize], domain: &[usize]) -> Arc<BlockStructure> {
         FusionProductSpace::new([leg(codomain)]),
         FusionProductSpace::new([leg(domain)]),
     )
-    .coupled_subblock_structure(&ZNFusionRule::new(4).unwrap(), 1, shapes)
+    .coupled_subblock_structure(&ZN::new(4).unwrap(), 1, shapes)
     .unwrap()
 }
 

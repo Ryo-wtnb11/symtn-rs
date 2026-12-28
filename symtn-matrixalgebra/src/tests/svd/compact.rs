@@ -8,7 +8,7 @@ fn direct_compact_svd_uses_owned_executor_outputs_only() {
     svd_compact(
         engine,
         &mut direct,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &tensor),
     )
     .unwrap();
     assert_eq!(direct.counts().svd, 1);
@@ -29,7 +29,7 @@ fn direct_compact_svd_uses_owned_executor_outputs_only() {
     assert!(checked.counts().svd > 0);
     assert_eq!(checked.counts().svd_into, 0);
 
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
+    let bound = bound_tensor(Arc::new(ZN::new(2).unwrap()), &tensor);
     let mut polar = ScriptedExecutor::<RejectSvdInto>::default();
     left_polar(engine, &mut polar, &bound.as_ref()).unwrap();
     assert_eq!(polar.counts().svd, 1);
@@ -92,7 +92,7 @@ fn generic_compact_svd_empty_input_skips_dense_execution() {
 #[test]
 fn compact_svd_adjoint_late_error_preserves_borrowed_input_and_publishes_no_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let before = tensor.data().to_vec();
     let bound = bound_tensor(Arc::new(rule), &tensor);
@@ -122,7 +122,7 @@ fn f64_svd_outputs(rows: usize, cols: usize) -> Vec<DenseTensor> {
 fn compact_svd_error_preserves_borrowed_input_and_publishes_no_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: a provider failure cannot mutate borrowed tensor storage or return partial factors.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let before = tensor.data().to_vec();
     let mut dense = ScriptedExecutor::<FailAfterObservingSvdInput>::default();
@@ -149,7 +149,7 @@ fn compact_svd_error_preserves_borrowed_input_and_publishes_no_factors() {
 
 fn assert_rectangular_direct_svd(rows: usize, cols: usize) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = rectangular_svd_tensor(rows, cols);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let bound = bound_tensor(Arc::new(rule), &tensor);
@@ -230,7 +230,7 @@ fn compact_svd_c64_reconstructs_mixed_tall_and_wide_sectors_without_copies() {
     use num_complex::Complex64;
 
     // What: one call reconstructs mixed rectangular complex sectors directly in final storage.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let homspace = FusionTreeHomSpace::new(
@@ -317,7 +317,7 @@ fn compact_svd_c64_reconstructs_mixed_tall_and_wide_sectors_without_copies() {
 fn compact_svd_c32_reconstructs_mixed_tall_and_wide_sectors_without_copies() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: single-precision complex direct spans reconstruct both rectangular orientations.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = mixed_rectangular_c32_tensor();
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
 
@@ -387,7 +387,7 @@ fn svd_compact_factor_dims_include_sectors_without_populated_trees() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: public compact SVD retains the complete original leg space,
     // including a sector absent from every populated fusion block.
-    let rule = U1FusionRule;
+    let rule = U1;
     let neutral = SectorId::from(U1Irrep::new(0).unwrap());
     let positive = SectorId::from(U1Irrep::new(1).unwrap());
     let homspace = FusionTreeHomSpace::new(
@@ -426,7 +426,7 @@ fn svd_compact_preserves_asymmetric_non_self_dual_u1_factor_layouts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: canonical factors retain unequal degeneracies and the dual U(1)
     // domain convention while reconstructing both coupled sectors.
-    let rule = U1FusionRule;
+    let rule = U1;
     let neutral = SectorId::from(U1Irrep::new(0).unwrap());
     let positive = SectorId::from(U1Irrep::new(1).unwrap());
     let negative = SectorId::from(U1Irrep::new(-1).unwrap());
@@ -508,13 +508,10 @@ fn svd_compact_preserves_asymmetric_non_self_dual_u1_factor_layouts() {
 
 #[test]
 fn svd_input_rejects_short_storage_before_dense_execution() {
-    let tensor = tsvd_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    let tensor = tsvd_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
     let bound = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         tensor.fusion_space().clone(),
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
     )
     .unwrap();
     let short = &tensor.data()[..tensor.data().len() - 1];
@@ -531,7 +528,7 @@ fn svd_input_rejects_short_storage_before_dense_execution() {
 fn typed_svd_borrows_input_authority_and_retains_its_exact_allocation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: borrowed typed input creates no replacement authority, and every SVD factor inherits it.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let provider = Arc::new(rule.clone());
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let input = bound_tensor(Arc::clone(&provider), &tensor);
@@ -552,7 +549,7 @@ fn typed_svd_borrows_input_authority_and_retains_its_exact_allocation() {
 
 fn assert_zero_axis_svd_compact(rows: usize, cols: usize) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = rectangular_svd_tensor(rows, cols);
     let input = bound_tensor(Arc::new(rule), &tensor);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
@@ -589,7 +586,7 @@ fn assert_zero_axis_svd_compact(rows: usize, cols: usize) {
 fn pinv_outcome<O: Observer>(mut dense: ScriptedExecutor<O>) -> Result<(), OperationError> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = two_sector_hermitian();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     pinv(engine, &mut dense, &bound.as_ref(), 1e-12).map(|_| ())
 }
 
@@ -597,7 +594,7 @@ fn pinv_outcome<O: Observer>(mut dense: ScriptedExecutor<O>) -> Result<(), Opera
 fn svd_compact_outcome<O: Observer>(mut dense: ScriptedExecutor<O>) -> Result<(), OperationError> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = two_sector_hermitian();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     svd_compact_dyn(engine, &mut dense, &bound.as_ref().dynamic()).map(|_| ())
 }
 
@@ -645,19 +642,14 @@ fn sector_checks_inside_scope() {
         ("compact SVD", svd_compact_outcome(svd())),
         (
             "left polar",
-            left_polar(
-                engine,
-                &mut svd(),
-                &bound_tensor_ref!(Arc::new(U1FusionRule), &tall),
-            )
-            .map(drop),
+            left_polar(engine, &mut svd(), &bound_tensor_ref!(Arc::new(U1), &tall)).map(drop),
         ),
         (
             "full EIGH",
             eigh_full(
                 engine,
                 &mut eigh(),
-                &bound_tensor_ref!(Arc::new(U1FusionRule), &hermitian),
+                &bound_tensor_ref!(Arc::new(U1), &hermitian),
             )
             .map(drop),
         ),
@@ -666,7 +658,7 @@ fn sector_checks_inside_scope() {
             exp(
                 engine,
                 &mut eigh(),
-                &bound_tensor_ref!(Arc::new(U1FusionRule), &hermitian),
+                &bound_tensor_ref!(Arc::new(U1), &hermitian),
             )
             .map(drop),
         ),
@@ -758,7 +750,7 @@ fn compact_svd_adjoint_direct_factors_follow_the_parent_row_gauge() {
         source.fusion_space().clone(),
     )
     .unwrap();
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
+    let bound = bound_tensor(Arc::new(ZN::new(2).unwrap()), &tensor);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let (u, vh, spectrum) =
         svd_compact_adjoint_factors_dyn(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();

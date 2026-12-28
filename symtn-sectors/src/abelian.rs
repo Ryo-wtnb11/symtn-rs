@@ -1,6 +1,6 @@
 //! U(1) and the trivial (no-symmetry) rule as symtn fusion rules.
 //!
-//! The rule is the fusion-symbols category `U1` behind the shared category
+//! The U(1) rule is fusion-symbols' category `lie::U1` behind the shared category
 //! adapter, which supplies every symbol (dual, fusion, N, F, R, A, B, dims,
 //! twist, Frobenius–Schur phase) in TensorKitSectors 0.3.9's conventions.
 //! The label is fusion-symbols' `U1Irrep`; this module owns only its
@@ -9,7 +9,7 @@
 //! outside the rule's domain panics in the infallible symbols, as in the
 //! other providers.
 //!
-//! The trivial rule is `ZN::new(1)` under the enumerated codec with a
+//! The trivial rule is fusion-symbols' `ZN::new(1)` under the enumerated codec with a
 //! symtn-owned label, [`TrivialIrrep`]. Why not `ZNIrrep::new(0, 1)` as the
 //! label: fusion-symbols has no category named for the trivial group, and a
 //! user writing a tensor without symmetry should not name a cyclic group.
@@ -18,8 +18,8 @@ use std::{convert::Infallible, sync::LazyLock};
 
 use fusion_symbols::{
     category::{FusionCategory, GroupRepresentations},
-    finite::{ZNIrrep, ZN},
-    lie::{U1Error, U1Irrep, U1},
+    finite::{self, ZNIrrep},
+    lie::{self, U1Error, U1Irrep},
 };
 
 use crate::category_rule::{
@@ -27,7 +27,7 @@ use crate::category_rule::{
     CategoryAdapterError, CategoryCodec, CategoryFailure, CategoryOperation,
 };
 use crate::{
-    CheckedFusionAlgebra, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeAdmissionMode,
+    CheckedFusionAlgebra, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeFusion,
     PhysicalBasisError, PhysicalFusionBasis, RuleIdentity, SectorId, SectorOrderKey,
 };
 
@@ -57,11 +57,11 @@ impl From<U1Irrep> for SectorId {
 
 /// TensorKit's `U1Irrep` fusion rule, with integer charges as [`U1Irrep`] labels.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct U1FusionRule;
+pub struct U1;
 
-static U1_IDENTITY: LazyLock<RuleIdentity> = LazyLock::new(RuleIdentity::of_type::<U1FusionRule>);
+static U1_IDENTITY: LazyLock<RuleIdentity> = LazyLock::new(RuleIdentity::of_type::<U1>);
 
-/// `U1Irrep` labels and zigzag ids over `U1`.
+/// `U1Irrep` labels and zigzag ids over `lie::U1`.
 ///
 /// Why `N` also checks the fusion: symtn's checked algebra reports a sum
 /// outside the label range as `FusionNotRepresentable` (stricter than
@@ -71,21 +71,21 @@ static U1_IDENTITY: LazyLock<RuleIdentity> = LazyLock::new(RuleIdentity::of_type
 pub struct U1Codec;
 
 /// TensorKit `findindex - 1` of an integer U(1) charge, shared by
-/// [`U1FusionRule`] and the Lie-group rule's torus charges; `None` past `u64`.
+/// [`U1`] and the Lie-group rule's torus charges; `None` past `u64`.
 pub(crate) fn u1_order_position(charge: i64) -> Option<u64> {
     4u64.checked_mul(charge.unsigned_abs())
         .map(|position| position - u64::from(charge > 0))
 }
 
-impl CategoryCodec<U1> for U1Codec {
+impl CategoryCodec<lie::U1> for U1Codec {
     type Sector = U1Irrep;
     type Error = FusionAlgebraError;
-    type Mode = MultiplicityFreeAdmissionMode;
+    type Mode = MultiplicityFreeFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(
         &self,
-        _category: impl Fn() -> &'a U1 + Copy,
+        _category: impl Fn() -> &'a lie::U1 + Copy,
         _rule: &RuleIdentity,
         label: &U1Irrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -94,7 +94,7 @@ impl CategoryCodec<U1> for U1Codec {
 
     fn decode_label<'a>(
         &self,
-        _category: impl Fn() -> &'a U1 + Copy,
+        _category: impl Fn() -> &'a lie::U1 + Copy,
         id: SectorId,
     ) -> Result<U1Irrep, FusionAlgebraError> {
         checked_u1_irrep(id)
@@ -102,7 +102,7 @@ impl CategoryCodec<U1> for U1Codec {
 
     fn object<'a>(
         &self,
-        _category: impl Fn() -> &'a U1 + Copy,
+        _category: impl Fn() -> &'a lie::U1 + Copy,
         id: SectorId,
     ) -> Result<U1Irrep, FusionAlgebraError> {
         checked_u1_irrep(id)
@@ -110,7 +110,7 @@ impl CategoryCodec<U1> for U1Codec {
 
     fn sector_id<'a>(
         &self,
-        _category: impl Fn() -> &'a U1 + Copy,
+        _category: impl Fn() -> &'a lie::U1 + Copy,
         _rule: &RuleIdentity,
         object: &U1Irrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -135,7 +135,7 @@ impl CategoryCodec<U1> for U1Codec {
 
     fn admit<'a, const N: usize>(
         &self,
-        category: impl Fn() -> &'a U1 + Copy,
+        category: impl Fn() -> &'a lie::U1 + Copy,
         rule: &RuleIdentity,
         operation: CategoryOperation,
         ids: [SectorId; N],
@@ -167,16 +167,16 @@ impl CategoryCodec<U1> for U1Codec {
     }
 }
 
-impl crate::seal::Provider for U1FusionRule {}
+impl crate::seal::Provider for U1 {}
 
-crate::category_rule::multiplicity_free_adapter_impls!(U1FusionRule, U1Irrep, f64);
+crate::category_rule::multiplicity_free_adapter_impls!(U1, U1Irrep, f64);
 
-impl AdapterAccess for U1FusionRule {
-    type Category = U1;
+impl AdapterAccess for U1 {
+    type Category = lie::U1;
     type Codec = U1Codec;
 
-    fn category(&self) -> &U1 {
-        &U1
+    fn category(&self) -> &lie::U1 {
+        &lie::U1
     }
     fn codec(&self) -> &U1Codec {
         &U1Codec
@@ -185,11 +185,11 @@ impl AdapterAccess for U1FusionRule {
         &U1_IDENTITY
     }
     fn vacuum_id(&self) -> SectorId {
-        SectorId::from(U1.unit())
+        SectorId::from(lie::U1.unit())
     }
 }
 
-impl PhysicalFusionBasis for U1FusionRule {
+impl PhysicalFusionBasis for U1 {
     type Scalar = f64;
     type Error = PhysicalBasisError<Infallible>;
 
@@ -226,15 +226,15 @@ impl PhysicalFusionBasis for U1FusionRule {
 /// whose label is [`TrivialIrrep`].
 ///
 /// ```
-/// use symtn_sectors::{SectorCodec, SectorId, TrivialFusionRule, TrivialIrrep};
+/// use symtn_sectors::{SectorCodec, SectorId, Trivial, TrivialIrrep};
 ///
-/// let rule = TrivialFusionRule;
+/// let rule = Trivial;
 /// assert_eq!(rule.encode_sector(&TrivialIrrep), Ok(SectorId::new(0)));
 /// ```
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct TrivialFusionRule;
+pub struct Trivial;
 
-/// The one sector of [`TrivialFusionRule`], TensorKit's `Trivial()`.
+/// The one sector of [`Trivial`], TensorKit's `Trivial()`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct TrivialIrrep;
 
@@ -244,28 +244,27 @@ impl From<TrivialIrrep> for SectorId {
     }
 }
 
-static TRIVIAL_IDENTITY: LazyLock<RuleIdentity> =
-    LazyLock::new(RuleIdentity::of_type::<TrivialFusionRule>);
+static TRIVIAL_IDENTITY: LazyLock<RuleIdentity> = LazyLock::new(RuleIdentity::of_type::<Trivial>);
 
-// Why a `LazyLock`: `ZN::new` is not `const`.
-static TRIVIAL_CATEGORY: LazyLock<ZN> =
-    LazyLock::new(|| ZN::new(1).expect("1 is a nonzero modulus"));
+// Why a `LazyLock`: `finite::ZN::new` is not `const`.
+static TRIVIAL_CATEGORY: LazyLock<finite::ZN> =
+    LazyLock::new(|| finite::ZN::new(1).expect("1 is a nonzero modulus"));
 
-/// `ZN::new(1)`'s enumerated codec with the label renamed to [`TrivialIrrep`].
+/// `finite::ZN::new(1)`'s enumerated codec with the label renamed to [`TrivialIrrep`].
 #[derive(Debug)]
 pub struct TrivialCodec;
 
-type ZnCodec = EnumeratedCodec<MultiplicityFreeAdmissionMode>;
+type ZnCodec = EnumeratedCodec<MultiplicityFreeFusion>;
 
-impl CategoryCodec<ZN> for TrivialCodec {
+impl CategoryCodec<finite::ZN> for TrivialCodec {
     type Sector = TrivialIrrep;
     type Error = FusionAlgebraError;
-    type Mode = MultiplicityFreeAdmissionMode;
+    type Mode = MultiplicityFreeFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(
         &self,
-        _category: impl Fn() -> &'a ZN + Copy,
+        _category: impl Fn() -> &'a finite::ZN + Copy,
         _rule: &RuleIdentity,
         label: &TrivialIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -274,7 +273,7 @@ impl CategoryCodec<ZN> for TrivialCodec {
 
     fn decode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<TrivialIrrep, FusionAlgebraError> {
         self.object(category, id).map(|_| TrivialIrrep)
@@ -282,7 +281,7 @@ impl CategoryCodec<ZN> for TrivialCodec {
 
     fn object<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         ZnCodec::new().object(category, id)
@@ -290,7 +289,7 @@ impl CategoryCodec<ZN> for TrivialCodec {
 
     fn sector_id<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         rule: &RuleIdentity,
         object: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -302,19 +301,19 @@ impl CategoryCodec<ZN> for TrivialCodec {
         inputs: &[SectorId],
         error: CategoryAdapterError<Infallible>,
     ) -> FusionAlgebraError {
-        CategoryCodec::<ZN>::map_error(&ZnCodec::new(), inputs, error)
+        CategoryCodec::<finite::ZN>::map_error(&ZnCodec::new(), inputs, error)
     }
 }
 
-impl crate::seal::Provider for TrivialFusionRule {}
+impl crate::seal::Provider for Trivial {}
 
-crate::category_rule::multiplicity_free_adapter_impls!(TrivialFusionRule, TrivialIrrep, f64);
+crate::category_rule::multiplicity_free_adapter_impls!(Trivial, TrivialIrrep, f64);
 
-impl AdapterAccess for TrivialFusionRule {
-    type Category = ZN;
+impl AdapterAccess for Trivial {
+    type Category = finite::ZN;
     type Codec = TrivialCodec;
 
-    fn category(&self) -> &ZN {
+    fn category(&self) -> &finite::ZN {
         &TRIVIAL_CATEGORY
     }
     fn codec(&self) -> &TrivialCodec {
@@ -328,7 +327,7 @@ impl AdapterAccess for TrivialFusionRule {
     }
 }
 
-impl PhysicalFusionBasis for TrivialFusionRule {
+impl PhysicalFusionBasis for Trivial {
     type Scalar = f64;
     type Error = PhysicalBasisError<Infallible>;
 

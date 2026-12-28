@@ -6,8 +6,8 @@ use crate::product_codec::ParityProductCodec;
 
 use crate::tables::*;
 use symtn_sectors::{
-    CU1FusionRule, FermionParityFusionRule, FermionParityIrrep, FusionRule, ProductFusionRule,
-    ProductSector, SectorCodec, SectorId, SectorOrderKey, U1FusionRule, U1Irrep, ZNFusionRule,
+    FermionParity, FermionParityIrrep, FusionRule, Product, ProductSector, SectorCodec, SectorId,
+    SectorOrderKey, U1Irrep, CU1, U1, ZN,
 };
 
 use super::s;
@@ -21,25 +21,24 @@ fn u1_positions_leave_room_for_half_integer_charges() {
     // TensorKit position of integer q: 4q - 1 for q > 0, 4|q| otherwise.
     for (charge, position) in [(0, 0), (1, 3), (-1, 4), (2, 7), (-2, 8), (5, 19)] {
         let sector = SectorId::from(U1Irrep::new(charge).unwrap());
-        assert_eq!(positions(U1FusionRule.sector_order_key(sector)), [position]);
+        assert_eq!(positions(U1.sector_order_key(sector)), [position]);
     }
     let mut charges = [-2, -1, 0, 1, 2];
-    charges
-        .sort_by_key(|&q| U1FusionRule.sector_order_key(SectorId::from(U1Irrep::new(q).unwrap())));
+    charges.sort_by_key(|&q| U1.sector_order_key(SectorId::from(U1Irrep::new(q).unwrap())));
     assert_eq!(charges, [0, 1, -1, 2, -2]);
 }
 
 #[test]
 fn single_factor_rules_order_by_id() {
-    let z5 = ZNFusionRule::new(5).unwrap();
+    let z5 = ZN::new(5).unwrap();
     let fib = table_fibonacci();
     for id in [0, 1] {
         assert_eq!(
-            positions(ZNFusionRule::new(2).unwrap().sector_order_key(s(id))),
+            positions(ZN::new(2).unwrap().sector_order_key(s(id))),
             [id as u64]
         );
         assert_eq!(
-            positions(FermionParityFusionRule.sector_order_key(s(id))),
+            positions(FermionParity.sector_order_key(s(id))),
             [id as u64]
         );
         assert_eq!(positions(fib.sector_order_key(s(id))), [id as u64]);
@@ -49,10 +48,7 @@ fn single_factor_rules_order_by_id() {
     }
     // CU(1): 0+, 0-, 1/2, 1, ... is TensorKit's `values(CU1Irrep)` order.
     for id in [0, 1, 2, 7] {
-        assert_eq!(
-            positions(CU1FusionRule.sector_order_key(s(id))),
-            [id as u64]
-        );
+        assert_eq!(positions(CU1.sector_order_key(s(id))), [id as u64]);
     }
     for id in [0, 1, 254] {
         assert_eq!(positions(su2_rule().sector_order_key(s(id))), [id as u64]);
@@ -63,16 +59,13 @@ fn single_factor_rules_order_by_id() {
 mod lie {
     use super::{positions, s};
     use fusion_symbols::lie::{GroupId, RootSystem};
-    use symtn_sectors::{
-        CheckedGenericFusion, LieGroupFusionRule, ProductFusionRule, SectorId, U1FusionRule,
-        U1Irrep,
-    };
+    use symtn_sectors::{CheckedGenericFusion, GenericFusion, Lie, Product, SectorId, U1Irrep, U1};
 
-    fn rule(group: GroupId) -> LieGroupFusionRule {
-        LieGroupFusionRule::generic(group).unwrap()
+    fn rule(group: GroupId) -> Lie<GenericFusion> {
+        Lie::generic(group).unwrap()
     }
 
-    fn key(rule: &LieGroupFusionRule, dynkin: &[i64], charges: &[i64]) -> Vec<u64> {
+    fn key(rule: &Lie<GenericFusion>, dynkin: &[i64], charges: &[i64]) -> Vec<u64> {
         positions(CheckedGenericFusion::sector_order_key(
             rule,
             rule.encode_irrep_with_charges(dynkin, charges).unwrap(),
@@ -82,7 +75,7 @@ mod lie {
     /// Asserts each label's hand key, then that sorting the labels (given in
     /// a scrambled order) by key yields `sorted`.
     fn assert_order(
-        rule: &LieGroupFusionRule,
+        rule: &Lie<GenericFusion>,
         cases: &[(&[i64], &[i64], &[u64])],
         sorted: &[(&[i64], &[i64])],
     ) {
@@ -161,7 +154,7 @@ mod lie {
     fn su2_su3_keys_equal_the_product_rule_keys() {
         let su2 = rule(GroupId::su(2).unwrap());
         let su3 = rule(GroupId::su(3).unwrap());
-        let product = ProductFusionRule::new(su2.clone(), su3.clone()).unwrap();
+        let product = Product::new(su2.clone(), su3.clone()).unwrap();
         let lie = rule(GroupId::cover(&[RootSystem::A(1), RootSystem::A(2)], 0).unwrap());
         for p in 0..4 {
             for b in [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [0, 3]] {
@@ -241,7 +234,7 @@ mod lie {
             ],
         );
         let su2 = self::rule(GroupId::su(2).unwrap());
-        let product = ProductFusionRule::new(su2.clone(), U1FusionRule).unwrap();
+        let product = Product::new(su2.clone(), U1).unwrap();
         for (p, q) in [(0, 0), (1, -1), (2, 1), (3, -2)] {
             let id = product.encode_component_ids(
                 su2.encode_irrep_with_charges(&[p], &[]).unwrap(),
@@ -346,7 +339,7 @@ mod lie {
                 (&[], &[-1, -1]),
             ],
         );
-        let u1u1 = ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
+        let u1u1 = Product::new(U1, U1).unwrap();
         for (q1, q2) in [(0, 0), (1, -1), (-2, 1), (2, 2)] {
             let id = u1u1.encode_component_ids(
                 SectorId::from(U1Irrep::new(q1).unwrap()),
@@ -362,11 +355,8 @@ mod lie {
 
 #[test]
 fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
-    let cantor =
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap();
-    let custom =
-        ProductFusionRule::with_codec(U1FusionRule, FermionParityFusionRule, ParityProductCodec)
-            .unwrap();
+    let cantor = symtn_sectors::Product::new(U1, FermionParity).unwrap();
+    let custom = Product::with_codec(U1, FermionParity, ParityProductCodec).unwrap();
     let labels = [
         (-1, FermionParityIrrep::EVEN),
         (1, FermionParityIrrep::ODD),
@@ -404,8 +394,8 @@ fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
         ]
     );
 
-    let nested = symtn_sectors::ProductFusionRule::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
+    let nested = symtn_sectors::Product::new(
+        symtn_sectors::Product::new(U1, FermionParity).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -425,8 +415,8 @@ fn product_keys_concatenate_factors_and_order_by_degree_then_lex() {
 #[test]
 fn multiplicity_free_lie_keys_are_tensorkit_positions_per_factor() {
     use fusion_symbols::lie::GroupId;
-    use symtn_sectors::LieGroupFusionRule;
-    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
+    use symtn_sectors::Lie;
+    let mf = |group| Lie::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     for id in [0, 1, 2, 254] {
         assert_eq!(positions(su2.sector_order_key(s(id))), [id as u64]);

@@ -9,9 +9,7 @@ fn coupled_sector_dimensions_cover_empty_and_multiplicity_free_products() {
     // annihilate on an empty leg, and reproduce U1/SU2 fusion dimensions.
     let empty = FusionProductSpace::new(std::iter::empty::<SectorLeg>());
     assert_eq!(
-        empty
-            .coupled_sector_block_dimensions(&U1FusionRule)
-            .unwrap(),
+        empty.coupled_sector_block_dimensions(&U1).unwrap(),
         BTreeMap::from([(u1(0), 1)])
     );
 
@@ -20,16 +18,14 @@ fn coupled_sector_dimensions_cover_empty_and_multiplicity_free_products() {
         false,
     )]);
     assert!(empty_leg
-        .coupled_sector_block_dimensions(&U1FusionRule)
+        .coupled_sector_block_dimensions(&U1)
         .unwrap()
         .is_empty());
 
     let u1_leg = SectorLeg::new([(u1(0), 1), (u1(1), 1)], false);
     let u1_product = FusionProductSpace::new([u1_leg.clone(), u1_leg]);
     assert_eq!(
-        u1_product
-            .coupled_sector_block_dimensions(&U1FusionRule)
-            .unwrap(),
+        u1_product.coupled_sector_block_dimensions(&U1).unwrap(),
         BTreeMap::from([(u1(0), 1), (u1(1), 2), (u1(2), 1)])
     );
 
@@ -49,9 +45,7 @@ fn coupled_sector_dimensions_keep_outward_labels_for_dual_legs() {
     // sector label a second time.
     let product = FusionProductSpace::new([SectorLeg::new([(u1(-3), 2)], true)]);
     assert_eq!(
-        product
-            .coupled_sector_block_dimensions(&U1FusionRule)
-            .unwrap(),
+        product.coupled_sector_block_dimensions(&U1).unwrap(),
         BTreeMap::from([(u1(-3), 2)])
     );
 }
@@ -167,14 +161,14 @@ fn canonical_coupled_layouts_pass_checked_subset_proof() {
             .unwrap();
     }
 
-    assert_rule(&ZNFusionRule::new(2).unwrap(), z2_even());
-    assert_rule(&FermionParityFusionRule, z2_odd());
-    assert_rule(&U1FusionRule, u1(7));
+    assert_rule(&ZN::new(2).unwrap(), z2_even());
+    assert_rule(&FermionParity, z2_odd());
+    assert_rule(&U1, u1(7));
     assert_rule(&su2_provider_rule, su2(3));
     assert_rule(&table_fibonacci(), SectorId::new(1));
-    type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type Triple = ProductFusionRule<Fz2U1, Su2Rule>;
-    let pair = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type Fz2U1 = Product<FermionParity, U1>;
+    type Triple = Product<Fz2U1, Su2Rule>;
+    let pair = Fz2U1::new(FermionParity, U1).unwrap();
     let pair_sector = pair.encode_component_ids(z2_odd(), u1(2));
     let triple = Triple::new(pair, su2_provider_rule.clone()).unwrap();
     let triple_sector = triple.encode_component_ids(pair_sector, su2(1));
@@ -254,7 +248,7 @@ fn borrowed_unique_artin_lowering_matches_materialized_replay() {
                 .artin_steps
                 .into_vec();
             let prepared = PreparedTreePairOperation::prepare_braid_with_raw_axis_positions(
-                &ZNFusionRule::new(2).unwrap(),
+                &ZN::new(2).unwrap(),
                 rank,
                 0,
                 &permutation,
@@ -298,8 +292,8 @@ fn next_lexicographic_permutation(values: &mut [usize]) -> bool {
 
 #[test]
 fn product_external_domain_sector_is_dualized_componentwise() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    let rule = FpU1Rule::new(FermionParity, U1).unwrap();
     let a = rule.encode_component_ids(z2_odd(), u1(2));
     let external_domain = rule.dual(a);
     let hom = FusionTreeHomSpace::new(

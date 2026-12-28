@@ -17,7 +17,7 @@ use crate::numerics::nan_folded_bits;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
-use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, U1Irrep, U1};
 use symtn::{Dest, GradedSpace, TensorMap};
 
 const X: [(f64, f64); 5] = [
@@ -189,17 +189,17 @@ macro_rules! check_dense {
     }};
 }
 
-fn u1() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [0, 1, -1].map(|q| (charge(q), 2))).unwrap()
+fn u1() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [0, 1, -1].map(|q| (charge(q), 2))).unwrap()
 }
 
 fn su2() -> GradedSpace<Su2Rule> {
     GradedSpace::new(su2_rule(), [0, 1, 2].map(|twice| (su2_irrep(twice), 2))).unwrap()
 }
 
-fn fz2() -> GradedSpace<FermionParityFusionRule> {
+fn fz2() -> GradedSpace<FermionParity> {
     GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap()
@@ -279,7 +279,7 @@ fn zero_scale_overwrites_nonfinite_entries_with_signed_zero() {
 #[test]
 fn compact_diagonal_add_and_scale_drop_zero_scaled_operands_as_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let spectra = |values: [[f64; 2]; 2]| {
         vec![
             (U1Irrep::new(0).unwrap(), values[0].to_vec()),

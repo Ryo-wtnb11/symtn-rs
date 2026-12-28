@@ -5,7 +5,7 @@
 
 use std::hint::black_box;
 
-use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNFusionRule, ZNIrrep};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNIrrep, ZN};
 
 use crate::counting_alloc;
 
@@ -34,7 +34,7 @@ fn homspace(rank: usize, even_only: usize, degeneracy: usize) -> FusionTreeHomSp
 /// excludes cache-internal growth that depends on what was admitted before.
 fn cold_degeneracy_build_calls(rank: usize, even_only: usize) -> (usize, u64) {
     let fresh = homspace(rank, even_only, 2);
-    let layout = fresh.prepare_fusion_tree_layout(&ZNFusionRule::new(2).unwrap());
+    let layout = fresh.prepare_fusion_tree_layout(&ZN::new(2).unwrap());
     let (structure, allocs) = counting_alloc::measure(|| {
         layout
             .build_from_leg_degeneracies(black_box(&fresh))

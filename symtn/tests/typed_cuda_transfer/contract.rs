@@ -12,7 +12,7 @@ fn assert_direct_contract_and_compose<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -55,7 +55,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
-    let u1_rule = Arc::new(U1FusionRule);
+    let u1_rule = Arc::new(U1);
     let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let u1_lhs = TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
@@ -85,9 +85,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
         .unwrap();
     assert_direct_contract_and_compose(engine, cuda, &su2_lhs, &su2_rhs);
 
-    let product_rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-    );
+    let product_rule = Arc::new(symtn_sectors::Product::new(U1, FermionParity).unwrap());
     let product = GradedSpace::new(
         Arc::clone(&product_rule),
         [
@@ -149,7 +147,7 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
 fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mutation() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let host = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
@@ -226,8 +224,8 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         expected
     );
 
-    let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
-    let zn4 = Arc::new(ZNFusionRule::new(4).unwrap());
+    let zn3 = Arc::new(ZN::new(3).unwrap());
+    let zn4 = Arc::new(ZN::new(4).unwrap());
     let zn3_leg = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
@@ -309,7 +307,7 @@ fn assert_c64_contract_and_compose<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -391,7 +389,7 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
-    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let host_result =
         TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
             complex_entry(indices, 1.0)
@@ -424,12 +422,12 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     // Fermionic provider: contract carries the twist, compose does not, so
     // the two results stay distinct for complex payloads too.
     let fz2 = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
     let fz2_dual = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .and_then(|space| space.dual())
@@ -507,13 +505,13 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // `k` carries only charge 0, so the destination's charge-1 block has no
     // contributing GEMM and must come out as exactly `+0.0` from the zeroing
     // of the plan's inactive blocks.
-    let outer = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let inner = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let lhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&outer], [&inner], 761_000)
+    let outer = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let inner = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
+    let lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&outer], [&inner], 761_000)
         .unwrap()
         .place(cuda)
         .unwrap();
-    let rhs = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&inner], [&outer], 761_001)
+    let rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&inner], [&outer], 761_001)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -533,7 +531,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     );
 
     let poisoned = |engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine| {
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&outer], [&outer], |_, _| 7.5)
+        TensorMap::<U1, f64>::from_subblock_fn(engine, [&outer], [&outer], |_, _| 7.5)
             .unwrap()
             .place(cuda)
             .unwrap()
@@ -581,9 +579,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .unwrap()
         .to_vec();
     let assert_rejected =
-        |label: &str,
-         result: Result<(), symtn::Error>,
-         dst: &TensorMap<U1FusionRule, f64, CudaStorage>| {
+        |label: &str, result: Result<(), symtn::Error>, dst: &TensorMap<U1, f64, CudaStorage>| {
             assert!(result.is_err(), "{label} must be rejected");
             assert_eq!(
                 dst.place(&mut symtn::CpuEngine::serial())
@@ -644,14 +640,12 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
 
     // Same required length, different block charges: the space check must
     // catch what the length check cannot.
-    let drifted = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(4), 3)]).unwrap();
+    let drifted = GradedSpace::new(U1, [(charge(0), 2), (charge(4), 3)]).unwrap();
     let mut wrong_space =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&drifted], [&drifted], |_, _| {
-            7.5
-        })
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+        TensorMap::<U1, f64>::from_subblock_fn(engine, [&drifted], [&drifted], |_, _| 7.5)
+            .unwrap()
+            .place(cuda)
+            .unwrap();
     let wrong_space_before = wrong_space
         .place(&mut symtn::CpuEngine::serial())
         .unwrap()
@@ -722,17 +716,15 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
 
     // A destination whose blocks all exist but none of which any GEMM reaches:
     // the inactive-block zeroing alone produces the whole result.
-    let disjoint = GradedSpace::new(U1FusionRule, [(charge(7), 2)]).unwrap();
-    let empty_lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&outer], [&disjoint], 761_002)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-    let empty_rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&disjoint], [&outer], 761_003)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
+    let disjoint = GradedSpace::new(U1, [(charge(7), 2)]).unwrap();
+    let empty_lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&outer], [&disjoint], 761_002)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
+    let empty_rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&disjoint], [&outer], 761_003)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
     let empty_expected = empty_lhs
         .contract(cuda, &empty_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
@@ -760,24 +752,20 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
 
     // A destination space with no coupled sector at all: `required_len` is 0,
     // so the replay writes nothing.
-    let single = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let zero_lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&single], [&single], 761_004)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-    let zero_rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&single], [&disjoint], 761_005)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
-    let mut zero_destination =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&single], [&disjoint], |_, _| {
-            7.5
-        })
+    let single = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
+    let zero_lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&single], [&single], 761_004)
         .unwrap()
         .place(cuda)
         .unwrap();
+    let zero_rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&single], [&disjoint], 761_005)
+        .unwrap()
+        .place(cuda)
+        .unwrap();
+    let mut zero_destination =
+        TensorMap::<U1, f64>::from_subblock_fn(engine, [&single], [&disjoint], |_, _| 7.5)
+            .unwrap()
+            .place(cuda)
+            .unwrap();
     assert!(
         zero_destination
             .place(&mut symtn::CpuEngine::serial())

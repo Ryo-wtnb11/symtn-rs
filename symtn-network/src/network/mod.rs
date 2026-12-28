@@ -23,8 +23,8 @@ use symtn::error::FusionAlgebraError;
 use symtn::error::OperationError;
 use symtn::expert::{SectorLeg, TensorStorage};
 use symtn::sector::{
-    CheckedFusionAlgebra, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec,
+    CheckedFusionAlgebra, CheckedGenericFusion, CheckedGenericPivotal, GenericFusion,
+    MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec,
     TypedSectorAdmission,
 };
 #[cfg(feature = "autodiff")]
@@ -99,13 +99,13 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 /// legs:
 ///
 /// ```
-/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::sector::{charge, U1};
 /// use symtn::{CpuEngine, GradedSpace, TensorMap};
 /// use symtn_network::Network;
 ///
 /// # fn main() -> Result<(), symtn::Error> {
 /// let mut engine = CpuEngine::serial();
-/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+/// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 /// // a[i, k; i, l] traced over its first codomain and domain legs, then
 /// // contracted with b[l; m] over `l`.
 /// let a = TensorMap::<_, f64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v], 1)?;

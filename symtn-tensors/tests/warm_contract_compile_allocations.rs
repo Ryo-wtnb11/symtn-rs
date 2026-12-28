@@ -4,9 +4,7 @@
 use std::sync::Arc;
 use symtn_dense::Engine;
 
-use symtn_core::{
-    FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
-};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1Irrep, U1};
 use symtn_tensors::{
     try_compile_storage_contract_core_route, BoundDynamicFusionMapSpace, CoreRoute, FusionOperand,
     OutputAxisOrder, StorageContractResolution, TensorContractFusionExecutionContext,
@@ -25,7 +23,7 @@ fn warm_allocations<T>(mut call: impl FnMut() -> T) -> usize {
     allocs.calls as usize
 }
 
-type Space = BoundDynamicFusionMapSpace<U1FusionRule>;
+type Space = BoundDynamicFusionMapSpace<U1>;
 
 fn leg(dual: bool) -> SectorLeg {
     SectorLeg::new(
@@ -51,13 +49,13 @@ fn asymmetric_leg(dual: bool) -> SectorLeg {
     )
 }
 
-fn space(provider: &Arc<U1FusionRule>, codomain: usize, domain: usize) -> Space {
+fn space(provider: &Arc<U1>, codomain: usize, domain: usize) -> Space {
     space_of(leg, provider, codomain, domain)
 }
 
 fn space_of(
     leg: fn(bool) -> SectorLeg,
-    provider: &Arc<U1FusionRule>,
+    provider: &Arc<U1>,
     codomain: usize,
     domain: usize,
 ) -> Space {
@@ -108,7 +106,7 @@ fn storage_ladder(
 /// leading open axes swapped (a DynamicTree route whose source and output
 /// transforms keep every leg on its side), and the plan alone.
 fn warm_compile_allocations(engine: &mut dyn Engine, codomain: usize, domain: usize) -> [usize; 2] {
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let lhs = space(&provider, codomain, domain);
     let square = space(&provider, domain, domain);
     let lhs_domain = (codomain..codomain + domain).collect::<Vec<_>>();
@@ -197,7 +195,7 @@ fn crossing_compile_allocations(
     codomain: usize,
     domain: usize,
 ) -> usize {
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let lhs = space_of(leg, &provider, codomain, domain);
     let matrix = space_of(leg, &provider, 1, 1);
     let open = (0..codomain + domain).collect::<Vec<_>>();
@@ -267,7 +265,7 @@ fn warm_contract_compile_allocates_nothing_per_crossing_leg_the_dual_moves() {
 /// Paired with the same contraction through the core-then-`DynamicTree`
 /// ladder.
 fn copy_c_plan_allocations(engine: &mut dyn Engine, rank: usize) -> [usize; 2] {
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let lhs = space(&provider, rank, rank);
     let rhs = space(&provider, rank, rank);
     let lhs_axes = (rank..2 * rank).rev().collect::<Vec<_>>();
@@ -373,7 +371,7 @@ fn rank_six_complete_owner_reuses_content_across_derivations() {
     // What: the U(1) `V^6 <- V^6` content (73,789 blocks) fits the
     // complete owner, so independent ordinary derivations share its content.
     // Expert from_parts construction is deliberately fresh.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let first = space(&provider, 6, 6);
     let cache = symtn_core::StructureCacheKind::DegeneracyStructure;
     let bypasses = symtn_core::structure_cache_info(cache).rejections();
@@ -401,7 +399,7 @@ fn rank_six_copy_c_and_dynamic_tree_transforms_stay_co_resident() {
     // its retained transformers instead of recompiling the DynamicTree route
     // (8.26 M allocations) after each 65 MB transform evicts the other.
     let rank = 6;
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let lhs = space(&provider, rank, rank);
     let rhs = space(&provider, rank, rank);
     let lhs_axes = (rank..2 * rank).rev().collect::<Vec<_>>();

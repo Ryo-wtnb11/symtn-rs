@@ -47,7 +47,7 @@ use symtn::{Dest, Engine};
 
 use num_complex::Complex64;
 use symtn::error::{OperationError, PayloadRepresentation};
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
+use symtn::sector::{FermionParity, FermionParityIrrep, U1Irrep};
 use symtn::{ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -440,7 +440,7 @@ fn cuda_rows_match_host() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -704,9 +704,9 @@ fn cuda_rows_match_host() {
     );
 }
 
-fn fz2_leg() -> GradedSpace<FermionParityFusionRule> {
+fn fz2_leg() -> GradedSpace<FermionParity> {
     GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap()
@@ -1254,7 +1254,7 @@ fn transform_cuda_rows_match_host() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -1472,7 +1472,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -1504,7 +1504,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -1806,7 +1806,7 @@ fn contract_cuda_rows_match_host() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -2190,7 +2190,7 @@ fn trace_cuda_rows_match_host() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -2354,7 +2354,7 @@ mod admission_modes {
     //! (`linalg.jl:319`) and `VectorInterface.inner` (`src/tensors/vectorinterface.jl:114`),
     //! whose per-block `Diagonal` methods read only the stored diagonal. The style
     //! of the provider never enters. So SU(2) admitted multiplicity-free
-    //! (`MF Lie SU(2)`) and checked Generic (`LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`) must give
+    //! (`MF Lie SU(2)`) and checked Generic (`Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`) must give
     //! the same answers, and both must match the hand oracle below:
     //!
     //! ```text
@@ -2370,7 +2370,7 @@ mod admission_modes {
 
     use symtn::Engine;
 
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     use symtn::{Complex64, GradedSpace, TensorMap};
 
     use crate::numerics;
@@ -2631,7 +2631,7 @@ mod admission_modes {
         let mf = reductions!(engine, crate::su2::su2_rule(), su2, su2_twice, f64, real);
         let checked = reductions!(
             engine,
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+            Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
             sun2,
             sun2_twice,
             f64,
@@ -2654,7 +2654,7 @@ mod admission_modes {
         );
         let checked = reductions!(
             engine,
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+            Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
             sun2,
             sun2_twice,
             Complex64,
@@ -2714,7 +2714,7 @@ mod admission_modes {
         check!(
             engine,
             "su3",
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+            Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             [
                 (su_irrep(&[0i64, 0]), 2),
                 (su_irrep(&[1, 1]), 3),
@@ -2730,7 +2730,7 @@ mod admission_modes {
         let checked = check!(
             engine,
             "checked su2",
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+            Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
             SECTORS.map(|(twice, k)| (sun2(twice), k))
         );
         for (p, (mf, checked)) in POWERS.iter().zip(mf[0].iter().zip(checked[0])) {

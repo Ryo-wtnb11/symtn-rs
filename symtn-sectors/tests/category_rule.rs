@@ -15,16 +15,16 @@ use std::sync::Arc;
 use fusion_symbols::category::{
     BraidingStyle, EnumerationError, FusionCategory, FusionStyle, RBlock, SymbolBlock,
 };
-use fusion_symbols::finite::{ZNIrrep, ZN};
-use fusion_symbols::lie::{GroupId, LieGroup, U1};
+use fusion_symbols::finite::{self, ZNIrrep};
+use fusion_symbols::lie::{self, GroupId, LieGroup};
 use fusion_symbols::table::TableCategory;
 use num_complex::Complex64;
 use symtn_sectors::*;
 
 use crate::numerics;
 
-type MF = MultiplicityFreeAdmissionMode;
-type CG = CheckedGenericAdmissionMode;
+type MF = MultiplicityFreeFusion;
+type CG = GenericFusion;
 
 use crate::sector_ids::s;
 
@@ -241,12 +241,12 @@ where
 
 #[test]
 fn both_modes_and_both_scalars_admit_their_traits() {
-    multiplicity_free(&mf(ZN::new(3).unwrap()));
+    multiplicity_free(&mf(finite::ZN::new(3).unwrap()));
     multiplicity_free(&mf(Z4Anyons));
-    checked_generic(&cg(ZN::new(3).unwrap()));
+    checked_generic(&cg(finite::ZN::new(3).unwrap()));
     checked_generic(&cg(Z4Anyons));
     let uncertified = CategoryRule::try_new(
-        ZN::new(3).unwrap(),
+        finite::ZN::new(3).unwrap(),
         EnumeratedCodec::<MF, UncertifiedUnitAdmission>::new(),
     )
     .unwrap();
@@ -254,11 +254,11 @@ fn both_modes_and_both_scalars_admit_their_traits() {
 
     // Checked Generic admission reports Generic whatever the category's style.
     assert_eq!(
-        cg(ZN::new(3).unwrap()).fusion_style(),
+        cg(finite::ZN::new(3).unwrap()).fusion_style(),
         FusionStyleKind::Generic
     );
     assert_eq!(
-        mf(ZN::new(3).unwrap()).fusion_style(),
+        mf(finite::ZN::new(3).unwrap()).fusion_style(),
         FusionStyleKind::Unique
     );
 }
@@ -427,7 +427,7 @@ fn multiplicity_free_a_and_b_match_the_hand_values_and_the_builtin_derivation() 
 fn a_and_b_blocks_are_the_category_authority() {
     let su3 = LieGroup::new(GroupId::su(3).unwrap()).unwrap();
     let rule = cg(su3.clone());
-    let sun = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let sun = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let octet = su3.irrep(&[1, 1]).unwrap();
     let rule_octet = rule.try_encode_label(&octet).unwrap();
     let lie_group_octet = sun.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
@@ -467,8 +467,8 @@ fn hash_of(identity: &RuleIdentity) -> u64 {
 
 #[test]
 fn equal_category_values_share_one_identity() {
-    let first = mf(ZN::new(3).unwrap());
-    let second = mf(ZN::new(3).unwrap());
+    let first = mf(finite::ZN::new(3).unwrap());
+    let second = mf(finite::ZN::new(3).unwrap());
     assert_eq!(
         FusionRule::rule_identity(&first),
         FusionRule::rule_identity(&second)
@@ -485,8 +485,8 @@ fn equal_category_values_share_one_identity() {
 
 #[test]
 fn different_moduli_do_not_alias() {
-    let z3 = ZN::new(3).unwrap();
-    let z5 = ZN::new(5).unwrap();
+    let z3 = finite::ZN::new(3).unwrap();
+    let z5 = finite::ZN::new(5).unwrap();
     assert_ne!(
         FusionRule::rule_identity(&mf(z3)),
         FusionRule::rule_identity(&mf(z5))
@@ -495,7 +495,7 @@ fn different_moduli_do_not_alias() {
 
 #[test]
 fn identity_separates_mode_unit_codec_table_and_factor_structure() {
-    let z3 = || ZN::new(3).unwrap();
+    let z3 = || finite::ZN::new(3).unwrap();
     let mf_id = FusionRule::rule_identity(&mf(z3()));
     let cg_id = CheckedGenericFusion::rule_identity(&cg(z3()));
     let uncertified =
@@ -505,11 +505,8 @@ fn identity_separates_mode_unit_codec_table_and_factor_structure() {
     assert_ne!(mf_id, cg_id);
     assert_ne!(mf_id, uncertified_id);
 
-    // `ZNFusionRule` is this rule.
-    assert_eq!(
-        mf_id,
-        FusionRule::rule_identity(&ZNFusionRule::new(3).unwrap())
-    );
+    // `ZN` is this rule.
+    assert_eq!(mf_id, FusionRule::rule_identity(&ZN::new(3).unwrap()));
 
     // A codec without a canonical identity: each construction is its own
     // identity, shared by clones.
@@ -535,7 +532,7 @@ fn identity_separates_mode_unit_codec_table_and_factor_structure() {
         FusionRule::rule_identity(&mf(TableCategory::fibonacci()))
     );
 
-    let z2 = || ZN::new(2).unwrap();
+    let z2 = || finite::ZN::new(2).unwrap();
     let left_first =
         FusionRule::rule_identity(&mf(fusion_symbols::product::Product::new((z2(), z3()))));
     let right_first =
@@ -659,10 +656,15 @@ fn an_identity_does_not_keep_its_category_alive() {
 #[test]
 fn the_public_codec_hook_names_the_category_without_a_rule() {
     let codec = EnumeratedCodec::<MF>::new();
-    let hook = |n| CategoryCodec::<ZN>::rule_identity(&codec, &ZN::new(n).unwrap()).unwrap();
+    let hook = |n| {
+        CategoryCodec::<finite::ZN>::rule_identity(&codec, &finite::ZN::new(n).unwrap()).unwrap()
+    };
     assert_eq!(hook(3), hook(3));
     assert_ne!(hook(3), hook(5));
-    assert_eq!(hook(3), FusionRule::rule_identity(&mf(ZN::new(3).unwrap())));
+    assert_eq!(
+        hook(3),
+        FusionRule::rule_identity(&mf(finite::ZN::new(3).unwrap()))
+    );
     let tag = RuleIdentity::of_type::<WrappedZn>();
     assert_ne!(
         RuleIdentity::compose_with_codec::<WrappedZn>(hook(3), tag.clone()),
@@ -671,7 +673,9 @@ fn the_public_codec_hook_names_the_category_without_a_rule() {
     // A codec that composes the hook's identity separates categories and
     // shares between equal ones.
     let wrapped = |n| {
-        FusionRule::rule_identity(&CategoryRule::try_new(ZN::new(n).unwrap(), WrappedZn).unwrap())
+        FusionRule::rule_identity(
+            &CategoryRule::try_new(finite::ZN::new(n).unwrap(), WrappedZn).unwrap(),
+        )
     };
     assert_ne!(wrapped(3), wrapped(5));
     assert_eq!(wrapped(3), wrapped(3));
@@ -684,7 +688,7 @@ struct WrappedZn;
 
 type Enumerated = EnumeratedCodec<MF>;
 
-impl CategoryCodec<ZN> for WrappedZn {
+impl CategoryCodec<finite::ZN> for WrappedZn {
     type Sector = ZNIrrep;
     type Error = FusionAlgebraError;
     type Mode = MF;
@@ -692,7 +696,7 @@ impl CategoryCodec<ZN> for WrappedZn {
 
     fn encode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         rule: &RuleIdentity,
         label: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -700,27 +704,27 @@ impl CategoryCodec<ZN> for WrappedZn {
     }
     fn decode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         Enumerated::new().decode_label(category, id)
     }
     fn object<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         Enumerated::new().object(category, id)
     }
     fn sector_id<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         rule: &RuleIdentity,
         object: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
         Enumerated::new().sector_id(category, rule, object)
     }
-    fn rule_identity(&self, category: &ZN) -> Option<RuleIdentity> {
+    fn rule_identity(&self, category: &finite::ZN) -> Option<RuleIdentity> {
         Some(RuleIdentity::compose_with_codec::<Self>(
             Enumerated::new().rule_identity(category)?,
             RuleIdentity::of_type::<Self>(),
@@ -731,7 +735,7 @@ impl CategoryCodec<ZN> for WrappedZn {
         inputs: &[SectorId],
         error: CategoryAdapterError<std::convert::Infallible>,
     ) -> FusionAlgebraError {
-        <Enumerated as CategoryCodec<ZN>>::map_error(&Enumerated::new(), inputs, error)
+        <Enumerated as CategoryCodec<finite::ZN>>::map_error(&Enumerated::new(), inputs, error)
     }
 }
 
@@ -749,9 +753,15 @@ fn an_identity_outlives_every_rule_over_its_category() {
         fibonacci,
         FusionRule::rule_identity(&mf(TableCategory::ising()))
     );
-    let z3 = FusionRule::rule_identity(&mf(ZN::new(3).unwrap()));
-    assert_eq!(z3, FusionRule::rule_identity(&mf(ZN::new(3).unwrap())));
-    assert_ne!(z3, FusionRule::rule_identity(&mf(ZN::new(4).unwrap())));
+    let z3 = FusionRule::rule_identity(&mf(finite::ZN::new(3).unwrap()));
+    assert_eq!(
+        z3,
+        FusionRule::rule_identity(&mf(finite::ZN::new(3).unwrap()))
+    );
+    assert_ne!(
+        z3,
+        FusionRule::rule_identity(&mf(finite::ZN::new(4).unwrap()))
+    );
 
     let mut stored = std::collections::HashSet::new();
     stored.insert(fibonacci);
@@ -763,7 +773,7 @@ fn an_identity_outlives_every_rule_over_its_category() {
 #[derive(Clone, Copy, Debug)]
 struct FreshZ3Codec;
 
-impl CategoryCodec<ZN> for FreshZ3Codec {
+impl CategoryCodec<finite::ZN> for FreshZ3Codec {
     type Sector = ZNIrrep;
     type Error = FusionAlgebraError;
     type Mode = MF;
@@ -771,7 +781,7 @@ impl CategoryCodec<ZN> for FreshZ3Codec {
 
     fn encode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         rule: &RuleIdentity,
         label: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -779,14 +789,14 @@ impl CategoryCodec<ZN> for FreshZ3Codec {
     }
     fn decode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         self.object(category, id)
     }
     fn object<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         u32::try_from(id.id())
@@ -797,7 +807,7 @@ impl CategoryCodec<ZN> for FreshZ3Codec {
     }
     fn sector_id<'a>(
         &self,
-        _: impl Fn() -> &'a ZN + Copy,
+        _: impl Fn() -> &'a finite::ZN + Copy,
         _: &RuleIdentity,
         object: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -823,7 +833,7 @@ impl CategoryCodec<ZN> for FreshZ3Codec {
 
 #[test]
 fn enumeration_ids_round_trip_and_reach_past_32_bits() {
-    let rule = mf(U1);
+    let rule = mf(lie::U1);
     let u1 = |q: i32| U1Irrep::new(q).unwrap();
     assert_eq!(rule.encode_sector(&u1(0)), Ok(s(0)));
     assert_eq!(rule.encode_sector(&u1(1)), Ok(s(1)));
@@ -839,7 +849,7 @@ fn enumeration_ids_round_trip_and_reach_past_32_bits() {
 
     // (-2^16, -2^16) in U(1) x U(1) is the coordinate pair (2^17, 2^17):
     // sum 2^18, index 2^18 (2^18 + 1) / 2 + 2^17, past every 32-bit id.
-    let pair = mf(fusion_symbols::product::Product::new((U1, U1)));
+    let pair = mf(fusion_symbols::product::Product::new((lie::U1, lie::U1)));
     let label = (u1(-65_536), u1(-65_536));
     #[cfg(target_pointer_width = "64")]
     {
@@ -866,8 +876,8 @@ fn enumeration_ids_round_trip_and_reach_past_32_bits() {
 
 #[test]
 fn a_product_category_is_numbered_in_bounded_manhattan_order() {
-    let z2 = ZN::new(2).unwrap();
-    let z3 = ZN::new(3).unwrap();
+    let z2 = finite::ZN::new(2).unwrap();
+    let z3 = finite::ZN::new(3).unwrap();
     let rule = mf(fusion_symbols::product::Product::new((z2, z3)));
     let label = |a: u32, b: u32| {
         (
@@ -890,7 +900,7 @@ fn a_product_category_is_numbered_in_bounded_manhattan_order() {
     assert_eq!(rule.try_dual_sector(s(5)), Ok(s(4)));
 
     // An unbounded factor: (2, ∞) with U(1)'s 0, +1, -1, ... second.
-    let mixed = mf(fusion_symbols::product::Product::new((z2, U1)));
+    let mixed = mf(fusion_symbols::product::Product::new((z2, lie::U1)));
     let pair = |a: u32, q: i32| {
         (
             ZNIrrep::new(i64::from(a), 2).unwrap(),
@@ -909,7 +919,7 @@ fn a_product_category_is_numbered_in_bounded_manhattan_order() {
 
 #[test]
 fn checked_generic_blocks_take_their_shape_from_the_multiplicities() {
-    let rule = cg(ZN::new(3).unwrap());
+    let rule = cg(finite::ZN::new(3).unwrap());
     let admissible = rule
         .try_f_symbol_generic(s(1), s(1), s(1), s(0), s(2), s(2))
         .unwrap();
@@ -1624,14 +1634,14 @@ fn a_and_b_take_their_shape_from_n_and_require_finite_dimensions() {
 fn a_codec_that_cannot_encode_the_unit_is_refused() {
     #[derive(Clone, Copy, Debug)]
     struct NoUnit;
-    impl CategoryCodec<ZN> for NoUnit {
+    impl CategoryCodec<finite::ZN> for NoUnit {
         type Sector = ZNIrrep;
         type Error = FusionAlgebraError;
         type Mode = MF;
         type Unit = CanonicalUnitAdmission;
         fn encode_label<'a>(
             &self,
-            category: impl Fn() -> &'a ZN + Copy,
+            category: impl Fn() -> &'a finite::ZN + Copy,
             rule: &RuleIdentity,
             label: &ZNIrrep,
         ) -> Result<SectorId, FusionAlgebraError> {
@@ -1639,21 +1649,21 @@ fn a_codec_that_cannot_encode_the_unit_is_refused() {
         }
         fn decode_label<'a>(
             &self,
-            category: impl Fn() -> &'a ZN + Copy,
+            category: impl Fn() -> &'a finite::ZN + Copy,
             id: SectorId,
         ) -> Result<ZNIrrep, FusionAlgebraError> {
             self.object(category, id)
         }
         fn object<'a>(
             &self,
-            _: impl Fn() -> &'a ZN + Copy,
+            _: impl Fn() -> &'a finite::ZN + Copy,
             id: SectorId,
         ) -> Result<ZNIrrep, FusionAlgebraError> {
             invalid(id.id())
         }
         fn sector_id<'a>(
             &self,
-            _: impl Fn() -> &'a ZN + Copy,
+            _: impl Fn() -> &'a finite::ZN + Copy,
             _: &RuleIdentity,
             _: &ZNIrrep,
         ) -> Result<SectorId, FusionAlgebraError> {
@@ -1668,7 +1678,7 @@ fn a_codec_that_cannot_encode_the_unit_is_refused() {
         }
     }
     assert_eq!(
-        CategoryRule::try_new(ZN::new(3).unwrap(), NoUnit).unwrap_err(),
+        CategoryRule::try_new(finite::ZN::new(3).unwrap(), NoUnit).unwrap_err(),
         CategoryAdmissionError::Codec(FusionAlgebraError::InvalidSector { sector: s(7) })
     );
 }
@@ -1808,13 +1818,13 @@ fn first_error(checks: &[(bool, usize)]) -> Result<(), FusionAlgebraError> {
     }
 }
 
-/// ZN with ids equal to charges and a chosen N schedule.
+/// Z_N with ids equal to charges and a chosen N schedule.
 #[derive(Clone, Copy, Debug)]
 struct ScheduledZn {
     coupled_first: bool,
 }
 
-impl CategoryCodec<ZN> for ScheduledZn {
+impl CategoryCodec<finite::ZN> for ScheduledZn {
     type Sector = ZNIrrep;
     type Error = FusionAlgebraError;
     type Mode = MF;
@@ -1822,7 +1832,7 @@ impl CategoryCodec<ZN> for ScheduledZn {
 
     fn encode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         rule: &RuleIdentity,
         label: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -1830,14 +1840,14 @@ impl CategoryCodec<ZN> for ScheduledZn {
     }
     fn decode_label<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         self.object(category, id)
     }
     fn object<'a>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         u32::try_from(id.id())
@@ -1848,7 +1858,7 @@ impl CategoryCodec<ZN> for ScheduledZn {
     }
     fn sector_id<'a>(
         &self,
-        _: impl Fn() -> &'a ZN + Copy,
+        _: impl Fn() -> &'a finite::ZN + Copy,
         _: &RuleIdentity,
         object: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -1856,7 +1866,7 @@ impl CategoryCodec<ZN> for ScheduledZn {
     }
     fn admit<'a, const N: usize>(
         &self,
-        category: impl Fn() -> &'a ZN + Copy,
+        category: impl Fn() -> &'a finite::ZN + Copy,
         _: &RuleIdentity,
         operation: CategoryOperation,
         ids: [SectorId; N],
@@ -1886,13 +1896,13 @@ impl CategoryCodec<ZN> for ScheduledZn {
 #[test]
 fn admission_expresses_the_zn_and_parity_schedules() {
     let z5 = CategoryRule::try_new(
-        ZN::new(5).unwrap(),
+        finite::ZN::new(5).unwrap(),
         ScheduledZn {
             coupled_first: true,
         },
     )
     .unwrap();
-    // ZN: coupled, then left, then right.
+    // Z_N: coupled, then left, then right.
     assert_eq!(z5.try_nsymbol(s(5), s(6), s(7)), invalid(7));
     assert_eq!(z5.try_nsymbol(s(5), s(6), s(0)), invalid(5));
     assert_eq!(z5.try_nsymbol(s(0), s(6), s(0)), invalid(6));
@@ -1901,7 +1911,7 @@ fn admission_expresses_the_zn_and_parity_schedules() {
 
     // Z2, fermion parity, and tables: left, right, then coupled, which is
     // the default schedule.
-    let z2 = mf(ZN::new(2).unwrap());
+    let z2 = mf(finite::ZN::new(2).unwrap());
     assert_eq!(z2.try_nsymbol(s(2), s(3), s(4)), invalid(2));
     assert_eq!(z2.try_nsymbol(s(0), s(3), s(4)), invalid(3));
     assert_eq!(z2.try_nsymbol(s(0), s(0), s(4)), invalid(4));
@@ -1911,12 +1921,12 @@ fn admission_expresses_the_zn_and_parity_schedules() {
     assert_eq!(fibonacci.try_nsymbol(s(0), s(0), s(4)), invalid(4));
 }
 
-/// U(1) with zigzag ids that, as `U1FusionRule`, refuses a fusion whose
+/// U(1) with zigzag ids that, as `U1`, refuses a fusion whose
 /// total charge leaves `i32` after validating every label.
 #[derive(Clone, Copy, Debug)]
 struct ClosedU1;
 
-impl CategoryCodec<U1> for ClosedU1 {
+impl CategoryCodec<lie::U1> for ClosedU1 {
     type Sector = U1Irrep;
     type Error = FusionAlgebraError;
     type Mode = MF;
@@ -1924,7 +1934,7 @@ impl CategoryCodec<U1> for ClosedU1 {
 
     fn encode_label<'a>(
         &self,
-        category: impl Fn() -> &'a U1 + Copy,
+        category: impl Fn() -> &'a lie::U1 + Copy,
         rule: &RuleIdentity,
         label: &U1Irrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -1932,21 +1942,21 @@ impl CategoryCodec<U1> for ClosedU1 {
     }
     fn decode_label<'a>(
         &self,
-        category: impl Fn() -> &'a U1 + Copy,
+        category: impl Fn() -> &'a lie::U1 + Copy,
         id: SectorId,
     ) -> Result<U1Irrep, FusionAlgebraError> {
         self.object(category, id)
     }
     fn object<'a>(
         &self,
-        _: impl Fn() -> &'a U1 + Copy,
+        _: impl Fn() -> &'a lie::U1 + Copy,
         id: SectorId,
     ) -> Result<U1Irrep, FusionAlgebraError> {
-        U1FusionRule.decode_sector(id)
+        U1.decode_sector(id)
     }
     fn sector_id<'a>(
         &self,
-        _: impl Fn() -> &'a U1 + Copy,
+        _: impl Fn() -> &'a lie::U1 + Copy,
         _: &RuleIdentity,
         object: &U1Irrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -1954,7 +1964,7 @@ impl CategoryCodec<U1> for ClosedU1 {
     }
     fn admit<'a, const N: usize>(
         &self,
-        category: impl Fn() -> &'a U1 + Copy,
+        category: impl Fn() -> &'a lie::U1 + Copy,
         _: &RuleIdentity,
         operation: CategoryOperation,
         ids: [SectorId; N],
@@ -1986,7 +1996,7 @@ impl CategoryCodec<U1> for ClosedU1 {
 
 #[test]
 fn admission_expresses_the_u1_schedule() {
-    let rule = CategoryRule::try_new(U1, ClosedU1).unwrap();
+    let rule = CategoryRule::try_new(lie::U1, ClosedU1).unwrap();
     let u1 = |q: i32| SectorId::from(U1Irrep::new(q).unwrap());
     let excluded = u32::MAX as usize;
     assert_eq!(
@@ -2149,13 +2159,13 @@ fn admission_can_reject_labels_before_touching_the_category() {
     assert_eq!(WATCHED_TOUCHES.get(), before);
 }
 
-/// `Z2 ⊠ Z2` under Cantor pairing, admitted as `ProductFusionRule` does:
+/// `Z2 ⊠ Z2` under Cantor pairing, admitted as `Product` does:
 /// decode every outer id, then admit the left factor completely, then the
 /// right factor.
 #[derive(Clone, Copy, Debug)]
 struct CantorZ2Z2;
 
-type Z2Z2 = fusion_symbols::product::Product<(ZN, ZN)>;
+type Z2Z2 = fusion_symbols::product::Product<(finite::ZN, finite::ZN)>;
 
 impl CantorZ2Z2 {
     fn factor(id: SectorId) -> Result<ZNIrrep, FusionAlgebraError> {
@@ -2219,7 +2229,7 @@ impl CategoryCodec<Z2Z2> for CantorZ2Z2 {
             *pair = TensorKitProductCodec::decode_checked(id)?;
         }
         let mut objects = [{
-            let unit = FusionCategory::unit(&ZN::new(2).unwrap());
+            let unit = FusionCategory::unit(&finite::ZN::new(2).unwrap());
             (unit, unit)
         }; N];
         for (object, pair) in objects.iter_mut().zip(pairs) {
@@ -2241,7 +2251,7 @@ impl CategoryCodec<Z2Z2> for CantorZ2Z2 {
 
 #[test]
 fn admission_expresses_the_product_schedule() {
-    let z2 = || ZN::new(2).unwrap();
+    let z2 = || finite::ZN::new(2).unwrap();
     let rule = CategoryRule::try_new(
         fusion_symbols::product::Product::new((z2(), z2())),
         CantorZ2Z2,
@@ -2256,11 +2266,7 @@ fn admission_expresses_the_product_schedule() {
     // Cantor (2, 0) = 5 as the coupled id: the left factor checks it.
     assert_eq!(rule.try_nsymbol(s(0), s(0), s(5)), invalid(2));
     // The same literals the built-in product is frozen to.
-    let builtin = symtn_sectors::ProductFusionRule::new(
-        ZNFusionRule::new(2).unwrap(),
-        ZNFusionRule::new(2).unwrap(),
-    )
-    .unwrap();
+    let builtin = symtn_sectors::Product::new(ZN::new(2).unwrap(), ZN::new(2).unwrap()).unwrap();
     for ids in [[17, 0, 0], [6, 0, 0], [0, 0, 5]] {
         let [a, b, c] = ids.map(s);
         assert_eq!(rule.try_nsymbol(a, b, c), builtin.try_nsymbol(a, b, c));
@@ -2269,7 +2275,7 @@ fn admission_expresses_the_product_schedule() {
 
 #[test]
 fn checked_generic_r_of_an_absent_channel_is_empty() {
-    let rule = LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap();
+    let rule = Lie::generic(GroupId::su(2).unwrap()).unwrap();
     // Spin 1/2 x 1/2 cannot reach doubled spin 300.
     let r = rule.try_r_symbol_generic(s(1), s(1), s(300)).unwrap();
     assert_eq!(r.shape(), (0, 0));
@@ -2468,7 +2474,7 @@ struct ShiftedZ3 {
     label: usize,
 }
 
-impl CategoryCodec<ZN> for ShiftedZ3 {
+impl CategoryCodec<finite::ZN> for ShiftedZ3 {
     type Sector = usize;
     type Error = FusionAlgebraError;
     type Mode = MF;
@@ -2476,7 +2482,7 @@ impl CategoryCodec<ZN> for ShiftedZ3 {
 
     fn encode_label<'a>(
         &self,
-        _: impl Fn() -> &'a ZN + Copy,
+        _: impl Fn() -> &'a finite::ZN + Copy,
         _: &RuleIdentity,
         label: &usize,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -2484,21 +2490,21 @@ impl CategoryCodec<ZN> for ShiftedZ3 {
     }
     fn decode_label<'a>(
         &self,
-        _: impl Fn() -> &'a ZN + Copy,
+        _: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<usize, FusionAlgebraError> {
         Ok(id.id())
     }
     fn object<'a>(
         &self,
-        _: impl Fn() -> &'a ZN + Copy,
+        _: impl Fn() -> &'a finite::ZN + Copy,
         id: SectorId,
     ) -> Result<ZNIrrep, FusionAlgebraError> {
         Ok(ZNIrrep::new(i64::from((id.id() as u32 + self.object) % 3), 3).unwrap())
     }
     fn sector_id<'a>(
         &self,
-        _: impl Fn() -> &'a ZN + Copy,
+        _: impl Fn() -> &'a finite::ZN + Copy,
         _: &RuleIdentity,
         object: &ZNIrrep,
     ) -> Result<SectorId, FusionAlgebraError> {
@@ -2516,7 +2522,7 @@ impl CategoryCodec<ZN> for ShiftedZ3 {
 #[test]
 fn construction_refuses_a_unit_that_does_not_round_trip() {
     let refused = |codec| {
-        let error = CategoryRule::try_new(ZN::new(3).unwrap(), codec).unwrap_err();
+        let error = CategoryRule::try_new(finite::ZN::new(3).unwrap(), codec).unwrap_err();
         let CategoryAdmissionError::Codec(error) = &error else {
             panic!("expected a codec error, got {error:?}");
         };
@@ -2540,7 +2546,7 @@ fn construction_refuses_a_unit_that_does_not_round_trip() {
         unit_mismatch
     );
     assert!(CategoryRule::try_new(
-        ZN::new(3).unwrap(),
+        finite::ZN::new(3).unwrap(),
         ShiftedZ3 {
             object: 0,
             label: 0
@@ -2578,8 +2584,8 @@ fn a_multiplicity_free_rule_answers_every_query_from_its_category() {
     assert_eq!(rule.frobenius_schur_phase_scalar(s(1)), -1.0);
     assert_eq!(rule.twist_scalar(s(1)), 1.0);
 
-    // ZN's associator is the unit; fermion parity braids fermionically.
-    assert!(mf(ZN::new(3).unwrap()).has_trivial_associator_gauge());
+    // Z_N's associator is the unit; fermion parity braids fermionically.
+    assert!(mf(finite::ZN::new(3).unwrap()).has_trivial_associator_gauge());
     assert_eq!(
         mf(fusion_symbols::fermion::FermionParity).braiding_style(),
         BraidingStyleKind::Fermionic

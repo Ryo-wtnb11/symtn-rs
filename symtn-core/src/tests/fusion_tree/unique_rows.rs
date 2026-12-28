@@ -352,7 +352,7 @@ fn unique_block_moves_match_the_pair_moves() {
         (&[false], &[]),
         (&[], &[]),
     ] {
-        compared += compare_braids(&FermionParityFusionRule, &[0, 1], codomain, domain, real);
+        compared += compare_braids(&FermionParity, &[0, 1], codomain, domain, real);
         compared += compare_braids(
             &AlternatingZ3SquaredRule,
             &[4, 5, 7],
@@ -535,7 +535,7 @@ fn unique_block_moves_fail_the_blocks_that_cross_a_refused_pair() {
 fn unique_block_moves_name_the_missing_destination() {
     // What: a move whose destination block is absent reports the moved pair,
     // for a direct and an adjoint source, and the next block still moves.
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let sectors = [0, 1].map(SectorId::new);
     let keys = pairs(&rule, &sectors, &[false, true], &[false]);
     let operation =

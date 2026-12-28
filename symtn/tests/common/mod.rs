@@ -392,7 +392,7 @@ pub trait DeviceRule:
     symtn::sector::TypedSectorAdmission<
         Sector = <Self as symtn::sector::SectorCodec>::Sector,
         Error = symtn::error::FusionAlgebraError,
-        Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+        Mode = symtn::sector::MultiplicityFreeFusion,
     > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
     + symtn::sector::CheckedFusionAlgebra
     + symtn::sector::SectorCodec
@@ -404,7 +404,7 @@ impl<R> DeviceRule for R where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
@@ -634,9 +634,9 @@ pub fn column_major_strides(shape: &[usize]) -> Vec<usize> {
 }
 
 /// The fermion-parity leg `even^2 + odd`, or its dual.
-pub fn fz2_leg(dual: bool) -> symtn::GradedSpace<symtn::sector::FermionParityFusionRule> {
+pub fn fz2_leg(dual: bool) -> symtn::GradedSpace<symtn::sector::FermionParity> {
     let space = symtn::GradedSpace::new(
-        symtn::sector::FermionParityFusionRule,
+        symtn::sector::FermionParity,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 1),

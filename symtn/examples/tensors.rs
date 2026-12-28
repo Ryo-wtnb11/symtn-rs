@@ -5,12 +5,12 @@
 //!
 //! Run with `cargo run -p symtn --example tensors`.
 
-use symtn::sector::{charge, spin, GroupId, LieGroupFusionRule, TrivialFusionRule, U1FusionRule};
+use symtn::sector::{charge, spin, Lie, Trivial, U1};
 use symtn::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 
     let zero = TensorMap::<_, f64>::zeros(engine, [&v], [&v])?;
     assert_eq!(zero.norm(engine)?, 0.0);
@@ -45,7 +45,7 @@ fn main() -> Result<(), Error> {
     assert!((complex.norm(engine)? - a.norm(engine)?).abs() < 1e-12);
 
     // No symmetry: the physical array of a ℂ^2 <- ℂ^3 map is its one block.
-    let c = |n: usize| GradedSpace::new(TrivialFusionRule, n);
+    let c = |n: usize| GradedSpace::new(Trivial, n);
     let m = TensorMap::<_, f64>::from_subblock_fn(engine, [&c(2)?], [&c(3)?], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;
@@ -58,7 +58,7 @@ fn main() -> Result<(), Error> {
     );
 
     // SU(2): the identity on spin 1/2 expands to the 2 x 2 identity and back.
-    let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
+    let su2 = Lie::su2();
     let s = GradedSpace::new(su2, [(spin(1) / 2, 1)])?;
     let one = TensorMap::<_, f64>::isomorphism(engine, [&s], [&s])?;
     let dense = one.to_physical_dense(engine)?;

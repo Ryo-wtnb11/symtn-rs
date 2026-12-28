@@ -7,7 +7,7 @@
 //! keeps it; the intermediate itself is reused by the plan cache's pool or
 //! the caller's workspace.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork};
 
@@ -19,7 +19,7 @@ use crate::network_support::{net, op};
 fn warm_network_contract_allocates_no_route_scratch() {
     let _serial = crate::plan_cache_serial();
     let engine = &mut CpuEngine::serial();
-    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let space = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (x, c, y, z, u, w) = (
         space(7),
         space(11),

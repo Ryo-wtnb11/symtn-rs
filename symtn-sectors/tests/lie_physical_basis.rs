@@ -6,14 +6,13 @@
 
 use fusion_symbols::lie::GroupId;
 use symtn_sectors::{
-    CheckedFusionAlgebra, FusionRule, LieGroupFusionRule, MultiplicityFreeAdmissionMode,
-    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, PhysicalBasisError,
-    PhysicalFusionBasis, SectorId,
+    CheckedFusionAlgebra, FusionRule, Lie, MultiplicityFreeFusion, MultiplicityFreeFusionSymbols,
+    MultiplicityFreeRigidSymbols, PhysicalBasisError, PhysicalFusionBasis, SectorId,
 };
 
 use crate::numerics;
 
-type MfLie = LieGroupFusionRule<MultiplicityFreeAdmissionMode>;
+type MfLie = Lie<MultiplicityFreeFusion>;
 
 fn rule(group: GroupId) -> MfLie {
     MfLie::multiplicity_free(group).unwrap()

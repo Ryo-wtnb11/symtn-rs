@@ -7,7 +7,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -32,7 +32,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
-    let u1_rule = Arc::new(U1FusionRule);
+    let u1_rule = Arc::new(U1);
     let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_roundtrip(
         cuda,
@@ -40,7 +40,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
             .unwrap(),
     );
 
-    let fz2_rule = Arc::new(FermionParityFusionRule);
+    let fz2_rule = Arc::new(FermionParity);
     let fz2 = GradedSpace::new(
         Arc::clone(&fz2_rule),
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
@@ -64,9 +64,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
             .unwrap(),
     );
 
-    let product_rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-    );
+    let product_rule = Arc::new(symtn_sectors::Product::new(U1, FermionParity).unwrap());
     let product = GradedSpace::new(
         Arc::clone(&product_rule),
         [
@@ -95,7 +93,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -126,7 +124,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
-    let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_c64_roundtrip(
         cuda,
         TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
@@ -136,7 +134,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     );
 
     let fz2 = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -161,7 +159,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     );
 
     let product = GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
+        symtn_sectors::Product::new(U1, FermionParity).unwrap(),
         [
             (
                 ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN),
@@ -200,7 +198,7 @@ fn oversized_place_refused() {
     let cuda = &mut crate::common::cuda_engine();
     let dim = 200_000;
     let charge = U1Irrep::new(0).unwrap();
-    let leg = GradedSpace::new(U1FusionRule, [(charge, dim)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge, dim)]).unwrap();
     let spectrum = (charge, vec![1.0_f64; dim]);
     let huge = TensorMap::diagonal(cpu, &leg, [spectrum]).unwrap();
 

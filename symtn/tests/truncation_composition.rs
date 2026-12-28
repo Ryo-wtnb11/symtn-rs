@@ -40,9 +40,7 @@ use symtn::HermitianTol;
 
 use num_complex::Complex64;
 use symtn::bounds::SpectrumMagnitude;
-use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{
     Eigh, Error, GradedSpace, LegSelection, SectorSpectrum, Svd, TensorMap, TruncatedSelection,
     Truncation,
@@ -494,9 +492,7 @@ fn fermionic_svd_composition_matches_the_oracle_for_every_policy() {
 #[test]
 fn fermionic_u1_product_svd_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
@@ -557,7 +553,7 @@ fn lazy_adjoint_svd_composition_matches_the_oracle() {
 
 /// A Hermitian endomorphism with a mixed-sign spectrum, so `|lambda|` order is
 /// not the signed order and the selection really is magnitude-driven.
-fn hermitian_u1(seed: u64) -> TensorMap<U1FusionRule, f64> {
+fn hermitian_u1(seed: u64) -> TensorMap<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let mut state = seed;
@@ -1309,7 +1305,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,

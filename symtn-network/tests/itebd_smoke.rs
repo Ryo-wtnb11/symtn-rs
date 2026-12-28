@@ -5,19 +5,16 @@
 use std::sync::Arc;
 use symtn::Engine;
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::network_support;
 use network_support::{conj, net, op};
 
 const E_EXACT: f64 = 0.25 - std::f64::consts::LN_2;
-type Map = TensorMap<U1FusionRule, f64>;
+type Map = TensorMap<U1, f64>;
 
-fn space<const N: usize>(
-    rule: &Arc<U1FusionRule>,
-    sectors: [(i32, usize); N],
-) -> GradedSpace<U1FusionRule> {
+fn space<const N: usize>(rule: &Arc<U1>, sectors: [(i32, usize); N]) -> GradedSpace<U1> {
     GradedSpace::new(
         Arc::clone(rule),
         sectors.map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
@@ -25,7 +22,7 @@ fn space<const N: usize>(
     .unwrap()
 }
 
-fn heisenberg_two_site(engine: &mut dyn Engine, p: &GradedSpace<U1FusionRule>) -> Map {
+fn heisenberg_two_site(engine: &mut dyn Engine, p: &GradedSpace<U1>) -> Map {
     TensorMap::from_subblock_fn(engine, [p, p], [p, p], |trees, _| {
         let cod = trees.codomain_uncoupled();
         let dom = trees.domain_uncoupled();
@@ -136,7 +133,7 @@ fn bond_energy(
 
 /// Runs the schedule from a Neel state; returns the energy per bond.
 fn run_itebd(engine: &mut dyn Engine, chi: usize, schedule: &[(f64, usize)]) -> f64 {
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let p = space(&rule, [(1, 1), (-1, 1)]);
     let h = heisenberg_two_site(engine, &p);
     let trunc = Truncation::rank(chi).and(Truncation::relative_cutoff(1e-8));
@@ -177,7 +174,7 @@ fn run_itebd(engine: &mut dyn Engine, chi: usize, schedule: &[(f64, usize)]) -> 
 #[test]
 fn neel_product_state_contracts_with_the_full_gate() {
     let engine = &mut symtn::CpuEngine::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let p = space(&rule, [(1, 1), (-1, 1)]);
     let h = heisenberg_two_site(engine, &p);
 

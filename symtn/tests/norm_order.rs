@@ -10,7 +10,7 @@
 use crate::su2::{su2_irrep, Su2Rule};
 use symtn::sector::charge;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex32, Complex64, Error, GradedSpace, TensorMap};
 
 use crate::common::complex_fill;
@@ -102,9 +102,9 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (uv, uw) = u1_norm_legs();
     let (sv, sw) = su2_norm_legs();
-    let u1_f64: TensorMap<U1FusionRule, f64> =
+    let u1_f64: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
-    let u1_c64: TensorMap<U1FusionRule, Complex64> =
+    let u1_c64: TensorMap<U1, Complex64> =
         TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| complex_fill(i)).unwrap();
     let su2_f64: TensorMap<Su2Rule, f64> =
         TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| real_fill(i)).unwrap();
@@ -121,7 +121,7 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
     // power sums take their rescaling passes; the norm scales linearly.
     let huge: TensorMap<Su2Rule, f64> =
         TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| 1e200 * real_fill(i)).unwrap();
-    let tiny: TensorMap<U1FusionRule, Complex64> =
+    let tiny: TensorMap<U1, Complex64> =
         TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| 1e-200 * complex_fill(i)).unwrap();
     let compact = compact_su2();
     let adjoint = su2_c64.adjoint(engine).unwrap();
@@ -169,15 +169,15 @@ fn every_arm_matches_the_dimension_weighted_entrywise_norm() {
 #[test]
 fn single_precision_norm_is_f32() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let entry = |i: &[usize]| (1 + 2 * i[0] + i[1]) as f32;
     // `[[1, 2], [3, 4]]`: `sqrt(1 + 4 + 9 + 16)`.
-    let real: TensorMap<U1FusionRule, f32> =
+    let real: TensorMap<U1, f32> =
         TensorMap::from_subblock_fn(engine, [&v], [&v], |_, i| entry(i)).unwrap();
     let norm: f32 = real.norm(engine).unwrap();
     assert!((norm - 30.0_f32.sqrt()).abs() <= f32::EPSILON * 30.0_f32.sqrt());
     // `(1 + 2i)` times the same entries: `sqrt(5 * 30)`.
-    let complex: TensorMap<U1FusionRule, Complex32> =
+    let complex: TensorMap<U1, Complex32> =
         TensorMap::from_subblock_fn(engine, [&v], [&v], |_, i| {
             Complex32::new(entry(i), 2.0 * entry(i))
         })
@@ -192,11 +192,10 @@ fn single_precision_norm_is_f32() {
 fn infinity_arm_is_positive_zero_without_entries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (uv, uw) = u1_norm_legs();
-    let only_zero = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-    let only_one = GradedSpace::new(U1FusionRule, [(charge(1), 3)]).unwrap();
-    let empty: TensorMap<U1FusionRule, f64> =
-        TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
-    let zeros: TensorMap<U1FusionRule, f64> = TensorMap::zeros(engine, [&uv], [&uw]).unwrap();
+    let only_zero = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
+    let only_one = GradedSpace::new(U1, [(charge(1), 3)]).unwrap();
+    let empty: TensorMap<U1, f64> = TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
+    let zeros: TensorMap<U1, f64> = TensorMap::zeros(engine, [&uv], [&uw]).unwrap();
     for (what, tensor) in [("empty", &empty), ("all-zero", &zeros)] {
         let value = tensor.norm_with(engine, f64::INFINITY).unwrap();
         assert_eq!(
@@ -211,7 +210,7 @@ fn infinity_arm_is_positive_zero_without_entries() {
 fn invalid_exponents_are_typed_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (uv, uw) = u1_norm_legs();
-    let tensor: TensorMap<U1FusionRule, f64> =
+    let tensor: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
     for p in [f64::NAN, f64::NEG_INFINITY, 0.0, -0.0, -1.0] {
         assert!(
@@ -232,7 +231,7 @@ fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
     let cuda = &mut crate::common::cuda_engine();
     let (uv, uw) = u1_norm_legs();
     let (sv, sw) = su2_norm_legs();
-    let u1_f64: TensorMap<U1FusionRule, f64> =
+    let u1_f64: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&uv], [&uw], |_, i| real_fill(i)).unwrap();
     let su2_c64: TensorMap<Su2Rule, Complex64> =
         TensorMap::from_subblock_fn(engine, [&sv], [&sw], |_, i| complex_fill(i)).unwrap();
@@ -373,9 +372,8 @@ fn device_inner_flat_in_sectors() {
             )
         }};
     }
-    let u1 = |sectors: i32| {
-        GradedSpace::new(U1FusionRule, (0..sectors).map(|q| (charge(q.into()), 2))).unwrap()
-    };
+    let u1 =
+        |sectors: i32| GradedSpace::new(U1, (0..sectors).map(|q| (charge(q.into()), 2))).unwrap();
     let su2 = |sectors: usize| {
         GradedSpace::new(
             crate::su2::su2_rule(),

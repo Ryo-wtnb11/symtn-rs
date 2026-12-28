@@ -16,7 +16,7 @@
 #![cfg(feature = "ledger-roots")]
 
 use num_complex::Complex64;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{CpuEngine, Dest, GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 use symtn_operations::host_pool::{eager_test_engine, test_engine};
 use symtn_operations::settle_movement_calibration;
@@ -28,7 +28,7 @@ use crate::legs::u1_leg;
 
 const THREADS: usize = 4;
 
-fn leg() -> GradedSpace<U1FusionRule> {
+fn leg() -> GradedSpace<U1> {
     u1_leg(&[(-1, 5), (0, 6), (1, 4)])
 }
 
@@ -77,7 +77,7 @@ macro_rules! no_decision_ops_create_no_root {
         fn $name() {
             let v = leg();
             let setup = &mut CpuEngine::serial();
-            let x: TensorMap<U1FusionRule, $d> =
+            let x: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v, &v], [&v], 11).unwrap();
             let physical = x.to_physical_dense(setup).unwrap();
             assert!(x.subblock_count() > 1, "a multi-block fixture");
@@ -149,10 +149,10 @@ macro_rules! vector_ops_fork_on_one_root_or_mint_none {
         fn $name() {
             let v = leg();
             let setup = &mut CpuEngine::serial();
-            let x: TensorMap<U1FusionRule, $d> =
+            let x: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v, &v], [&v], 51).unwrap();
             let mut y = TensorMap::rand_with_seed(setup, [&v, &v], [&v], 52).unwrap();
-            let mut xa_dst: TensorMap<U1FusionRule, $d> =
+            let mut xa_dst: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v], [&v, &v], 53).unwrap();
             let (one, half, zero) = (<$d>::from(1.0), <$d>::from(0.5), <$d>::from(0.0));
 
@@ -244,7 +244,7 @@ vector_ops_fork_on_one_root_or_mint_none!(vector_ops_fork_on_one_root_or_mint_no
 fn forking_contraction_creates_one_root() {
     let v = u1_leg(&[(-1, 40), (0, 48), (1, 32)]);
     let setup = &mut CpuEngine::serial();
-    let x: TensorMap<U1FusionRule, f64> = TensorMap::rand_with_seed(setup, [&v], [&v], 21).unwrap();
+    let x: TensorMap<U1, f64> = TensorMap::rand_with_seed(setup, [&v], [&v], 21).unwrap();
     let y = TensorMap::rand_with_seed(setup, [&v], [&v], 22).unwrap();
     let mut out = x.compose(setup, &y).unwrap();
     assert!(out.subblock_count() > 1, "a multi-block product");
@@ -267,7 +267,7 @@ fn forking_contraction_creates_one_root() {
 /// `[v] <- [v]` contracted over `[w]`, which shares no sector with `v`: every
 /// destination block is inactive, so the contraction runs no GEMM and only
 /// initializes the destination.
-fn unreachable_bond() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+fn unreachable_bond() -> (GradedSpace<U1>, GradedSpace<U1>) {
     (u1_leg(&[(-1, 5), (1, 4)]), u1_leg(&[(0, 3)]))
 }
 
@@ -294,33 +294,32 @@ macro_rules! non_forking_ops_create_no_root {
         fn $name() {
             let v = leg();
             let setup = &mut CpuEngine::serial();
-            let x: TensorMap<U1FusionRule, $d> =
+            let x: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v, &v], [&v], 31).unwrap();
-            let mut xa_dst: TensorMap<U1FusionRule, $d> =
+            let mut xa_dst: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v], [&v, &v], 32).unwrap();
-            let square: TensorMap<U1FusionRule, $d> =
+            let square: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v, &v], [&v, &v], 33).unwrap();
             let pairs = [(0, 2)];
             let mut traced = square.trace_pairs(setup, &pairs).unwrap();
             let selection = LegSelection::new(&v, [(charge(0), 1..4), (charge(1), 0..2)]).unwrap();
             let restricted = x.restrict_leg(setup, &[(1, &selection)]).unwrap();
             let tiny_leg = u1_leg(&[(0, 2)]);
-            let tiny: TensorMap<U1FusionRule, $d> =
+            let tiny: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&tiny_leg, &tiny_leg], [&tiny_leg], 36).unwrap();
             let mut permuted = tiny.permute(setup, &[2, 0], &[1]).unwrap();
 
             let (open, bond) = unreachable_bond();
-            let lhs: TensorMap<U1FusionRule, $d> =
+            let lhs: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&open], [&bond], 34).unwrap();
-            let rhs: TensorMap<U1FusionRule, $d> =
+            let rhs: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&bond], [&open], 35).unwrap();
             let mut out = lhs.compose(setup, &rhs).unwrap();
             assert!(
                 out.subblock_count() > 1,
                 "a multi-block inactive destination"
             );
-            let stacked =
-                |t: &TensorMap<U1FusionRule, $d>| StackedTensorMap::pack(&[t, t]).unwrap();
+            let stacked = |t: &TensorMap<U1, $d>| StackedTensorMap::pack(&[t, t]).unwrap();
             let (left, right) = (stacked(&lhs), stacked(&rhs));
             let mut stacked_out = stacked(&out);
 
@@ -437,9 +436,9 @@ fn plain_copy_actions_take_one_forking_root() {
     let v = u1_leg(&[(-1, 40), (0, 48), (1, 32)]);
     let w = u1_leg(&[(0, 2)]);
     let setup = &mut CpuEngine::serial();
-    let x: TensorMap<U1FusionRule, f64> = TensorMap::rand_with_seed(setup, [&v], [&v], 41).unwrap();
+    let x: TensorMap<U1, f64> = TensorMap::rand_with_seed(setup, [&v], [&v], 41).unwrap();
     let mut x_dst = TensorMap::rand_with_seed(setup, [&v], [&v], 42).unwrap();
-    let square: TensorMap<U1FusionRule, f64> =
+    let square: TensorMap<U1, f64> =
         TensorMap::rand_with_seed(setup, [&v, &w], [&v, &w], 43).unwrap();
     let pairs = [(1, 3)];
     let mut traced = square.trace_pairs(setup, &pairs).unwrap();

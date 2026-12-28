@@ -526,7 +526,7 @@ fn multiplicity_core() {
 /// residencies, each equals the unpartitioned contraction.
 #[test]
 fn partitioned_routes() {
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let su2 = Arc::new(su2_rule());
     let (v, w_dual) = (wide_leg, || narrow_leg(true));
     let u1_v = || u1_leg(false);
@@ -697,7 +697,7 @@ fn twisted_tree() -> [Option<bool>; 2] {
 /// two stages. Both equal the unpartitioned contraction ([`check`]).
 #[test]
 fn fold_condition() {
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let v = || u1_leg(false);
     let square = space(&u1, vec![v(), v()], vec![v(), v()]);
     let (_, folds) = check(
@@ -716,9 +716,7 @@ fn fold_condition() {
 /// `mul!` form), partitioned, equals the unpartitioned contraction.
 #[test]
 fn twisted_core() {
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let (v, v_dual) = (
         || fermion_u1_leg(&rule, false),
         || fermion_u1_leg(&rule, true),
@@ -754,9 +752,9 @@ fn charge_leg(degeneracies: [usize; 4]) -> SectorLeg {
 /// `L: rows ← contracted` and `R: contracted ← cols`, one coupled matrix
 /// per charge. Per sector `(|L_c|, |R_c|)`: (2, 4), (6, 3), (3, 3); sector
 /// 3 has no contracted states, so its destination is inactive.
-fn sector_fixture() -> [BoundDynamicFusionMapSpace<U1FusionRule>; 2] {
+fn sector_fixture() -> [BoundDynamicFusionMapSpace<U1>; 2] {
     let (rows, contracted, cols) = ([1, 2, 3, 2], [2, 3, 1, 0], [2, 1, 3, 3]);
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     [
         space(&u1, vec![charge_leg(rows)], vec![charge_leg(contracted)]),
         space(&u1, vec![charge_leg(contracted)], vec![charge_leg(cols)]),
@@ -766,12 +764,12 @@ fn sector_fixture() -> [BoundDynamicFusionMapSpace<U1FusionRule>; 2] {
 /// `first·second` contracting `first`'s axis 1 (or 0 when `swapped`) with
 /// the other's, planned into the `rows ← cols` destination.
 fn plan_sector_fixture(
-    first: &BoundDynamicFusionMapSpace<U1FusionRule>,
-    second: &BoundDynamicFusionMapSpace<U1FusionRule>,
+    first: &BoundDynamicFusionMapSpace<U1>,
+    second: &BoundDynamicFusionMapSpace<U1>,
     swapped: bool,
 ) -> (
     StorageContractResolution<f64>,
-    BoundDynamicFusionMapSpace<U1FusionRule>,
+    BoundDynamicFusionMapSpace<U1>,
 ) {
     let (lhs_axes, rhs_axes, output) = if swapped {
         ([0], [1], [1, 0])
@@ -963,7 +961,7 @@ fn copied_at_site() {
 fn whole_device_shares_plan() {
     let [l, r] = sector_fixture();
     let (core, core_dst) = plan_sector_fixture(&l, &r, false);
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let v = || u1_leg(false);
     let square = space(&u1, vec![v(), v()], vec![v(), v()]);
     let mut partial = [0; 4];

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use symtn::Engine;
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{Error, GradedSpace, TensorMap};
 use symtn_network::{
     plan_cache, ContractError, ContractionPlan, Network, SliceKind, SlicePlan, SlicedPlan,
@@ -36,8 +36,8 @@ fn chain() -> Network {
     )
 }
 
-fn chain_tensors(engine: &mut dyn Engine) -> [TensorMap<U1FusionRule, f64>; 3] {
-    let provider = Arc::new(U1FusionRule);
+fn chain_tensors(engine: &mut dyn Engine) -> [TensorMap<U1, f64>; 3] {
+    let provider = Arc::new(U1);
     let space = |dim| GradedSpace::new(Arc::clone(&provider), [(charge(0), dim)]).unwrap();
     let (two, eight) = (space(2), space(8));
     [

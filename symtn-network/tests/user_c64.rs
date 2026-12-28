@@ -7,8 +7,8 @@ use symtn::Engine;
 
 use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
-    TypedSectorAdmission, U1FusionRule,
+    CheckedFusionAlgebra, MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, SectorCodec,
+    TypedSectorAdmission, U1,
 };
 use symtn::{Complex64, GradedSpace, TensorMap};
 
@@ -24,7 +24,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -75,11 +75,7 @@ where
 #[test]
 fn network_conj_expectation_value_is_real() {
     let engine = &mut symtn::CpuEngine::serial();
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)]).unwrap();
     assert_typed_network_conj(engine, &u1);
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();

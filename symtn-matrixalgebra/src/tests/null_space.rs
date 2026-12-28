@@ -189,7 +189,7 @@ fn checked_generic_disjoint_null_is_identity_without_dense_calls() {
 #[test]
 fn null_spaces_are_orthonormal_and_annihilate_the_tensor() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let sectors = [SectorId::new(0), SectorId::new(1)];
     let degeneracy = 2usize;
     let leg = || SectorLeg::new(sectors.iter().map(|&sector| (sector, degeneracy)), false);
@@ -297,7 +297,7 @@ fn square_null_spaces_are_empty_whatever_the_rank() {
     // alone (MatrixAlgebraKit `qr_null!`/`lq_null!`), so square sectors,
     // including zero and rank-one ones, have no null directions and run no
     // dense work.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
     for matrix in [
         one_sector_matrix(vec![0.0; 4]),
@@ -323,7 +323,7 @@ fn assert_rectangular_null_spaces_ignore_rank<D: FactorScalar>(
     tol: f64,
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let mut dense = ScriptedExecutor::<CountingDense>::default();
     let tall = one_sector_rectangular_matrix(tall, 3, 2);
     let input = bound_tensor(Arc::new(rule.clone()), &tall);
@@ -434,7 +434,7 @@ fn assert_disjoint_null_spaces_keep_structural_directions<D: FactorScalar>() {
             }
         }
     };
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let tensor = u1_cross_space_map::<D>(&[(1, 2)], &[(0, 3)]);
     let input = bound_tensor(Arc::clone(&provider), &tensor);
 
@@ -479,7 +479,7 @@ fn disjoint_null_spaces_keep_all_structural_directions_without_dense_work() {
 fn null_zero_only_input_normalizes_to_empty_without_dense_work() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = rectangular_svd_tensor(0, 0);
-    let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
+    let input = bound_tensor(Arc::new(ZN::new(2).unwrap()), &tensor);
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
 
     let left = left_null(engine, &mut dense, &input.as_ref()).unwrap();
@@ -496,7 +496,7 @@ fn unmatched_null_sectors_coexist_with_a_full_rank_matched_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: a matched square sector has no null directions and runs no
     // dense work, while side-only sectors survive as identity bases.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let tensor = u1_cross_space_map::<f64>(&[(0, 1), (1, 2)], &[(0, 1), (2, 3)]);
     let input = bound_tensor(Arc::clone(&provider), &tensor);
 
@@ -515,7 +515,7 @@ fn unmatched_null_sectors_coexist_with_a_full_rank_matched_sector() {
 fn null_space_second_sector_failure_builds_no_factor() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: all dense work finishes before the one requested factor is built.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let tall = u1_cross_space_map::<f64>(&[(0, 3), (1, 3)], &[(0, 2), (1, 2)]);
     let wide = u1_cross_space_map::<f64>(&[(0, 2), (1, 2)], &[(0, 3), (1, 3)]);
     for (left, tensor) in [(true, &tall), (false, &wide)] {
@@ -633,15 +633,14 @@ where
 fn multiplicity_free_full_null_eigen_ops_borrow_canonical_input() {
     let u1 = [-1, 0, 1].map(|charge| SectorId::from(U1Irrep::new(charge).unwrap()));
     let su2 = [0, 1].map(symtn_core::SectorId::new);
-    let product =
-        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product = symtn_core::Product::new(FermionParity, U1).unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(-1).unwrap())),
     ];
-    assert_multiplicity_free_full_family_borrows_input::<_, f64>(U1FusionRule, &u1);
-    assert_multiplicity_free_full_family_borrows_input::<_, Complex64>(U1FusionRule, &u1);
+    assert_multiplicity_free_full_family_borrows_input::<_, f64>(U1, &u1);
+    assert_multiplicity_free_full_family_borrows_input::<_, Complex64>(U1, &u1);
     assert_multiplicity_free_full_family_borrows_input::<_, f64>(su2_rule(), &su2);
     assert_multiplicity_free_full_family_borrows_input::<_, Complex64>(su2_rule(), &su2);
     assert_multiplicity_free_full_family_borrows_input::<_, f64>(product.clone(), &product_sectors);
@@ -753,7 +752,7 @@ fn mf_null_factor_space_is_staged_once_per_side_and_cached() {
     // exactly once, and a repeated call reuses the cached layout (the same
     // structure `Arc`).
     let tensor = rectangular_svd_tensor(5, 2);
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
+    let bound = bound_tensor(Arc::new(ZN::new(2).unwrap()), &tensor);
     let layout = bound.as_ref();
     let input = layout.dynamic();
     let mut dense = symtn_dense::DefaultDenseExecutor::new();

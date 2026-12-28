@@ -9,13 +9,13 @@
 //! the types at this root, and an engine to compute with.
 //!
 //! ```
-//! use symtn::sector::{charge, U1FusionRule};
+//! use symtn::sector::{charge, U1};
 //! use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
 //!
 //! # fn main() -> Result<(), Error> {
 //! let engine = &mut CpuEngine::serial();
 //! // A U(1) leg: charge 0 twice, charge 1 once.
-//! let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+//! let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 //! // A map `v <- v`, stored as one dense block per charge.
 //! let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 //! let b = a.compose(engine, &a)?;

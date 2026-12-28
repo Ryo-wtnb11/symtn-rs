@@ -8,8 +8,8 @@ use crate::tests::GenericMultiplicityRule;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use symtn_core::{
     BlockSpec, BraidingStyleKind, FusionProductSpace, FusionStyleKind,
-    MultiplicityFreeFusionSymbols, RuleIdentity, SectorId, SectorLeg, SectorVec, U1FusionRule,
-    U1Irrep, ZNFusionRule, ZNIrrep,
+    MultiplicityFreeFusionSymbols, RuleIdentity, SectorId, SectorLeg, SectorVec, U1Irrep, ZNIrrep,
+    U1, ZN,
 };
 
 #[derive(Clone)]
@@ -139,7 +139,7 @@ fn partitioned_contract_destination_rejects_distinct_provider_identities() {
 // Single-charge U(1) source in a chosen bond dimension (the last leg of each
 // block shape); one coupled sector, block shape [deg, deg].
 fn u1_space(charge: i32, deg: usize) -> DynamicFusionMapSpace {
-    let rule = U1FusionRule;
+    let rule = U1;
     let sid = SectorId::from(U1Irrep::new(charge).unwrap());
     let leg = || FusionProductSpace::new([SectorLeg::new([(sid, deg)], false)]);
     let hom = FusionTreeHomSpace::new(leg(), leg());
@@ -158,7 +158,7 @@ fn transformed_space_is_derived_eagerly_per_call() {
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let source = u1_space(301, 3);
     let operation = TreeTransformOperation::permute([1], [0]);
     let final_result_layout_builds_rec = reset_final_result_layout_test_state();
@@ -184,7 +184,7 @@ fn contracted_space_is_derived_eagerly_per_call() {
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let source = u1_space(901, 4);
     let final_result_layout_builds_rec = reset_final_result_layout_test_state();
 
@@ -209,7 +209,7 @@ fn ordered_contraction_eagerly_builds_only_the_final_layout() {
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let source = u1_space(902, 4);
     let axes = TensorContractSpec::new(&[1], &[0], OutputAxisOrder::from_axes(&[1, 0]));
     let expected_homspace = FusionTreeHomSpace::tensorcontract_homspace(
@@ -245,7 +245,7 @@ fn validation_only_contraction_never_builds_a_default_layout() {
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let compatible = u1_space(903, 4);
     let incompatible = u1_space(903, 5);
     let final_result_layout_builds_rec = reset_final_result_layout_test_state();
@@ -321,8 +321,8 @@ fn generic_contraction_builds_only_the_final_layout() {
 #[test]
 fn layout_authority_distinguishes_rules_and_reuses_semantic_spaces() {
     // What: opaque layout identity aliases equal bound layouts but never distinct rules.
-    let first_provider = Arc::new(ZNFusionRule::new(2).unwrap());
-    let second_provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let first_provider = Arc::new(ZN::new(2).unwrap());
+    let second_provider = Arc::new(ZN::new(2).unwrap());
     let raw = z2_matrix_space();
     let first = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         raw.clone(),
@@ -335,8 +335,7 @@ fn layout_authority_distinguishes_rules_and_reuses_semantic_spaces() {
     assert_eq!(first.validated_layout(), second.validated_layout());
 
     let wrong =
-        BoundDynamicFusionMapSpace::bind_multiplicity_free(u1_space(0, 1), Arc::new(U1FusionRule))
-            .unwrap();
+        BoundDynamicFusionMapSpace::bind_multiplicity_free(u1_space(0, 1), Arc::new(U1)).unwrap();
     assert_ne!(first.validated_layout(), wrong.validated_layout());
     let error = first
         .rebind_validated(&wrong.validated_layout())
@@ -351,8 +350,8 @@ fn layout_authority_distinguishes_rules_and_reuses_semantic_spaces() {
 #[test]
 fn layout_authority_rebinds_derived_space_to_exact_provider_arc() {
     // What: a cached raw derived layout inherits the current caller's provider allocation.
-    let first_provider = Arc::new(ZNFusionRule::new(2).unwrap());
-    let second_provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let first_provider = Arc::new(ZN::new(2).unwrap());
+    let second_provider = Arc::new(ZN::new(2).unwrap());
     let raw = z2_matrix_space();
     let first = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         raw.clone(),
@@ -377,7 +376,7 @@ fn layout_authority_normalizes_zero_legs_but_not_storage_geometry() {
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(ZN::new(2).unwrap());
     let even = SectorId::from(ZNIrrep::new(0, 2).unwrap());
     let odd = SectorId::from(ZNIrrep::new(1, 2).unwrap());
     let leg = |include_zero| {
@@ -435,7 +434,7 @@ fn layout_authority_normalizes_zero_legs_but_not_storage_geometry() {
 #[test]
 fn validated_layout_does_not_retain_provider_allocation() {
     // What: erasing a bound layout drops the provider allocation while preserving layout data.
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(ZN::new(2).unwrap());
     let weak = Arc::downgrade(&provider);
     let bound = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         z2_matrix_space(),
@@ -456,7 +455,7 @@ fn validated_layout_does_not_retain_the_adjoint_memo() {
     // What: a layout taken after a lazy-adjoint contraction filled the
     // parent's adjoint memo neither keeps that memo nor charges differently
     // from a never-adjointed layout (`detach_provider`).
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(ZN::new(2).unwrap());
     let bound = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         z2_matrix_space(),
         Arc::clone(&provider),
@@ -464,10 +463,7 @@ fn validated_layout_does_not_retain_the_adjoint_memo() {
     .unwrap();
     let cold_charge = bound.validated_layout().charged_retained_bytes();
     FusionOperand::adjoint(bound.space())
-        .prepare(
-            &ZNFusionRule::new(2).unwrap(),
-            encoded_layout_primer::<ZNFusionRule>,
-        )
+        .prepare(&ZN::new(2).unwrap(), encoded_layout_primer::<ZN>)
         .unwrap();
     let memo = Arc::downgrade(bound.space().adjoint.get().expect("prepare fills the memo"));
 
@@ -507,12 +503,11 @@ fn binding_mode_mismatch_is_rejected_by_provider_style() {
     let space = z2_matrix_space();
     let multiplicity_free = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         space.clone(),
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
     )
     .unwrap();
     let generic_error =
-        BoundDynamicFusionMapSpace::bind_generic(space, Arc::new(ZNFusionRule::new(2).unwrap()))
-            .unwrap_err();
+        BoundDynamicFusionMapSpace::bind_generic(space, Arc::new(ZN::new(2).unwrap())).unwrap_err();
 
     assert!(matches!(
         generic_error,
@@ -532,7 +527,7 @@ fn every_generic_root_rejects_multiplicity_free_provider_before_input_validation
     let homspace = raw.homspace().clone();
     let bound = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         raw.clone(),
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
     )
     .unwrap();
     let expected = |error| {
@@ -546,26 +541,22 @@ fn every_generic_root_rejects_multiplicity_free_provider_before_input_validation
     };
 
     expected(
-        BoundDynamicFusionMapSpace::bind_generic(raw, Arc::new(ZNFusionRule::new(2).unwrap()))
+        BoundDynamicFusionMapSpace::bind_generic(raw, Arc::new(ZN::new(2).unwrap())).unwrap_err(),
+    );
+    expected(
+        DynamicFusionMapSpace::from_final_homspace_generic(&ZN::new(2).unwrap(), homspace.clone())
             .unwrap_err(),
     );
     expected(
-        DynamicFusionMapSpace::from_final_homspace_generic(
-            &ZNFusionRule::new(2).unwrap(),
+        BoundDynamicFusionMapSpace::from_final_homspace_generic(
+            Arc::new(ZN::new(2).unwrap()),
             homspace.clone(),
         )
         .unwrap_err(),
     );
     expected(
         BoundDynamicFusionMapSpace::from_final_homspace_generic(
-            Arc::new(ZNFusionRule::new(2).unwrap()),
-            homspace.clone(),
-        )
-        .unwrap_err(),
-    );
-    expected(
-        BoundDynamicFusionMapSpace::from_final_homspace_generic(
-            Arc::new(ZNFusionRule::new(2).unwrap()),
+            Arc::new(ZN::new(2).unwrap()),
             homspace,
         )
         .unwrap_err(),
@@ -745,7 +736,7 @@ fn large_canonical_shapes_reuse_frozen_content_without_tensor_storage() {
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let sid = SectorId::from(U1Irrep::new(91).unwrap());
     let leg = || FusionProductSpace::new([SectorLeg::new([(sid, 4096)], false)]);
     let hom = FusionTreeHomSpace::new(leg(), leg());
@@ -930,7 +921,7 @@ fn direct_and_adjoint_permutes_memoize_under_distinct_keys() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = |dual| {
         SectorLeg::new(
             [-1, 0, 1].map(|q| {
@@ -950,9 +941,9 @@ fn direct_and_adjoint_permutes_memoize_under_distinct_keys() {
     let operation = TreeTransformOperation::permute([1, 2], [3, 0]);
     let transform = |operand: FusionOperand<'_>| {
         operand
-            .prepare(&rule, encoded_layout_primer::<U1FusionRule>)
+            .prepare(&rule, encoded_layout_primer::<U1>)
             .unwrap()
-            .transformed_space(&rule, &operation, encoded_layout_primer::<U1FusionRule>)
+            .transformed_space(&rule, &operation, encoded_layout_primer::<U1>)
             .unwrap()
     };
     let derived = |hom: &FusionTreeHomSpace| {

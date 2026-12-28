@@ -157,12 +157,11 @@ fn checked_generic_reduction_dimension_failure_is_typed_and_nonpublishing() {
 fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
         let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
@@ -188,8 +187,7 @@ fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
         );
     }
 
-    let provider =
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let provider = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let three = provider.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
     let eight = provider.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     let r = provider.try_r_symbol_generic(three, three, eight).unwrap();

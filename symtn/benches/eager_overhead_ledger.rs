@@ -35,10 +35,7 @@ use su2::{su2_irrep, su2_rule};
 use symtn::HermitianTol;
 use symtn_core as sector_types;
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{Complex64, ContractSpec, GradedSpace, LegSelection, TensorMap};
 
 #[path = "../../tests/support/counting_alloc.rs"]
@@ -349,7 +346,7 @@ macro_rules! ledger {
     }};
 }
 
-type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = Product<FermionParity, U1>;
 
 fn centered(count: usize) -> impl Iterator<Item = i32> {
     let low = -((count as i32 - 1) / 2);
@@ -405,14 +402,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Vec<_>>()
     };
     let su2 = |n: usize| (0..n).map(su2_irrep).collect::<Vec<_>>();
-    let fz2u1_rule = || Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fz2u1_rule = || Fz2U1::new(FermionParity, U1).unwrap();
 
-    ledger!(engine, &config, "U1", U1FusionRule, f64, "f64", u1, 1.0);
+    ledger!(engine, &config, "U1", U1, f64, "f64", u1, 1.0);
     ledger!(
         engine,
         &config,
         "U1",
-        U1FusionRule,
+        U1,
         Complex64,
         "c64",
         u1,

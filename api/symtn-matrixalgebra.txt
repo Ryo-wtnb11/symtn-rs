@@ -256,14 +256,14 @@ pub trait symtn_matrixalgebra::seam::FactorMode<R>: symtn_matrixalgebra::factori
 pub type symtn_matrixalgebra::seam::FactorMode::Error: core::convert::From<symtn_operations::error::OperationError> + core::convert::From<Self::RootError>
 pub type symtn_matrixalgebra::seam::FactorMode::RootError
 pub fn symtn_matrixalgebra::seam::FactorMode::authority(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> impl symtn_matrixalgebra::seam::FactorSpaceAuthority<R, Error = Self::Error, RootError = Self::RootError> + '_
-impl<R> symtn_matrixalgebra::seam::FactorMode<R> for symtn_sectors::algebra::CheckedGenericAdmissionMode where R: symtn_sectors::algebra::CheckedGenericFusion
-pub type symtn_sectors::algebra::CheckedGenericAdmissionMode::Error = symtn_matrixalgebra::seam::CheckedGenericFactorPlanError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>
-pub type symtn_sectors::algebra::CheckedGenericAdmissionMode::RootError = symtn_core::fusion_tree::checked_generic::CheckedGenericStructureError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>
-pub fn symtn_sectors::algebra::CheckedGenericAdmissionMode::authority(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> impl symtn_matrixalgebra::seam::FactorSpaceAuthority<R, Error = Self::Error, RootError = Self::RootError> + '_
-impl<R> symtn_matrixalgebra::seam::FactorMode<R> for symtn_sectors::algebra::MultiplicityFreeAdmissionMode where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols
-pub type symtn_sectors::algebra::MultiplicityFreeAdmissionMode::Error = symtn_operations::error::OperationError
-pub type symtn_sectors::algebra::MultiplicityFreeAdmissionMode::RootError = symtn_operations::error::OperationError
-pub fn symtn_sectors::algebra::MultiplicityFreeAdmissionMode::authority(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> impl symtn_matrixalgebra::seam::FactorSpaceAuthority<R, Error = Self::Error, RootError = Self::RootError> + '_
+impl<R> symtn_matrixalgebra::seam::FactorMode<R> for symtn_sectors::algebra::GenericFusion where R: symtn_sectors::algebra::CheckedGenericFusion
+pub type symtn_sectors::algebra::GenericFusion::Error = symtn_matrixalgebra::seam::CheckedGenericFactorPlanError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>
+pub type symtn_sectors::algebra::GenericFusion::RootError = symtn_core::fusion_tree::checked_generic::CheckedGenericStructureError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>
+pub fn symtn_sectors::algebra::GenericFusion::authority(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> impl symtn_matrixalgebra::seam::FactorSpaceAuthority<R, Error = Self::Error, RootError = Self::RootError> + '_
+impl<R> symtn_matrixalgebra::seam::FactorMode<R> for symtn_sectors::algebra::MultiplicityFreeFusion where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols
+pub type symtn_sectors::algebra::MultiplicityFreeFusion::Error = symtn_operations::error::OperationError
+pub type symtn_sectors::algebra::MultiplicityFreeFusion::RootError = symtn_operations::error::OperationError
+pub fn symtn_sectors::algebra::MultiplicityFreeFusion::authority(&symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> impl symtn_matrixalgebra::seam::FactorSpaceAuthority<R, Error = Self::Error, RootError = Self::RootError> + '_
 pub trait symtn_matrixalgebra::seam::FactorOp<R, D: symtn_matrixalgebra::FactorScalar>: symtn_matrixalgebra::factorize::exec::Run<R, D>
 pub type symtn_matrixalgebra::seam::FactorOp::Output
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::EigFull

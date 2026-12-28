@@ -506,12 +506,12 @@ where
     /// order being cuTENSOR's rather than the Host kernel's.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 2)])?;
-    /// let w = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 2)])?;
+    /// let w = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&w], 7)?;
     /// assert_eq!(t.leg_dims()?, [3, 2]);
     ///
@@ -852,11 +852,11 @@ where
     /// this is a transpose; complex payloads are conjugated as well.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 2)?;
     /// assert_eq!(t.adjoint(engine)?.adjoint(engine)?.dense_data()?, t.dense_data()?);
     /// # Ok::<(), symtn::Error>(())

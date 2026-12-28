@@ -13,7 +13,7 @@ fn explicit_shape_coupled_grid_reports_extent_overflow() {
     );
 
     let error = homspace
-        .coupled_subblock_structure(&U1FusionRule, 2, [[usize::MAX, 2]])
+        .coupled_subblock_structure(&U1, 2, [[usize::MAX, 2]])
         .unwrap_err();
     assert_eq!(error, CoreError::ElementCountOverflow);
 }
@@ -69,7 +69,7 @@ fn direct_generic_leg_degeneracy_layout_matches_reference() {
 
 #[test]
 fn canonical_coupled_grid_derives_each_row_and_column_once() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = SectorLeg::new([(u1(-1), 2), (u1(0), 3), (u1(2), 1)], false);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg.clone(), leg.clone()]),
@@ -99,7 +99,7 @@ fn canonical_coupled_grid_derives_each_row_and_column_once() {
 fn fusion_tree_homspace_compose_rejects_unmatched_contracted_sector() {
     // Pairing a domain leg with the *dual* codomain leg is a
     // SpaceMismatch in TensorKit (`(X ← V) * (V' ← Y)` fails).
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(0), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(u1(1), 1)], false)]),
@@ -167,7 +167,7 @@ fn fusion_tree_homspace_generates_innerline_paths_for_simple_fusion() {
 
 #[test]
 fn fusion_tree_homspace_matches_tensorkit_z2_fusiontreelist_order() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = || SectorLeg::new([(SectorId::new(0), 1), (SectorId::new(1), 1)], false);
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg(), leg()]),
@@ -249,14 +249,8 @@ fn fusion_layout_identity_hashes_inner_semantics_not_arc_address() {
         ]),
         FusionProductSpace::new([SectorLeg::new([(z2_odd(), 1)], false)]),
     );
-    let first = Arc::new(FusionTreeHomSpaceCacheKey::new(
-        &ZNFusionRule::new(2).unwrap(),
-        &hom,
-    ));
-    let second = Arc::new(FusionTreeHomSpaceCacheKey::new(
-        &ZNFusionRule::new(2).unwrap(),
-        &hom,
-    ));
+    let first = Arc::new(FusionTreeHomSpaceCacheKey::new(&ZN::new(2).unwrap(), &hom));
+    let second = Arc::new(FusionTreeHomSpaceCacheKey::new(&ZN::new(2).unwrap(), &hom));
     assert!(!Arc::ptr_eq(&first, &second));
     assert_eq!(first, second);
 
@@ -266,10 +260,7 @@ fn fusion_layout_identity_hashes_inner_semantics_not_arc_address() {
     second.hash(&mut second_hash);
     assert_eq!(first_hash.finish(), second_hash.finish());
 
-    let fermionic = Arc::new(FusionTreeHomSpaceCacheKey::new(
-        &FermionParityFusionRule,
-        &hom,
-    ));
+    let fermionic = Arc::new(FusionTreeHomSpaceCacheKey::new(&FermionParity, &hom));
     assert_ne!(first, fermionic);
 
     let repartitioned = FusionTreeHomSpace::new(
@@ -280,7 +271,7 @@ fn fusion_layout_identity_hashes_inner_semantics_not_arc_address() {
         ]),
     );
     let repartitioned = Arc::new(FusionTreeHomSpaceCacheKey::new(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         &repartitioned,
     ));
     assert_ne!(first, repartitioned);
@@ -295,7 +286,7 @@ fn fusion_layout_reset_preserves_coupled_structure() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_structure_caches();
-    let rule = U1FusionRule;
+    let rule = U1;
     let hom = FusionTreeHomSpace::from_sectors(
         [(U1Irrep::new(0).unwrap(), 2)],
         [(U1Irrep::new(0).unwrap(), 3)],

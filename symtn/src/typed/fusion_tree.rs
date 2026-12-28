@@ -371,7 +371,7 @@ where
     S: TypedSectorAdmission<
             Sector = <S as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -379,7 +379,7 @@ where
     P: TypedSectorAdmission<
             Sector = <P as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -467,7 +467,7 @@ where
     P: TypedSectorAdmission<
             Sector = <P as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -672,7 +672,7 @@ where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     V: Copy,
 {
-    let space = symtn_matrixalgebra::seam::spectrum_bond::<MultiplicityFreeAdmissionMode, _, _>(
+    let space = symtn_matrixalgebra::seam::spectrum_bond::<MultiplicityFreeFusion, _, _>(
         authority, spectrum,
     )?;
     Ok(diagonal_factor_on_bound(space, spectrum, to_scalar))

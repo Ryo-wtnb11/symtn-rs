@@ -1,10 +1,7 @@
 use super::*;
 #[cfg(feature = "cuda")]
 use crate::sector::charge;
-use crate::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use crate::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use crate::su2::{su2_irrep, su2_rule};
 use crate::typed::GradedSpace;
 use symtn_dense::Engine;
@@ -53,7 +50,7 @@ impl Rank2Gemm<f64> for Count {
 fn fermionic_unit_routes_submit_one_core_batch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let u1 = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -71,7 +68,7 @@ fn fermionic_unit_routes_submit_one_core_batch() {
     )
     .unwrap();
     let su2 = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
+        Product::new(FermionParity, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -94,7 +91,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -155,7 +152,7 @@ where
 fn signed_direct_submits_one_batch_per_present_sign_class() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let u1 = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -173,7 +170,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     )
     .unwrap();
     let u1_full = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -195,7 +192,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     )
     .unwrap();
     let su2 = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
+        Product::new(FermionParity, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -210,7 +207,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
     )
     .unwrap();
     let odd_only = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -229,7 +226,7 @@ fn signed_direct_submits_one_batch_per_present_sign_class() {
 #[test]
 fn signed_direct_can_leave_inactive_destination_blocks() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let rule = Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Product::new(FermionParity, U1).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -292,7 +289,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -320,7 +317,7 @@ where
 fn cuda_members_take_every_dynamic_tree() {
     let u1 = |charges: &[(i32, usize)]| {
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             charges
                 .iter()
                 .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
@@ -363,7 +360,7 @@ fn cuda_members_take_every_dynamic_tree() {
         admitted.unwrap_or_else(|err| panic!("{name}: {err}"));
     }
     let f = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -421,7 +418,7 @@ fn check_signed_classes<R>(
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,

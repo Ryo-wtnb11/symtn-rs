@@ -8,9 +8,7 @@ use crate::legs::{su2_leg, u1_leg};
 use num_complex::Complex64;
 use std::sync::Arc;
 use symtn::error::OperationError;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{Eigh, GradedSpace, HermitianTol, Qr, Svd};
 
 /// Spaces and every stored value of two downloaded results, bit for bit.
@@ -123,7 +121,7 @@ on_each_engine! {
         let u1 = || (u1_leg(&[(-1, 1), (0, 2), (1, 2)]), u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap());
         let su2 = || (su2_leg(&[(0, 2), (1, 2), (2, 1)]), su2_leg(&[(1, 1), (2, 2)]).dual().unwrap());
         let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
+            symtn_sectors::Product::new(FermionParity, U1)
                 .unwrap(),
         );
         let fz2u1 = |sectors: &[(bool, i32, usize)]| {

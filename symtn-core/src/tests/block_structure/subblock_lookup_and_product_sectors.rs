@@ -54,14 +54,10 @@ fn fusion_tree_pair_block_reports_missing_key() {
 
 #[test]
 fn product_fusion_tree_homspace_matches_tensorkit_fz2_u1_su2_fixture() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type FpU1Su2Rule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type FpU1Su2Rule = Product<FpU1Rule, Su2Rule>;
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = FpU1Su2Rule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let left_sector = |parity, charge| left_rule.encode_component_ids(parity, u1(charge));
     let sector = |parity, charge, twice_spin| {
         rule.encode_component_ids(left_sector(parity, charge), su2(twice_spin))
@@ -213,8 +209,7 @@ pub(super) fn u1_nonselfdual_tree_pair_fixture() -> FusionTreePairKey {
 #[test]
 fn u1_bendright_dualizes_visible_sector_and_flips_isdual_like_tensorkit() {
     let out =
-        multiplicity_free_bendright_tree_pair(&U1FusionRule, &u1_nonselfdual_tree_pair_fixture())
-            .unwrap();
+        multiplicity_free_bendright_tree_pair(&U1, &u1_nonselfdual_tree_pair_fixture()).unwrap();
 
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].1, 1.0);
@@ -233,8 +228,7 @@ fn u1_bendright_dualizes_visible_sector_and_flips_isdual_like_tensorkit() {
 #[test]
 fn u1_foldright_dualizes_first_visible_sector_and_flips_isdual_like_tensorkit() {
     let out =
-        multiplicity_free_foldright_tree_pair(&U1FusionRule, &u1_nonselfdual_tree_pair_fixture())
-            .unwrap();
+        multiplicity_free_foldright_tree_pair(&U1, &u1_nonselfdual_tree_pair_fixture()).unwrap();
 
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].1, 1.0);
@@ -252,12 +246,8 @@ fn u1_foldright_dualizes_first_visible_sector_and_flips_isdual_like_tensorkit() 
 
 #[test]
 fn u1_repartition_to_all_domain_matches_tensorkit_nonselfdual_fixture() {
-    let out = multiplicity_free_repartition_tree_pair(
-        &U1FusionRule,
-        &u1_nonselfdual_tree_pair_fixture(),
-        0,
-    )
-    .unwrap();
+    let out = multiplicity_free_repartition_tree_pair(&U1, &u1_nonselfdual_tree_pair_fixture(), 0)
+        .unwrap();
 
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].1, 1.0);
@@ -278,12 +268,8 @@ fn u1_repartition_to_all_domain_matches_tensorkit_nonselfdual_fixture() {
 
 #[test]
 fn u1_repartition_to_all_codomain_matches_tensorkit_nonselfdual_fixture() {
-    let out = multiplicity_free_repartition_tree_pair(
-        &U1FusionRule,
-        &u1_nonselfdual_tree_pair_fixture(),
-        3,
-    )
-    .unwrap();
+    let out = multiplicity_free_repartition_tree_pair(&U1, &u1_nonselfdual_tree_pair_fixture(), 3)
+        .unwrap();
 
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].1, 1.0);
@@ -305,7 +291,7 @@ fn u1_repartition_to_all_codomain_matches_tensorkit_nonselfdual_fixture() {
 #[test]
 fn u1_transpose_cyclic_23_1_matches_tensorkit_nonselfdual_fixture() {
     let out = multiplicity_free_transpose_tree_pair(
-        &U1FusionRule,
+        &U1,
         &u1_nonselfdual_tree_pair_fixture(),
         &[1, 2],
         &[0],
@@ -330,14 +316,10 @@ fn u1_transpose_cyclic_23_1_matches_tensorkit_nonselfdual_fixture() {
 fn nested_product_elementary_bend_keeps_the_fermionic_phase() {
     // What: the elementary bend of an odd fZ2 pair retains the negative
     // product-category phase independently of the block/per-source runners.
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = ProductRule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type ProductRule = Product<FpU1Rule, Su2Rule>;
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = ProductRule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let coupled =
         rule.encode_component_ids(left_rule.encode_component_ids(z2_even(), u1(0)), su2(1));
     let odd_half =
@@ -368,7 +350,7 @@ fn nested_product_elementary_bend_keeps_the_fermionic_phase() {
 
 #[test]
 fn typed_sector_homspace_builds_u1_tree_key() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let hom = FusionTreeHomSpace::from_sectors(
         [(U1Irrep::new(2).unwrap(), 1)],
         [(U1Irrep::new(2).unwrap(), 1)],
@@ -397,7 +379,7 @@ fn typed_sector_homspace_builds_u1_tree_key() {
 
 #[test]
 fn fusion_tensor_space_builds_subblockstructure_from_homspace() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new(
             [(SectorId::new(0), 1), (SectorId::new(1), 3)],
@@ -559,7 +541,7 @@ fn sorted_lookup_distinguishes_rank1_tree_duality() {
 
 #[test]
 fn unique_homspace_builds_subblock_key_from_external_sectors() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let hom = FusionTreeHomSpace::from_sector_ids([(1, 1)], [(1, 1)]);
 
     let key = hom

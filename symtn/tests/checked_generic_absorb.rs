@@ -6,7 +6,7 @@ use symtn::sector::LieIrrep;
 use symtn::Engine;
 
 use crate::common::su_irrep;
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::Lie;
 use symtn::{Complex64, Error, GradedSpace, TensorMap};
 
 // Why not fewer args: this is a recursive N-dimensional shape-copy helper;
@@ -55,12 +55,10 @@ fn assert_absorb_case<D>(
 ) where
     D: Copy + Debug + PartialEq + symtn::bounds::TensorScalar,
 {
-    let destination_provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
-    let source_provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let destination_provider =
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
+    let source_provider =
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let destination_legs = [3, 4, 2].map(|degeneracy| {
         GradedSpace::new(
             Arc::clone(&destination_provider),
@@ -176,15 +174,11 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
     let engine = &mut symtn::CpuEngine::serial();
     // What: rank, identity, and duality reject in that order before
     // copying; the input payloads remain the caller-owned originals.
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
-    let equal_identity = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
-    let wrong_identity = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
+    let equal_identity =
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
+    let wrong_identity =
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let dual_leg = GradedSpace::new(Arc::clone(&equal_identity), [(su_irrep(&[1, 1]), 2)])
         .and_then(|space| space.dual())

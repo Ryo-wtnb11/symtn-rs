@@ -4,7 +4,7 @@
 `Complex64`, `f32`, `Complex32`) write a snapshot; `from_bytes` reads it back.
 The file names its rule: `from_bytes` takes no rule, the type parameter `R`
 fixes only the rule family, and the parameters (modulus, group, factors) come
-from the file. A Z_3 file read as `ZNFusionRule` is a Z_3 tensor.
+from the file. A Z_3 file read as `ZN` is a Z_3 tensor.
 
 The snapshot holds semantic labels and reduced blocks. It holds no `SectorId`,
 enumeration index, enum discriminant, hash input or Clebsch–Gordan
@@ -63,13 +63,13 @@ product := 07 node node         ; left factor, then right factor
 
 | Rule | Tag | Params |
 |---|---|---|
-| `TrivialFusionRule` | `01` | none |
-| `U1FusionRule` | `02` | none |
-| `ZNFusionRule` | `03` | modulus `u32` |
-| `FermionParityFusionRule` | `04` | none |
-| `CU1FusionRule` | `05` | none |
-| `LieGroupFusionRule` (either admission mode) | `06` | group |
-| `ProductFusionRule` (any product codec) | `07` | two nodes, no convention |
+| `Trivial` | `01` | none |
+| `U1` | `02` | none |
+| `ZN` | `03` | modulus `u32` |
+| `FermionParity` | `04` | none |
+| `CU1` | `05` | none |
+| `Lie` (either admission mode) | `06` | group |
+| `Product` (any product codec) | `07` | two nodes, no convention |
 
 **Convention** names the gauge of the stored F- and R-symbol values the
 reduced blocks are relative to. Every family writes 1. A reader rejects a
@@ -94,7 +94,8 @@ entry := row:u32 col:u32 value:i64
 
 The admission mode of a Lie rule and the product codec are not in the key: a
 multiplicity-free and a checked-Generic rule over one group write the same
-file, and each reads the other's.
+file, and each reads the other's. The type argument of `from_bytes` selects the
+mode: `Lie<MultiplicityFreeFusion>` or `Lie<GenericFusion>`.
 
 ## Built-in labels
 

@@ -18,7 +18,7 @@ use categorical_recoupling::{
     su2_space, Compiled, Side, TestScalar,
 };
 use num_complex::Complex64;
-use symtn_core::FermionParityFusionRule;
+use symtn_core::FermionParity;
 use symtn_operations::TreeTransformBlock;
 
 fn check<T>(fixture: &Compiled)
@@ -198,7 +198,7 @@ fn a_fermionic_abelian_rule_compiles_to_single_blocks_only() {
     let space = categorical_recoupling::fermion_parity_structure(2);
     let fixture = compile(
         "fz2_braid",
-        &FermionParityFusionRule,
+        &FermionParity,
         TreeTransformOperation::braid([0, 2, 1, 3], [], 0..4, []),
         &space,
         false,

@@ -16,14 +16,14 @@ use fusion_symbols::category::{FusionCategory, SymbolBlock};
 use fusion_symbols::lie::{GroupId, LieError, LieGroup, RootSystem};
 use symtn_sectors::{
     BraidingStyleKind, CategoryProvider, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError,
-    SectorId, TypedSectorAdmission,
+    CheckedGenericRigidSymbols, FusionStyleKind, GenericFusion, Lie, LieRuleError, SectorId,
+    TypedSectorAdmission,
 };
 
 use crate::numerics;
 
-fn rule(group: GroupId) -> LieGroupFusionRule {
-    LieGroupFusionRule::generic(group).unwrap()
+fn rule(group: GroupId) -> Lie<GenericFusion> {
+    Lie::generic(group).unwrap()
 }
 
 #[test]
@@ -123,13 +123,13 @@ fn constructor_global_form_matrix_and_all_codec_routes() {
         assert_eq!(r.sector_id(&r.object(id).unwrap()).unwrap(), id);
         assert!(matches!(
             r.encode_irrep_with_charges(&[], &[]),
-            Err(LieGroupFusionRuleError::LabelLength { .. })
+            Err(LieRuleError::LabelLength { .. })
         ));
         let mut negative = accepted.clone();
         negative[0] = -1;
         assert!(matches!(
             r.encode_irrep_with_charges(&negative, &[]),
-            Err(LieGroupFusionRuleError::NegativeLabel {
+            Err(LieRuleError::NegativeLabel {
                 index: 0,
                 value: -1
             })
@@ -140,7 +140,7 @@ fn constructor_global_form_matrix_and_all_codec_routes() {
             assert!(
                 matches!(
                     r.encode_irrep_with_charges(&label, &[]),
-                    Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+                    Err(LieRuleError::Provider(LieError::NotAdmissible))
                 ),
                 "{group:?}: {label:?}"
             );
@@ -150,19 +150,19 @@ fn constructor_global_form_matrix_and_all_codec_routes() {
                         label.dynkin().collect::<Vec<_>>(),
                         label.charges().collect::<Vec<_>>()
                     )),
-                    Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+                    Err(LieRuleError::Provider(LieError::NotAdmissible))
                 ),
                 "{group:?}: raw {label:?}"
             );
             assert!(matches!(
                 r.object(raw_id),
-                Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+                Err(LieRuleError::Provider(LieError::NotAdmissible))
             ));
             // A cover object belongs to a different full GroupId: reject it before
             // looking up labels, even if those labels were interned previously.
             assert!(matches!(
                 r.sector_id(&cover.object(raw_id).unwrap()),
-                Err(LieGroupFusionRuleError::Provider(LieError::InvalidLabel))
+                Err(LieRuleError::Provider(LieError::InvalidLabel))
             ));
         }
     }
@@ -204,11 +204,11 @@ fn exceptional_groups_admit_sectors_and_e6_label_overflow_is_unrepresentable() {
     let label = [0, 0, 0, 0, 0, 15];
     assert!(matches!(
         rule(GroupId::e6()).encode_irrep_with_charges(&label, &[]),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == label
+        Err(LieRuleError::UnrepresentableLabel { labels }) if labels == label
     ));
 }
 
-fn fusion(r: &LieGroupFusionRule, a: &[i64], b: &[i64]) -> BTreeMap<Vec<i64>, usize> {
+fn fusion(r: &Lie<GenericFusion>, a: &[i64], b: &[i64]) -> BTreeMap<Vec<i64>, usize> {
     let (a, b) = (
         r.encode_irrep_with_charges(a, &[]).unwrap(),
         r.encode_irrep_with_charges(b, &[]).unwrap(),
@@ -233,7 +233,7 @@ fn fusion(r: &LieGroupFusionRule, a: &[i64], b: &[i64]) -> BTreeMap<Vec<i64>, us
         .collect()
 }
 
-fn exact_dimension(r: &LieGroupFusionRule, label: &[i64], dimension: u64) {
+fn exact_dimension(r: &Lie<GenericFusion>, label: &[i64], dimension: u64) {
     let id = r.encode_irrep_with_charges(label, &[]).unwrap();
     assert_eq!(
         r.object(id).unwrap().dim_exact().to_string(),
@@ -370,7 +370,7 @@ fn codec_holes_width_foreign_objects_and_full_group_identity() {
     );
     assert!(matches!(
         su2.encode_irrep_with_charges(&[u32::MAX as i64 + 1], &[]),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { .. })
+        Err(LieRuleError::UnrepresentableLabel { .. })
     ));
     if usize::BITS > 32 {
         assert!(matches!(
@@ -379,7 +379,7 @@ fn codec_holes_width_foreign_objects_and_full_group_identity() {
                     label.dynkin().collect::<Vec<_>>(),
                     label.charges().collect::<Vec<_>>()
                 )),
-            Err(LieGroupFusionRuleError::UnrepresentableLabel { .. })
+            Err(LieRuleError::UnrepresentableLabel { .. })
         ));
     }
     for group in [
@@ -407,7 +407,7 @@ fn codec_holes_width_foreign_objects_and_full_group_identity() {
         }
         assert!(matches!(
             r.encode_irrep_with_charges(&vec![i64::MAX; r.group_id().semisimple_rank()], &[]),
-            Err(LieGroupFusionRuleError::UnrepresentableLabel { .. })
+            Err(LieRuleError::UnrepresentableLabel { .. })
         ));
     }
     let quotient = rule(GroupId::su_quotient(2, 2).unwrap());
@@ -420,14 +420,14 @@ fn codec_holes_width_foreign_objects_and_full_group_identity() {
             label.dynkin().collect::<Vec<_>>(),
             label.charges().collect::<Vec<_>>()
         )),
-        Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+        Err(LieRuleError::Provider(LieError::NotAdmissible))
     ));
     let warm = quotient.encode_irrep_with_charges(&[2], &[]).unwrap();
     let member = quotient.object(warm).unwrap();
     assert_eq!(quotient.sector_id(&member).unwrap(), warm);
     assert!(matches!(
         quotient.sector_id(&su2.object(warm).unwrap()),
-        Err(LieGroupFusionRuleError::Provider(LieError::InvalidLabel))
+        Err(LieRuleError::Provider(LieError::InvalidLabel))
     ));
     let ids = [
         GroupId::su(2).unwrap(),
@@ -446,7 +446,7 @@ fn codec_holes_width_foreign_objects_and_full_group_identity() {
             let id = rules[i].encode_irrep_with_charges(&[1], &[]).unwrap();
             assert!(matches!(
                 rules[i].sector_id(&rules[j].object(id).unwrap()),
-                Err(LieGroupFusionRuleError::Provider(LieError::InvalidLabel))
+                Err(LieRuleError::Provider(LieError::InvalidLabel))
             ));
         }
     }
@@ -653,7 +653,7 @@ fn multiplicity_two_sp4_and_so6_have_nonscalar_f_r_a_b() {
     }
 }
 
-fn ids(r: &LieGroupFusionRule, labels: &[(&[i64], &[i64], usize)]) {
+fn ids(r: &Lie<GenericFusion>, labels: &[(&[i64], &[i64], usize)]) {
     for &(dynkin, charges, id) in labels {
         let group = r.group_id();
         assert_eq!(
@@ -673,7 +673,7 @@ fn ids(r: &LieGroupFusionRule, labels: &[(&[i64], &[i64], usize)]) {
     }
 }
 
-fn holes(r: &LieGroupFusionRule, ids: impl IntoIterator<Item = usize>) {
+fn holes(r: &Lie<GenericFusion>, ids: impl IntoIterator<Item = usize>) {
     for id in ids {
         assert!(
             matches!(
@@ -681,7 +681,7 @@ fn holes(r: &LieGroupFusionRule, ids: impl IntoIterator<Item = usize>) {
                     label.dynkin().collect::<Vec<_>>(),
                     label.charges().collect::<Vec<_>>()
                 )),
-                Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+                Err(LieRuleError::Provider(LieError::NotAdmissible))
             ),
             "{:?}: {id}",
             r.group_id()
@@ -724,7 +724,7 @@ fn multi_coordinate_ids_rank_dynkin_then_zigzag_charges() {
     holes(&u2, 1..=3);
     assert!(matches!(
         u2.encode_irrep_with_charges(&[0], &[1]),
-        Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+        Err(LieRuleError::Provider(LieError::NotAdmissible))
     ));
     // SO(4) admits even a1 + a2: grades 1 (ids 1, 2) and 3 (ids 6..=9) are holes.
     let so4 = rule(GroupId::so(4).unwrap());
@@ -746,7 +746,7 @@ fn multi_coordinate_ids_rank_dynkin_then_zigzag_charges() {
             label.dynkin().collect::<Vec<_>>(),
             label.charges().collect::<Vec<_>>()
         )),
-        Err(LieGroupFusionRuleError::DecodeOverflow { .. })
+        Err(LieRuleError::DecodeOverflow { .. })
     ));
 }
 
@@ -794,7 +794,7 @@ fn every_group_shape_round_trips_admitted_labels_and_rejects_the_rest() {
                     assert_eq!(r.sector_id(&r.object(id).unwrap()).unwrap(), id);
                     admitted += 1;
                 }
-                Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible)) => {}
+                Err(LieRuleError::Provider(LieError::NotAdmissible)) => {}
                 Err(error) => panic!("{group:?}: {raw}: {error}"),
             }
         }
@@ -803,13 +803,13 @@ fn every_group_shape_round_trips_admitted_labels_and_rejects_the_rest() {
             assert!(!group.admits(&dynkin, &charges));
             assert!(matches!(
                 r.encode_irrep_with_charges(&dynkin, &charges),
-                Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+                Err(LieRuleError::Provider(LieError::NotAdmissible))
             ));
         }
         let (r_rank, t_rank) = (group.semisimple_rank(), group.torus_rank());
         assert!(matches!(
             r.encode_irrep_with_charges(&vec![0; r_rank], &vec![0; t_rank + 1]),
-            Err(LieGroupFusionRuleError::LabelLength { .. })
+            Err(LieRuleError::LabelLength { .. })
         ));
         let foreign = LieGroup::new(GroupId::torus(r_rank + t_rank + 1).unwrap()).unwrap();
         let foreign = foreign
@@ -817,7 +817,7 @@ fn every_group_shape_round_trips_admitted_labels_and_rejects_the_rest() {
             .unwrap();
         assert!(matches!(
             r.try_encode_label(&foreign),
-            Err(LieGroupFusionRuleError::Provider(LieError::InvalidLabel))
+            Err(LieRuleError::Provider(LieError::InvalidLabel))
         ));
     }
 }
@@ -962,18 +962,18 @@ fn id_overflow_precedes_admission() {
     assert!(!group.admits(&dynkin, &charges));
     assert!(matches!(
         u2.encode_irrep_with_charges(&dynkin, &charges),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [1 << 40, 1]
+        Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [1 << 40, 1]
     ));
     assert!(matches!(
         u2.encode_irrep_with_charges(&[0], &[1]),
-        Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+        Err(LieRuleError::Provider(LieError::NotAdmissible))
     ));
     assert!(matches!(
         u2.try_decode_label(SectorId::new(1)).map(|label| (
             label.dynkin().collect::<Vec<_>>(),
             label.charges().collect::<Vec<_>>()
         )),
-        Err(LieGroupFusionRuleError::Provider(LieError::NotAdmissible))
+        Err(LieRuleError::Provider(LieError::NotAdmissible))
     ));
 }
 
@@ -984,14 +984,14 @@ fn label_length_mismatch_names_the_mismatched_slice() {
     let error = u2.encode_irrep_with_charges(&[0], &[0, 0]).unwrap_err();
     assert!(matches!(
         error,
-        LieGroupFusionRuleError::LabelLength {
+        LieRuleError::LabelLength {
             expected: 1,
             found: 2
         }
     ));
     assert!(matches!(
         u2.encode_irrep_with_charges(&[0, 0], &[0]),
-        Err(LieGroupFusionRuleError::LabelLength {
+        Err(LieRuleError::LabelLength {
             expected: 1,
             found: 2
         })
@@ -1019,7 +1019,7 @@ fn unrepresentable_charges_ids_and_fusions_are_typed() {
         assert!(
             matches!(
                 u1.encode_irrep_with_charges(&[], &[q]),
-                Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [q]
+                Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [q]
             ),
             "{q}"
         );
@@ -1031,7 +1031,7 @@ fn unrepresentable_charges_ids_and_fusions_are_typed() {
     assert!(spin4.encode_irrep_with_charges(&[past - 1, 0], &[]).is_ok());
     assert!(matches!(
         spin4.encode_irrep_with_charges(&[past, 0], &[]),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [past, 0]
+        Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [past, 0]
     ));
     // In-range charges whose id count overflows usize.
     let torus = rule(GroupId::torus(3).unwrap());
@@ -1042,20 +1042,20 @@ fn unrepresentable_charges_ids_and_fusions_are_typed() {
         .is_ok());
     assert!(matches!(
         torus.encode_irrep_with_charges(&[], &charges),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == charges
+        Err(LieRuleError::UnrepresentableLabel { labels }) if labels == charges
     ));
     // A fusion that overflows a coordinate names the product's highest weight.
     let top = u1.encode_irrep_with_charges(&[], &[max]).unwrap();
     let one = u1.encode_irrep_with_charges(&[], &[1]).unwrap();
     assert!(matches!(
         u1.try_fusion_channels(top, one),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [max + 1]
+        Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [max + 1]
     ));
     let su2_u1 = rule(GroupId::cover(&[RootSystem::A(1)], 1).unwrap());
     let top = su2_u1.encode_irrep_with_charges(&[1], &[max]).unwrap();
     let one = su2_u1.encode_irrep_with_charges(&[1], &[1]).unwrap();
     assert!(matches!(
         su2_u1.try_fusion_channels(top, one),
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) if labels == [2, max + 1]
+        Err(LieRuleError::UnrepresentableLabel { labels }) if labels == [2, max + 1]
     ));
 }

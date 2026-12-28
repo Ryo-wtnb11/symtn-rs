@@ -65,7 +65,7 @@ where
             spectrum.iter().map(|entry| entry.values.len()).sum(),
         );
     }
-    let space = spectrum_bond::<MultiplicityFreeAdmissionMode, _, _>(authority, spectrum)?;
+    let space = spectrum_bond::<MultiplicityFreeFusion, _, _>(authority, spectrum)?;
     let data = diagonal_bond_data(space.space(), spectrum, to_scalar)?;
     BoundDynFactor::from_bound(space, data, 1, 1)
 }
@@ -1641,9 +1641,9 @@ where
 
     let adjoint_space = match placement {
         FactorPlacement::AsComputed => None,
-        FactorPlacement::Adjoint => Some(<MultiplicityFreeAdmissionMode as CoefficientAlgebra<
-            R,
-        >>::adjoint_space(input.space())?),
+        FactorPlacement::Adjoint => {
+            Some(<MultiplicityFreeFusion as CoefficientAlgebra<R>>::adjoint_space(input.space())?)
+        }
     };
     let authority = adjoint_space.as_ref().unwrap_or(input.space());
     let homspace = authority.space().homspace();
@@ -1846,7 +1846,7 @@ where
     D: FactorScalar,
     V: Copy,
 {
-    let space = spectrum_bond::<CheckedGenericAdmissionMode, _, _>(source, spectrum)?;
+    let space = spectrum_bond::<GenericFusion, _, _>(source, spectrum)?;
     let data = diagonal_bond_data(space.space(), spectrum, to_scalar)
         .map_err(CheckedGenericFactorPlanError::from)?;
     BoundDynFactor::from_bound(space, data, 1, 1).map_err(CheckedGenericFactorPlanError::from)

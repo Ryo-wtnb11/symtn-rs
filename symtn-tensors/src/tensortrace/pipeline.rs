@@ -20,7 +20,7 @@ use crate::tree_transform::{PendingCoefficientGroups, TraceTermReuse, Transforme
 use crate::TreeTransformOperation;
 use symtn_core::{
     generic_permute_tree_pair_block_indexed_checked, BlockSourceColumns, BraidingStyleKind,
-    CheckedGenericAdmissionMode, CheckedGenericLookup, MultiplicityFreeAdmissionMode, RuleIdentity,
+    CheckedGenericLookup, GenericFusion, MultiplicityFreeFusion, RuleIdentity,
 };
 
 /// What the trace preflight asks of an admission mode.
@@ -124,7 +124,7 @@ where
     })
 }
 
-impl<R> TracePreflightMode<R> for MultiplicityFreeAdmissionMode
+impl<R> TracePreflightMode<R> for MultiplicityFreeFusion
 where
     R: FusionRule + CheckedFusionAlgebra,
 {
@@ -183,7 +183,7 @@ where
     }
 }
 
-impl<R> TracePreflightMode<R> for CheckedGenericAdmissionMode
+impl<R> TracePreflightMode<R> for GenericFusion
 where
     R: CheckedGenericFusion,
 {
@@ -568,7 +568,7 @@ where
     Ok(reuse.into_pending())
 }
 
-impl<R> TraceTermMode<R> for MultiplicityFreeAdmissionMode
+impl<R> TraceTermMode<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
@@ -709,7 +709,7 @@ where
     }
 }
 
-impl<R> TraceTermMode<R> for CheckedGenericAdmissionMode
+impl<R> TraceTermMode<R> for GenericFusion
 where
     R: CheckedGenericPivotal,
     R::Scalar: Clone + Mul<Output = R::Scalar> + Zero + 'static,

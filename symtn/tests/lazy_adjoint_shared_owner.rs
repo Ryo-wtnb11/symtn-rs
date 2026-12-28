@@ -10,7 +10,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use common::{assert_same_tensor, literal_adjoint_payload, literal_weighted_trace};
@@ -42,11 +42,7 @@ fn complex_value<S: std::fmt::Debug>(trees: &BlockFusionTrees<S>, indices: &[usi
     Complex64::new(re, im)
 }
 
-fn u1_leg(
-    provider: &Arc<U1FusionRule>,
-    sectors: &[(i32, usize)],
-    dual: bool,
-) -> GradedSpace<U1FusionRule> {
+fn u1_leg(provider: &Arc<U1>, sectors: &[(i32, usize)], dual: bool) -> GradedSpace<U1> {
     let space = GradedSpace::new(
         Arc::clone(provider),
         sectors
@@ -63,9 +59,9 @@ fn u1_leg(
 
 /// Rank 3+1 U(1) fixture with a dual leg, non-uniform degeneracies and several
 /// coupled sectors.
-fn u1_rank4() -> TensorMap<U1FusionRule, Complex64> {
+fn u1_rank4() -> TensorMap<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let a = u1_leg(&provider, &[(-1, 2), (0, 1), (1, 3)], false);
     let b = u1_leg(&provider, &[(0, 2), (1, 1)], true);
     let c = u1_leg(&provider, &[(-1, 1), (1, 2)], false);
@@ -253,7 +249,7 @@ fn su2_rank4_lazy_adjoint_matches_the_literal_kernel_for_real_and_complex() {
 #[test]
 fn empty_support_lazy_adjoint_materializes_an_empty_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let codomain = u1_leg(&provider, &[(1, 2)], false);
     let domain = u1_leg(&provider, &[(0, 3)], false);
     let parent: TensorMap<_, f64> =

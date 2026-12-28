@@ -12,10 +12,7 @@ fn solve_spy(counts: &Arc<SpyCounts>, failure: Option<&'static str>) -> SpyExecu
     }
 }
 
-fn assert_eigh_uses_a_cold_logical_copy(
-    engine: &mut dyn Engine,
-    source: &TensorMap<U1FusionRule, f64>,
-) {
+fn assert_eigh_uses_a_cold_logical_copy(engine: &mut dyn Engine, source: &TensorMap<U1, f64>) {
     let eager = eager_adjoint_oracle(source);
     let expected_vals = eager
         .eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -106,7 +103,7 @@ fn assert_eigh_uses_a_cold_logical_copy(
 #[test]
 fn eigh_dense_lazy_near_hermitian_uses_logical_triangle_and_stays_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
@@ -135,7 +132,7 @@ fn eigh_dense_lazy_near_hermitian_uses_logical_triangle_and_stays_cold() {
 #[test]
 fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let hermitian = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
@@ -221,10 +218,7 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
     };
 }
 
-fn assert_eig_uses_a_cold_logical_copy(
-    engine: &mut dyn Engine,
-    source: &TensorMap<U1FusionRule, f64>,
-) {
+fn assert_eig_uses_a_cold_logical_copy(engine: &mut dyn Engine, source: &TensorMap<U1, f64>) {
     let eager = eager_adjoint_oracle(source);
     let expected_vals = eager.eig_vals(engine, &[0], &[1]).unwrap();
     let expected_full = eager.eig_full(engine, &[0], &[1]).unwrap();
@@ -307,7 +301,7 @@ fn assert_eig_uses_a_cold_logical_copy(
 #[test]
 fn eig_dense_lazy_nonnormal_is_logical_owned_repeatable_and_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
@@ -338,7 +332,7 @@ fn eig_dense_lazy_nonnormal_is_logical_owned_repeatable_and_cold() {
 #[test]
 fn eig_dense_lazy_real_order_signed_zero_and_defective_cases_match_logical_oracles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let scalar_leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1)]).unwrap();
     let negative =
         TensorMap::from_subblock_fn(engine, [&scalar_leg], [&scalar_leg], |_, _| -2.0).unwrap();
@@ -401,7 +395,7 @@ fn eig_dense_lazy_real_order_signed_zero_and_defective_cases_match_logical_oracl
 #[test]
 fn eig_dense_lazy_failures_match_logical_oracle_and_stay_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let right = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&left], [&right], |_, indices| {
@@ -435,7 +429,7 @@ fn exp_of_a_near_hermitian_adjoint_uses_the_logical_orientation_and_stays_cold()
     // What: the fixed approximate-Hermitian dispatch must see logical A^H,
     // whose lower triangle is the conjugated parent upper triangle. A
     // parent-exp redirect feeds EIGH the other triangle and changes values.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let delta = 4.0e-15;
     let parent = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
@@ -478,7 +472,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -535,7 +529,7 @@ fn exp_uses_owned_provider_native_outputs_without_warming_lazy_receivers() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: real/complex non-self-dual U(1) and a genuine SU(2) multitree
     // remain deterministic across repeats, clones, and concurrent calls.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
     let u1 = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
@@ -565,7 +559,7 @@ fn exp_uses_owned_provider_native_outputs_without_warming_lazy_receivers() {
 #[test]
 fn exp_failure_leaves_the_lazy_receiver_and_parent_untouched() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         if indices == [0, 1] {
@@ -605,7 +599,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -673,7 +667,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     // What: U(1) complex blocks and a genuine SU(2) multitree use the
     // inverse identity without materializing the lazy receiver, including
     // cloned and concurrent calls, and return detached provider-native data.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
     let u1 = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
@@ -697,7 +691,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
         .unwrap();
     assert_inverse_redirect(engine, &u1);
 
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let wide = GradedSpace::new(Arc::clone(&provider), [(charge(0), 4)]).unwrap();
     let narrow = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let unequal = TensorMap::from_subblock_fn(engine, [&wide], [&narrow, &narrow], |_, indices| {
@@ -740,7 +734,7 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: a singular solve changes neither parent Arc/bytes nor the lazy
     // receiver.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         if indices[0] == indices[1] {
@@ -768,7 +762,7 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
 
     // The first U(1) sector solves before the second singular sector
     // fails, pinning atomicity after partial backend progress.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 2)]).unwrap();
     let late = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         if trees.codomain_uncoupled[0] == U1Irrep::new(0).unwrap() && indices[0] == indices[1] {
@@ -796,8 +790,8 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
 fn solve_is_transactional_provider_native_and_cache_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let densified = probe::record();
-    let lhs_provider = Arc::new(U1FusionRule);
-    let rhs_provider = Arc::new(U1FusionRule);
+    let lhs_provider = Arc::new(U1);
+    let rhs_provider = Arc::new(U1);
     let lhs_leg =
         GradedSpace::new(Arc::clone(&lhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let rhs_codomain =
@@ -946,13 +940,11 @@ fn assert_checked_generic_solve_acceptance<D>(engine: &mut dyn Engine)
 where
     D: AdvancedLinalgScalar + core::fmt::Debug,
 {
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(solve_spy(&calls, None)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let divisor: TensorMap<_, D> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
@@ -1044,16 +1036,14 @@ fn checked_generic_solves_are_owned_uncached_and_one_call_per_route() {
 #[test]
 fn checked_generic_left_solve_preserves_injected_backend_provenance() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(solve_spy(
         &calls,
         Some("injected checked solve failure"),
     )));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
     let lhs: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| f64::from(ij[0] == ij[1]))
@@ -1082,7 +1072,7 @@ fn assert_pinv_redirect<R, D>(
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -1165,7 +1155,7 @@ fn pinv_redirect_preserves_semantics_ownership_and_cold_concurrency() {
     // What: full-rank, rectangular/rank-deficient, non-self-dual U(1),
     // complex data, empty support, and a genuine SU(2) multitree all use
     // the parent-factor seam and return detached provider-native outputs.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3)]).unwrap();
     let full = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         let re = if indices[0] == indices[1] {
@@ -1193,7 +1183,7 @@ fn pinv_redirect_late_svd_failure_keeps_parent_and_receiver_cold() {
     // What: a successful first-sector SVD cannot publish factors, mutate
     // parent bytes, or initialize the lazy receiver when sector two fails.
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&Arc::default())));
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64

@@ -163,9 +163,7 @@ fn checked_generic_adjoint_storage_matches_literal_dense_braid() {
     )
     .unwrap();
     let parent = crate::adjoint_bound_space_dyn_generic_checked(&canonical).unwrap();
-    let lazy =
-        crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
-            .unwrap();
+    let lazy = crate::LazyAdjointSpace::new::<symtn_core::GenericFusion>(parent.clone()).unwrap();
     let parent_data = (0..parent.space().required_len())
         .map(|index| Complex64::new(index as f64 + 1.0, 0.25 - index as f64))
         .collect::<Vec<_>>();
@@ -211,9 +209,7 @@ fn checked_generic_adjoint_failures_do_not_consume_or_publish_cache_entries() {
     )
     .unwrap();
     let parent = crate::adjoint_bound_space_dyn_generic_checked(&canonical).unwrap();
-    let lazy =
-        crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
-            .unwrap();
+    let lazy = crate::LazyAdjointSpace::new::<symtn_core::GenericFusion>(parent.clone()).unwrap();
     let data = vec![1.0; parent.space().required_len()];
     let operation = TreeTransformOperation::braid([1, 0], [2], [0, 1], [2]);
     let mut context = crate::TreeTransformExecutionContext::<f64, f64>::default();
@@ -309,9 +305,7 @@ fn checked_generic_adjoint_storage_handles_empty_layouts() {
     )
     .unwrap();
     let parent = crate::adjoint_bound_space_dyn_generic_checked(&canonical).unwrap();
-    let lazy =
-        crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
-            .unwrap();
+    let lazy = crate::LazyAdjointSpace::new::<symtn_core::GenericFusion>(parent.clone()).unwrap();
     assert_eq!(parent.space().required_len(), 0);
     let mut context = crate::TreeTransformExecutionContext::<Complex64, f64>::default();
 
@@ -413,9 +407,7 @@ fn checked_generic_adjoint_late_provider_failure_does_not_publish_cache() {
     )
     .unwrap();
     let parent = crate::adjoint_bound_space_dyn_generic_checked(&canonical).unwrap();
-    let lazy =
-        crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
-            .unwrap();
+    let lazy = crate::LazyAdjointSpace::new::<symtn_core::GenericFusion>(parent.clone()).unwrap();
     let data = vec![1.0; parent.space().required_len()];
     let mut context = crate::TreeTransformExecutionContext::<f64, f64>::default();
     owner_activity();

@@ -23,14 +23,14 @@ use symtn::{Dest, Direction};
 
 use symtn::error::PayloadRepresentation;
 use symtn::expert::CudaTransferStats;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Error, GradedSpace, TensorMap};
 
 use crate::fixtures::cache_exclusive;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
 
-fn fixture(engine: &mut dyn symtn::Engine) -> TensorMap<U1FusionRule, f64> {
+fn fixture(engine: &mut dyn symtn::Engine) -> TensorMap<U1, f64> {
     let v = u1_leg_2_1_2();
     TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |_, indices| {
         indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>()
@@ -301,8 +301,8 @@ fn device_into_rejections_happen_before_any_device_work() {
     // `permute_into` takes `&mut Self`, so a rule mismatch is only
     // reachable between two *instances* of the same rule type — Z2 against
     // Z3, exactly as the Host unit test builds it.
-    let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
-    let z3 = Arc::new(symtn::sector::ZNFusionRule::new(3).unwrap());
+    let z2 = Arc::new(symtn::sector::ZN::new(2).unwrap());
+    let z3 = Arc::new(symtn::sector::ZN::new(3).unwrap());
     let z2_leg = GradedSpace::new(
         Arc::clone(&z2),
         [(ZNIrrep::new(0, z2.category().modulus()).unwrap(), 2)],
@@ -516,9 +516,9 @@ fn device_into_rejections_happen_before_any_device_work() {
 /// fZ2 with both parities on every leg, so a twist really scales blocks.
 fn fermionic_fixture(
     engine: &mut dyn symtn::Engine,
-) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+) -> TensorMap<symtn::sector::FermionParity, f64> {
     let leg = GradedSpace::new(
-        symtn::sector::FermionParityFusionRule,
+        symtn::sector::FermionParity,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 1),

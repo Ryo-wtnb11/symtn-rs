@@ -1,7 +1,7 @@
 //! User-level decomposition contract not already owned by the typed
 //! factorization suites.
 
-use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1Irrep, U1};
 use symtn::{Complex64, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::numerics;
@@ -13,11 +13,7 @@ use crate::numerics;
 #[test]
 fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = GradedSpace::new(
-        U1FusionRule,
-        [(charge(0), 2), (charge(1), 1), (charge(2), 1)],
-    )
-    .unwrap();
+    let space = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1), (charge(2), 1)]).unwrap();
 
     // Spectra: charge 0 -> {4, 3}, charge 1 -> {1}, charge 2 -> {2}.
     let tensor =
@@ -92,7 +88,7 @@ fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
 #[test]
 fn right_solve_composes_adjoints_around_left_solve_for_real_and_complex_u1() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    let space = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, _| {
         if *trees.coupled() == U1Irrep::new(0).unwrap() {
             6.0

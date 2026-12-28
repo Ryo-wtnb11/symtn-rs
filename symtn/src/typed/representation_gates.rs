@@ -72,11 +72,10 @@ impl<T> FactorPair<T> for RightPolar<T> {
     }
 }
 use symtn_core::{
-    BlockKey, BlockSpec, BlockStructure, CU1FusionRule, CU1Irrep, FermionParityFusionRule,
-    FermionParityIrrep, FusionTreeKey, FusionTreePairKey, U1FusionRule, U1Irrep, ZNFusionRule,
-    ZNIrrep,
+    BlockKey, BlockSpec, BlockStructure, CU1Irrep, FermionParity, FermionParityIrrep,
+    FusionTreeKey, FusionTreePairKey, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };
-use symtn_core::{ProductFusionRule, ProductSector};
+use symtn_core::{Product, ProductSector};
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
     DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
@@ -222,8 +221,8 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-fn u1_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<U1FusionRule, f64> {
-    let provider = Arc::new(U1FusionRule);
+fn u1_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<U1, f64> {
+    let provider = Arc::new(U1);
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 1), (charge(0), 2)]).unwrap();
     let right = GradedSpace::new(Arc::clone(&provider), [(charge(0), 3), (charge(1), 1)])
         .and_then(|space| space.dual())
@@ -361,7 +360,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
     assert!(matches!(lazy_zero.repr, TypedTensorRepr::Adjoint(_)));
     assert!(std::ptr::eq(lazy_zero.rule(), provider));
 
-    let empty_leg = GradedSpace::new(U1FusionRule, [(charge(0), 0)]).unwrap();
+    let empty_leg = GradedSpace::new(U1, [(charge(0), 0)]).unwrap();
     let empty =
         TensorMap::from_subblock_fn(engine, [&empty_leg], [&empty_leg], |_, _| f64::NAN).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
@@ -386,8 +385,8 @@ fn u1_matrix_fixture(
     engine: &mut dyn Engine,
     codomain: impl IntoIterator<Item = (i32, usize)>,
     domain: impl IntoIterator<Item = (i32, usize)>,
-) -> TensorMap<U1FusionRule, f64> {
-    let provider = Arc::new(U1FusionRule);
+) -> TensorMap<U1, f64> {
+    let provider = Arc::new(U1);
     let codomain = GradedSpace::new(
         Arc::clone(&provider),
         codomain
@@ -459,7 +458,7 @@ fn assert_polar_factors<R, D>(
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -523,12 +522,8 @@ const GATE_TERMS: usize = 16;
 /// A rank-(1, 1) domain leg against a rank-(1, 1) codomain leg, default split.
 const RANK_TWO_COMPOSE: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
-fn fixture(engine: &mut dyn Engine) -> TensorMap<ZNFusionRule, f64> {
-    let leg = GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
-        [(ZNIrrep::new(0, 2).unwrap(), 8)],
-    )
-    .unwrap();
+fn fixture(engine: &mut dyn Engine) -> TensorMap<ZN, f64> {
+    let leg = GradedSpace::new(ZN::new(2).unwrap(), [(ZNIrrep::new(0, 2).unwrap(), 8)]).unwrap();
     let mut state = 0x5eed_0580u64;
     TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -560,8 +555,8 @@ fn clone_copies_no_payload_bytes() {
 /// sector (θ = 1 everywhere on it) while leg 1 and the domain leg carry
 /// the odd sector too — so one tensor exposes both twist short-circuit
 /// answers.
-fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParityFusionRule, f64> {
-    let provider = Arc::new(symtn_core::FermionParityFusionRule);
+fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParity, f64> {
+    let provider = Arc::new(symtn_core::FermionParity);
     let even_only =
         GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::EVEN, 2)]).unwrap();
     let mixed = GradedSpace::new(

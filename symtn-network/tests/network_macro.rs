@@ -7,7 +7,7 @@
 //! hashes every `Network` field: after `contract!` plans once (a miss),
 //! `Network::contract` of the `network!` pair is a hit and adds no entry.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{Complex64, Engine, GradedSpace, TensorMap};
 use symtn_network::{
     contract, network, plan_cache, GreedyDenseOptimizer, NetworkExecutionWorkspace,
@@ -124,12 +124,8 @@ macro_rules! forms {
     };
 }
 
-fn u1() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 3)],
-    )
-    .unwrap()
+fn u1() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 3)]).unwrap()
 }
 
 forms!(u1_f64_network_matches_contract, f64, u1());

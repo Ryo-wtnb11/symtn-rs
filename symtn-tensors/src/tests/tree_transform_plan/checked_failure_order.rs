@@ -2,14 +2,14 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use symtn_core::{
     generic_braid_tree_pair_checked, validate_generic_fusion_tree_pair_checked, BraidingStyleKind,
-    FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError, SectorVec,
+    FusionStyleKind, GenericFusion, Lie, LieRuleError, SectorVec,
 };
 
 #[derive(Debug)]
 enum TwoKeyError {
     SourceALater,
     SourceBEarlier,
-    Delegated(LieGroupFusionRuleError),
+    Delegated(LieRuleError),
 }
 impl std::fmt::Display for TwoKeyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -25,7 +25,7 @@ impl std::error::Error for TwoKeyError {}
 // Immutable failure policy: only these two admitted R keys fail. Logging does
 // not affect answers, and ordinary Lie-group structural/other symbol answers remain.
 struct TwoKeyFailures {
-    inner: LieGroupFusionRule,
+    inner: Lie<GenericFusion>,
     vacuum: SectorId,
     adjoint: SectorId,
     r_calls: RefCell<Vec<[SectorId; 3]>>,
@@ -136,7 +136,7 @@ struct OrderFixture {
 /// basis trees), with source A (`[vac, adj]` inner lines) placed before source
 /// B (`[adj, adj]`), all vertices one.
 fn order_fixture() -> OrderFixture {
-    let inner = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let inner = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let v = inner.encode_irrep_with_charges(&[0, 0], &[]).unwrap();
     let a = inner.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     assert_eq!(inner.try_nsymbol(a, a, v).unwrap(), 1);

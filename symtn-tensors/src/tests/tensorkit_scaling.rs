@@ -206,12 +206,12 @@ fn zero_alpha_transform_and_trace_match_tensorkit() {
     let u1 = [0, 1, -1].map(|charge| SectorId::from(U1Irrep::new(charge).unwrap()));
     let su2 = [0, 1, 2].map(symtn_core::SectorId::new);
     let fz2 = [SectorId::new(0), SectorId::new(1)];
-    check_zero_alpha::<_, f64>("U(1) f64", Arc::new(U1FusionRule), &u1);
-    check_zero_alpha::<_, Complex64>("U(1) c64", Arc::new(U1FusionRule), &u1);
+    check_zero_alpha::<_, f64>("U(1) f64", Arc::new(U1), &u1);
+    check_zero_alpha::<_, Complex64>("U(1) c64", Arc::new(U1), &u1);
     check_zero_alpha::<_, f64>("SU(2) f64", Arc::new(su2_rule()), &su2);
     check_zero_alpha::<_, Complex64>("SU(2) c64", Arc::new(su2_rule()), &su2);
-    check_zero_alpha::<_, f64>("fZ2 f64", Arc::new(FermionParityFusionRule), &fz2);
-    check_zero_alpha::<_, Complex64>("fZ2 c64", Arc::new(FermionParityFusionRule), &fz2);
+    check_zero_alpha::<_, f64>("fZ2 f64", Arc::new(FermionParity), &fz2);
+    check_zero_alpha::<_, Complex64>("fZ2 c64", Arc::new(FermionParity), &fz2);
 }
 
 /// The full trace of `A ∈ V ← V` with `x` on the diagonal of its one block.
@@ -260,8 +260,8 @@ fn trace_scales_each_element_before_the_sum_as_tensorkit() {
     let spin_half = symtn_core::SectorId::new(1);
     let odd = SectorId::new(1);
     let su2 = 1.000_000_000_000_000_2e308;
-    check_trace_overflow("U(1) f64", Arc::new(U1FusionRule), u1, 0.5, 1e308, 1e308);
-    check_trace_overflow("U(1) c64", Arc::new(U1FusionRule), u1, 0.5, big, big);
+    check_trace_overflow("U(1) f64", Arc::new(U1), u1, 0.5, 1e308, 1e308);
+    check_trace_overflow("U(1) c64", Arc::new(U1), u1, 0.5, big, big);
     check_trace_overflow(
         "SU(2) f64",
         Arc::new(su2_rule()),
@@ -278,22 +278,8 @@ fn trace_scales_each_element_before_the_sum_as_tensorkit() {
         big,
         Complex64::new(su2, su2),
     );
-    check_trace_overflow(
-        "fZ2 f64",
-        Arc::new(FermionParityFusionRule),
-        odd,
-        0.5,
-        1e308,
-        -1e308,
-    );
-    check_trace_overflow(
-        "fZ2 c64",
-        Arc::new(FermionParityFusionRule),
-        odd,
-        0.5,
-        big,
-        -big,
-    );
+    check_trace_overflow("fZ2 f64", Arc::new(FermionParity), odd, 0.5, 1e308, -1e308);
+    check_trace_overflow("fZ2 c64", Arc::new(FermionParity), odd, 0.5, big, -big);
 }
 
 /// `W ← V` over `sectors` with degeneracy 2 on every leg.
@@ -426,14 +412,10 @@ fn zero_scale_contraction_matches_tensorkit() {
     let u1 = [0, 1, -1].map(|charge| SectorId::from(U1Irrep::new(charge).unwrap()));
     let su2 = [0, 1, 2].map(symtn_core::SectorId::new);
     let fz2 = [SectorId::new(0), SectorId::new(1)];
-    check_zero_scale_contraction::<_, f64>("U(1) f64", Arc::new(U1FusionRule), &u1);
-    check_zero_scale_contraction::<_, Complex64>("U(1) c64", Arc::new(U1FusionRule), &u1);
+    check_zero_scale_contraction::<_, f64>("U(1) f64", Arc::new(U1), &u1);
+    check_zero_scale_contraction::<_, Complex64>("U(1) c64", Arc::new(U1), &u1);
     check_zero_scale_contraction::<_, f64>("SU(2) f64", Arc::new(su2_rule()), &su2);
     check_zero_scale_contraction::<_, Complex64>("SU(2) c64", Arc::new(su2_rule()), &su2);
-    check_zero_scale_contraction::<_, f64>("fZ2 f64", Arc::new(FermionParityFusionRule), &fz2);
-    check_zero_scale_contraction::<_, Complex64>(
-        "fZ2 c64",
-        Arc::new(FermionParityFusionRule),
-        &fz2,
-    );
+    check_zero_scale_contraction::<_, f64>("fZ2 f64", Arc::new(FermionParity), &fz2);
+    check_zero_scale_contraction::<_, Complex64>("fZ2 c64", Arc::new(FermionParity), &fz2);
 }

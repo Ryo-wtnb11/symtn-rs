@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use crate::sector::{charge, U1FusionRule};
+    use crate::sector::{charge, U1};
     use crate::su2::{su2_irrep, su2_rule};
     use crate::typed::{ContractSpec, GradedSpace, TensorMap};
     use std::sync::Arc;
@@ -94,12 +94,8 @@ mod tests {
                 }
             }};
         }
-        let u1_v = GradedSpace::new(
-            U1FusionRule,
-            [(charge(-1), 8), (charge(0), 8), (charge(1), 8)],
-        )
-        .unwrap();
-        let u1_c = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+        let u1_v = GradedSpace::new(U1, [(charge(-1), 8), (charge(0), 8), (charge(1), 8)]).unwrap();
+        let u1_c = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
         cases!(&u1_v, &u1_c, f64);
         cases!(&u1_v, &u1_c, crate::typed::Complex64);
         cases!(&u1_v, &u1_c, f32);

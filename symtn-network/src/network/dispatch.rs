@@ -3,8 +3,8 @@ use super::*;
 mod mode_sealed {
     pub trait Sealed {}
 
-    impl Sealed for symtn::sector::MultiplicityFreeAdmissionMode {}
-    impl Sealed for symtn::sector::CheckedGenericAdmissionMode {}
+    impl Sealed for symtn::sector::MultiplicityFreeFusion {}
+    impl Sealed for symtn::sector::GenericFusion {}
 }
 
 /// Internal network policy selected by the provider's admission mode.
@@ -96,12 +96,12 @@ where
 }
 
 /// The multiplicity-free policy.
-impl<R, D> NetworkModeDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> NetworkModeDispatch<R, D> for MultiplicityFreeFusion
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -119,12 +119,10 @@ where
 /// The checked-Generic policy: the checked staging folds outer multiplicity
 /// into the contraction's recoupling blocks, so a step needs only the
 /// storage's transform and contraction kernels.
-impl<R, D> NetworkModeDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> NetworkModeDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
 {
     fn braiding_style(provider: &R) -> symtn::sector::BraidingStyleKind {

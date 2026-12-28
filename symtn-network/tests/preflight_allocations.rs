@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use symtn::{ContractSpec, Engine};
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, TensorMap};
 use symtn_network::{
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, Sliced, TemporaryLabel,
@@ -25,8 +25,8 @@ fn allocations<T>(run: impl FnOnce() -> T) -> (u64, T) {
 
 /// `a: [v, v; w]`, `b: [w; v, v]` and `c: [w*; v, v]`, 8 U(1) sectors of
 /// degeneracy 2 per leg.
-fn u1_operands(engine: &mut dyn Engine) -> [TensorMap<U1FusionRule, f64>; 3] {
-    let provider = Arc::new(U1FusionRule);
+fn u1_operands(engine: &mut dyn Engine) -> [TensorMap<U1, f64>; 3] {
+    let provider = Arc::new(U1);
     let space = |shift: i32| {
         GradedSpace::new(
             Arc::clone(&provider),

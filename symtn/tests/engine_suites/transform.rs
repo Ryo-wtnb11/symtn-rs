@@ -8,7 +8,7 @@ use crate::common::permute_dense;
 use crate::legs::{su2_leg_2_2_1, u1_leg_2_1_2};
 use crate::numerics::{self, Numeric};
 use num_complex::Complex64;
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
+use symtn::sector::{FermionParity, FermionParityIrrep};
 use symtn::{Dest, GradedSpace};
 
 /// Terms per physical entry: a rank-4 SU(2) tensor with spins up to 1 sums
@@ -98,9 +98,9 @@ on_each_engine! {
 
 /// `[leg, leg] <- [leg]` over fZ2, counting fill: four elements across two
 /// blocks, all distinct, so the motion and the sign of every element show.
-fn fz2_rank_three(engine: &mut dyn Engine) -> TensorMap<FermionParityFusionRule, f64> {
+fn fz2_rank_three(engine: &mut dyn Engine) -> TensorMap<FermionParity, f64> {
     let leg = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -165,7 +165,7 @@ on_each_engine! {
     }
 }
 
-fn u1_rank_four(engine: &mut dyn Engine) -> TensorMap<symtn::sector::U1FusionRule, f64> {
+fn u1_rank_four(engine: &mut dyn Engine) -> TensorMap<symtn::sector::U1, f64> {
     let u1 = u1_leg_2_1_2();
     TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap()
 }
@@ -176,7 +176,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
@@ -346,9 +346,9 @@ on_each_engine! {
     }
 }
 
-fn u1_leg(charges: &[(i32, usize)]) -> GradedSpace<symtn::sector::U1FusionRule> {
+fn u1_leg(charges: &[(i32, usize)]) -> GradedSpace<symtn::sector::U1> {
     GradedSpace::new(
-        symtn::sector::U1FusionRule,
+        symtn::sector::U1,
         charges
             .iter()
             .map(|&(c, d)| (symtn::sector::U1Irrep::new(c).unwrap(), d)),

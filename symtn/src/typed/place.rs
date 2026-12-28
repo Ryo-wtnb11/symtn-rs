@@ -74,10 +74,10 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// `&mut dyn Engine` cannot be placed for:
     ///
     /// ```compile_fail
-    /// use symtn::sector::U1FusionRule;
+    /// use symtn::sector::U1;
     /// use symtn::{Engine, TensorMap};
     ///
-    /// fn erased(engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, f64>) {
+    /// fn erased(engine: &mut dyn Engine, tensor: &TensorMap<U1, f64>) {
     ///     let _ = tensor.place(engine);
     /// }
     /// ```

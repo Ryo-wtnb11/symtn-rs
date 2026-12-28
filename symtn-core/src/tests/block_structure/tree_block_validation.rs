@@ -4,7 +4,7 @@ use crate::su2::su2_rule;
 
 #[test]
 fn coupled_layout_embeds_subblocks_into_sector_matrices() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg =
         |degeneracy, dual| SectorLeg::new([(z2_even(), degeneracy), (z2_odd(), degeneracy)], dual);
     let homspace = FusionTreeHomSpace::new(
@@ -166,7 +166,7 @@ fn unique_artin_braid_at_rejects_out_of_range_index() {
     // it either. Repoint at the live single-step primitive that the
     // surviving multiplicity-free braid decomposes each Artin swap into.
     let err = apply_unique_artin_braid_at_with_inverse(
-        &FermionParityFusionRule,
+        &FermionParity,
         &mut UnhashedFusionTree::from(tree.clone()),
         1,
         false,
@@ -182,7 +182,7 @@ fn rule_aware_constructor_rejects_inadmissible_unique_innerline() {
     // outside the Unique rule's fusion graph.
     assert_eq!(
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule,
+            &FermionParity,
             [SectorId::new(1), SectorId::new(1), SectorId::new(1)],
             SectorId::new(1),
             [false, false, false],
@@ -215,12 +215,12 @@ fn checked_rank_one_validates_ids_by_unit_fusion() {
     // including the zigzag ID reserved for the excluded U1 charge.
     let invalid = SectorId::new(2);
     assert_invalid_rank_one_checked(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         invalid,
         FusionAlgebraError::InvalidSector { sector: invalid },
     );
     assert_invalid_rank_one_checked(
-        &FermionParityFusionRule,
+        &FermionParity,
         invalid,
         FusionAlgebraError::InvalidSector { sector: invalid },
     );
@@ -244,13 +244,13 @@ fn checked_rank_one_validates_ids_by_unit_fusion() {
     {
         let invalid_u1 = SectorId::new(u32::MAX as usize + 1);
         assert_invalid_rank_one_checked(
-            &U1FusionRule,
+            &U1,
             invalid_u1,
             FusionAlgebraError::InvalidSector { sector: invalid_u1 },
         );
 
-        type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-        let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+        type Rule = Product<FermionParity, U1>;
+        let rule = Rule::new(FermionParity, U1).unwrap();
         let invalid_parity = SectorId::new(2);
         let invalid_product = TensorKitProductCodec::encode(invalid_parity, u1(0));
         assert_invalid_rank_one_checked(
@@ -264,7 +264,7 @@ fn checked_rank_one_validates_ids_by_unit_fusion() {
 
     let invalid_u1 = excluded_u1_id();
     assert_invalid_rank_one_checked(
-        &U1FusionRule,
+        &U1,
         invalid_u1,
         FusionAlgebraError::InvalidSector { sector: invalid_u1 },
     );
@@ -353,12 +353,12 @@ fn checked_tree_pair_preserves_validation_precedence() {
     );
     assert!(matches!(
         FusionTreePairKey::pair(bad_shape, overflow.clone())
-            .validate_for_rule_checked(&U1FusionRule),
+            .validate_for_rule_checked(&U1),
         Err(CheckedFusionSpaceError::Core(e)) if matches!(*e, CoreError::MalformedFusionTree { message } if message.contains("duality flags"))
     ));
     assert_eq!(
         FusionTreePairKey::pair(FusionTreeKey::new([], u1(0), [], [], []), overflow,)
-            .validate_for_rule_checked(&U1FusionRule),
+            .validate_for_rule_checked(&U1),
         Err(CheckedFusionSpaceError::FusionAlgebra(Box::new(
             FusionAlgebraError::FusionNotRepresentable {
                 left: u1(i32::MAX),
@@ -371,7 +371,7 @@ fn checked_tree_pair_preserves_validation_precedence() {
             FusionTreeKey::new([u1(1)], u1(1), [false], [], []),
             FusionTreeKey::new([u1(2)], u1(2), [false], [], []),
         )
-        .validate_for_rule_checked(&U1FusionRule),
+        .validate_for_rule_checked(&U1),
         Err(CheckedFusionSpaceError::Core(Box::new(
             CoreError::MalformedFusionTree {
                 message: "fusion tree pair requires matching coupled sectors",
@@ -550,7 +550,7 @@ fn checked_layout_and_space_admission_reject_finite_nonclosure_transactionally()
     ));
     assert_eq!(
         BlockStructure::coupled_sector_matrix_with_keys_checked(
-            &U1FusionRule,
+            &U1,
             2,
             2,
             vec![(pair.clone(), vec![1, 1])],
@@ -750,7 +750,7 @@ fn fusion_tree_block_structure_proof_reports_the_first_physical_invalid_pair() {
     // fusion-tree pair in physical block order.
     let valid = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             [u1(1), u1(-1)],
             u1(0),
             [false; 2],
@@ -761,8 +761,8 @@ fn fusion_tree_block_structure_proof_reports_the_first_physical_invalid_pair() {
         FusionTreeKey::new([], u1(0), [], [], []),
     );
     let mismatched_pair = FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [u1(1)], u1(1), [false], [], []).unwrap(),
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [u1(2)], u1(2), [false], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [u1(1)], u1(1), [false], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [u1(2)], u1(2), [false], [], []).unwrap(),
     );
     let later_bad_shape = FusionTreePairKey::pair(
         FusionTreeKey::new(
@@ -781,7 +781,7 @@ fn fusion_tree_block_structure_proof_reports_the_first_physical_invalid_pair() {
     ])
     .unwrap();
 
-    let error = match LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, &structure) {
+    let error = match LocallyValidatedFusionTreeBlockStructure::try_new(&U1, &structure) {
         Ok(_) => panic!("malformed structure unexpectedly admitted"),
         Err(error) => error,
     };
@@ -815,13 +815,11 @@ fn fusion_tree_block_structure_proof_rejects_nontrivial_vertex_for_unique_provid
 
     // What: a raw label-two key cannot acquire the local proof required
     // by compact multiplicity-free batch execution.
-    let error = match LocallyValidatedFusionTreeBlockStructure::try_new(
-        &ZNFusionRule::new(2).unwrap(),
-        &structure,
-    ) {
-        Ok(_) => panic!("nontrivial multiplicity label unexpectedly admitted"),
-        Err(error) => error,
-    };
+    let error =
+        match LocallyValidatedFusionTreeBlockStructure::try_new(&ZN::new(2).unwrap(), &structure) {
+            Ok(_) => panic!("nontrivial multiplicity label unexpectedly admitted"),
+            Err(error) => error,
+        };
     assert_eq!(
         error,
         CoreError::MalformedFusionTree {
@@ -882,7 +880,7 @@ fn fusion_tree_block_structure_proof_rejects_non_categorical_namespaces() {
         .unwrap()])
         .unwrap();
         let error = match LocallyValidatedFusionTreeBlockStructure::try_new(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             &structure,
         ) {
             Ok(_) => panic!("non-categorical structure unexpectedly admitted"),
@@ -901,7 +899,7 @@ fn fusion_tree_block_structure_proof_rejects_local_rank_mismatch() {
     // same number of external legs as its containing block structure.
     let key = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             [z2_even()],
             z2_even(),
             [false],
@@ -919,13 +917,11 @@ fn fusion_tree_block_structure_proof_rejects_local_rank_mismatch() {
     .unwrap()])
     .unwrap();
 
-    let error = match LocallyValidatedFusionTreeBlockStructure::try_new(
-        &ZNFusionRule::new(2).unwrap(),
-        &structure,
-    ) {
-        Ok(_) => panic!("rank-mismatched structure unexpectedly admitted"),
-        Err(error) => error,
-    };
+    let error =
+        match LocallyValidatedFusionTreeBlockStructure::try_new(&ZN::new(2).unwrap(), &structure) {
+            Ok(_) => panic!("rank-mismatched structure unexpectedly admitted"),
+            Err(error) => error,
+        };
     assert_eq!(
         error,
         CoreError::StructureRankMismatch {
@@ -967,7 +963,7 @@ fn fusion_tree_block_structure_proof_indexes_only_its_bound_structure() {
     // its exact categorical structure, including out-of-bounds errors.
     let valid = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             [u1(1), u1(-1)],
             u1(0),
             [false; 2],
@@ -985,9 +981,8 @@ fn fusion_tree_block_structure_proof_indexes_only_its_bound_structure() {
     .unwrap()])
     .unwrap();
 
-    let proof =
-        LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, &structure).unwrap();
-    assert!(std::ptr::eq(proof.rule(), &U1FusionRule));
+    let proof = LocallyValidatedFusionTreeBlockStructure::try_new(&U1, &structure).unwrap();
+    assert!(std::ptr::eq(proof.rule(), &U1));
     assert!(std::ptr::eq(proof.structure(), &structure));
     let canonical = proof.fusion_tree_pair_key(0);
     assert_eq!(canonical.unwrap(), Some(&valid));
@@ -1233,8 +1228,7 @@ fn block_preflight_rejects_prepared_capability_before_empty_or_invalid_source() 
     let proof =
         LocallyValidatedFusionTreeBlockStructure::try_new(&PlanarZ2Rule, &structure).unwrap();
     let symmetric_identity =
-        PreparedTreePairOperation::prepare_permute(&ZNFusionRule::new(2).unwrap(), 0, 0, &[], &[])
-            .unwrap();
+        PreparedTreePairOperation::prepare_permute(&ZN::new(2).unwrap(), 0, 0, &[], &[]).unwrap();
     let expected = CoreError::UnsupportedBraidingStyle {
         expected: "symmetric braiding",
         actual: BraidingStyleKind::NoBraiding,
@@ -1506,28 +1500,28 @@ impl FusionRule for NsymbolCountingU1 {
     }
 
     fn fusion_style(&self) -> FusionStyleKind {
-        U1FusionRule.fusion_style()
+        U1.fusion_style()
     }
 
     fn braiding_style(&self) -> BraidingStyleKind {
-        U1FusionRule.braiding_style()
+        U1.braiding_style()
     }
 
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
 
     fn dual(&self, sector: SectorId) -> SectorId {
-        U1FusionRule.dual(sector)
+        U1.dual(sector)
     }
 
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        U1FusionRule.fusion_channels(left, right)
+        U1.fusion_channels(left, right)
     }
 
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        U1FusionRule.nsymbol(left, right, coupled)
+        U1.nsymbol(left, right, coupled)
     }
 }
 
@@ -1535,7 +1529,7 @@ impl FusionRule for NsymbolCountingU1 {
 fn fusion_tree_block_structure_proof_checks_each_shared_tree_once() {
     let codomain = [[1, -1, 0], [0, 2, -2], [2, -1, -1]].map(|charges| {
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             charges.map(u1),
             u1(0),
             [false; 3],
@@ -1546,7 +1540,7 @@ fn fusion_tree_block_structure_proof_checks_each_shared_tree_once() {
     });
     let domain = [[1, -1], [0, 0], [2, -2]].map(|charges| {
         FusionTreeKey::try_new_for_rule(
-            &U1FusionRule,
+            &U1,
             charges.map(u1),
             u1(0),
             [false; 2],
@@ -1591,7 +1585,7 @@ fn fusion_tree_block_structure_proof_reports_block_errors_before_tree_errors() {
         packed_fixture_structure(2, keys.into_iter().map(|key| (key, vec![1, 1]))).unwrap()
     };
     let refusal = |structure: &BlockStructure| {
-        LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, structure)
+        LocallyValidatedFusionTreeBlockStructure::try_new(&U1, structure)
             .err()
             .unwrap()
     };
@@ -1661,7 +1655,7 @@ fn fusion_tree_block_structure_proof_reports_the_first_malformed_tree_of_the_are
         )
         .unwrap();
         assert_eq!(
-            LocallyValidatedFusionTreeBlockStructure::try_new(&U1FusionRule, &structure)
+            LocallyValidatedFusionTreeBlockStructure::try_new(&U1, &structure)
                 .err()
                 .unwrap(),
             CoreError::MalformedFusionTree { message }

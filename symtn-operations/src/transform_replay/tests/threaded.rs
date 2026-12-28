@@ -483,13 +483,13 @@ fn inactive_block_ending_beyond_isize_still_compiles() {
     // What: an inactive canonical `[n, 2]` block whose last element `2n - 1`
     // exceeds `isize::MAX` inside the `usize` storage compiles, as one
     // inactive layout. Metadata only, no tensor data.
-    use symtn_core::{FusionTreeHomSpace, U1FusionRule, U1Irrep};
+    use symtn_core::{FusionTreeHomSpace, U1Irrep, U1};
     let n = (1usize << (usize::BITS - 2)) + 1;
     let structure = FusionTreeHomSpace::from_sectors(
         [(U1Irrep::new(0).unwrap(), n)],
         [(U1Irrep::new(0).unwrap(), 2)],
     )
-    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .coupled_subblock_structure_from_leg_degeneracies(&U1)
     .unwrap();
     let transform =
         TreeTransformStructure::<f64>::compile_structures(&structure, &structure, &[]).unwrap();
@@ -890,7 +890,7 @@ pub(super) fn canonical_runs() -> (
     Vec<[usize; 2]>,
     Vec<usize>,
 ) {
-    use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, U1FusionRule, U1Irrep};
+    use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, U1Irrep, U1};
     let bit = || {
         SectorLeg::new(
             [(U1Irrep::new(0).unwrap(), 1), (U1Irrep::new(1).unwrap(), 1)],
@@ -902,7 +902,7 @@ pub(super) fn canonical_runs() -> (
         FusionProductSpace::new([bit(), bit(), bit(), bit()]),
         FusionProductSpace::new([out]),
     )
-    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .coupled_subblock_structure_from_leg_degeneracies(&U1)
     .unwrap();
     let regions = structure.coupled_sector_regions(4).unwrap().unwrap();
     let (mut specs, mut groups, mut inactive) = (Vec::new(), Vec::new(), Vec::new());

@@ -26,9 +26,8 @@ use symtn::sector::charge;
 use symtn::Engine;
 
 use symtn::sector::{
-    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    MultiplicityFreeRigidSymbols, PhysicalFusionBasis, ProductFusionRule, ProductSector,
-    SectorCodec, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols,
+    PhysicalFusionBasis, Product, ProductSector, SectorCodec, U1Irrep, U1,
 };
 use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
@@ -46,9 +45,9 @@ pub fn fill<S, D: Payload>(salt: usize) -> impl FnMut(&BlockFusionTrees<S>, &[us
     }
 }
 
-pub fn u1(charges: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+pub fn u1(charges: &[(i32, usize)]) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         charges
             .iter()
             .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
@@ -64,11 +63,11 @@ pub fn su2() -> GradedSpace<Su2Rule> {
     .unwrap()
 }
 
-pub type U1Su2 = ProductFusionRule<U1FusionRule, Su2Rule>;
+pub type U1Su2 = Product<U1, Su2Rule>;
 
 pub fn u1_su2() -> GradedSpace<U1Su2> {
     GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap(),
+        symtn_sectors::Product::new(U1, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(U1Irrep::new(0).unwrap(), su2_irrep(0)),
@@ -87,13 +86,13 @@ pub fn u1_su2() -> GradedSpace<U1Su2> {
     .unwrap()
 }
 
-pub type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-pub type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
+pub type FermionU1 = Product<FermionParity, U1>;
+pub type FermionSu2 = Product<FermionParity, Su2Rule>;
 
 /// fZ2 x U(1): odd sectors of both charge signs, degeneracy > 1.
 pub fn fermion_u1() -> GradedSpace<FermionU1> {
     GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -119,7 +118,7 @@ pub fn fermion_u1() -> GradedSpace<FermionU1> {
 /// fZ2 (x) SU(2): fermionic signs over non-Abelian recoupling.
 pub fn fermion_su2() -> GradedSpace<FermionSu2> {
     GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
+        symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -156,7 +155,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -212,7 +211,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -230,7 +229,7 @@ where
 /// Rank 5 against rank 4: a codomain leg against a domain leg and a domain
 /// leg against a codomain leg, contracted out of order, output permuted
 /// across both sources.
-pub fn u1_rank_five<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
+pub fn u1_rank_five<D: Payload>(engine: &mut dyn Engine) -> Case<U1, D> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     Case {
         name: "U(1) rank 5 x 4, mixed sides",
@@ -246,7 +245,7 @@ pub fn u1_rank_five<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D
 /// Whole domain against whole codomain in reversed order, codomain output
 /// permuted; `v` carries charge 2 that `w` lacks, so a coupled sector of the
 /// result has no contributing GEMM.
-pub fn u1_reordered<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
+pub fn u1_reordered<D: Payload>(engine: &mut dyn Engine) -> Case<U1, D> {
     let v = u1(&[(0, 1), (1, 2), (2, 1)]);
     let w = u1(&[(-1, 1), (0, 2), (1, 2)]);
     Case {
@@ -304,7 +303,7 @@ pub fn product_general<D: Payload>(engine: &mut dyn Engine) -> Case<U1Su2, D> {
 
 /// A already `(open; contracted)`: its source transform is the identity and
 /// it can be read in place; B needs one.
-pub fn u1_lhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
+pub fn u1_lhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1, D> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     let w = u1(&[(0, 2), (1, 1)]);
     Case {
@@ -319,7 +318,7 @@ pub fn u1_lhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule
 }
 
 /// B already `(contracted; open)`: its source transform is the identity.
-pub fn u1_rhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule, D> {
+pub fn u1_rhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1, D> {
     let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
     let w = u1(&[(0, 2), (1, 1)]);
     let w_dual = w.dual().unwrap();
@@ -335,7 +334,7 @@ pub fn u1_rhs_identity<D: Payload>(engine: &mut dyn Engine) -> Case<U1FusionRule
 }
 
 /// U(1) with `-1` and `1` at different degeneracies: `V != V*`.
-pub fn u1_non_self_dual() -> GradedSpace<U1FusionRule> {
+pub fn u1_non_self_dual() -> GradedSpace<U1> {
     u1(&[(-1, 2), (0, 1), (1, 3)])
 }
 
@@ -356,7 +355,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -412,7 +411,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -450,7 +449,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -467,7 +466,7 @@ where
 /// output transform over the same inactive core block. The resolution of
 /// each geometry is pinned in
 /// `symtn-tensors/src/contract/storage_contract_tests.rs::overwrite_cases`.
-pub fn u1_inactive_cases<D: Payload>(engine: &mut dyn Engine) -> [Case<U1FusionRule, D>; 3] {
+pub fn u1_inactive_cases<D: Payload>(engine: &mut dyn Engine) -> [Case<U1, D>; 3] {
     let v = u1(&[(0, 1), (1, 2), (2, 1)]);
     let w = u1(&[(0, 2), (1, 1)]);
     [
@@ -514,7 +513,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -566,7 +565,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -676,7 +675,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -709,7 +708,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -742,7 +741,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -782,7 +781,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -858,7 +857,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -879,7 +878,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -933,7 +932,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1035,13 +1034,9 @@ where
 /// Degeneracy-1 FZ2 map `V <- V` with `even`/`odd` block values: the tensor
 /// `build(f)` produces in the TensorKit reference (values checked against
 /// TensorKit 0.17.1 in `symtn-network/tests/tk_fermionic_correspondence.rs`).
-pub fn fz2_map(
-    engine: &mut dyn Engine,
-    even: f64,
-    odd: f64,
-) -> TensorMap<FermionParityFusionRule, f64> {
+pub fn fz2_map(engine: &mut dyn Engine, even: f64, odd: f64) -> TensorMap<FermionParity, f64> {
     let v = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -1064,7 +1059,7 @@ pub fn fz2_map(
 /// TensorKit value)`.
 pub fn fz2_tensorkit_loops<T>(
     engine: &mut dyn Engine,
-    lift: impl Fn(TensorMap<FermionParityFusionRule, f64>) -> T,
+    lift: impl Fn(TensorMap<FermionParity, f64>) -> T,
     contract: impl Fn(&mut dyn Engine, &T, &T, ContractSpec<'_>) -> T,
     scalar: impl Fn(&mut dyn Engine, T) -> f64,
 ) -> Vec<(&'static str, f64, f64)> {

@@ -10,11 +10,11 @@ use super::TensorScalar;
 /// `(1, 0)` and `(1, 1)`; each operation documents how it treats `beta = 0`.
 ///
 /// ```
-/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::sector::{charge, U1};
 /// use symtn::{Dest, GradedSpace, TensorMap};
 ///
 /// let engine = &mut symtn::CpuEngine::serial();
-/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+/// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
 /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
 /// let mut y = x.zeros_like(engine)?;
 /// x.axpby_into(engine, Dest::overwrite(&mut y))?;

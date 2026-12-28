@@ -370,7 +370,7 @@ fn checked_generic_eig_provider_failure_leaves_input_unchanged() {
 fn eigh_direct_rejects_a_later_nonhermitian_sector_before_any_dense_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: canonical EIGH validates every coupled sector without packing before any driver call.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let regions = tensor
         .structure()
@@ -404,7 +404,7 @@ fn eigh_direct_rejects_a_later_nonhermitian_sector_before_any_dense_call() {
 fn eigh_vals_rejects_a_later_nonhermitian_sector_before_any_dense_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: values-only EIGH validates every borrowed sector before its first no-vector driver.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let regions = tensor
         .structure()
@@ -494,7 +494,7 @@ fn eigh_explicit_hermitian_tol_moves_the_threshold() {
         let error = eigh_full_dyn(
             engine,
             &mut dense,
-            &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &hermitian).dynamic(),
+            &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &hermitian).dynamic(),
             HermitianTol::relative(invalid),
         )
         .map(drop)
@@ -613,7 +613,7 @@ fn eigh_rejects_a_nonreal_complex_diagonal_before_dense_execution() {
     let error = eigh_full(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &tensor),
     )
     .unwrap_err();
 
@@ -633,7 +633,7 @@ fn eigh_rejects_nonfinite_input_before_dense_execution() {
         let error = eigh_full(
             engine,
             &mut dense,
-            &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor),
+            &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &tensor),
         )
         .unwrap_err();
         assert!(
@@ -653,7 +653,7 @@ fn eigh_preserves_endomorphism_error_precedence() {
     let error = eigh_full(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &tensor),
     )
     .unwrap_err();
 
@@ -670,7 +670,7 @@ fn eigh_preserves_endomorphism_error_precedence() {
 fn eigh_error_preserves_borrowed_input_and_publishes_no_output() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: an EIGH backend failure leaves borrowed storage unchanged and returns no vectors.
-    let rule = Arc::new(ZNFusionRule::new(2).unwrap());
+    let rule = Arc::new(ZN::new(2).unwrap());
     let tensor = hermitian_test_tensor(rule.as_ref(), &[SectorId::new(0), SectorId::new(1)]);
     let before = tensor.data().to_vec();
     let mut dense = ScriptedExecutor::<FailAfterObservingEighInput>::default();
@@ -739,7 +739,7 @@ fn eigh_zero_only_input_normalizes_to_an_empty_factorization_result() {
     let eigh = eigh_full(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &tensor),
     )
     .unwrap();
 
@@ -805,26 +805,22 @@ where
 fn eigh_reconstructs_u1_fermion_parity_and_product_rules() {
     // What: direct EIGH preserves abelian, fermionic, product, and nested sector identities.
     assert_eigh_reconstructs_rule(
-        &U1FusionRule,
+        &U1,
         &[
             SectorId::from(U1Irrep::new(-1).unwrap()),
             SectorId::from(U1Irrep::new(0).unwrap()),
             SectorId::from(U1Irrep::new(1).unwrap()),
         ],
     );
-    assert_eigh_reconstructs_rule(
-        &FermionParityFusionRule,
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-    let product =
-        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    assert_eigh_reconstructs_rule(&FermionParity, &[SectorId::new(0), SectorId::new(1)]);
+    let product = symtn_core::Product::new(FermionParity, U1).unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
     ];
     assert_eigh_reconstructs_rule(&product, &product_sectors);
 
-    let nested = symtn_core::ProductFusionRule::new(product, su2_rule()).unwrap();
+    let nested = symtn_core::Product::new(product, su2_rule()).unwrap();
     let nested_sectors = [
         nested.encode_component_ids(product_sectors[0], symtn_core::SectorId::new(0)),
         nested.encode_component_ids(product_sectors[1], symtn_core::SectorId::new(1)),
@@ -838,7 +834,7 @@ fn eigh_c64_reconstructs_real_valued_multi_sector_input_and_fixes_gauge() {
     use num_complex::Complex64;
 
     // What: complex direct vectors reconstruct every sector and use the canonical phase gauge.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let real = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let tensor = TestTensor::<Complex64>::from_vec_with_fusion_space(
         real.data()
@@ -909,7 +905,7 @@ fn eigh_c64_reconstructs_real_valued_multi_sector_input_and_fixes_gauge() {
 fn eig_full_satisfies_the_eigen_equation_for_real_input() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     use num_complex::Complex64;
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     // Non-symmetric endomorphism.
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
@@ -1047,7 +1043,7 @@ fn ascending_provider_eigh_order_is_published_without_a_permutation() {
     // What: the LAPACK/faer `syev` spectrum is already ascending, so full and
     // values-only EIGH publish it after the O(n) check alone: no sort, no
     // value copy, no eigenvector column permutation.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let permutations = crate::probe::record();
@@ -1184,7 +1180,7 @@ fn eigh_vals_and_general_eig_run_outside_any_linalg_scope() {
     // them.
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = two_sector_hermitian();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let input = bound.as_ref();
     let mut dense = ScriptedExecutor::<NonFiniteFirstEighRefusingScope>::default();
 
@@ -1256,7 +1252,7 @@ fn eigh_full_reports_the_first_sector_failure_over_later_batch_outcomes() {
         let error = eigh_full(
             engine,
             &mut dense,
-            &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+            &bound_tensor_ref!(Arc::new(U1), &tensor),
         )
         .map(|_| ());
         assert!(
@@ -1293,7 +1289,7 @@ fn eig_full_and_eig_vals_report_the_first_sector_failure_over_a_later_solver_fai
     // wrongly shaped output, not sector 1's solver error.
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = two_sector_hermitian();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let input = bound.as_ref();
     let solver_failure = || DenseError::Backend {
         backend: DenseBackend::Tenferro,
@@ -1338,7 +1334,7 @@ fn assert_eigh_is_solve_reorder_then_gauge<D: FactorScalar>(
     read: impl for<'a> Fn(&'a [D], &'a [usize; 2], &'a [usize; 2]) -> DenseRead<'a>,
     vectors_of: impl Fn(&DenseTensor) -> Vec<D>,
 ) {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let mut engine =
         symtn_dense::CpuEngine::new(symtn_dense::Pool::builder().threads(4).build().unwrap());
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
@@ -1463,10 +1459,7 @@ fn with_degenerate_first_sector<D: Copy>(
 
 #[test]
 fn eigh_f64_is_solve_reorder_then_gauge() {
-    let real = hermitian_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    let real = hermitian_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
     let data = with_degenerate_first_sector(&real, real.data().to_vec(), |z| z.re);
     let tensor =
         TestTensor::<f64>::from_vec_with_fusion_space(data, real.fusion_space().clone()).unwrap();
@@ -1483,10 +1476,7 @@ fn eigh_f64_is_solve_reorder_then_gauge() {
 fn eigh_c64_is_solve_reorder_then_gauge() {
     // A complex Hermitian input: the real fixture plus `i (K - K^T)` per
     // coupled sector.
-    let real = hermitian_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    let real = hermitian_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
     let mut data = real
         .data()
         .iter()

@@ -13,7 +13,7 @@ use crate::tables::*;
 use num_complex::Complex64;
 use symtn::error::{CoreError, OperationError};
 use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
-use symtn_sectors::{BraidingStyleKind, FusionRule, SectorCodec, SectorId, ZNFusionRule};
+use symtn_sectors::{BraidingStyleKind, FusionRule, SectorCodec, SectorId, ZN};
 
 /// Rep(S₃), `anyonwiki_code [3,1,0,2,2,0,1]`: objects `1` (trivial), `2`
 /// (sign), `3` (two-dimensional).
@@ -78,9 +78,7 @@ fn seeded(
 fn rep_s3_reports_no_braiding_and_products_inherit_it() {
     let rule = rep_s3();
     assert_eq!(rule.braiding_style(), BraidingStyleKind::NoBraiding);
-    let product =
-        symtn_sectors::ProductFusionRule::new(table_by_uuid(REP_S3), ZNFusionRule::new(2).unwrap())
-            .unwrap();
+    let product = symtn_sectors::Product::new(table_by_uuid(REP_S3), ZN::new(2).unwrap()).unwrap();
     assert_eq!(product.braiding_style(), BraidingStyleKind::NoBraiding);
 }
 
@@ -260,10 +258,8 @@ fn braiding_operations_are_rejected_without_touching_the_destination() {
 fn product_with_a_fusion_only_factor_rejects_braid_into_untouched() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     use symtn_sectors::{ProductSector, ZNIrrep};
-    let product = Arc::new(
-        symtn_sectors::ProductFusionRule::new(table_by_uuid(REP_S3), ZNFusionRule::new(2).unwrap())
-            .unwrap(),
-    );
+    let product =
+        Arc::new(symtn_sectors::Product::new(table_by_uuid(REP_S3), ZN::new(2).unwrap()).unwrap());
     assert_eq!(product.braiding_style(), BraidingStyleKind::NoBraiding);
     let leg = GradedSpace::new(
         product,

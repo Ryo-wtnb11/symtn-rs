@@ -32,7 +32,7 @@ pub(crate) fn z2_matrix_space() -> crate::DynamicFusionMapSpace {
         )
     };
     crate::DynamicFusionMapSpace::from_final_homspace(
-        &symtn_core::ZNFusionRule::new(2).unwrap(),
+        &symtn_core::ZN::new(2).unwrap(),
         symtn_core::FusionTreeHomSpace::new(
             symtn_core::FusionProductSpace::new([leg()]),
             symtn_core::FusionProductSpace::new([leg()]),
@@ -731,12 +731,11 @@ use std::ops::{Add, Mul};
 use symtn_core::{
     multiplicity_free_permute_tree_pair, multiplicity_free_repartition_tree_pair, BlockKey,
     BlockSpec, BlockStructure, BraidingStyleKind, CheckedFusionAlgebra, CoreError,
-    DegeneracyStructure, FermionParityFusionRule, FusionProductSpace, FusionRule, FusionStyleKind,
+    DegeneracyStructure, FermionParity, FusionProductSpace, FusionRule, FusionStyleKind,
     FusionTreeGroupKey, FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey, GenericFArray,
     GenericFusionSymbols, GenericRMatrix, GenericRigidSymbols, MultiplicityFreeFusionRule,
     MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, MultiplicityIndex, Placement,
-    ProductFusionRule, SectorId, SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep,
-    ZNFusionRule,
+    Product, SectorId, SectorLeg, SectorStructure, SectorVec, U1Irrep, U1, ZN,
 };
 use symtn_dense::MatrixOp;
 
@@ -830,7 +829,7 @@ fn empty_fusion_tree() -> FusionTreeKey {
 
 fn empty_fusion_tree_with_coupled(coupled: usize) -> FusionTreeKey {
     FusionTreeKey::try_new_for_rule(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         Vec::<SectorId>::new(),
         SectorId::new(coupled),
         Vec::<bool>::new(),
@@ -853,7 +852,7 @@ fn all_codomain_fusion_tree_test_key<
     codomain_vertices: [usize; COD_VERTICES],
 ) -> FusionTreePairKey {
     all_codomain_fusion_tree_test_key_for_rule(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         codomain,
         coupled,
         codomain_is_dual,
@@ -903,8 +902,8 @@ where
     tree_pair
 }
 
-type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type FpU1Su2Rule = ProductFusionRule<FpU1Rule, Su2Rule>;
+type FpU1Rule = Product<FermionParity, U1>;
+type FpU1Su2Rule = Product<FpU1Rule, Su2Rule>;
 
 fn fz2_u1_su2_tree_pair_fixture() -> (
     FpU1Su2Rule,
@@ -912,12 +911,8 @@ fn fz2_u1_su2_tree_pair_fixture() -> (
     DynamicFusionMapSpace,
     [SectorId; 2],
 ) {
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = FpU1Su2Rule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let left_sector = |parity, charge| {
@@ -957,7 +952,7 @@ fn fz2_u1_su2_tree_pair_fixture() -> (
 fn force_fusion_layout_eviction() {
     // What: exceeds the production fusion-layout entry cap with equal-cost U(1)
     // layouts, forcing any previously inserted layout out of FIFO residency.
-    let rule = U1FusionRule;
+    let rule = U1;
     for charge in 100_000..108_256 {
         let hom = FusionTreeHomSpace::from_sectors(
             [(U1Irrep::new(charge).unwrap(), 1)],

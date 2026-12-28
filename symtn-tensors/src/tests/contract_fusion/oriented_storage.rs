@@ -114,7 +114,7 @@ fn fermionic_storage_contract_rejects_nonuniform_twist_before_gemm() {
 
 #[test]
 fn oriented_storage_contract_and_compose_use_parent_rectangular_views() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let provider = Arc::new(rule.clone());
     let (m, k, n) = (2, 3, 4);
     let lhs_blocks = [
@@ -329,7 +329,7 @@ fn oriented_storage_contract_and_compose_use_parent_rectangular_views() {
 
 #[test]
 fn oriented_fermionic_storage_keeps_contract_and_compose_signs_distinct() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let provider = Arc::new(rule);
     let odd = SectorId::new(1);
     let space = |codomain_dual, domain_dual| {

@@ -6,7 +6,7 @@ use crate::su2::{su2_rule, Su2Rule};
 fn checked_u1_rejects_the_unlabelled_id_and_preserves_valid_boundaries() {
     // What: the excluded zigzag ID is typed, while boundary sums that
     // remain representable are identical to the expert infallible path.
-    let rule = U1FusionRule;
+    let rule = U1;
     assert_eq!(
         rule.try_dual_sector(excluded_u1_id()),
         Err(FusionAlgebraError::InvalidSector {
@@ -99,11 +99,11 @@ fn checked_fibonacci_matches_valid_operations_and_rejects_unknown_sectors() {
 fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
     // What: recursive products retain the exact U1 closure cause, while
     // custom codec rejection remains a distinct failure.
-    type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type Fz2Su2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
-    type TripleRule = ProductFusionRule<Fz2Su2Rule, U1FusionRule>;
+    type Fz2U1Rule = Product<FermionParity, U1>;
+    type Fz2Su2Rule = Product<FermionParity, Su2Rule>;
+    type TripleRule = Product<Fz2Su2Rule, U1>;
 
-    let pair = Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let pair = Fz2U1Rule::new(FermionParity, U1).unwrap();
     let pair_min = pair
         .try_encode_component_ids(z2_odd(), excluded_u1_id())
         .unwrap();
@@ -126,11 +126,7 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
     );
 
     // Keep the large U1 ID at the outer pairing so the fixture is representable.
-    let triple = TripleRule::new(
-        Fz2Su2Rule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-        U1FusionRule,
-    )
-    .unwrap();
+    let triple = TripleRule::new(Fz2Su2Rule::new(FermionParity, su2_rule()).unwrap(), U1).unwrap();
     let triple_min = triple
         .try_encode_component_ids(
             TensorKitProductCodec::encode(z2_odd(), su2(1)),
@@ -143,12 +139,8 @@ fn checked_products_preserve_child_u1_errors_and_distinguish_codec_errors() {
             sector: excluded_u1_id()
         })
     );
-    let custom = ProductFusionRule::with_codec(
-        U1FusionRule,
-        FermionParityFusionRule,
-        crate::product_codec::ParityProductCodec,
-    )
-    .unwrap();
+    let custom =
+        Product::with_codec(U1, FermionParity, crate::product_codec::ParityProductCodec).unwrap();
     assert_eq!(
         custom.try_dual_sector(SectorId::new(5)),
         Err(FusionAlgebraError::ProductCodec(
@@ -162,11 +154,11 @@ fn checked_fusion_algebra_is_object_safe_and_matches_closed_builtins() {
     let su2_provider_rule = su2_rule();
     // What: callers can use checked algebra through one provider object,
     // and closed built-ins retain their infallible results exactly.
-    let checked: &dyn CheckedFusionAlgebra = &U1FusionRule;
+    let checked: &dyn CheckedFusionAlgebra = &U1;
     assert_eq!(checked.try_dual_sector(u1(7)), Ok(u1(-7)));
     for rule in [
-        &ZNFusionRule::new(2).unwrap() as &dyn CheckedFusionAlgebra,
-        &FermionParityFusionRule,
+        &ZN::new(2).unwrap() as &dyn CheckedFusionAlgebra,
+        &FermionParity,
         &su2_provider_rule,
     ] {
         let left = rule.vacuum();
@@ -187,7 +179,7 @@ fn checked_fusion_algebra_is_object_safe_and_matches_closed_builtins() {
 fn u1_trivial_a_b_symbols_accept_lowest_charge_valid_triples() {
     // What: trivial U1 rigidity symbols remain exactly one at the lowest
     // representable charge.
-    let rule = U1FusionRule;
+    let rule = U1;
     assert_eq!(
         rule.a_symbol_scalar(u1(i32::MIN + 1), u1(0), u1(i32::MIN + 1)),
         1.0

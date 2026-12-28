@@ -5,11 +5,11 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::Dest;
 
-use symtn::sector::{charge, ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::Lie;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -26,8 +26,7 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     let _serial = crate::counting_alloc::serial();
     // What: a warmed multiplicity-free non-Abelian permutation reuses its
     // compiled plan and replay workspace without allocating on the caller.
-    let provider =
-        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
+    let provider = Arc::new(symtn_sectors::Product::new(U1, su2_rule()).unwrap());
     let space = GradedSpace::new(
         Arc::clone(&provider),
         [
@@ -77,13 +76,13 @@ fn cached_u1_permute_overwrite_does_not_allocate_on_the_caller_thread() {
     let _serial = crate::counting_alloc::serial();
     // What: a warmed UniqueFusion permutation reuses its completed transformer
     // and replay workspace without allocating on the caller.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = GradedSpace::new(
         Arc::clone(&provider),
         [(charge(-1), 4), (charge(0), 8), (charge(1), 4)],
     )
     .unwrap();
-    let source: TensorMap<U1FusionRule, f64> =
+    let source: TensorMap<U1, f64> =
         TensorMap::rand_with_seed(engine, [&space, &space], [&space], 418).unwrap();
     let mut destination = source.permute(engine, &[1], &[2, 0]).unwrap();
 
@@ -157,9 +156,7 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
 fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let mut warm = |labels: &[LieIrrep]| {
         let space = GradedSpace::new(
             Arc::clone(&provider),
@@ -194,9 +191,7 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
 fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let mut warm = |labels: &[LieIrrep]| {
         let space = GradedSpace::new(
             Arc::clone(&provider),
@@ -223,13 +218,13 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
     let _serial = crate::counting_alloc::serial();
     // What: the shared typed destination seam also reuses admitted full,
     // explicit, and repartition transpose operations without caller allocation.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = GradedSpace::new(
         Arc::clone(&provider),
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
-    let source: TensorMap<U1FusionRule, f64> =
+    let source: TensorMap<U1, f64> =
         TensorMap::rand_with_seed(engine, [&space, &space], [&space], 779).unwrap();
 
     let mut full = source.transpose(engine, &[2], &[1, 0]).unwrap();

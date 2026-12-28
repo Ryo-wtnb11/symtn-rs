@@ -21,7 +21,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -59,7 +59,7 @@ fn assert_reduction_parity<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -86,7 +86,7 @@ fn assert_typed_cuda_qr_matches_host<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -185,7 +185,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
-    let u1_provider = Arc::new(U1FusionRule);
+    let u1_provider = Arc::new(U1);
     let u1_leg =
         GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 1), (charge(1), 1)]).unwrap();
     let u1_lhs: TensorMap<_, f64> =
@@ -269,7 +269,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     .unwrap();
     assert_reduction_parity(engine, cuda, &su2_rank5_lhs, &su2_rank5_rhs);
 
-    let fz2_provider = Arc::new(FermionParityFusionRule);
+    let fz2_provider = Arc::new(FermionParity);
     let fz2_leg = GradedSpace::new(
         Arc::clone(&fz2_provider),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
@@ -285,9 +285,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     .unwrap();
     assert_reduction_parity(engine, cuda, &fz2_lhs, &fz2_rhs);
 
-    let product_provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-    );
+    let product_provider = Arc::new(symtn_sectors::Product::new(U1, FermionParity).unwrap());
     let product_leg = GradedSpace::new(
         Arc::clone(&product_provider),
         [
@@ -372,7 +370,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         u1_lhs.dense_data().unwrap()
     );
 
-    let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
+    let zn3 = Arc::new(ZN::new(3).unwrap());
     let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
@@ -397,7 +395,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
 
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let tall = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 1)]).unwrap();
     let wide = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let mixed = TensorMap::from_subblock_fn(engine, [&tall], [&wide], |_, indices| {
@@ -445,9 +443,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     .unwrap();
     assert_typed_cuda_qr_matches_host(engine, cuda, &su2_tensor);
 
-    let product = Arc::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-    );
+    let product = Arc::new(symtn_sectors::Product::new(U1, FermionParity).unwrap());
     let product_leg = GradedSpace::new(
         Arc::clone(&product),
         [
@@ -611,7 +607,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     );
     assert_finite_r_diagonal_nonnegative(&tiny_right);
 
-    let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
+    let zn3 = Arc::new(ZN::new(3).unwrap());
     let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 2)],
@@ -677,7 +673,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -721,7 +717,7 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -801,7 +797,7 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
 fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let host_result =
         TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], distinct_c64_fill())
             .unwrap();
@@ -897,7 +893,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
 
     // A 2x2 hand case: `[[1, i], [-i, 1]]` is Hermitian, `[[1, i], [i, 1]]` is
     // complex-symmetric and must be rejected.
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let hand_hermitian =
         TensorMap::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {

@@ -372,7 +372,7 @@ fn assert_complex_oracle(actual: Complex64, expected: Complex64) {
 
 #[test]
 fn unique_production_domain_fermion_crossing_matches_tensorkit_oracle() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let odd = SectorId::new(1);
     let source = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
@@ -564,36 +564,33 @@ fn assert_unique_and_generic_plan_are_identical<R>(
 #[test]
 fn unique_production_lowering_matches_generic_across_pointed_rules_and_operations() {
     let u1_source = unique_rank_three_tree_pair(
-        &U1FusionRule,
+        &U1,
         SectorId::from(U1Irrep::new(1).unwrap()),
         SectorId::from(U1Irrep::new(-2).unwrap()),
     );
     assert_unique_and_generic_plan_are_identical(
-        &U1FusionRule,
+        &U1,
         u1_source,
         TreeTransformOperation::permute([1, 0], [2]),
     );
 
-    let z2_source = unique_rank_three_tree_pair(
-        &ZNFusionRule::new(2).unwrap(),
-        SectorId::new(1),
-        SectorId::new(0),
-    );
+    let z2_source =
+        unique_rank_three_tree_pair(&ZN::new(2).unwrap(), SectorId::new(1), SectorId::new(0));
     assert_unique_and_generic_plan_are_identical(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         z2_source,
         TreeTransformOperation::braid([2, 0], [1], [0, 2], [1]),
     );
 
     let fz2_source =
-        unique_rank_three_tree_pair(&FermionParityFusionRule, SectorId::new(1), SectorId::new(1));
+        unique_rank_three_tree_pair(&FermionParity, SectorId::new(1), SectorId::new(1));
     assert_unique_and_generic_plan_are_identical(
-        &FermionParityFusionRule,
+        &FermionParity,
         fz2_source,
         TreeTransformOperation::transpose([2, 0], [1]),
     );
 
-    let product = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let product = FpU1Rule::new(FermionParity, U1).unwrap();
     let odd_charge =
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(2).unwrap()));
     let even_charge =
@@ -671,31 +668,29 @@ fn unique_production_lowering_matches_generic_across_pointed_rules_and_operation
 #[test]
 fn unique_production_lowering_matches_generic_at_rank_zero_and_one() {
     let scalar = FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [], U1FusionRule.vacuum(), [], [], [])
-            .unwrap(),
-        FusionTreeKey::try_new_for_rule(&U1FusionRule, [], U1FusionRule.vacuum(), [], [], [])
-            .unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [], U1.vacuum(), [], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&U1, [], U1.vacuum(), [], [], []).unwrap(),
     );
     assert_unique_and_generic_plan_are_identical(
-        &U1FusionRule,
+        &U1,
         scalar,
         TreeTransformOperation::permute([], []),
     );
 
     let rank_one = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
-            [ZNFusionRule::new(2).unwrap().vacuum()],
-            ZNFusionRule::new(2).unwrap().vacuum(),
+            &ZN::new(2).unwrap(),
+            [ZN::new(2).unwrap().vacuum()],
+            ZN::new(2).unwrap().vacuum(),
             [true],
             [],
             [],
         )
         .unwrap(),
         FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             [],
-            ZNFusionRule::new(2).unwrap().vacuum(),
+            ZN::new(2).unwrap().vacuum(),
             [],
             [],
             [],
@@ -703,7 +698,7 @@ fn unique_production_lowering_matches_generic_at_rank_zero_and_one() {
         .unwrap(),
     );
     assert_unique_and_generic_plan_are_identical(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         rank_one,
         TreeTransformOperation::transpose([0], []),
     );
@@ -724,28 +719,25 @@ fn assert_unique_and_generic_error_are_identical<R>(
 
 #[test]
 fn unique_production_lowering_preserves_generic_error_precedence() {
-    let source = unique_rank_three_tree_pair(
-        &ZNFusionRule::new(2).unwrap(),
-        SectorId::new(1),
-        SectorId::new(0),
-    );
+    let source =
+        unique_rank_three_tree_pair(&ZN::new(2).unwrap(), SectorId::new(1), SectorId::new(0));
     let source_structure =
         packed_fixture_structure(3, [(BlockKey::from(source), vec![1; 3])]).unwrap();
 
     // What: malformed permutations, braid levels, and noncyclic transposes
     // fail with the same error and precedence as the explicit generic path.
     assert_unique_and_generic_error_are_identical(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         &source_structure,
         TreeTransformOperation::permute([0, 0], [2]),
     );
     assert_unique_and_generic_error_are_identical(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         &source_structure,
         TreeTransformOperation::braid([1, 0], [2], [0], [2]),
     );
     assert_unique_and_generic_error_are_identical(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         &source_structure,
         TreeTransformOperation::transpose([1, 0], [2]),
     );
@@ -763,7 +755,7 @@ fn unique_production_lowering_preserves_generic_error_precedence() {
 
 #[test]
 fn unique_production_prepares_each_distinct_source_split() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let vacuum = rule.vacuum();
     let odd = SectorId::new(1);
     let split_one_one = FusionTreePairKey::pair(
@@ -818,7 +810,7 @@ fn unique_production_preserves_generic_noncategorical_error_precedence() {
         // What: Unique and general multiplicity-free builders both report
         // malformed syntax before either noncategorical namespace.
         assert_unique_and_generic_error_are_identical(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             structure,
             malformed.clone(),
         );
@@ -827,7 +819,7 @@ fn unique_production_preserves_generic_noncategorical_error_precedence() {
 
 #[test]
 fn unique_production_refuses_a_malformed_destination_in_both_orientations() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let (even, odd) = (SectorId::new(0), SectorId::new(1));
     let pair = |coupled: SectorId| {
         FusionTreePairKey::try_pair_from_sector_ids(

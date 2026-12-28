@@ -5,12 +5,9 @@
 use num_complex::Complex64;
 pub use symtn::sector::charge;
 
-pub use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+pub use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 
-pub type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+pub type Fz2U1Rule = Product<FermionParity, U1>;
 
 /// A payload whose bit pattern the gates compare, with deterministic values
 /// that include signed zero, a subnormal, an infinity and a NaN payload.
@@ -85,7 +82,7 @@ macro_rules! for_each_symmetry {
         use symtn::GradedSpace;
         $check!($($extra,)* $engine, "U1", |variant: usize| {
             GradedSpace::new(
-                U1FusionRule,
+                U1,
                 [(charge(-1), 2), (charge(0), 1 + variant), (charge(1), 3)],
             )
             .unwrap()
@@ -99,7 +96,7 @@ macro_rules! for_each_symmetry {
             .unwrap()
         });
         $check!($($extra,)* $engine, "fZ2xU1", |variant: usize| {
-            let rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+            let rule = Arc::new(Fz2U1Rule::new(FermionParity, U1).unwrap());
             let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
             let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
             GradedSpace::new(rule, [(even(0), 3), (odd(1), 1 + variant), (odd(-1), 2)]).unwrap()
@@ -107,7 +104,7 @@ macro_rules! for_each_symmetry {
         #[cfg(feature = "cgc-gen")]
         $check!($($extra,)* $engine, "SU3 checked Generic", |variant: usize| {
             let rule = Arc::new(
-                symtn::sector::LieGroupFusionRule::generic(
+                symtn::sector::Lie::generic(
                     fusion_symbols::lie::GroupId::su(3).unwrap(),
                 )
                 .unwrap(),

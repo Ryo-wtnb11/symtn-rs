@@ -10,7 +10,7 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{Complex64, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -52,15 +52,15 @@ fn measure<T>(operation: impl FnOnce() -> T) -> Sample {
     }
 }
 
-fn u1_space(sectors: i32, order: usize) -> GradedSpace<U1FusionRule> {
+fn u1_space(sectors: i32, order: usize) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         (0..sectors).map(|charge| (symtn::sector::charge(charge.into()), order)),
     )
     .unwrap()
 }
 
-fn fixture_f64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1FusionRule, f64> {
+fn fixture_f64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = u1_space(sectors, order);
     TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
@@ -69,7 +69,7 @@ fn fixture_f64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1FusionRule
     .unwrap()
 }
 
-fn fixture_c64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1FusionRule, Complex64> {
+fn fixture_c64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = u1_space(sectors, order);
     TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
@@ -82,13 +82,13 @@ fn fixture_c64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1FusionRule
     .unwrap()
 }
 
-fn warmed_f64(tensor: &TensorMap<U1FusionRule, f64>) -> Sample {
+fn warmed_f64(tensor: &TensorMap<U1, f64>) -> Sample {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.exp(engine, &[0], &[1]).unwrap());
     measure(|| tensor.exp(engine, &[0], &[1]).unwrap())
 }
 
-fn warmed_c64(tensor: &TensorMap<U1FusionRule, Complex64>) -> Sample {
+fn warmed_c64(tensor: &TensorMap<U1, Complex64>) -> Sample {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.exp(engine, &[0], &[1]).unwrap());
     measure(|| tensor.exp(engine, &[0], &[1]).unwrap())
@@ -177,7 +177,7 @@ fn general_exp_workspace_is_largest_sector_sized_and_reused() {
 fn typed_u1_general_exp_matches_the_upper_triangular_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = GradedSpace::new(Arc::clone(&provider), (0..3).map(|q| (charge(q), 2))).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         match (indices[0], indices[1]) {

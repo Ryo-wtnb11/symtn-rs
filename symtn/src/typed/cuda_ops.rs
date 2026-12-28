@@ -50,13 +50,13 @@ where
 /// on the device:
 ///
 /// ```no_run
-/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::sector::{charge, U1};
 /// use symtn::{CpuEngine, CudaDeviceId, CudaEngine, GradedSpace, Svd, TensorMap, Truncation};
 ///
 /// # fn main() -> Result<(), symtn::Error> {
 /// let engine = &mut CpuEngine::serial();
 /// let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
-/// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4)])?;
+/// let leg = GradedSpace::new(U1, [(charge(0), 4)])?;
 /// let device = TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
 ///     (index[0] + 2 * index[1]) as f64
 /// })?
@@ -88,16 +88,16 @@ where
 ///
 /// ```
 /// use num_complex::Complex64;
-/// use symtn::sector::LieGroupFusionRule;
+/// use symtn::sector::{GenericFusion, Lie};
 /// use symtn::{CudaStorage, HermitianTol, TensorMap};
 ///
-/// fn checked_generic_device_factorizations(engine: &mut dyn symtn::Engine, tensor: &TensorMap<LieGroupFusionRule, f64, CudaStorage>) {
+/// fn checked_generic_device_factorizations(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Lie<GenericFusion>, f64, CudaStorage>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 ///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
 /// }
 ///
-/// fn checked_generic_complex_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<LieGroupFusionRule, Complex64, CudaStorage<Complex64>>) {
+/// fn checked_generic_complex_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Lie<GenericFusion>, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -111,34 +111,34 @@ where
 /// Hermitian rule.
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{CudaStorage, TensorMap};
 /// use symtn::bounds::CudaPayload;
 ///
-/// fn device_payload_only<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>) {
+/// fn device_payload_only<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D, CudaStorage<D>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::bounds::{CudaPayload, FactorizationScalar};
 /// use symtn::{CudaStorage, TensorMap};
 ///
 /// fn device_payload_and_host_factorizing<D: CudaPayload + FactorizationScalar>(engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>,
+///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
 /// ) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{CudaStorage, TensorMap};
 /// use symtn::bounds::CudaFactorizationPayload;
 ///
 /// fn device_factorizing<D: CudaFactorizationPayload>(engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>,
+///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
 /// ) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
@@ -148,28 +148,28 @@ where
 /// `f64`/`Complex64` pins, which differ only in the dtype:
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{CudaStorage, TensorMap};
 ///
-/// fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, f32, CudaStorage<f32>>) {
+/// fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f32, CudaStorage<f32>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 ///
-/// fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, f64, CudaStorage<f64>>) {
+/// fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f64, CudaStorage<f64>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```
 /// use num_complex::{Complex32, Complex64};
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{CudaStorage, HermitianTol, TensorMap};
 ///
-/// fn c32_device_eigh(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, Complex32, CudaStorage<Complex32>>) {
+/// fn c32_device_eigh(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, Complex32, CudaStorage<Complex32>>) {
 ///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
 /// }
 ///
-/// fn c64_device_eigh(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, Complex64, CudaStorage<Complex64>>) {
+/// fn c64_device_eigh(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
 /// }
 /// ```
@@ -458,12 +458,12 @@ where
 /// Checked Generic providers have it too (see the example above).
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::{CudaStorage, TensorMap};
 /// use symtn::bounds::CudaFactorizationPayload;
 ///
 /// fn device_qr<D: CudaFactorizationPayload>(engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1FusionRule, D, CudaStorage<D>>,
+///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
 /// ) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }

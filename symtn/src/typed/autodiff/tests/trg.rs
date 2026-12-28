@@ -5,9 +5,9 @@ use std::f64::consts::PI;
 
 use super::factor::{assert_oracle, Oracle, STRICT};
 use super::*;
-use crate::sector::{ZNFusionRule, ZNIrrep};
+use crate::sector::{ZNIrrep, ZN};
 
-type Constant = TensorMap<ZNFusionRule, f64>;
+type Constant = TensorMap<ZN, f64>;
 
 /// TRG steps: `2⁸` sites, the last at weight `2⁻⁸`.
 const STEPS: i32 = 8;

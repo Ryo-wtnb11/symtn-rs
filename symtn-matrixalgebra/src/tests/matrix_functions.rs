@@ -8,11 +8,8 @@ use crate::su2::su2_rule;
 #[test]
 fn dense_only_matrix_function_refuses_adjoint_and_diagonal_before_leasing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let source = hermitian_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &source);
+    let source = hermitian_test_tensor(&ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
+    let bound = bound_tensor(Arc::new(ZN::new(2).unwrap()), &source);
     let leases = Cell::new(0);
     let adjoint = matrix_function(
         engine,
@@ -26,7 +23,7 @@ fn dense_only_matrix_function_refuses_adjoint_and_diagonal_before_leasing() {
     assert!(matches!(adjoint, Err(OperationError::Internal { .. })));
     let leg = SectorLeg::new([(SectorId::new(0), 2), (SectorId::new(1), 1)], false);
     let bond = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([leg.clone()]),
             FusionProductSpace::new([leg]),
@@ -43,8 +40,7 @@ fn dense_only_matrix_function_refuses_adjoint_and_diagonal_before_leasing() {
             values: vec![3.0],
         },
     ];
-    admit_compact_diagonal::<symtn_core::MultiplicityFreeAdmissionMode, _, _>(&bond, &spectrum)
-        .unwrap();
+    admit_compact_diagonal::<symtn_core::MultiplicityFreeFusion, _, _>(&bond, &spectrum).unwrap();
     let diagonal = matrix_function(
         engine,
         CountingLease(&leases),
@@ -90,7 +86,7 @@ fn generic_exp_direct_reuses_the_exact_input_provider_and_layout() {
 fn pinv_rejects_invalid_rcond_before_dense_execution() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: invalid cutoff policy is rejected without entering the factorization backend.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let input = bound_tensor(Arc::new(rule), &tensor);
     for rcond in [-1.0, f64::NAN, f64::INFINITY] {
@@ -105,7 +101,7 @@ fn pinv_rejects_invalid_rcond_before_dense_execution() {
 #[test]
 fn exp_of_a_hermitian_tensor_inverts_under_negation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let raw = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     // Keep the spectrum modest so exp(t) exp(-t) stays well conditioned.
     let tensor = TestTensor::<f64>::from_vec_with_fusion_space(
@@ -141,7 +137,7 @@ fn exp_of_a_hermitian_tensor_inverts_under_negation() {
 #[test]
 fn pinv_satisfies_the_moore_penrose_identity() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let sectors = [SectorId::new(0), SectorId::new(1)];
     let degeneracy = 2usize;
     let leg = || SectorLeg::new(sectors.iter().map(|&sector| (sector, degeneracy)), false);
@@ -185,7 +181,7 @@ fn pinv_satisfies_the_moore_penrose_identity() {
 #[test]
 fn inv_composes_to_the_identity() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     assert!(tensor
         .structure()
@@ -224,8 +220,8 @@ fn solve_left_uses_one_direct_solve_per_sector_for_rectangular_rhs() {
         (0, 2, 3, vec![4.0_f64, 6.0, 10.0, 12.0, 16.0, 18.0]),
         (1, 1, 2, vec![28.0, 32.0]),
     ]);
-    let divisor_provider = Arc::new(U1FusionRule);
-    let rhs_provider = Arc::new(U1FusionRule);
+    let divisor_provider = Arc::new(U1);
+    let rhs_provider = Arc::new(U1);
     let divisor = bound_tensor(Arc::clone(&divisor_provider), &divisor);
     let rhs = bound_tensor(Arc::clone(&rhs_provider), &rhs);
     let mut dense = ScriptedExecutor::<SolveCallSpy>::default();
@@ -288,8 +284,8 @@ fn solve_left_submits_one_batch_of_the_nonempty_sectors_in_order() {
         (2, 1, 2, vec![28.0, 32.0]),
         (3, 0, 2, vec![]),
     ]);
-    let divisor = bound_tensor(Arc::new(U1FusionRule), &divisor);
-    let rhs = bound_tensor(Arc::new(U1FusionRule), &rhs);
+    let divisor = bound_tensor(Arc::new(U1), &divisor);
+    let rhs = bound_tensor(Arc::new(U1), &rhs);
     let mut dense = ScriptedExecutor::<SolveBatchSpy>::default();
 
     let solved = solve_left_into_mf(
@@ -355,8 +351,8 @@ fn solve_left_preserves_complex_values_without_adjointing() {
     }
     let divisor = u1_block_endomorphism(&[(0, 2, divisor_data.to_vec())]);
     let rhs = u1_block_map(&[(0, 2, 2, rhs_data)]);
-    let divisor = bound_tensor(Arc::new(U1FusionRule), &divisor);
-    let rhs = bound_tensor(Arc::new(U1FusionRule), &rhs);
+    let divisor = bound_tensor(Arc::new(U1), &divisor);
+    let rhs = bound_tensor(Arc::new(U1), &rhs);
     let mut dense = ScriptedExecutor::<SolveCallSpy>::default();
 
     let solved = solve_left_into_mf(
@@ -379,8 +375,8 @@ fn solve_left_returns_the_backend_error_when_a_later_sector_fails() {
     // What: an earlier successful sector cannot publish a partial solution.
     let divisor = u1_block_endomorphism(&[(0, 1, vec![2.0_f64]), (1, 1, vec![3.0])]);
     let rhs = u1_block_map(&[(0, 1, 1, vec![4.0_f64]), (1, 1, 1, vec![9.0_f64])]);
-    let divisor = bound_tensor(Arc::new(U1FusionRule), &divisor);
-    let rhs = bound_tensor(Arc::new(U1FusionRule), &rhs);
+    let divisor = bound_tensor(Arc::new(U1), &divisor);
+    let rhs = bound_tensor(Arc::new(U1), &rhs);
     let mut dense = ScriptedExecutor::<FailSecondSolve>::default();
 
     let error = solve_left_into_mf(
@@ -407,8 +403,8 @@ fn solve_left_validates_spaces_before_backend_execution() {
     // What: a codomain mismatch is a structural failure, not a backend call.
     let divisor = u1_block_endomorphism(&[(0, 2, vec![1.0_f64, 0.0, 0.0, 1.0])]);
     let wrong_codomain = u1_cross_space_map::<f64>(&[(0, 3)], &[(0, 1)]);
-    let divisor = bound_tensor(Arc::new(U1FusionRule), &divisor);
-    let wrong_codomain = bound_tensor(Arc::new(U1FusionRule), &wrong_codomain);
+    let divisor = bound_tensor(Arc::new(U1), &divisor);
+    let wrong_codomain = bound_tensor(Arc::new(U1), &wrong_codomain);
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
     let error = solve_left_into_mf(
         engine,
@@ -434,8 +430,8 @@ fn solve_left_preserves_dense_singularity_and_capability_errors() {
     // back to SVD, inverse formation, or a pseudoinverse.
     let divisor = u1_block_endomorphism(&[(0, 2, vec![1.0_f64, 0.0, 0.0, 0.0])]);
     let rhs = u1_block_map(&[(0, 2, 1, vec![1.0_f64, 1.0])]);
-    let divisor = bound_tensor(Arc::new(U1FusionRule), &divisor);
-    let rhs = bound_tensor(Arc::new(U1FusionRule), &rhs);
+    let divisor = bound_tensor(Arc::new(U1), &divisor);
+    let rhs = bound_tensor(Arc::new(U1), &rhs);
     let error = solve_left_into_mf(
         engine,
         &mut symtn_dense::DefaultDenseExecutor::new(),
@@ -453,8 +449,8 @@ fn solve_left_preserves_dense_singularity_and_capability_errors() {
 
     let divisor = u1_block_endomorphism(&[(0, 1, vec![2.0_f64])]);
     let rhs = u1_block_map(&[(0, 1, 1, vec![1.0_f64])]);
-    let divisor = bound_tensor(Arc::new(U1FusionRule), &divisor);
-    let rhs = bound_tensor(Arc::new(U1FusionRule), &rhs);
+    let divisor = bound_tensor(Arc::new(U1), &divisor);
+    let rhs = bound_tensor(Arc::new(U1), &rhs);
     let error = solve_left_into_mf(
         engine,
         &mut ScriptedExecutor::new(RejectExecutorCalls),
@@ -477,16 +473,16 @@ fn solve_left_direct_into_rejects_foreign_authority_and_wrong_output_before_exec
     // What: caller-admitted output metadata is an input contract, not a hint.
     let divisor = u1_block_endomorphism(&[(0, 1, vec![2.0_f64])]);
     let rhs = u1_block_map(&[(0, 1, 1, vec![1.0_f64])]);
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let divisor = bound_tensor(Arc::clone(&provider), &divisor);
-    let rhs = bound_tensor(Arc::new(U1FusionRule), &rhs);
+    let rhs = bound_tensor(Arc::new(U1), &rhs);
     let expected = FusionTreeHomSpace::new(
         divisor.space().space().homspace().domain().clone(),
         rhs.space().space().homspace().domain().clone(),
     );
 
     let foreign = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         expected.clone(),
     )
     .unwrap();
@@ -622,7 +618,7 @@ where
         FusionProductSpace::new([codomain]),
         FusionProductSpace::new([domain]),
     );
-    let space = DynamicFusionMapSpace::from_final_homspace(&U1FusionRule, homspace).unwrap();
+    let space = DynamicFusionMapSpace::from_final_homspace(&U1, homspace).unwrap();
     TestTensor::from_block_fn_with_fusion_space(space, D::zero(), |key, indices| {
         let BlockKey::FusionTree(tree) = key else {
             return D::zero();
@@ -696,7 +692,7 @@ fn inv_uses_each_u1_sector_scale_for_f64_rank_and_value() {
             engine,
             &mut dense,
             &mut context,
-            &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+            &bound_tensor_ref!(Arc::new(U1), &tensor),
         )
         .unwrap();
 
@@ -716,17 +712,14 @@ fn inv_uses_sector_local_scale_for_su2_fz2_and_product_rules() {
         su2_rule(),
         [symtn_core::SectorId::new(0), symtn_core::SectorId::new(1)],
     );
-    assert_scale_separated_inverse(
-        FermionParityFusionRule,
-        [SectorId::new(0), SectorId::new(1)],
-    );
+    assert_scale_separated_inverse(FermionParity, [SectorId::new(0), SectorId::new(1)]);
 
-    let fz2_u1 = symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fz2_u1 = symtn_core::Product::new(FermionParity, U1).unwrap();
     let product_sectors = [
         fz2_u1.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         fz2_u1.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
     ];
-    let fz2_u1_su2 = symtn_core::ProductFusionRule::new(fz2_u1, su2_rule()).unwrap();
+    let fz2_u1_su2 = symtn_core::Product::new(fz2_u1, su2_rule()).unwrap();
     let nested_sectors = [
         fz2_u1_su2.encode_component_ids(product_sectors[0], symtn_core::SectorId::new(0)),
         fz2_u1_su2.encode_component_ids(product_sectors[1], symtn_core::SectorId::new(1)),
@@ -748,7 +741,7 @@ fn inv_uses_each_u1_sector_scale_for_phased_c64_values() {
         engine,
         &mut dense,
         &mut context,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
 
@@ -770,7 +763,7 @@ fn inv_preserves_genuinely_complex_nonhermitian_sector_values() {
     let d = Complex64::new(5.0, -1.0);
     let tensor = u1_block_endomorphism(&[(0, 2, vec![a, b, c, d])]);
     let mut dense = ScriptedExecutor::<SolveCallSpy>::default();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
 
     let inverse = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
 
@@ -803,13 +796,13 @@ fn inv_dyn_reverses_isomorphic_spaces_with_different_tree_ranks() {
         ]),
         FusionProductSpace::new([SectorLeg::new([(charge, 6)], false)]),
     );
-    let space = DynamicFusionMapSpace::from_final_homspace(&U1FusionRule, homspace).unwrap();
+    let space = DynamicFusionMapSpace::from_final_homspace(&U1, homspace).unwrap();
     let mut data = vec![0.0_f64; 36];
     for index in 0..6 {
         data[index + 6 * index] = index as f64 + 1.0;
     }
     let tensor = TestTensor::<f64>::from_vec_with_fusion_space(data, space).unwrap();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let mut dense = ScriptedExecutor::<SolveCallSpy>::default();
 
     let inverse = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
@@ -845,7 +838,7 @@ fn inv_route_preflight_rejects_a_missing_later_sector_before_execution() {
     // What: every sector route is checked before the first dense solve.
     let source = u1_block_endomorphism(&[(0, 1, vec![1.0_f64]), (1, 1, vec![2.0])]);
     let incomplete_output = u1_block_endomorphism(&[(0, 1, vec![1.0_f64])]);
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let source = bound_tensor(Arc::clone(&provider), &source);
     let output = bound_tensor(provider, &incomplete_output);
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
@@ -876,7 +869,7 @@ fn inv_submits_one_destination_batch_of_square_sectors() {
         (1, 1, vec![4.0]),
         (2, 3, vec![1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 5.0]),
     ]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let orders = tensor
         .structure()
         .coupled_sector_regions(1)
@@ -909,13 +902,13 @@ fn inv_accepts_tiny_nonzero_pivots_for_all_factor_dtypes() {
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
 
     let tensor = u1_block_endomorphism(&[(0, 2, vec![1.0_f32, 0.0, 0.0, 1.0e-8])]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let inverse = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
     assert!((inverse.data()[0] - 1.0).abs() < 1.0e-6);
     assert!((inverse.data()[3] * 1.0e-8 - 1.0).abs() < 1.0e-5);
 
     let tensor = u1_block_endomorphism(&[(0, 2, vec![1.0_f64, 0.0, 0.0, 1.0e-16])]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let inverse = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
     assert!((inverse.data()[0] - 1.0).abs() < 1.0e-12);
     assert!((inverse.data()[3] * 1.0e-16 - 1.0).abs() < 1.0e-12);
@@ -931,7 +924,7 @@ fn inv_accepts_tiny_nonzero_pivots_for_all_factor_dtypes() {
             phase,
         ],
     )]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let inverse = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
     assert!((inverse.data()[3] * phase - Complex32::new(1.0, 0.0)).norm() < 1.0e-5);
 
@@ -946,7 +939,7 @@ fn inv_accepts_tiny_nonzero_pivots_for_all_factor_dtypes() {
             phase,
         ],
     )]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let inverse = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
     assert!((inverse.data()[3] * phase - Complex64::new(1.0, 0.0)).norm() < 1.0e-12);
 }
@@ -963,7 +956,7 @@ fn inv_rejects_a_genuinely_singular_sector_without_an_output() {
         engine,
         &mut dense,
         &mut context,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap_err();
 
@@ -982,7 +975,7 @@ fn inv_returns_the_backend_error_when_a_later_sector_fails() {
     // What: success in an earlier sector cannot publish a partial inverse when
     // a later backend solve fails.
     let tensor = u1_block_endomorphism(&[(0, 1, vec![2.0_f64]), (1, 1, vec![3.0])]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let mut dense = ScriptedExecutor::<FailSecondSolve>::default();
 
     let error = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap_err();
@@ -1012,7 +1005,7 @@ fn inv_accepts_a_zero_dimensional_endomorphism_without_dense_execution() {
         engine,
         &mut dense,
         &mut context,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &tensor),
     )
     .unwrap();
 
@@ -1024,7 +1017,7 @@ fn inv_accepts_a_zero_dimensional_endomorphism_without_dense_execution() {
 fn inv_solves_the_rank_zero_scalar_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: a rank-zero scalar is one 1x1 vacuum-sector solve, not an empty tensor.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let homspace =
         FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
@@ -1059,7 +1052,7 @@ fn pinv_keeps_its_global_rcond_cutoff() {
     let inverse = pinv(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
         1e-12,
     )
     .unwrap();
@@ -1076,7 +1069,7 @@ fn pinv_adjoint_parent_discards_unpublished_output_on_recomposition_failure() {
     // What: after a successful parent SVD and scaling, a failed per-sector
     // recomposition GEMM returns no partial output.
     let tensor = u1_block_endomorphism(&[(0, 2, vec![2.0, 0.0, 0.0, 3.0])]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let mut dense = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
     dense.script.fail(
         &[Op::DotGeneral],
@@ -1222,7 +1215,7 @@ fn exp_of_a_nilpotent_jordan_block_is_the_terminating_series() {
     let exponential = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
 
@@ -1255,7 +1248,7 @@ fn exp_of_a_real_skew_symmetric_block_is_the_analytic_rotation() {
         let exponential = exp(
             engine,
             &mut dense,
-            &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+            &bound_tensor_ref!(Arc::new(U1), &tensor),
         )
         .unwrap();
 
@@ -1296,7 +1289,7 @@ fn assert_exp_oracle_tensor_matches_the_series<D: FactorScalar>(scale: f64, what
     let exponential = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
     for (charge, order) in [(0, 3usize), (1, 2usize)] {
@@ -1345,12 +1338,7 @@ fn exp_of_the_oracle_tensor_matches_tensorkit_anchors() {
     // 1.11.6 `LinearAlgebra.exp!`) for the fill of `exp_oracle_block`.
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let real = exp_oracle_tensor::<f64>(4.0);
-    let real = exp(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &real),
-    )
-    .unwrap();
+    let real = exp(engine, &mut dense, &bound_tensor_ref!(Arc::new(U1), &real)).unwrap();
     assert_sector_matrix_matches(
         &u1_block_matrix(real.tensor(), 1),
         &[
@@ -1364,7 +1352,7 @@ fn exp_of_the_oracle_tensor_matches_tensorkit_anchors() {
     let complex = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &complex),
+        &bound_tensor_ref!(Arc::new(U1), &complex),
     )
     .unwrap();
     assert_sector_matrix_matches(
@@ -1474,7 +1462,7 @@ fn exp_multitree_fixture() -> TestTensor<f64> {
     let sectors: Vec<SectorId> = (0..3)
         .map(|c| SectorId::from(U1Irrep::new(c).unwrap()))
         .collect();
-    let tensor = tsvd_test_tensor(&U1FusionRule, &sectors);
+    let tensor = tsvd_test_tensor(&U1, &sectors);
     TestTensor::<f64>::from_vec_with_fusion_space(
         tensor
             .data()
@@ -1563,12 +1551,7 @@ fn exp_of_a_multi_tree_sector_matches_the_series_entrywise() {
     );
 
     let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
-    let exponential = exp(
-        engine,
-        &mut spy,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap();
+    let exponential = exp(engine, &mut spy, &bound_tensor_ref!(Arc::new(U1), &tensor)).unwrap();
     assert_eq!(
         spy.counts().of(MATRIX_FUNCTION_EIGH),
         0,
@@ -1590,7 +1573,7 @@ fn exp_of_a_general_endomorphism_inverts_under_negation() {
         tensor.fusion_space().clone(),
     )
     .unwrap();
-    let rule = U1FusionRule;
+    let rule = U1;
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let mut context = default_context();
 
@@ -1655,12 +1638,7 @@ fn hermitian_exp_values() {
     let tensor = hermitian_exp_fixture();
     let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
 
-    let exponential = exp(
-        engine,
-        &mut spy,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap();
+    let exponential = exp(engine, &mut spy, &bound_tensor_ref!(Arc::new(U1), &tensor)).unwrap();
 
     for charge in [0, 1] {
         let block = u1_block_matrix(exponential.tensor(), charge);
@@ -1678,7 +1656,7 @@ fn hermitian_exp_values() {
 
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let mut context = default_context();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let input = bound.as_ref();
     let input = input.dynamic();
     let eigh = eigh_full_dyn(engine, &mut dense, &input, HermitianTol::DEFAULT).unwrap();
@@ -1733,7 +1711,7 @@ fn hermitian_exp_route() {
             );
         }};
     }
-    check!("U(1) f64", U1FusionRule, hermitian_exp_fixture(), 2);
+    check!("U(1) f64", U1, hermitian_exp_fixture(), 2);
 
     let half = Complex64::new(0.5, 0.0);
     let charge_zero = vec![
@@ -1755,7 +1733,7 @@ fn hermitian_exp_route() {
     ];
     check!(
         "U(1) c64",
-        U1FusionRule,
+        U1,
         u1_block_endomorphism(&[(0, 3, charge_zero), (1, 2, charge_one)]),
         2
     );
@@ -1803,7 +1781,7 @@ fn exp_balances_a_badly_scaled_block_before_the_pade_evaluation() {
     let exponential = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
 
@@ -1864,7 +1842,7 @@ fn exp_undoes_the_balancing_permutation_and_scaling_like_julia() {
     let exponential = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
 
@@ -1934,7 +1912,7 @@ fn exp_of_a_single_precision_block_spanning_the_whole_f32_range() {
     let exponential = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
     assert_sector_matrix_matches(
@@ -1952,7 +1930,7 @@ fn exp_of_a_single_precision_block_spanning_the_whole_f32_range() {
     let exponential = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap();
     assert_sector_matrix_matches(
@@ -1974,7 +1952,7 @@ fn exp_reports_unsupported_when_the_executor_cannot_solve() {
     let error = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap_err();
 
@@ -1995,7 +1973,7 @@ fn exp_rejects_a_non_endomorphism() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: TensorKit's own precondition (`domain == codomain`) still holds —
     // general `exp` widens which endomorphisms are accepted, not which maps are.
-    let rule = U1FusionRule;
+    let rule = U1;
     let codomain = SectorLeg::new([(SectorId::from(U1Irrep::new(0).unwrap()), 3)], false);
     let domain = SectorLeg::new([(SectorId::from(U1Irrep::new(0).unwrap()), 2)], false);
     let homspace = FusionTreeHomSpace::new(
@@ -2042,7 +2020,7 @@ fn exp_rejects_a_nonfinite_general_block() {
     let error = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap_err();
 
@@ -2080,7 +2058,7 @@ fn exp_rejects_a_block_whose_column_norm_overflows() {
     let error = exp(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
+        &bound_tensor_ref!(Arc::new(U1), &tensor),
     )
     .unwrap_err();
 
@@ -2105,12 +2083,7 @@ fn exp_publishes_nothing_when_a_later_sector_fails() {
     let fail_at = 2;
     let mut spy = matrix_function_spy(Some(fail_at));
 
-    let error = exp(
-        engine,
-        &mut spy,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap_err();
+    let error = exp(engine, &mut spy, &bound_tensor_ref!(Arc::new(U1), &tensor)).unwrap_err();
 
     assert!(
         matches!(
@@ -2242,10 +2215,7 @@ fn mf_pinv_exp_and_polar_publish_no_factor_layout() {
             "SVD factor layout"
         );
     }
-    check(
-        ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
+    check(ZN::new(2).unwrap(), &[SectorId::new(0), SectorId::new(1)]);
     check(
         su2_rule(),
         &[symtn_core::SectorId::new(0), symtn_core::SectorId::new(1)],
@@ -2261,12 +2231,7 @@ fn exp_of_a_general_endomorphism_runs_one_batch_and_no_eigh() {
     let tensor = exp_oracle_tensor::<f64>(1.0);
     let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
 
-    exp(
-        engine,
-        &mut spy,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap();
+    exp(engine, &mut spy, &bound_tensor_ref!(Arc::new(U1), &tensor)).unwrap();
 
     assert_eq!(
         spy.counts().of(MATRIX_FUNCTION_EIGH),
@@ -2289,7 +2254,7 @@ fn inv_propagates_unsupported_solve_without_svd_fallback() {
     // error instead of silently changing inverse algorithms.
     let tensor = u1_block_endomorphism(&[(0, 1, vec![2.0_f64])]);
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
 
     let error = inv_into_mf(engine, &mut dense, &bound.as_ref().dynamic()).unwrap_err();
 
@@ -2323,7 +2288,7 @@ fn first_tagged_failure_wins() {
                 exp(
                     engine,
                     &mut dense(),
-                    &bound_tensor_ref!(Arc::new(U1FusionRule), &hermitian),
+                    &bound_tensor_ref!(Arc::new(U1), &hermitian),
                 )
                 .map(drop),
             ),
@@ -2332,7 +2297,7 @@ fn first_tagged_failure_wins() {
                 left_polar(
                     engine,
                     &mut dense(),
-                    &bound_tensor_ref!(Arc::new(U1FusionRule), &tall),
+                    &bound_tensor_ref!(Arc::new(U1), &tall),
                 )
                 .map(drop),
             ),

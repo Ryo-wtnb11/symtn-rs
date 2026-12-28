@@ -47,7 +47,7 @@ use bench_protocol::{
 };
 
 use su2::{su2_irrep, su2_rule};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 #[cfg(feature = "cuda")]
 use symtn::{BlockShape, CudaDeviceId, CudaEngine, CudaStorage, Device, HeteroEngine};
 use symtn::{Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, TensorMap};
@@ -116,7 +116,7 @@ struct Ctx {
     #[cfg(feature = "cuda")]
     hx: HeteroEngine,
     #[cfg(feature = "cuda")]
-    tiny: TensorMap<U1FusionRule, f64, CudaStorage<f64>>,
+    tiny: TensorMap<U1, f64, CudaStorage<f64>>,
     #[cfg(not(feature = "cuda"))]
     cpu: CpuEngine,
 }
@@ -132,12 +132,11 @@ impl Ctx {
         {
             let cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
             let mut hx = HeteroEngine::new(cpu, [cuda]).unwrap();
-            let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
-            let tiny =
-                TensorMap::<U1FusionRule, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
-                    .unwrap()
-                    .place(hx.cuda_mut(0).unwrap())
-                    .unwrap();
+            let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
+            let tiny = TensorMap::<U1, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
+                .unwrap()
+                .place(hx.cuda_mut(0).unwrap())
+                .unwrap();
             Self { hx, tiny }
         }
         #[cfg(not(feature = "cuda"))]
@@ -534,28 +533,8 @@ fn main() {
         ("many-small", config.many_small),
     ] {
         let u1 = |q: usize| U1Irrep::new(q as i32).unwrap();
-        case!(
-            ctx,
-            config,
-            "u1",
-            U1FusionRule,
-            u1,
-            structure,
-            shape,
-            f64,
-            "f64"
-        );
-        case!(
-            ctx,
-            config,
-            "u1",
-            U1FusionRule,
-            u1,
-            structure,
-            shape,
-            Complex64,
-            "c64"
-        );
+        case!(ctx, config, "u1", U1, u1, structure, shape, f64, "f64");
+        case!(ctx, config, "u1", U1, u1, structure, shape, Complex64, "c64");
         case!(
             ctx,
             config,

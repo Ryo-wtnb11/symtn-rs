@@ -4,15 +4,14 @@ use crate::counting_alloc;
 #[cfg(feature = "cgc-gen")]
 use crate::numerics;
 use symtn_sectors::{
-    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, ProductFusionRule, ProductSector,
-    SectorCodec, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusionSymbols,
+    MultiplicityFreeRigidSymbols, Product, ProductSector, SectorCodec, U1Irrep, U1,
 };
 
 #[test]
 fn warm_product_queries() {
     let _serial = crate::counting_alloc::serial();
-    let rule = ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap();
+    let rule = Product::new(U1, FermionParity).unwrap();
     let odd = rule
         .encode_sector(&ProductSector::new(
             U1Irrep::new(0).unwrap(),
@@ -54,13 +53,11 @@ fn warm_product_queries() {
 fn warm_generic_product_queries() {
     let _serial = crate::counting_alloc::serial();
     use fusion_symbols::category::{FusionCategory, SymbolBlock};
-    use symtn_sectors::{
-        CategoryProvider, CheckedGenericRigidSymbols, LieGroupFusionRule, TypedSectorAdmission,
-    };
+    use symtn_sectors::{CategoryProvider, CheckedGenericRigidSymbols, Lie, TypedSectorAdmission};
 
-    let rule = ProductFusionRule::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+    let rule = Product::new(
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     )
     .unwrap();
     let octet = fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())
@@ -140,17 +137,15 @@ fn warm_generic_product_queries() {
 fn warm_nested_generic_product_queries() {
     let _serial = crate::counting_alloc::serial();
     use fusion_symbols::category::{FusionCategory, SymbolBlock};
-    use symtn_sectors::{
-        CategoryProvider, CheckedGenericRigidSymbols, LieGroupFusionRule, TypedSectorAdmission,
-    };
+    use symtn_sectors::{CategoryProvider, CheckedGenericRigidSymbols, Lie, TypedSectorAdmission};
 
-    let rule = ProductFusionRule::new(
-        ProductFusionRule::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+    let rule = Product::new(
+        Product::new(
+            Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+            Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         )
         .unwrap(),
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     )
     .unwrap();
     let octet = fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())

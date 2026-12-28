@@ -7,7 +7,7 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
 use std::sync::Arc;
-use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, U1};
 use symtn::{ContractSpec, GradedSpace};
 
 use crate::numerics;
@@ -80,7 +80,7 @@ on_each_engine! {
     fn fermionic_contract_is_minus_six_and_compose_stays_plus_six<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::CpuEngine::serial();
-        let provider = Arc::new(FermionParityFusionRule);
+        let provider = Arc::new(FermionParity);
         let odd = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
         let odd_dual = odd.dual().unwrap();
         let lhs = TensorMap::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 2.0)
@@ -105,7 +105,7 @@ on_each_engine! {
     fn lazy_adjoint_contraction_is_the_conjugate_transposed_product<B>() {
         let device = &mut B::engine();
         let engine = &mut symtn::CpuEngine::serial();
-        let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+        let u1 = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
         let a = TensorMap::<_, Complex64>::from_subblock_fn(
             engine, [&u1], [&u1],
             |_, indices| complex_entry(indices, 1.0) * Complex64::new(1.0, indices[1] as f64 + 1.0),
@@ -118,7 +118,7 @@ on_each_engine! {
         .unwrap();
         assert_eq!(a.subblock_count(), 1);
 
-        let block = |tensor: &TensorMap<U1FusionRule, Complex64>| {
+        let block = |tensor: &TensorMap<U1, Complex64>| {
             let block = tensor.subblock(0).unwrap();
             assert_eq!(block.shape(), [2, 2]);
             let (offset, strides) = (block.offset(), block.strides().to_vec());

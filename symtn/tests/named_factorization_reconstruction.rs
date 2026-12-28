@@ -15,10 +15,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 
 use num_complex::Complex64;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
 
 const TOL: f64 = 1e-10;
@@ -141,12 +138,8 @@ macro_rules! check_all {
     }};
 }
 
-fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
-    )
-    .unwrap()
+fn u1_leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap()
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
@@ -157,9 +150,8 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
     .unwrap()
 }
 
-fn fz2_u1_leg() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1FusionRule>> {
-    let rule =
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+fn fz2_u1_leg() -> GradedSpace<Product<FermionParity, U1>> {
+    let rule = symtn_sectors::Product::new(FermionParity, U1).unwrap();
     GradedSpace::new(
         rule,
         [

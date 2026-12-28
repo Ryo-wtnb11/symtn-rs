@@ -27,6 +27,6 @@ symtn-tensors = { version = "0.1.1", path = "../symtn-tensors", default-features
 [features]
 default = ["cpu-faer"]
 cpu-faer = ["symtn-tensors/cpu-faer"]
-# Test-only: admits `LieGroupFusionRule` so checked-Generic SU(3) fixtures run here.
+# Test-only: admits `Lie` so checked-Generic SU(3) fixtures run here.
 cgc-gen = ["symtn-tensors/cgc-gen"]
 

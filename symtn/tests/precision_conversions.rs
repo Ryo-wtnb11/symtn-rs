@@ -20,7 +20,7 @@ use symtn::Dest;
 use std::hint::black_box;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{Engine, GradedSpace, TensorMap};
 
 use single_precision_oracle::{fermion_su2_leg, u1_leg, u1_leg_with};
@@ -647,8 +647,7 @@ fn compact_diagonal_stays_compact() {
                 .collect(),
         )
     });
-    let source: TensorMap<U1FusionRule, f32> =
-        TensorMap::diagonal(engine, &leg, spectra.clone()).unwrap();
+    let source: TensorMap<U1, f32> = TensorMap::diagonal(engine, &leg, spectra.clone()).unwrap();
     let (_, wide) = assert_all_conversions!(engine, "compact diagonal", source.clone());
 
     let widened = symtn::expert::diagonal_spectrum(engine, &wide)
@@ -697,12 +696,12 @@ fn narrowing_rounds_like_as_f32_per_element() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let cases = f64_narrowing_cases();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), cases.len())]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), cases.len())]).unwrap();
     let mut entries = cases.iter().map(|&(value, _)| value);
-    let source: TensorMap<U1FusionRule, f64> = TensorMap::from_subblock_fn(
+    let source: TensorMap<U1, f64> = TensorMap::from_subblock_fn(
         engine,
         [&leg],
-        [&GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap()],
+        [&GradedSpace::new(U1, [(charge(0), 1)]).unwrap()],
         |_, _| entries.next().unwrap(),
     )
     .unwrap();
@@ -846,9 +845,7 @@ fn conversion_payload_allocations() {
         &large,
         lengths,
         &[std::mem::size_of::<Complex64>()],
-        |t: &TensorMap<U1FusionRule, f32>, engine: &mut dyn Engine| {
-            t.convert::<Complex64>(engine).unwrap()
-        },
+        |t: &TensorMap<U1, f32>, engine: &mut dyn Engine| t.convert::<Complex64>(engine).unwrap(),
     );
 
     let (small_wide, large_wide) = (
@@ -871,9 +868,7 @@ fn conversion_payload_allocations() {
         &large_wide,
         lengths,
         &[std::mem::size_of::<Complex64>()],
-        |t: &TensorMap<U1FusionRule, f64>, engine: &mut dyn Engine| {
-            t.convert::<Complex64>(engine).unwrap()
-        },
+        |t: &TensorMap<U1, f64>, engine: &mut dyn Engine| t.convert::<Complex64>(engine).unwrap(),
     );
     let (small_c32, large_c32) = (
         small.convert::<Complex32>(engine).unwrap(),
@@ -886,7 +881,7 @@ fn conversion_payload_allocations() {
         &large_c32,
         lengths,
         &[std::mem::size_of::<Complex64>()],
-        |t: &TensorMap<U1FusionRule, Complex32>, engine: &mut dyn Engine| {
+        |t: &TensorMap<U1, Complex32>, engine: &mut dyn Engine| {
             t.convert::<Complex64>(engine).unwrap()
         },
     );
@@ -929,8 +924,7 @@ fn converted_lazy_adjoints_are_owned() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let leg = u1_leg();
-    let bond: TensorMap<U1FusionRule, f64> =
-        TensorMap::rand_with_seed(engine, [&leg], [&leg], 11).unwrap();
+    let bond: TensorMap<U1, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 11).unwrap();
     let lazy = bond.adjoint(engine).unwrap();
     assert!(
         lazy.diagview(engine).is_invalid_argument("lazy adjoint"),
@@ -978,7 +972,7 @@ fn converted_lazy_adjoints_are_owned() {
         .unwrap();
 
     // A `permute_into` source must be owned.
-    let tensor: TensorMap<U1FusionRule, f32> = filled!(engine, [&leg, &leg], [&leg]);
+    let tensor: TensorMap<U1, f32> = filled!(engine, [&leg, &leg], [&leg]);
     let source = tensor
         .adjoint(engine)
         .unwrap()
@@ -1001,11 +995,9 @@ fn converted_lazy_adjoints_are_owned() {
 fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[2i64, 2]), 2)]).unwrap();
     let source = filled!(engine, [&leg, &leg], [&leg, &leg]);
     assert!(
@@ -1046,11 +1038,9 @@ fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
 fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         provider,
         [(su_irrep(&[2i64, 1]), 3), (su_irrep(&[0, 0]), 2)],

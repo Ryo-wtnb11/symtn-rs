@@ -7,7 +7,7 @@ use num_complex::Complex64;
 use symtn_core::{
     BraidingStyleKind, FusionProductSpace, FusionRule, FusionStyleKind, FusionTreeHomSpace,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    PhysicalFusionBasis, RuleIdentity, SectorId, SectorLeg, SectorVec, U1FusionRule, U1Irrep,
+    PhysicalFusionBasis, RuleIdentity, SectorId, SectorLeg, SectorVec, U1Irrep, U1,
 };
 
 use super::*;
@@ -32,31 +32,31 @@ impl symtn_core::testing::Provider for FailingPhysicalU1 {}
 
 impl FusionRule for FailingPhysicalU1 {
     fn rule_identity(&self) -> RuleIdentity {
-        U1FusionRule.rule_identity()
+        U1.rule_identity()
     }
 
     fn fusion_style(&self) -> FusionStyleKind {
-        U1FusionRule.fusion_style()
+        U1.fusion_style()
     }
 
     fn braiding_style(&self) -> BraidingStyleKind {
-        U1FusionRule.braiding_style()
+        U1.braiding_style()
     }
 
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
 
     fn dual(&self, sector: SectorId) -> SectorId {
-        U1FusionRule.dual(sector)
+        U1.dual(sector)
     }
 
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        U1FusionRule.fusion_channels(left, right)
+        U1.fusion_channels(left, right)
     }
 
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
-        U1FusionRule.nsymbol(left, right, coupled)
+        U1.nsymbol(left, right, coupled)
     }
 }
 
@@ -78,37 +78,37 @@ impl MultiplicityFreeFusionSymbols for FailingPhysicalU1 {
         left_coupled: SectorId,
         right_coupled: SectorId,
     ) -> f64 {
-        U1FusionRule.f_symbol_scalar(left, middle, right, coupled, left_coupled, right_coupled)
+        U1.f_symbol_scalar(left, middle, right, coupled, left_coupled, right_coupled)
     }
 
     fn r_symbol_scalar(&self, left: SectorId, right: SectorId, coupled: SectorId) -> f64 {
-        U1FusionRule.r_symbol_scalar(left, right, coupled)
+        U1.r_symbol_scalar(left, right, coupled)
     }
 }
 
 impl MultiplicityFreeRigidSymbols for FailingPhysicalU1 {
     fn dim_scalar(&self, sector: SectorId) -> f64 {
-        U1FusionRule.dim_scalar(sector)
+        U1.dim_scalar(sector)
     }
 
     fn inv_dim_scalar(&self, sector: SectorId) -> f64 {
-        U1FusionRule.inv_dim_scalar(sector)
+        U1.inv_dim_scalar(sector)
     }
 
     fn sqrt_dim_scalar(&self, sector: SectorId) -> f64 {
-        U1FusionRule.sqrt_dim_scalar(sector)
+        U1.sqrt_dim_scalar(sector)
     }
 
     fn inv_sqrt_dim_scalar(&self, sector: SectorId) -> f64 {
-        U1FusionRule.inv_sqrt_dim_scalar(sector)
+        U1.inv_sqrt_dim_scalar(sector)
     }
 
     fn twist_scalar(&self, sector: SectorId) -> f64 {
-        U1FusionRule.twist_scalar(sector)
+        U1.twist_scalar(sector)
     }
 
     fn frobenius_schur_phase_scalar(&self, sector: SectorId) -> f64 {
-        U1FusionRule.frobenius_schur_phase_scalar(sector)
+        U1.frobenius_schur_phase_scalar(sector)
     }
 }
 
@@ -362,7 +362,7 @@ fn u1_non_self_dual_z_matches_tensorkit_formula() {
     let dual_plus = SectorLeg::new([(plus, 1)], true);
     let minus_leg = SectorLeg::new([(minus, 1)], false);
     let space = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([dual_plus, minus_leg]),
             FusionProductSpace::new([]),
@@ -386,7 +386,7 @@ fn u1_non_self_dual_z_matches_tensorkit_formula() {
 #[test]
 fn rank_zero_and_disjoint_dense_data_are_handled() {
     let scalar_space = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([])),
     )
     .unwrap();
@@ -404,7 +404,7 @@ fn rank_zero_and_disjoint_dense_data_are_handled() {
     let plus = SectorLeg::new([(U1Irrep::new(1).unwrap(), 1)], false);
     let minus = SectorLeg::new([(U1Irrep::new(-1).unwrap(), 1)], false);
     let disjoint = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([plus]),
             FusionProductSpace::new([minus]),

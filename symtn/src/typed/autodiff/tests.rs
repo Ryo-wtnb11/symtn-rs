@@ -545,10 +545,10 @@ fn fib_leg() -> GradedSpace<crate::tables::TableCategoryRule> {
 }
 
 /// Z2 as `even ⊕ odd`, the spin-flip grading of the Ising models.
-fn z2_leg(even: usize, odd: usize) -> GradedSpace<crate::sector::ZNFusionRule> {
-    use crate::sector::{ZNFusionRule, ZNIrrep};
+fn z2_leg(even: usize, odd: usize) -> GradedSpace<crate::sector::ZN> {
+    use crate::sector::{ZNIrrep, ZN};
     GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [
             (ZNIrrep::new(0, 2).unwrap(), even),
             (ZNIrrep::new(1, 2).unwrap(), odd),
@@ -567,7 +567,7 @@ fn fib_dim(sector: &TableObject) -> f64 {
 }
 
 #[cfg(feature = "cgc-gen")]
-type Su3Rule = crate::sector::LieGroupFusionRule<crate::sector::CheckedGenericAdmissionMode>;
+type Su3Rule = crate::sector::Lie<crate::sector::GenericFusion>;
 
 /// SU(3) `8 ⊕ 1 ⊕ 3 ⊕ 3̄` by Dynkin labels and degeneracy: `8 ⊗ 8 → 8` has
 /// multiplicity 2 and `3`, `3̄` are not self-dual.
@@ -1795,7 +1795,7 @@ fn contract_derivatives() {
     for check in [check_contract, check_compose, check_contract_network] {
         check(engine, &complex);
     }
-    let trivial = GradedSpace::new(crate::sector::TrivialFusionRule, 3).unwrap();
+    let trivial = GradedSpace::new(crate::sector::Trivial, 3).unwrap();
     let fixture = contract_fixture(engine, &trivial, REAL_ALPHA, vec![1.0], |_| 1.0);
     check_contract(engine, &fixture);
     #[cfg(feature = "cgc-gen")]
@@ -2004,17 +2004,17 @@ fn warm_contracted_space_resolves_no_lane() {
     ) {
         return;
     }
-    use crate::sector::{charge, U1FusionRule};
+    use crate::sector::{charge, U1};
     use crate::typed::probe::{record, Event};
     let engine = &mut CpuEngine::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let open = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let bond = GradedSpace::new(rule, [(charge(0), 4)]).unwrap();
     let a = TensorMap::<_, f64>::zeros(engine, [&open, &open], [&bond]).unwrap();
     let b = TensorMap::<_, f64>::zeros(engine, [&bond], [&open]).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let mut space = || {
-        <MultiplicityFreeAdmissionMode as TypedTensorContractDispatch<_, f64>>::contracted_space(
+        <MultiplicityFreeFusion as TypedTensorContractDispatch<_, f64>>::contracted_space(
             crate::typed::EXEC,
             &mut engine.engines(),
             a.logical_space(),
@@ -2304,11 +2304,11 @@ fn check_tracked_convert<From, To>(engine: &mut CpuEngine, seed: u64)
 where
     From: TensorScalar + FactorScalar + PayloadConversion<To>,
     To: TensorScalar + PartialEq + std::fmt::Debug,
-    <crate::sector::U1FusionRule as TypedSectorAdmission>::Mode:
-        TypedTensorConstructionDispatch<crate::sector::U1FusionRule, From>,
+    <crate::sector::U1 as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<crate::sector::U1, From>,
 {
     let leg = u1_leg_2_3_2();
-    let x: TensorMap<crate::sector::U1FusionRule, From> =
+    let x: TensorMap<crate::sector::U1, From> =
         TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], seed).unwrap();
     let want = x.convert::<To>(engine).unwrap();
     let ad = AdRuntime::new().unwrap();

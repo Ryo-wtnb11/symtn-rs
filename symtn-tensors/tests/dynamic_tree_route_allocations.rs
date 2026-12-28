@@ -20,7 +20,7 @@ use symtn_dense::Engine;
 
 use symtn_core::{
     FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols, SectorId, SectorLeg,
-    StructureCacheKind, U1FusionRule, U1Irrep,
+    StructureCacheKind, U1Irrep, U1,
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, FusionOperand, OutputAxisOrder,
@@ -257,10 +257,10 @@ fn dynamic_tree_route_allocations_follow_their_contracts() {
     type Fixture = fn(&mut dyn Engine, i32) -> Row;
     let fixtures: [(&str, Fixture); 4] = [
         ("U1 transformed", |engine, reach| {
-            row(engine, &transformed(U1FusionRule, || u1_leg(reach)))
+            row(engine, &transformed(U1, || u1_leg(reach)))
         }),
         ("U1 identity output", |engine, reach| {
-            row(engine, &identity_output(U1FusionRule, || u1_leg(reach)))
+            row(engine, &identity_output(U1, || u1_leg(reach)))
         }),
         ("SU2 transformed", |engine, reach| {
             row(engine, &transformed(su2_rule(), || su2_leg(reach)))

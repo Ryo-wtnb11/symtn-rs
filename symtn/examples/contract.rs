@@ -4,12 +4,12 @@
 //!
 //! Run with `cargo run -p symtn --example contract`.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{ContractSpec, CpuEngine, Dest, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 1)?; // V V <- V
     let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2)?; // V <- V
 

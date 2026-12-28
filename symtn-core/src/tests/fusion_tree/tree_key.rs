@@ -84,8 +84,7 @@ fn braided_fusion_tree_key_carries_a_fresh_hash() {
             inverse: true,
         },
     ];
-    let (braided, _) =
-        execute_unique_tree_braid_steps(&FermionParityFusionRule, &tree, steps).unwrap();
+    let (braided, _) = execute_unique_tree_braid_steps(&FermionParity, &tree, steps).unwrap();
     assert_ne!(braided, tree);
     let recomputed = fusion_tree_key_hash(
         braided.uncoupled(),
@@ -130,8 +129,8 @@ fn fusion_tree_key_size_has_not_silently_grown() {
 fn checked_recursive_product_preserves_channel_order_and_valid_multiplicity() {
     // What: recursive checked products retain the established
     // right-outer/left-inner channel order and valid nsymbol products.
-    type Pair = ProductFusionRule<TableCategoryRule, TableCategoryRule>;
-    type Triple = ProductFusionRule<Pair, TableCategoryRule>;
+    type Pair = Product<TableCategoryRule, TableCategoryRule>;
+    type Triple = Product<Pair, TableCategoryRule>;
 
     let pair = Pair::new(table_fibonacci(), table_fibonacci()).unwrap();
     let pair_tau = pair
@@ -177,7 +176,7 @@ fn checked_sector_leg_dual_rejects_a_malformed_id_transactionally() {
     let source = SectorLeg::new([(excluded_u1_id(), 2), (u1(1), 3)], false);
     let before = source.clone();
     assert_eq!(
-        source.try_dual(&U1FusionRule),
+        source.try_dual(&U1),
         Err(FusionAlgebraError::InvalidSector {
             sector: excluded_u1_id()
         })
@@ -186,13 +185,8 @@ fn checked_sector_leg_dual_rejects_a_malformed_id_transactionally() {
 
     #[cfg(target_pointer_width = "64")]
     {
-        type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let rule = Rule::with_codec(
-            U1FusionRule,
-            ZNFusionRule::new(2).unwrap(),
-            TensorKitProductCodec,
-        )
-        .unwrap();
+        type Rule = Product<U1, ZN, TensorKitProductCodec>;
+        let rule = Rule::with_codec(U1, ZN::new(2).unwrap(), TensorKitProductCodec).unwrap();
         let min = TensorKitProductCodec::encode(excluded_u1_id(), z2_odd());
         let product = SectorLeg::new([(min, 1)], false);
         assert_eq!(

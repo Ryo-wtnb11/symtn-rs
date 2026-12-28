@@ -1,7 +1,7 @@
 use super::*;
 use std::hash::BuildHasher;
 use std::sync::Arc;
-use symtn_core::{CheckedFusionAlgebra, SectorId, U1FusionRule, U1Irrep};
+use symtn_core::{CheckedFusionAlgebra, SectorId, U1Irrep, U1};
 
 use crate::{BoundDynamicFusionMapSpace, FusionOperand};
 
@@ -29,11 +29,11 @@ where
 
 #[test]
 fn adjoint_memo_leaves_space_equality_and_layout_hash_unchanged() {
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let filled = bound(&rule, &u1_legs());
     // A separate construction can cross an intern reset and mint a different layout id.
     let empty = filled.rebind_validated(&filled.validated_layout()).unwrap();
-    let hash = |space: &BoundDynamicFusionMapSpace<U1FusionRule>| {
+    let hash = |space: &BoundDynamicFusionMapSpace<U1>| {
         rustc_hash::FxBuildHasher.hash_one(space.validated_layout())
     };
     let empty_hash = hash(&empty);

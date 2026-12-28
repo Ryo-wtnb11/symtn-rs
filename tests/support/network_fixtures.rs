@@ -22,8 +22,7 @@ use std::sync::Arc;
 
 use super::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, LieIrrep, ProductFusionRule, ProductSector,
-    U1FusionRule, U1Irrep,
+    FermionParity, FermionParityIrrep, LieIrrep, Product, ProductSector, U1Irrep, U1,
 };
 use symtn::{CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
@@ -31,7 +30,7 @@ use symtn_network::{
     Network, NetworkIR,
 };
 
-pub type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+pub type Fz2U1 = Product<FermionParity, U1>;
 
 /// A given order as `(lhs, rhs)` tensor ids, taken as given through
 /// [`ContractionPlan::from_active_pair_path`].
@@ -135,8 +134,8 @@ where
 }
 
 /// U(1) `heff` at bond dimension `d` (its twin when `unit`).
-pub fn heff_u1(cpu: &mut CpuEngine, d: usize, unit: bool) -> Vec<TensorMap<U1FusionRule, f64>> {
-    let rule = Arc::new(U1FusionRule);
+pub fn heff_u1(cpu: &mut CpuEngine, d: usize, unit: bool) -> Vec<TensorMap<U1, f64>> {
+    let rule = Arc::new(U1);
     let space = |pairs: Vec<(U1Irrep, usize)>| GradedSpace::new(Arc::clone(&rule), pairs).unwrap();
     let q = |x: i32| U1Irrep::new(x).unwrap();
     let p = space(vec![(q(1), 1), (q(-1), 1)]);
@@ -157,7 +156,7 @@ pub fn heff_su2(cpu: &mut CpuEngine, d: usize, unit: bool) -> Vec<TensorMap<Su2R
 
 /// fZ2 ⊠ U(1) `peps` `[M, A]` at boundary bond `chi` (its twin when `unit`).
 pub fn peps_fz2u1(cpu: &mut CpuEngine, chi: usize, unit: bool) -> Vec<TensorMap<Fz2U1, f64>> {
-    let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::new(FermionParity, U1).unwrap());
     let s = |x: i32| {
         ProductSector::new(
             if x.rem_euclid(2) == 1 {
@@ -216,4 +215,4 @@ macro_rules! impl_rand {
         }
     )*};
 }
-impl_rand!(U1FusionRule, Su2Rule, Fz2U1);
+impl_rand!(U1, Su2Rule, Fz2U1);

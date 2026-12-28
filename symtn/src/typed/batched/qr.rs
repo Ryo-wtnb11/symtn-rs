@@ -4,7 +4,7 @@ use super::factor::StackFactorExec;
 use super::routes::{routed_op, FactorSpaces, ModeError, Read, RoutedOp};
 use super::*;
 use crate::typed::{ExecContext, Lq, Qr};
-use symtn_core::MultiplicityFreeAdmissionMode;
+use symtn_core::MultiplicityFreeFusion;
 use symtn_dense::{DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     compact_factor_routes, full_factor_spaces, null_factor_space,
@@ -17,7 +17,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -35,11 +35,11 @@ where
     /// the last bits.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, Qr, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)])?;
     /// let members = [1, 2]
     ///     .map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], seed).unwrap());
     /// let stack = StackedTensorMap::pack(&members)?;

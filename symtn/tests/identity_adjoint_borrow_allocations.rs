@@ -29,7 +29,7 @@ use std::hint::black_box;
 use symtn::sector::charge;
 use symtn::Engine;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -176,10 +176,10 @@ fn su2_spaces(scale: usize) -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     (space([2, 3, 2]), space([1, 1, 3]))
 }
 
-fn u1_spaces(scale: usize) -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+fn u1_spaces(scale: usize) -> (GradedSpace<U1>, GradedSpace<U1>) {
     let space = |degs: [usize; 3]| {
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             [-1, 0, 1]
                 .into_iter()
                 .zip(degs)
@@ -194,15 +194,12 @@ fn u1_spaces(scale: usize) -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRu
 fn checked_su2_spaces(
     scale: usize,
 ) -> (
-    GradedSpace<symtn::sector::LieGroupFusionRule>,
-    GradedSpace<symtn::sector::LieGroupFusionRule>,
+    GradedSpace<symtn::sector::Lie<symtn::sector::GenericFusion>>,
+    GradedSpace<symtn::sector::Lie<symtn::sector::GenericFusion>>,
 ) {
     let space = |degs: [usize; 3]| {
         GradedSpace::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
             [0i64, 1, 2]
                 .into_iter()
                 .zip(degs)

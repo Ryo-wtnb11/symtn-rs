@@ -72,7 +72,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -195,7 +195,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -248,11 +248,11 @@ where
     /// before the destination is written (see `docs/backend_policy.md`).
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{ContractSpec, Dest, GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     /// let a = [1, 2].map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], seed));
     /// let [a0, a1] = a;
     /// let a = StackedTensorMap::pack(&[a0?, a1?])?;
@@ -404,7 +404,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,

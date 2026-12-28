@@ -6,9 +6,7 @@ use crate::{
 };
 use symtn::expert::SectorLeg;
 use symtn::sector::FusionRule;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, SectorId, U1FusionRule, U1Irrep, ZNFusionRule,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, SectorId, U1Irrep, U1, ZN};
 
 fn label(name: &str) -> TemporaryLabel {
     TemporaryLabel::new(name)
@@ -47,7 +45,7 @@ fn checked(
     ir: &NetworkIR,
     specs: Vec<SymmetricSliceSpec>,
 ) -> Result<SymmetricSlicePlan, SliceError> {
-    SymmetricSlicePlan::try_new(ir, U1FusionRule.rule_identity(), specs)
+    SymmetricSlicePlan::try_new(ir, U1.rule_identity(), specs)
 }
 
 #[test]
@@ -269,7 +267,7 @@ fn canonical_effective_occurrence_owns_non_self_dual_sector_identity() {
         NetworkIR::from_labels(vec![effective_labels, vec![label("x")]], vec![label("p")]).unwrap();
     let authority_charge = U1Irrep::new(-1).unwrap();
     let authority_leg = SectorLeg::new([(authority_charge, 2)], true);
-    let partner_leg = authority_leg.dual(&U1FusionRule);
+    let partner_leg = authority_leg.dual(&U1);
     let plan = checked(
         &ir,
         vec![spec(
@@ -331,18 +329,14 @@ fn rule_identity_seals_numeric_sector_meaning_without_coefficients() {
             vec![SectorSlice::new(odd, range(0, 1))],
         )]
     };
-    let z2 = ZNFusionRule::new(2).unwrap();
+    let z2 = ZN::new(2).unwrap();
     let bosonic = SymmetricSlicePlan::try_new(&ir, z2.rule_identity(), shared_spec()).unwrap();
     let fermionic =
-        SymmetricSlicePlan::try_new(&ir, FermionParityFusionRule.rule_identity(), shared_spec())
-            .unwrap();
+        SymmetricSlicePlan::try_new(&ir, FermionParity.rule_identity(), shared_spec()).unwrap();
 
     assert_ne!(bosonic, fermionic);
     assert_eq!(bosonic.rule_identity(), &z2.rule_identity());
-    assert_eq!(
-        fermionic.rule_identity(),
-        &FermionParityFusionRule.rule_identity()
-    );
+    assert_eq!(fermionic.rule_identity(), &FermionParity.rule_identity());
     // Both plans enumerate the same coordinate piece. The identity seal is the
     // only categorical distinction: no sign or fusion-tree field is introduced.
     assert_eq!(bosonic.indices(), fermionic.indices());
@@ -354,7 +348,7 @@ fn rule_identity_seals_numeric_sector_meaning_without_coefficients() {
 fn structural_zero_sector_combinations_remain_in_enumeration() {
     let q0: SectorId = U1Irrep::new(0).unwrap().into();
     let q1: SectorId = U1Irrep::new(1).unwrap().into();
-    assert_eq!(U1FusionRule.nsymbol(q1, q1, q0), 0);
+    assert_eq!(U1.nsymbol(q1, q1, q0), 0);
 
     // One effective rank-three tensor carries the fusion-tree boundary
     // (a,b;c), so the three sliced labels refer to the same N-symbol triple.

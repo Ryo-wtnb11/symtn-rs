@@ -10,7 +10,7 @@ use super::*;
 use crate::typed::dispatch::TypedTensorTransformDispatch;
 use crate::typed::{AdvancedLinalgScalar, Eig, ExecContext, ExecToken, TypedStorage, EXEC};
 use num_complex::Complex64;
-use symtn_core::MultiplicityFreeAdmissionMode;
+use symtn_core::MultiplicityFreeFusion;
 use symtn_dense::{DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     op::{EigFull, EigVals},
@@ -130,7 +130,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -150,11 +150,11 @@ where
     ///
     /// ```
     /// use num_complex::Complex64;
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{Eig, GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // `[[0, -x], [x, 0]]`: eigenvalues `-ix` and `ix`.
     /// let mut member = |x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
@@ -231,11 +231,11 @@ where
     ///
     /// ```
     /// use num_complex::Complex64;
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // `[[0, -x], [x, 0]]`: eigenvalues `-ix` and `ix`.
     /// let mut member = |x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
@@ -285,7 +285,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,

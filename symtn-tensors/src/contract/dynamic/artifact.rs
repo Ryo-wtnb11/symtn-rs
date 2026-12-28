@@ -336,7 +336,7 @@ where
         plan.rhs_transform(),
         false,
     );
-    let borrowing = resolve_source_borrowing::<MultiplicityFreeAdmissionMode, R>(
+    let borrowing = resolve_source_borrowing::<MultiplicityFreeFusion, R>(
         rule,
         layout_primer,
         plan,
@@ -345,7 +345,7 @@ where
         lhs_layout_borrowable,
         rhs_layout_borrowable,
     )?;
-    finish_dynamic_tree_execution_artifact::<MultiplicityFreeAdmissionMode, R>(
+    finish_dynamic_tree_execution_artifact::<MultiplicityFreeFusion, R>(
         engine,
         planning,
         rule,

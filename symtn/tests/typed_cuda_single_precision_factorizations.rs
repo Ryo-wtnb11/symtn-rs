@@ -48,8 +48,8 @@ use num_complex::{Complex32, Complex64};
 
 use symtn::bounds::{AdvancedLinalgScalar, CudaFactorizationPayload, CudaScalar, FactorScalar};
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::U1FusionRule;
 use symtn::sector::U1Irrep;
+use symtn::sector::U1;
 use symtn::{
     CudaStorage, Eigh, Error, GradedSpace, Qr, StackedTensorMap, Svd, TensorMap, Truncation,
 };
@@ -585,31 +585,26 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
         // `a_ij = u_i v_j`, the product formed in `D` itself, so every coupled
         // block has rank one at every payload: a real `D` drops the imaginary
         // part of `u` and `v` before the product, not of the product.
-        let rank_one =
-            TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-                let (i, j) = (index[0] as f64, index[1] as f64);
-                let u = D::entry(1.0 + 0.5 * i, 0.25 * i);
-                let v = D::entry(1.0 + 0.25 * j, -0.125 * j);
-                u * v
-            })
-            .unwrap();
+        let rank_one = TensorMap::<U1, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+            let (i, j) = (index[0] as f64, index[1] as f64);
+            let u = D::entry(1.0 + 0.5 * i, 0.25 * i);
+            let v = D::entry(1.0 + 0.25 * j, -0.125 * j);
+            u * v
+        })
+        .unwrap();
         assert_device_qr_laws(engine, cuda, &rank_one, "rank-one qr");
 
         let small = u1_leg(&[(-1, 1), (0, 2), (1, 1)]);
         let dual = small.dual().unwrap();
-        let multileg = TensorMap::<U1FusionRule, D>::from_subblock_fn(
-            engine,
-            [&small, &dual],
-            [&small],
-            |_, index| {
+        let multileg =
+            TensorMap::<U1, D>::from_subblock_fn(engine, [&small, &dual], [&small], |_, index| {
                 let key = 3 * index[0] + 5 * index[1] + 7 * index[2];
                 D::entry(
                     (key % 8) as f64 / 8.0 + if index[0] == index[2] { 2.0 } else { 0.0 },
                     ((index[0] + 2 * index[1] + index[2]) % 4) as f64 / 8.0,
                 )
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         assert_device_qr_laws(engine, cuda, &multileg, "dual multileg qr");
     }
 
@@ -633,9 +628,9 @@ fn device_qr_returns_the_positive_diagonal_gauge_at_every_payload() {
     fn assert_gauge<D: FactorPayload>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) {
-        let source = fixture::<U1FusionRule, D>(engine, leg, leg);
+        let source = fixture::<U1, D>(engine, leg, leg);
         let terms = source.dense_data().unwrap().len().max(1);
         let Qr { r, .. } = source
             .place(cuda)
@@ -684,16 +679,15 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     fn case<D: FactorPayload>(engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine) {
-        let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+        let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
         let a = [[(0.0, -2.0), (1.0, 1.0)], [(0.0, 0.0), (0.0, 3.0)]];
         let q_expected = [[(0.0, -1.0), (0.0, 0.0)], [(0.0, 0.0), (0.0, 1.0)]];
         let r_expected = [[(2.0, 0.0), (-1.0, 1.0)], [(0.0, 0.0), (3.0, 0.0)]];
-        let source =
-            TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [&leg], [&leg], |_, x| {
-                let (re, im) = a[x[0]][x[1]];
-                D::entry(re, im)
-            })
-            .unwrap();
+        let source = TensorMap::<U1, D>::from_subblock_fn(engine, [&leg], [&leg], |_, x| {
+            let (re, im) = a[x[0]][x[1]];
+            D::entry(re, im)
+        })
+        .unwrap();
         let Qr { q, r } = source
             .place(cuda)
             .unwrap()
@@ -861,10 +855,10 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
     fn perturbed<D: FactorPayload>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
         skew: f64,
-    ) -> TensorMap<U1FusionRule, D, CudaStorage<D>> {
-        TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [leg], [leg], |_, index| {
+    ) -> TensorMap<U1, D, CudaStorage<D>> {
+        TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], |_, index| {
             let (re, im) = fixture_parts(&POSITIVE, index[0], index[1]);
             if index[0] > index[1] {
                 D::entry(re + skew, im)
@@ -992,7 +986,7 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
             .unwrap()
         });
         let check = |engine: &mut symtn::CpuEngine, what: &str, actual: &_, expected: &_| {
-            let expected: &TensorMap<U1FusionRule, D> = expected;
+            let expected: &TensorMap<U1, D> = expected;
             let scale = expected.norm(engine).map(Into::<f64>::into).unwrap();
             let terms = expected.dense_data().unwrap().len();
             let bound = tolerance::<D>(terms, scale, KAPPA);
@@ -1104,11 +1098,9 @@ fn device_factorization_rejections_do_not_depend_on_the_payload() {
     fn assert_rejections<D: FactorPayload>(
         cuda: &mut symtn::CudaEngine,
         engine: &mut dyn symtn::Engine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) {
-        let device = fixture::<U1FusionRule, D>(engine, leg, leg)
-            .place(cuda)
-            .unwrap();
+        let device = fixture::<U1, D>(engine, leg, leg).place(cuda).unwrap();
         let lazy = device.adjoint(cuda).unwrap();
 
         let before = cuda_transfer_stats();
@@ -1169,7 +1161,7 @@ fn device_factorization_rejections_do_not_depend_on_the_payload() {
 fn device_factorizations_handle_blocks_at_unaligned_offsets_at_every_payload() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
 
     for (d0, d1) in [(3usize, 2usize), (5, 2), (3, 3), (4, 2), (2, 2)] {
         let leg = GradedSpace::new(Arc::clone(&u1), [(charge(0), d0), (charge(1), d1)]).unwrap();
@@ -1387,11 +1379,9 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
     fn measure<D: FactorPayload>(
         cuda: &mut symtn::CudaEngine,
         engine: &mut dyn symtn::Engine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) -> Cost {
-        let device = fixture::<U1FusionRule, D>(engine, leg, leg)
-            .place(cuda)
-            .unwrap();
+        let device = fixture::<U1, D>(engine, leg, leg).place(cuda).unwrap();
         // Warm the lane, the scalar operands and the kernels of this dtype.
         drop(
             device
@@ -1504,11 +1494,9 @@ fn complex_device_qr_costs_the_real_calls_on_each_route() {
     fn measure<D: FactorPayload>(
         cuda: &mut symtn::CudaEngine,
         engine: &mut dyn symtn::Engine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) -> Cost {
-        let device = fixture::<U1FusionRule, D>(engine, leg, leg)
-            .place(cuda)
-            .unwrap();
+        let device = fixture::<U1, D>(engine, leg, leg).place(cuda).unwrap();
         drop(
             device
                 .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
@@ -1792,7 +1780,7 @@ fn device_factor_plan_publishes_the_host_spaces_at_every_payload() {
         assert_shared_plan_matches_host::<_, Complex32>(engine, cuda, codomain, domain, 17);
     }
 
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let leg = |sectors: &[(i32, usize)]| {
         GradedSpace::new(
             Arc::clone(&u1),

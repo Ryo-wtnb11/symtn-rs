@@ -11,7 +11,7 @@
 use symtn::sector::charge;
 use symtn::Engine;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex64, GradedSpace, TensorMap};
 use symtn_network::{contract, plan_cache, Network};
 
@@ -201,12 +201,8 @@ macro_rules! forms {
     };
 }
 
-fn u1() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 3)],
-    )
-    .unwrap()
+fn u1() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 3)]).unwrap()
 }
 
 forms!(u1_f64_forms_match_network_new, f64, u1());

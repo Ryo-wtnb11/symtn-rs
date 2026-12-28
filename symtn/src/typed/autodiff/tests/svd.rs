@@ -1411,7 +1411,7 @@ fn svd_third_order() {
 /// `b` (2, 3): the charge-0 block is tall (`3 × 2`) and the charge-1 block
 /// wide (`2 × 3`), so one tensor has a complement outside `U` in one
 /// sector and outside `V` in another; [`descending`] values on the bond.
-fn mixed_fixture<D>(engine: &mut CpuEngine) -> Fixture<crate::sector::U1FusionRule, D>
+fn mixed_fixture<D>(engine: &mut CpuEngine) -> Fixture<crate::sector::U1, D>
 where
     D: FactorizationScalar + SpectrumMagnitude,
 {

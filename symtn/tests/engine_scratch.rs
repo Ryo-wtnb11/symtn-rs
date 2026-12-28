@@ -15,7 +15,7 @@ use symtn::Dest;
 use crate::tables::*;
 use num_complex::Complex64;
 use symtn::bounds::{TensorRule, TensorScalar};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{ContractSpec, CpuEngine, GradedSpace, TensorMap};
 use tenferro_runtime::ExecutionEngine;
 
@@ -50,9 +50,9 @@ fn payload_bytes<R, D>(t: &TensorMap<R, D>) -> usize {
     std::mem::size_of_val(t.dense_data().unwrap())
 }
 
-fn u1(base: usize) -> GradedSpace<U1FusionRule> {
+fn u1(base: usize) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         [(charge(-1), base), (charge(0), base + 1), (charge(1), base)],
     )
     .unwrap()
@@ -209,10 +209,7 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
     let setup = &mut CpuEngine::serial();
     let leg = |n| {
         GradedSpace::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             [(su_irrep(&[1i64, 1]), n)],
         )
         .unwrap()
@@ -263,10 +260,7 @@ fn refused_contract_into_keeps_the_engine_scratch() {
         let engine = &mut CpuEngine::serial();
         let leg = |n| {
             GradedSpace::new(
-                symtn::sector::LieGroupFusionRule::generic(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
                 [(su_irrep(&[1i64, 1]), n)],
             )
             .unwrap()
@@ -400,10 +394,7 @@ fn warm_tree_transform_allocates_no_scratch() {
     {
         let leg = |n| {
             GradedSpace::new(
-                symtn::sector::LieGroupFusionRule::generic(
-                    fusion_symbols::lie::GroupId::su(3).unwrap(),
-                )
-                .unwrap(),
+                symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
                 [(su_irrep(&[1i64, 1]), n)],
             )
             .unwrap()
@@ -444,8 +435,8 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
     let dynamic_tree = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
     let copy_c = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
     let (large, small) = (shapes(engine, 4), shapes(engine, 1));
-    type U1 = TensorMap<U1FusionRule, f64>;
-    let run = |engine: &mut CpuEngine, (a, b, x, y): &(U1, U1, U1, U1)| {
+    type Tensor = TensorMap<U1, f64>;
+    let run = |engine: &mut CpuEngine, (a, b, x, y): &(Tensor, Tensor, Tensor, Tensor)| {
         let first = a.contract(engine, b, dynamic_tree).unwrap();
         let second = x.contract(engine, y, copy_c).unwrap();
         (payload_bytes(&first), payload_bytes(&second))
@@ -502,7 +493,7 @@ const REFUSING_LIMIT: usize = 4096;
 fn u1_contraction<D>() -> (impl Fn(&mut CpuEngine), [usize; 3])
 where
     D: TensorScalar,
-    U1FusionRule: TensorRule<D>,
+    U1: TensorRule<D>,
 {
     let setup = &mut CpuEngine::serial();
     let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
@@ -642,7 +633,7 @@ fn over_limit_lease_rebuilds_only_shed_buffers() {
     }
 }
 
-type U1Map = TensorMap<U1FusionRule, f64>;
+type U1Map = TensorMap<U1, f64>;
 
 /// `contract` over the physical dense expansions: `lhs_axes` against
 /// `rhs_axes`, the open legs (lhs, then rhs) arranged in `order`. Column-major
@@ -722,11 +713,7 @@ fn stale_engine_scratch_never_reaches_the_output() {
     let _serial = counting_alloc::serial();
     let engine = &mut CpuEngine::serial();
     let leg = |pairs: &[(i32, usize)]| {
-        GradedSpace::new(
-            U1FusionRule,
-            pairs.iter().map(|&(q, n)| (charge(q.into()), n)),
-        )
-        .unwrap()
+        GradedSpace::new(U1, pairs.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
     };
     let poison = |n: usize| {
         if n.is_multiple_of(2) {
@@ -736,8 +723,8 @@ fn stale_engine_scratch_never_reaches_the_output() {
         }
     };
     let finite = |n: usize| 0.25 + (n % 7) as f64 * 0.125;
-    let filled = |codomain: &[&GradedSpace<U1FusionRule>],
-                  domain: &[&GradedSpace<U1FusionRule>],
+    let filled = |codomain: &[&GradedSpace<U1>],
+                  domain: &[&GradedSpace<U1>],
                   value: &dyn Fn(usize) -> f64| {
         let mut n = 0;
         U1Map::from_subblock_fn(
@@ -765,17 +752,15 @@ fn stale_engine_scratch_never_reaches_the_output() {
     // With `w` of charge 0 only, the output blocks whose last leg has charge
     // ±1 have no contributing term, though the poisoned run wrote them.
     let neutral = leg(&[(0, 3)]);
-    let operands = |wide: bool,
-                    v: &GradedSpace<U1FusionRule>,
-                    w: &GradedSpace<U1FusionRule>,
-                    value: &dyn Fn(usize) -> f64| {
-        let a = if wide {
-            filled(&[v, v], &[w, v], value)
-        } else {
-            filled(&[v, v], &[w], value)
+    let operands =
+        |wide: bool, v: &GradedSpace<U1>, w: &GradedSpace<U1>, value: &dyn Fn(usize) -> f64| {
+            let a = if wide {
+                filled(&[v, v], &[w, v], value)
+            } else {
+                filled(&[v, v], &[w], value)
+            };
+            (a, filled(&[w], &[v], value))
         };
-        (a, filled(&[w], &[v], value))
-    };
     let poisoned = routes.map(|(_, wide, _, _)| operands(wide, &large, &w, &poison));
     for (checked, &(route, wide, codomain, domain)) in routes.iter().enumerate() {
         let spec = ContractSpec::new(&[2], &[0], codomain, domain);

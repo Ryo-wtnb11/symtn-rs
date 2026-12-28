@@ -16,7 +16,7 @@ use symtn::sector::charge;
 use symtn::Engine;
 
 use symtn::bounds::FactorScalar;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex32, Complex64, GradedSpace, Qr, Svd, TensorMap, Truncation};
 
 use crate::counting_alloc;
@@ -39,12 +39,8 @@ fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
     (value, allocs.calls as usize, allocs.bytes as usize)
 }
 
-fn u1_space() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 4), (charge(0), 5), (charge(1), 4)],
-    )
-    .unwrap()
+fn u1_space() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 4), (charge(0), 5), (charge(1), 4)]).unwrap()
 }
 
 /// Builds a tensor, permutes it and reduces it, at one payload dtype.
@@ -56,13 +52,13 @@ macro_rules! measure_pipeline {
         let space = $space;
         // Warm the lane, the layout admission and the transform plan, so the
         // measured pass is steady state at both precisions.
-        let warm: TensorMap<U1FusionRule, $dtype> =
+        let warm: TensorMap<U1, $dtype> =
             TensorMap::rand_with_seed($engine, [space, space], [space], 5_501).unwrap();
         black_box(warm.permute($engine, &[1], &[2, 0]).unwrap());
         black_box(warm.norm($engine).unwrap());
 
         measured(|| {
-            let tensor: TensorMap<U1FusionRule, $dtype> =
+            let tensor: TensorMap<U1, $dtype> =
                 TensorMap::rand_with_seed($engine, [space, space], [space], 5_502).unwrap();
             let permuted = tensor.permute($engine, &[1], &[2, 0]).unwrap();
             // `FactorScalar::from_real`, not `<$dtype>::from(1.0)`: an
@@ -140,7 +136,7 @@ macro_rules! measure_factorization {
     ($engine:ident, $dtype:ty, $space:expr, qr) => {{
         let space = $space;
         let sequence = |$engine: &mut dyn Engine| {
-            let tensor: TensorMap<U1FusionRule, $dtype> =
+            let tensor: TensorMap<U1, $dtype> =
                 TensorMap::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
             let Qr { q, r } = tensor.qr_compact($engine, &[0, 1], &[2]).unwrap();
             (tensor, q, r)
@@ -159,7 +155,7 @@ macro_rules! measure_factorization {
     ($engine:ident, $dtype:ty, $space:expr, svd) => {{
         let space = $space;
         let sequence = |$engine: &mut dyn Engine| {
-            let tensor: TensorMap<U1FusionRule, $dtype> =
+            let tensor: TensorMap<U1, $dtype> =
                 TensorMap::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
             let Svd { u, s, vh } = tensor.svd_compact($engine, &[0, 1], &[2]).unwrap();
             // The truncated SVD is a composition.

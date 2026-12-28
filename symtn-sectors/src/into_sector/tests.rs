@@ -3,9 +3,8 @@ use fusion_symbols::finite::ZNIrrep;
 use fusion_symbols::lie::{spin, CU1Irrep, GroupId, LieIrrep, U1Irrep};
 
 use crate::{
-    charge, CU1FusionRule, FermionParityFusionRule, FusionAlgebraError, IntoSector,
-    LieGroupFusionRule, LieGroupFusionRuleError, MultiplicityFreeAdmissionMode, ProductFusionRule,
-    ProductSector, U1FusionRule, ZNFusionRule,
+    charge, FermionParity, FusionAlgebraError, IntoSector, Lie, LieRuleError,
+    MultiplicityFreeFusion, Product, ProductSector, CU1, U1, ZN,
 };
 
 fn u1(charge: i32) -> U1Irrep {
@@ -19,32 +18,30 @@ fn rejected_label(error: FusionAlgebraError) -> String {
     }
 }
 
-fn su2() -> LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
-    LieGroupFusionRule::multiplicity_free(GroupId::su(2).unwrap()).unwrap()
+fn su2() -> Lie<MultiplicityFreeFusion> {
+    Lie::multiplicity_free(GroupId::su(2).unwrap()).unwrap()
 }
 
 /// A typed label passes through unchanged.
 #[test]
 fn typed_label_is_identity() {
-    assert_eq!(u1(-4).into_sector(&U1FusionRule), Ok(u1(-4)));
+    assert_eq!(u1(-4).into_sector(&U1), Ok(u1(-4)));
     let odd = FermionParityIrrep::ODD;
-    assert_eq!(odd.into_sector(&FermionParityFusionRule), Ok(odd));
+    assert_eq!(odd.into_sector(&FermionParity), Ok(odd));
 }
 
 /// `charge(q)` is the U(1) charge; `i32::MIN` has no label and is named.
 #[test]
 fn u1_charge() {
-    assert_eq!(charge(-3).into_sector(&U1FusionRule), Ok(u1(-3)));
-    let error = charge(i32::MIN.into())
-        .into_sector(&U1FusionRule)
-        .unwrap_err();
+    assert_eq!(charge(-3).into_sector(&U1), Ok(u1(-3)));
+    let error = charge(i32::MIN.into()).into_sector(&U1).unwrap_err();
     assert_eq!(rejected_label(error), "-2147483648");
 }
 
 /// A charge outside the `i32` range is no U(1) label.
 #[test]
 fn u1_charge_beyond_i32_rejected() {
-    let error = charge(1 << 40).into_sector(&U1FusionRule).unwrap_err();
+    let error = charge(1 << 40).into_sector(&U1).unwrap_err();
     assert_eq!(rejected_label(error), "1099511627776");
 }
 
@@ -52,7 +49,7 @@ fn u1_charge_beyond_i32_rejected() {
 /// zero modulus, which the rule excludes, so no charge is an error.
 #[test]
 fn zn_charge_reduced_by_rule_modulus() {
-    let z3 = ZNFusionRule::new(3).unwrap();
+    let z3 = ZN::new(3).unwrap();
     assert_eq!(charge(-1).into_sector(&z3), Ok(ZNIrrep::new(2, 3).unwrap()));
     assert_eq!(charge(7).into_sector(&z3), Ok(ZNIrrep::new(1, 3).unwrap()));
 }
@@ -60,7 +57,7 @@ fn zn_charge_reduced_by_rule_modulus() {
 /// `(j, s)` is the CU(1) label; `s = 2` at charge zero is not one.
 #[test]
 fn cu1_pair() {
-    let rule = CU1FusionRule;
+    let rule = CU1;
     assert_eq!(
         (spin(1) / 2, 2).into_sector(&rule),
         Ok(CU1Irrep::new(spin(1) / 2, 2).unwrap())
@@ -75,7 +72,7 @@ fn lie_spin() {
     let rule = su2();
     let half = rule.category().irrep(&[1]).unwrap();
     assert_eq!((spin(1) / 2).into_sector(&rule), Ok(half));
-    let so3 = LieGroupFusionRule::multiplicity_free(GroupId::so(3).unwrap()).unwrap();
+    let so3 = Lie::multiplicity_free(GroupId::so(3).unwrap()).unwrap();
     let error = (spin(1) / 2).into_sector(&so3).unwrap_err();
     assert_eq!(rejected_label(error), "[1]");
 }
@@ -94,11 +91,11 @@ fn lie_dynkin() {
 /// whose error names the labels in its own vocabulary.
 #[test]
 fn lie_dynkin_with_charges() {
-    let u2 = LieGroupFusionRule::generic(GroupId::u(2).unwrap()).unwrap();
+    let u2 = Lie::generic(GroupId::u(2).unwrap()).unwrap();
     let fundamental = u2.category().irrep_with_charges(&[1], &[1]).unwrap();
     assert_eq!(([1], [1]).into_sector(&u2).unwrap(), fundamental);
     match ([1], [0]).into_sector(&u2) {
-        Err(LieGroupFusionRuleError::UnrepresentableLabel { labels }) => {
+        Err(LieRuleError::UnrepresentableLabel { labels }) => {
             assert_eq!(labels, [1, 0]);
         }
         other => panic!("expected UnrepresentableLabel, got {other:?}"),
@@ -118,15 +115,15 @@ fn lie_borrowed_irrep() {
 /// a factor's error is the product's.
 #[test]
 fn product_pair() {
-    let u1_u1 = ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
+    let u1_u1 = Product::new(U1, U1).unwrap();
     assert_eq!(
         (charge(1), charge(2)).into_sector(&u1_u1),
         Ok(ProductSector::new(u1(1), u1(2)))
     );
 
-    let z2 = ZNFusionRule::new(2).unwrap();
-    let inner = ProductFusionRule::new(U1FusionRule, z2).unwrap();
-    let nested = ProductFusionRule::new(inner, U1FusionRule).unwrap();
+    let z2 = ZN::new(2).unwrap();
+    let inner = Product::new(U1, z2).unwrap();
+    let nested = Product::new(inner, U1).unwrap();
     assert_eq!(
         ((charge(1), charge(3)), charge(-1)).into_sector(&nested),
         Ok(ProductSector::new(
@@ -135,7 +132,7 @@ fn product_pair() {
         ))
     );
 
-    let fermion_u1 = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fermion_u1 = Product::new(FermionParity, U1).unwrap();
     let odd = FermionParityIrrep::ODD;
     assert_eq!(
         (odd, charge(1)).into_sector(&fermion_u1),

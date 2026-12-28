@@ -395,20 +395,20 @@ pub trait symtn_tensors::CoefficientAlgebra<R>: symtn_tensors::mode::sealed::Sea
 pub type symtn_tensors::CoefficientAlgebra::Coeff
 pub type symtn_tensors::CoefficientAlgebra::Error: core::convert::From<symtn_operations::error::OperationError>
 pub fn symtn_tensors::CoefficientAlgebra::adjoint_space(&symtn_tensors::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::BoundDynamicFusionMapSpace<R>, Self::Error>
-impl<R> symtn_tensors::CoefficientAlgebra<R> for symtn_sectors::algebra::CheckedGenericAdmissionMode where R: symtn_sectors::algebra::CheckedGenericFusion
-pub type symtn_sectors::algebra::CheckedGenericAdmissionMode::Coeff = f64
-pub type symtn_sectors::algebra::CheckedGenericAdmissionMode::Error = symtn_tensors::CheckedGenericPlanError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>
-pub fn symtn_sectors::algebra::CheckedGenericAdmissionMode::adjoint_space(&symtn_tensors::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::BoundDynamicFusionMapSpace<R>, Self::Error>
-impl<R> symtn_tensors::CoefficientAlgebra<R> for symtn_sectors::algebra::MultiplicityFreeAdmissionMode where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols
-pub type symtn_sectors::algebra::MultiplicityFreeAdmissionMode::Coeff = <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar
-pub type symtn_sectors::algebra::MultiplicityFreeAdmissionMode::Error = symtn_operations::error::OperationError
-pub fn symtn_sectors::algebra::MultiplicityFreeAdmissionMode::adjoint_space(&symtn_tensors::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::BoundDynamicFusionMapSpace<R>, Self::Error>
+impl<R> symtn_tensors::CoefficientAlgebra<R> for symtn_sectors::algebra::GenericFusion where R: symtn_sectors::algebra::CheckedGenericFusion
+pub type symtn_sectors::algebra::GenericFusion::Coeff = f64
+pub type symtn_sectors::algebra::GenericFusion::Error = symtn_tensors::CheckedGenericPlanError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>
+pub fn symtn_sectors::algebra::GenericFusion::adjoint_space(&symtn_tensors::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::BoundDynamicFusionMapSpace<R>, Self::Error>
+impl<R> symtn_tensors::CoefficientAlgebra<R> for symtn_sectors::algebra::MultiplicityFreeFusion where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols
+pub type symtn_sectors::algebra::MultiplicityFreeFusion::Coeff = <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar
+pub type symtn_sectors::algebra::MultiplicityFreeFusion::Error = symtn_operations::error::OperationError
+pub fn symtn_sectors::algebra::MultiplicityFreeFusion::adjoint_space(&symtn_tensors::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::BoundDynamicFusionMapSpace<R>, Self::Error>
 pub trait symtn_tensors::RigidCoefficientAlgebra<R>: symtn_tensors::CoefficientAlgebra<R>
 pub fn symtn_tensors::RigidCoefficientAlgebra::dim(&R, symtn_sectors::SectorId) -> core::result::Result<f64, Self::Error>
-impl<R> symtn_tensors::RigidCoefficientAlgebra<R> for symtn_sectors::algebra::CheckedGenericAdmissionMode where R: symtn_sectors::algebra::CheckedGenericRigidSymbols<Scalar = f64>
-pub fn symtn_sectors::algebra::CheckedGenericAdmissionMode::dim(&R, symtn_sectors::SectorId) -> core::result::Result<f64, Self::Error>
-impl<R> symtn_tensors::RigidCoefficientAlgebra<R> for symtn_sectors::algebra::MultiplicityFreeAdmissionMode where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar: symtn_tensors::mode::QuantumDimensionWeight
-pub fn symtn_sectors::algebra::MultiplicityFreeAdmissionMode::dim(&R, symtn_sectors::SectorId) -> core::result::Result<f64, Self::Error>
+impl<R> symtn_tensors::RigidCoefficientAlgebra<R> for symtn_sectors::algebra::GenericFusion where R: symtn_sectors::algebra::CheckedGenericRigidSymbols<Scalar = f64>
+pub fn symtn_sectors::algebra::GenericFusion::dim(&R, symtn_sectors::SectorId) -> core::result::Result<f64, Self::Error>
+impl<R> symtn_tensors::RigidCoefficientAlgebra<R> for symtn_sectors::algebra::MultiplicityFreeFusion where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar: symtn_tensors::mode::QuantumDimensionWeight
+pub fn symtn_sectors::algebra::MultiplicityFreeFusion::dim(&R, symtn_sectors::SectorId) -> core::result::Result<f64, Self::Error>
 pub trait symtn_tensors::TensorContractBackend<D, C> where D: symtn_operations::scalar::DenseBlockScalar + symtn_operations::scalar::ConjugateValue + symtn_operations::scalar::RecouplingCoefficientAction<C>, C: core::marker::Copy + num_traits::identities::One
 pub type symtn_tensors::TensorContractBackend::Workspace
 pub fn symtn_tensors::TensorContractBackend::matmul_rank2_batch_axpby_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &mut [D], &[D], &[D], &[symtn_operations::fusion_replay::gemm::Rank2GemmBatchJob], &[usize], usize, [usize; 3], [symtn_dense::executor::MatrixOp; 2], D, D) -> core::result::Result<(), symtn_operations::error::OperationError>

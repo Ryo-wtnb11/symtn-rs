@@ -174,7 +174,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 ///
 /// ```
 /// use symtn::bounds::{FactorizationScalar, TensorRule, TensorStore};
-/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::sector::{charge, U1};
 /// use symtn::{CpuEngine, Error, ExecContext, GradedSpace, Svd, TensorMap, Truncation};
 ///
 /// /// The two-site tensor `a · b` cut to a bond of `chi`: an isometry and the
@@ -198,7 +198,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// }
 ///
 /// let engine = &mut CpuEngine::serial();
-/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+/// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v], 1)?;
 /// let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v, &v], 2)?;
 /// let (_, rest) = two_site(engine, &a, &b, 2)?;

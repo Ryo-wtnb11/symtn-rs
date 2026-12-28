@@ -205,7 +205,7 @@ fn checked_generic_full_svd_keeps_the_provider_and_emits_the_unmatched_coupled_s
     // A non-bond space is misuse for diagonal storage, refused before any
     // provider query (MAK `@assert m == n && isdiag(A)`).
     assert!(matches!(
-        factor::<CheckedGenericAdmissionMode, _, _, _, f64>(
+        factor::<GenericFusion, _, _, _, f64>(
             engine,
             &mut symtn_dense::DefaultDenseExecutor::new(),
             op::SvdCompact,
@@ -868,7 +868,7 @@ fn elementwise_compact_admission_allocates_nothing_and_queries_no_provider() {
     let mut short = spectrum.to_vec();
     short[1].values.pop();
 
-    let mf = Arc::new(U1FusionRule);
+    let mf = Arc::new(U1);
     let mf_canonical = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
         Arc::clone(&mf),
         homspace.clone(),
@@ -889,25 +889,20 @@ fn elementwise_compact_admission_allocates_nothing_and_queries_no_provider() {
     let checked_canonical = bind_to_spy(&source, &provider);
 
     let admit = || {
-        admit_compact_diagonal::<symtn_core::MultiplicityFreeAdmissionMode, _, _>(
-            &mf_canonical,
-            &spectrum,
-        )
+        admit_compact_diagonal::<symtn_core::MultiplicityFreeFusion, _, _>(&mf_canonical, &spectrum)
     };
     admit().unwrap();
     let ((), allocs) = counting_alloc::measure(|| admit().unwrap());
     let mut report = vec![("mf canonical", allocs.calls, allocs.bytes, 0)];
     assert!(matches!(
-        admit_compact_diagonal::<symtn_core::MultiplicityFreeAdmissionMode, _, _>(
+        admit_compact_diagonal::<symtn_core::MultiplicityFreeFusion, _, _>(
             &mf_canonical,
             &short
         ),
         Err(OperationError::InvalidArgument { message }) if message.contains("length")
     ));
 
-    let admit = || {
-        admit_compact_diagonal::<CheckedGenericAdmissionMode, _, _>(&checked_canonical, &spectrum)
-    };
+    let admit = || admit_compact_diagonal::<GenericFusion, _, _>(&checked_canonical, &spectrum);
     admit().unwrap();
     provider.calls.set(0);
     let ((), allocs) = counting_alloc::measure(|| admit().unwrap());
@@ -918,7 +913,7 @@ fn elementwise_compact_admission_allocates_nothing_and_queries_no_provider() {
         provider.calls.get(),
     ));
     assert!(matches!(
-        admit_compact_diagonal::<CheckedGenericAdmissionMode, _, _>(&checked_canonical, &short),
+        admit_compact_diagonal::<GenericFusion, _, _>(&checked_canonical, &short),
         Err(CheckedGenericFactorPlanError::Operation(
             OperationError::InvalidArgument { message }
         )) if message.contains("length")
@@ -934,10 +929,10 @@ fn elementwise_compact_admission_takes_unsorted_spectra_through_the_region_admis
     // depend on the order of its sector list: sector order [1, 0] on a
     // canonical U(1) bond is admitted through the region admission, and
     // misuse is still refused.
-    type Mf = symtn_core::MultiplicityFreeAdmissionMode;
+    type Mf = symtn_core::MultiplicityFreeFusion;
     let leg = SectorLeg::new([(SectorId::new(0), 2), (SectorId::new(1), 3)], false);
     let bond = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([leg.clone()]),
             FusionProductSpace::new([leg]),

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use symtn::sector::charge;
 
-use symtn::sector::{SectorId, U1FusionRule, U1Irrep};
+use symtn::sector::{SectorId, U1Irrep, U1};
 use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
 use symtn_network::{
     ContractError, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
@@ -18,13 +18,13 @@ fn label(name: &str) -> TemporaryLabel {
 #[test]
 fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
     let engine = &mut symtn::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let two = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let vacuum = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
-    let tensor = TensorMap::<U1FusionRule, f64>::rand_with_seed(
+    let tensor = TensorMap::<U1, f64>::rand_with_seed(
         engine,
         [&two, &two, &vacuum],
-        std::iter::empty::<&GradedSpace<U1FusionRule>>(),
+        std::iter::empty::<&GradedSpace<U1>>(),
         1028,
     )
     .unwrap();
@@ -67,16 +67,10 @@ fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
 #[test]
 fn reconstruction_preserves_two_step_order_and_output_metadata() {
     let engine = &mut symtn::CpuEngine::serial();
-    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let tensors = (0..3)
         .map(|seed| {
-            TensorMap::<U1FusionRule, f64>::rand_with_seed(
-                engine,
-                [&space],
-                [&space],
-                20_280 + seed,
-            )
-            .unwrap()
+            TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 20_280 + seed).unwrap()
         })
         .collect::<Vec<_>>();
     let inputs = vec![
@@ -125,8 +119,8 @@ fn reconstruction_preserves_two_step_order_and_output_metadata() {
 
 /// Operands `t_i: V(dims[i]) <- V(dims[i + 1])` of one U(1) sector, so each
 /// leg's dense dimension is its degeneracy.
-fn chain_operands(engine: &mut CpuEngine, dims: &[usize]) -> Vec<TensorMap<U1FusionRule, f64>> {
-    let space = |dim| GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap();
+fn chain_operands(engine: &mut CpuEngine, dims: &[usize]) -> Vec<TensorMap<U1, f64>> {
+    let space = |dim| GradedSpace::new(U1, [(charge(0), dim)]).unwrap();
     dims.windows(2)
         .zip(1..)
         .map(|(pair, seed)| {

@@ -1,6 +1,6 @@
 use fusion_symbols::{
     category::{CgcBlock, FusionCategory, FusionStyle, GroupRepresentations},
-    lie::{GroupId, HalfInt, LieError, LieGroup, LieIrrep, RootSystem},
+    lie::{GroupError, GroupId, HalfInt, LieError, LieGroup, LieIrrep, RootSystem},
 };
 use std::borrow::Cow;
 
@@ -13,35 +13,36 @@ use std::sync::{Arc, PoisonError, RwLock};
 use crate::category_rule::{forward, fusion_algebra_error, AdapterAccess};
 use crate::{
     BraidingStyleKind, CanonicalUnitAdmission, CategoryAdapterError, CategoryCodec,
-    CategoryFailure, CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra,
-    CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionAlgebraError, FusionStyleKind, GenericFArray, GenericRMatrix,
-    IntoSector, MultiplicityFreeAdmissionMode, PhysicalBasisError, PhysicalFusionBasis,
-    RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec, SymbolShapeError,
-    TypedSectorAdmission,
+    CategoryFailure, CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra, CheckedGenericFusion,
+    CheckedGenericPivotal, CheckedGenericRigidSymbols, FusionAlgebraError, FusionStyleKind,
+    GenericFArray, GenericFusion, GenericRMatrix, IntoSector, MultiplicityFreeFusion,
+    PhysicalBasisError, PhysicalFusionBasis, RuleIdentity, SectorCodec, SectorId, SectorOrderKey,
+    SectorVec, SymbolShapeError, TypedSectorAdmission,
 };
 
 /// Compact Lie-group rule over the fusion-symbols category adapter, admitted
 /// in mode `M`.
 ///
-/// `M` is [`CheckedGenericAdmissionMode`] (the default) or
-/// [`MultiplicityFreeAdmissionMode`], as TensorKit fixes a sector type's
-/// `FusionStyle`:
+/// [`Lie::su2`] and [`Lie::su`] build SU(N); [`Lie::multiplicity_free`] and
+/// [`Lie::generic`] take the [`GroupId`] of any group.
+///
+/// `M` is [`GenericFusion`] or [`MultiplicityFreeFusion`], as TensorKit fixes
+/// a sector type's `FusionStyle`:
 ///
 /// - checked Generic admits every group fusion-symbols executes and runs
 ///   every rank, rank one included, on the multiplicity path, with
-///   [`LieGroupFusionRuleError`];
+///   [`LieRuleError`];
 /// - multiplicity-free admits a group whose fusion-symbols fusion style is
 ///   `Unique` or `Simple` (tori, rank-one groups, D(2), U(2), and their
 ///   products), with [`FusionAlgebraError`] and the
 ///   multiplicity-free provider traits. [`Self::multiplicity_free`] refuses
 ///   a `Generic` group such as SU(3) with
-///   [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
+///   [`LieRuleError::IncompatibleFusionStyle`].
 ///
 /// ```
-/// use symtn_sectors::{spin, FusionRule, GroupId, LieGroupFusionRule, SectorCodec};
+/// use symtn_sectors::{spin, FusionRule, Lie, SectorCodec};
 ///
-/// let su2 = LieGroupFusionRule::multiplicity_free(GroupId::su(2)?)?;
+/// let su2 = Lie::su2();
 /// let half = su2.encode_sector(&su2.category().irrep_spin(spin(1) / 2)?)?;
 /// assert_eq!(su2.nsymbol(half, half, su2.vacuum()), 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -71,13 +72,13 @@ use crate::{
 /// equal groups in one mode have equal identities whatever constructor or
 /// lattice basis built them, and share structure-cache entries, also after
 /// every rule over one of them is dropped.
-pub struct LieGroupFusionRule<M = CheckedGenericAdmissionMode> {
+pub struct Lie<M> {
     codec: LieCodec<M>,
     identity: RuleIdentity,
     category: LieGroup,
 }
 
-impl<M> Clone for LieGroupFusionRule<M> {
+impl<M> Clone for Lie<M> {
     fn clone(&self) -> Self {
         Self {
             codec: self.codec.clone(),
@@ -87,9 +88,9 @@ impl<M> Clone for LieGroupFusionRule<M> {
     }
 }
 
-impl<M> fmt::Debug for LieGroupFusionRule<M> {
+impl<M> fmt::Debug for Lie<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("LieGroupFusionRule")
+        f.debug_struct("Lie")
             .field("mode", &std::any::type_name::<M>())
             .field("category", &self.category)
             .finish_non_exhaustive()
@@ -136,65 +137,53 @@ impl<M> fmt::Debug for LieCodec<M> {
 mod sealed {
     use super::*;
 
-    /// The admission modes of [`LieGroupFusionRule`], with the error each
-    /// reports. The codec computes in [`LieGroupFusionRuleError`]; a mode
+    /// The admission modes of [`Lie`], with the error each
+    /// reports. The codec computes in [`LieRuleError`]; a mode
     /// translates it at the provider boundary.
     pub trait LieAdmissionMode: 'static {
         type Error: std::error::Error + Send + Sync + 'static;
         const MULTIPLICITY_FREE: bool;
 
         /// An id that names no admitted irrep.
-        fn sector_error(sector: SectorId, error: LieGroupFusionRuleError) -> Self::Error;
+        fn sector_error(sector: SectorId, error: LieRuleError) -> Self::Error;
         /// An irrep that has no id.
-        fn label_error(
-            rule: &RuleIdentity,
-            label: &LieIrrep,
-            error: LieGroupFusionRuleError,
-        ) -> Self::Error;
+        fn label_error(rule: &RuleIdentity, label: &LieIrrep, error: LieRuleError) -> Self::Error;
         /// A plain input value (Dynkin labels, then charges) that names no
         /// irrep of the group.
-        fn input_error(
-            rule: &RuleIdentity,
-            labels: &[i64],
-            error: LieGroupFusionRuleError,
-        ) -> Self::Error;
+        fn input_error(rule: &RuleIdentity, labels: &[i64], error: LieRuleError) -> Self::Error;
         /// A fusion outcome of `left x right` that has no id.
-        fn outcome_error(
-            left: SectorId,
-            right: SectorId,
-            error: LieGroupFusionRuleError,
-        ) -> Self::Error;
+        fn outcome_error(left: SectorId, right: SectorId, error: LieRuleError) -> Self::Error;
         /// A category or adapter failure; `generic` is the checked Generic
         /// translation.
         fn adapter_error(
             inputs: &[SectorId],
             error: CategoryAdapterError<LieError>,
-            generic: impl FnOnce(CategoryAdapterError<LieError>) -> LieGroupFusionRuleError,
+            generic: impl FnOnce(CategoryAdapterError<LieError>) -> LieRuleError,
         ) -> Self::Error;
     }
 }
 use sealed::LieAdmissionMode;
 
-impl LieAdmissionMode for CheckedGenericAdmissionMode {
-    type Error = LieGroupFusionRuleError;
+impl LieAdmissionMode for GenericFusion {
+    type Error = LieRuleError;
     const MULTIPLICITY_FREE: bool = false;
 
-    fn sector_error(_: SectorId, error: LieGroupFusionRuleError) -> Self::Error {
+    fn sector_error(_: SectorId, error: LieRuleError) -> Self::Error {
         error
     }
-    fn label_error(_: &RuleIdentity, _: &LieIrrep, error: LieGroupFusionRuleError) -> Self::Error {
+    fn label_error(_: &RuleIdentity, _: &LieIrrep, error: LieRuleError) -> Self::Error {
         error
     }
-    fn input_error(_: &RuleIdentity, _: &[i64], error: LieGroupFusionRuleError) -> Self::Error {
+    fn input_error(_: &RuleIdentity, _: &[i64], error: LieRuleError) -> Self::Error {
         error
     }
-    fn outcome_error(_: SectorId, _: SectorId, error: LieGroupFusionRuleError) -> Self::Error {
+    fn outcome_error(_: SectorId, _: SectorId, error: LieRuleError) -> Self::Error {
         error
     }
     fn adapter_error(
         _: &[SectorId],
         error: CategoryAdapterError<LieError>,
-        generic: impl FnOnce(CategoryAdapterError<LieError>) -> LieGroupFusionRuleError,
+        generic: impl FnOnce(CategoryAdapterError<LieError>) -> LieRuleError,
     ) -> Self::Error {
         generic(error)
     }
@@ -202,18 +191,18 @@ impl LieAdmissionMode for CheckedGenericAdmissionMode {
 
 /// Whether a codec failure means that a label or id lies outside the
 /// codec's or fusion-symbols' domain, rather than a provider failure.
-fn outside_domain(error: &LieGroupFusionRuleError) -> bool {
+fn outside_domain(error: &LieRuleError) -> bool {
     matches!(
         error,
-        LieGroupFusionRuleError::DecodeOverflow { .. }
-            | LieGroupFusionRuleError::UnrepresentableLabel { .. }
-            | LieGroupFusionRuleError::Provider(
+        LieRuleError::DecodeOverflow { .. }
+            | LieRuleError::UnrepresentableLabel { .. }
+            | LieRuleError::Provider(
                 LieError::InvalidLabel | LieError::NotAdmissible | LieError::LabelOverflow
             )
     )
 }
 
-fn category_failure(error: LieGroupFusionRuleError) -> FusionAlgebraError {
+fn category_failure(error: LieRuleError) -> FusionAlgebraError {
     FusionAlgebraError::CategoryFailure(CategoryFailure::new(error))
 }
 
@@ -222,22 +211,18 @@ fn category_failure(error: LieGroupFusionRuleError) -> FusionAlgebraError {
 /// id `UnrepresentableSectorLabel`, an unencodable or overflowing fusion
 /// outcome `FusionNotRepresentable`, and every other failure a
 /// `CategoryFailure` keeping its source.
-impl LieAdmissionMode for MultiplicityFreeAdmissionMode {
+impl LieAdmissionMode for MultiplicityFreeFusion {
     type Error = FusionAlgebraError;
     const MULTIPLICITY_FREE: bool = true;
 
-    fn sector_error(sector: SectorId, error: LieGroupFusionRuleError) -> Self::Error {
+    fn sector_error(sector: SectorId, error: LieRuleError) -> Self::Error {
         if outside_domain(&error) {
             FusionAlgebraError::InvalidSector { sector }
         } else {
             category_failure(error)
         }
     }
-    fn label_error(
-        rule: &RuleIdentity,
-        label: &LieIrrep,
-        error: LieGroupFusionRuleError,
-    ) -> Self::Error {
+    fn label_error(rule: &RuleIdentity, label: &LieIrrep, error: LieRuleError) -> Self::Error {
         if outside_domain(&error) {
             FusionAlgebraError::UnrepresentableSectorLabel {
                 rule: rule.clone(),
@@ -247,11 +232,7 @@ impl LieAdmissionMode for MultiplicityFreeAdmissionMode {
             category_failure(error)
         }
     }
-    fn input_error(
-        rule: &RuleIdentity,
-        labels: &[i64],
-        error: LieGroupFusionRuleError,
-    ) -> Self::Error {
+    fn input_error(rule: &RuleIdentity, labels: &[i64], error: LieRuleError) -> Self::Error {
         if outside_domain(&error) {
             FusionAlgebraError::UnrepresentableSectorLabel {
                 rule: rule.clone(),
@@ -261,11 +242,7 @@ impl LieAdmissionMode for MultiplicityFreeAdmissionMode {
             category_failure(error)
         }
     }
-    fn outcome_error(
-        left: SectorId,
-        right: SectorId,
-        error: LieGroupFusionRuleError,
-    ) -> Self::Error {
+    fn outcome_error(left: SectorId, right: SectorId, error: LieRuleError) -> Self::Error {
         if outside_domain(&error) {
             FusionAlgebraError::FusionNotRepresentable { left, right }
         } else {
@@ -275,7 +252,7 @@ impl LieAdmissionMode for MultiplicityFreeAdmissionMode {
     fn adapter_error(
         inputs: &[SectorId],
         error: CategoryAdapterError<LieError>,
-        _: impl FnOnce(CategoryAdapterError<LieError>) -> LieGroupFusionRuleError,
+        _: impl FnOnce(CategoryAdapterError<LieError>) -> LieRuleError,
     ) -> Self::Error {
         match (&error, inputs) {
             (CategoryAdapterError::Provider(LieError::LabelOverflow), &[left, right]) => {
@@ -368,13 +345,13 @@ impl IrrepTable {
 
 // The identity and the irrep table are pure functions of the mode and
 // `GroupId`, so equality and hashing ignore them.
-impl<M> PartialEq for LieGroupFusionRule<M> {
+impl<M> PartialEq for Lie<M> {
     fn eq(&self, other: &Self) -> bool {
         self.codec.group == other.codec.group
     }
 }
-impl<M> Eq for LieGroupFusionRule<M> {}
-impl<M> std::hash::Hash for LieGroupFusionRule<M> {
+impl<M> Eq for Lie<M> {}
+impl<M> std::hash::Hash for Lie<M> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.codec.group.hash(state);
     }
@@ -382,7 +359,17 @@ impl<M> std::hash::Hash for LieGroupFusionRule<M> {
 
 /// Failure at the Lie-group label/provider boundary.
 #[derive(Debug)]
-pub enum LieGroupFusionRuleError {
+pub enum LieRuleError {
+    /// [`Lie::su`] of 2: SU(2) is multiplicity-free, so [`Lie::su2`] builds
+    /// it.
+    Su2IsMultiplicityFree,
+    /// The arguments name no group.
+    Group(GroupError),
+    /// The group needs a symtn feature that is off in this build.
+    MissingFeature {
+        /// Name of the symtn feature.
+        feature: &'static str,
+    },
     /// Multiplicity-free admission of a group whose fusion has multiplicity.
     IncompatibleFusionStyle {
         actual: FusionStyle,
@@ -426,9 +413,17 @@ pub enum LieGroupFusionRuleError {
     Provider(LieError),
 }
 
-impl fmt::Display for LieGroupFusionRuleError {
+impl fmt::Display for LieRuleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Su2IsMultiplicityFree => f.write_str(
+                "SU(2) is multiplicity-free: use `Lie::su2()`, or \
+                 `Lie::generic(GroupId::su(2)?)` for the generic path",
+            ),
+            Self::Group(error) => error.fmt(f),
+            Self::MissingFeature { feature } => {
+                write!(f, "this Lie group needs symtn's `{feature}` feature")
+            }
             Self::IncompatibleFusionStyle { actual } => write!(
                 f,
                 "multiplicity-free admission requires a multiplicity-free group, got {actual:?} fusion"
@@ -481,9 +476,10 @@ impl fmt::Display for LieGroupFusionRuleError {
     }
 }
 
-impl std::error::Error for LieGroupFusionRuleError {
+impl std::error::Error for LieRuleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Group(error) => Some(error),
             Self::LabelAllocation { source, .. } => Some(source),
             Self::MalformedSymbolData(error) => Some(error),
             Self::Provider(error) => Some(error),
@@ -492,11 +488,38 @@ impl std::error::Error for LieGroupFusionRuleError {
     }
 }
 
-fn provider_error(error: LieError) -> LieGroupFusionRuleError {
-    LieGroupFusionRuleError::Provider(error)
+fn provider_error(error: LieError) -> LieRuleError {
+    LieRuleError::Provider(error)
 }
 
-impl LieGroupFusionRule<CheckedGenericAdmissionMode> {
+/// A category construction failure. A symtn user cannot enable a
+/// fusion-symbols feature, so a missing `lie-generated` is reported as
+/// symtn's `cgc-gen`, which forwards it.
+fn construction_error(error: LieError) -> LieRuleError {
+    match error {
+        LieError::Unsupported {
+            requires: "lie-generated",
+        } => LieRuleError::MissingFeature { feature: "cgc-gen" },
+        error => provider_error(error),
+    }
+}
+
+impl Lie<GenericFusion> {
+    /// The SU(`n`) rule for `n >= 3`, whose fusion has multiplicity; the
+    /// same rule as [`Lie::generic`] of `GroupId::su(n)`.
+    ///
+    /// # Errors
+    ///
+    /// [`LieRuleError::Su2IsMultiplicityFree`] for `n == 2`: use
+    /// [`Lie::su2`]. [`LieRuleError::Group`] for `n < 2`. Without the
+    /// `cgc-gen` feature every `n >= 3` fails as [`Lie::generic`] does.
+    pub fn su(n: usize) -> Result<Self, LieRuleError> {
+        if n == 2 {
+            return Err(LieRuleError::Su2IsMultiplicityFree);
+        }
+        Self::generic(GroupId::su(n).map_err(LieRuleError::Group)?)
+    }
+
     /// Constructs a checked Generic rule and eagerly checks provider support
     /// for the full group.
     ///
@@ -504,10 +527,10 @@ impl LieGroupFusionRule<CheckedGenericAdmissionMode> {
     /// admitted: simple groups of every type, A–G (D2 included), semisimple
     /// groups, tori, U(n) and semisimple×torus central quotients, whatever
     /// their fusion style. A group it rejects returns
-    /// [`LieGroupFusionRuleError::Provider`] with its `LieError`. Without the
+    /// [`LieRuleError::Provider`] with its `LieError`. Without the
     /// `cgc-gen` feature fusion-symbols executes only A1, B1, C1 and D2
     /// factors (with tori), and every other group returns
-    /// `Provider(LieError::Unsupported { requires: "lie-generated" })`.
+    /// [`LieRuleError::MissingFeature`].
     ///
     /// The `RankNotRepresentable` bound covers this rule's label buffers only.
     /// The rule's identity records the canonical [`GroupId`]'s hash input
@@ -515,32 +538,43 @@ impl LieGroupFusionRule<CheckedGenericAdmissionMode> {
     /// compares it in full, without materializing the character lattice; the
     /// fusion-symbols category's own construction cost for a large rank is
     /// fusion-symbols'.
-    pub fn generic(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
+    pub fn generic(group: GroupId) -> Result<Self, LieRuleError> {
         Self::admit(group)
     }
 }
 
-impl LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
-    /// Constructs a multiplicity-free rule: as [`LieGroupFusionRule::generic`],
+impl Lie<MultiplicityFreeFusion> {
+    /// The SU(2) rule; the same rule as [`Lie::multiplicity_free`] of
+    /// `GroupId::su(2)`.
+    pub fn su2() -> Self {
+        // SU(2) is one A1 factor: its rank is representable, its fusion is
+        // `Simple`, and fusion-symbols executes A1 in every build.
+        GroupId::su(2)
+            .map_err(LieRuleError::Group)
+            .and_then(Self::multiplicity_free)
+            .expect("SU(2) is a multiplicity-free group of every build")
+    }
+
+    /// Constructs a multiplicity-free rule: as [`Lie::generic`],
     /// but admits only a group whose fusion-symbols fusion style is `Unique`
     /// or `Simple`; any other style returns
-    /// [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
-    pub fn multiplicity_free(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
+    /// [`LieRuleError::IncompatibleFusionStyle`].
+    pub fn multiplicity_free(group: GroupId) -> Result<Self, LieRuleError> {
         Self::admit(group)
     }
 }
 
-impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
-    fn admit(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
+impl<M: LieAdmissionMode> Lie<M> {
+    fn admit(group: GroupId) -> Result<Self, LieRuleError> {
         let rank = group.semisimple_rank().saturating_add(group.torus_rank());
         if rank > isize::MAX as usize / size_of::<i64>() {
-            return Err(LieGroupFusionRuleError::RankNotRepresentable { rank });
+            return Err(LieRuleError::RankNotRepresentable { rank });
         }
-        let category = LieGroup::new(group.clone()).map_err(provider_error)?;
+        let category = LieGroup::new(group.clone()).map_err(construction_error)?;
         match category.fusion_style() {
             FusionStyle::Unique | FusionStyle::Simple => {}
             actual if M::MULTIPLICITY_FREE => {
-                return Err(LieGroupFusionRuleError::IncompatibleFusionStyle { actual })
+                return Err(LieRuleError::IncompatibleFusionStyle { actual })
             }
             _ => {}
         }
@@ -586,7 +620,7 @@ impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
             let labels = labels();
             let error = match error {
                 LieError::InvalidLabel | LieError::NotAdmissible | LieError::LabelOverflow => {
-                    LieGroupFusionRuleError::UnrepresentableLabel {
+                    LieRuleError::UnrepresentableLabel {
                         labels: labels.clone(),
                     }
                 }
@@ -605,12 +639,12 @@ impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
     /// (`0, 1, -1, 2, -2, ...` to `0, 1, 2, 3, 4, ...`). Labels the group's
     /// character lattice excludes are holes in the id space. Labels whose id
     /// overflows `usize`, or that fusion-symbols cannot represent, return
-    /// [`LieGroupFusionRuleError::UnrepresentableLabel`].
+    /// [`LieRuleError::UnrepresentableLabel`].
     pub fn encode_irrep_with_charges(
         &self,
         dynkin: &[i64],
         charges: &[i64],
-    ) -> Result<SectorId, LieGroupFusionRuleError> {
+    ) -> Result<SectorId, LieRuleError> {
         self.codec.encode_irrep(self.category(), dynkin, charges)
     }
 }
@@ -639,9 +673,9 @@ fn joined(dynkin: &[i64], charges: &[i64]) -> Vec<i64> {
 }
 
 /// fusion-symbols' `LabelOverflow` on a label is this codec's unrepresentable label.
-fn label_error(error: LieError, dynkin: &[i64], charges: &[i64]) -> LieGroupFusionRuleError {
+fn label_error(error: LieError, dynkin: &[i64], charges: &[i64]) -> LieRuleError {
     match error {
-        LieError::LabelOverflow => LieGroupFusionRuleError::UnrepresentableLabel {
+        LieError::LabelOverflow => LieRuleError::UnrepresentableLabel {
             labels: joined(dynkin, charges),
         },
         error => provider_error(error),
@@ -667,7 +701,7 @@ impl<M> LieCodec<M> {
         category: &LieGroup,
         dynkin: &[i64],
         charges: &[i64],
-    ) -> Result<SectorId, LieGroupFusionRuleError> {
+    ) -> Result<SectorId, LieRuleError> {
         self.check_labels(dynkin, charges)?;
         let sector = self.encode_coordinates(
             || {
@@ -694,7 +728,7 @@ impl<M> LieCodec<M> {
         sector: SectorId,
         dynkin: &[i64],
         charges: &[i64],
-    ) -> Result<LieIrrep, LieGroupFusionRuleError> {
+    ) -> Result<LieIrrep, LieRuleError> {
         let irrep = category
             .irrep_with_charges(dynkin, charges)
             .map_err(|error| label_error(error, dynkin, charges))?;
@@ -710,10 +744,10 @@ impl<M> LieCodec<M> {
         &self,
         coordinates: impl Fn() -> I,
         labels: impl Fn() -> Vec<i64>,
-    ) -> Result<SectorId, LieGroupFusionRuleError> {
+    ) -> Result<SectorId, LieRuleError> {
         graded_lex_rank(self.coordinate_count(), coordinates)
             .map(SectorId::new)
-            .ok_or_else(|| LieGroupFusionRuleError::UnrepresentableLabel { labels: labels() })
+            .ok_or_else(|| LieRuleError::UnrepresentableLabel { labels: labels() })
     }
 
     /// TensorKit `ProductSector` positions of the factors, in [`GroupId`]
@@ -760,22 +794,19 @@ impl<M> LieCodec<M> {
 
     /// The single coordinate of a one-coordinate group's id: the Dynkin
     /// label itself, or the unzigzagged charge.
-    fn single_coordinate(&self, sector: SectorId) -> Result<i64, LieGroupFusionRuleError> {
+    fn single_coordinate(&self, sector: SectorId) -> Result<i64, LieRuleError> {
         let coordinate = if self.semisimple_rank() == 1 {
             i64::try_from(sector.id()).ok()
         } else {
             unzigzag(sector.id())
         };
-        coordinate.ok_or(LieGroupFusionRuleError::DecodeOverflow { sector })
+        coordinate.ok_or(LieRuleError::DecodeOverflow { sector })
     }
 
     /// Decodes a `SectorId` with bounded binary searches over the grade and
     /// each coordinate. Lattice admission and representability are the
     /// caller's, through fusion-symbols' `irrep`.
-    fn decode_coordinates(
-        &self,
-        sector: SectorId,
-    ) -> Result<(Vec<i64>, Vec<i64>), LieGroupFusionRuleError> {
+    fn decode_coordinates(&self, sector: SectorId) -> Result<(Vec<i64>, Vec<i64>), LieRuleError> {
         let id = sector.id();
         let r = self.semisimple_rank();
         let n = self.coordinate_count();
@@ -795,18 +826,18 @@ impl<M> LieCodec<M> {
         } else {
             count_before_grade(grade, n, id)
                 .exact()
-                .ok_or(LieGroupFusionRuleError::DecodeOverflow { sector })?
+                .ok_or(LieRuleError::DecodeOverflow { sector })?
         };
         let mut residual = id - before;
         let mut remaining = grade;
         let mut dynkin = Vec::new();
         dynkin
             .try_reserve_exact(r)
-            .map_err(|source| LieGroupFusionRuleError::LabelAllocation { len: r, source })?;
+            .map_err(|source| LieRuleError::LabelAllocation { len: r, source })?;
         let mut charges = Vec::new();
         charges
             .try_reserve_exact(n - r)
-            .map_err(|source| LieGroupFusionRuleError::LabelAllocation { len: n - r, source })?;
+            .map_err(|source| LieRuleError::LabelAllocation { len: n - r, source })?;
         for index in 0..n {
             let tail = n - index - 1;
             let mut low = 0usize;
@@ -820,14 +851,14 @@ impl<M> LieCodec<M> {
             }
             let skipped = prefix_count(remaining, tail, low, residual)
                 .and_then(Capped::exact)
-                .ok_or(LieGroupFusionRuleError::DecodeOverflow { sector })?;
+                .ok_or(LieRuleError::DecodeOverflow { sector })?;
             residual -= skipped;
             let label = if index < r {
                 i64::try_from(low).ok()
             } else {
                 unzigzag(low)
             };
-            let label = label.ok_or(LieGroupFusionRuleError::DecodeOverflow { sector })?;
+            let label = label.ok_or(LieRuleError::DecodeOverflow { sector })?;
             if index < r {
                 dynkin.push(label);
             } else {
@@ -837,34 +868,30 @@ impl<M> LieCodec<M> {
         }
         // A coordinate-free (trivial) group has the single id 0.
         if residual != 0 || remaining != 0 {
-            return Err(LieGroupFusionRuleError::DecodeOverflow { sector });
+            return Err(LieRuleError::DecodeOverflow { sector });
         }
         Ok((dynkin, charges))
     }
 
-    fn check_labels(&self, dynkin: &[i64], charges: &[i64]) -> Result<(), LieGroupFusionRuleError> {
+    fn check_labels(&self, dynkin: &[i64], charges: &[i64]) -> Result<(), LieRuleError> {
         for (labels, expected) in [
             (dynkin, self.semisimple_rank()),
             (charges, self.group.torus_rank()),
         ] {
             if labels.len() != expected {
-                return Err(LieGroupFusionRuleError::LabelLength {
+                return Err(LieRuleError::LabelLength {
                     expected,
                     found: labels.len(),
                 });
             }
         }
         if let Some((index, &value)) = dynkin.iter().enumerate().find(|(_, &x)| x < 0) {
-            return Err(LieGroupFusionRuleError::NegativeLabel { index, value });
+            return Err(LieRuleError::NegativeLabel { index, value });
         }
         Ok(())
     }
 
-    fn irrep(
-        &self,
-        category: &LieGroup,
-        sector: SectorId,
-    ) -> Result<LieIrrep, LieGroupFusionRuleError> {
+    fn irrep(&self, category: &LieGroup, sector: SectorId) -> Result<LieIrrep, LieRuleError> {
         let Some(table) = &self.irreps else {
             let coordinate = [self.single_coordinate(sector)?];
             let (dynkin, charges) = coordinate.split_at(self.semisimple_rank());
@@ -881,7 +908,7 @@ impl<M> LieCodec<M> {
         &self,
         category: &LieGroup,
         irrep: Cow<'_, LieIrrep>,
-    ) -> Result<SectorId, LieGroupFusionRuleError> {
+    ) -> Result<SectorId, LieRuleError> {
         if !category.contains(&irrep) {
             return Err(provider_error(LieError::InvalidLabel));
         }
@@ -940,25 +967,25 @@ impl<M> LieCodec<M> {
         &self,
         inputs: &[SectorId],
         error: CategoryAdapterError<LieError>,
-    ) -> LieGroupFusionRuleError {
+    ) -> LieRuleError {
         match error {
             CategoryAdapterError::Provider(LieError::LabelOverflow) => match inputs {
                 &[left, right] => self
                     .highest_weight_sum(left, right)
                     .map_or(provider_error(LieError::LabelOverflow), |labels| {
-                        LieGroupFusionRuleError::UnrepresentableLabel { labels }
+                        LieRuleError::UnrepresentableLabel { labels }
                     }),
                 _ => provider_error(LieError::LabelOverflow),
             },
             CategoryAdapterError::Provider(error) => provider_error(error),
             CategoryAdapterError::DimensionNotRepresentable { sector } => {
-                LieGroupFusionRuleError::DimensionNotRepresentable { sector }
+                LieRuleError::DimensionNotRepresentable { sector }
             }
             CategoryAdapterError::MalformedSymbolData(error) => {
-                LieGroupFusionRuleError::MalformedSymbolData(error)
+                LieRuleError::MalformedSymbolData(error)
             }
             CategoryAdapterError::MalformedSymbolAxes { expected, actual } => {
-                LieGroupFusionRuleError::MalformedSymbolAxes { expected, actual }
+                LieRuleError::MalformedSymbolAxes { expected, actual }
             }
             CategoryAdapterError::ForeignObject { .. } => {
                 provider_error(fusion_symbols::lie::LieError::InvalidLabel)
@@ -1099,7 +1126,7 @@ impl<M: LieAdmissionMode> CategoryCodec<LieGroup> for LieCodec<M> {
     }
 }
 
-impl<M: LieAdmissionMode> AdapterAccess for LieGroupFusionRule<M> {
+impl<M: LieAdmissionMode> AdapterAccess for Lie<M> {
     type Category = LieGroup;
     type Codec = LieCodec<M>;
 
@@ -1138,13 +1165,9 @@ impl<M: LieAdmissionMode> AdapterAccess for LieGroupFusionRule<M> {
     }
 }
 
-impl<M: 'static> crate::seal::Provider for LieGroupFusionRule<M> {}
+impl<M: 'static> crate::seal::Provider for Lie<M> {}
 
-crate::category_rule::multiplicity_free_adapter_impls!(
-    LieGroupFusionRule<MultiplicityFreeAdmissionMode>,
-    LieIrrep,
-    f64
-);
+crate::category_rule::multiplicity_free_adapter_impls!(Lie<MultiplicityFreeFusion>, LieIrrep, f64);
 
 /// Physical carrier basis of a multiplicity-free group: the Kronecker product
 /// of its rank-one factors' SU(2) carriers in Dynkin-label order, the first
@@ -1166,7 +1189,7 @@ crate::category_rule::multiplicity_free_adapter_impls!(
 /// range) or a carrier dimension beyond `u32::MAX` (the largest axis of a
 /// fusion-symbols CGC block) returns [`PhysicalBasisError::Unsupported`],
 /// before any block is requested.
-impl PhysicalFusionBasis for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
+impl PhysicalFusionBasis for Lie<MultiplicityFreeFusion> {
     type Scalar = f64;
     type Error = PhysicalBasisError<std::convert::Infallible>;
 
@@ -1216,7 +1239,7 @@ impl PhysicalFusionBasis for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
     }
 }
 
-impl LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
+impl Lie<MultiplicityFreeFusion> {
     /// The decoded irrep and carrier dimension of `sector`, after checking
     /// that `index` lies in the carrier.
     fn checked_carrier(
@@ -1256,8 +1279,8 @@ fn carrier_dimension(
         .ok_or(PhysicalBasisError::Unsupported { sector })
 }
 
-impl CheckedGenericFusion for LieGroupFusionRule {
-    type Error = LieGroupFusionRuleError;
+impl CheckedGenericFusion for Lie<GenericFusion> {
+    type Error = LieRuleError;
 
     fn rule_identity(&self) -> RuleIdentity {
         self.identity.clone()
@@ -1308,14 +1331,14 @@ impl CheckedGenericFusion for LieGroupFusionRule {
 }
 
 /// Lie groups use the canonical trivial representation as their tensor unit.
-impl CheckedCanonicalUnitFusionRule for LieGroupFusionRule {}
+impl CheckedCanonicalUnitFusionRule for Lie<GenericFusion> {}
 
 /// The typed label is fusion-symbols' irrep of the rule's group, encoded as by
-/// [`LieGroupFusionRule::encode_irrep_with_charges`].
-impl TypedSectorAdmission for LieGroupFusionRule {
+/// [`Lie::encode_irrep_with_charges`].
+impl TypedSectorAdmission for Lie<GenericFusion> {
     type Sector = LieIrrep;
-    type Error = LieGroupFusionRuleError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Error = LieRuleError;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)
@@ -1339,10 +1362,10 @@ impl TypedSectorAdmission for LieGroupFusionRule {
 /// spin, Dynkin labels, Dynkin labels with torus charges, or a borrowed irrep.
 macro_rules! lie_into_sector {
     ($mode:ty) => {
-        impl IntoSector<LieGroupFusionRule<$mode>, Value> for HalfInt {
+        impl IntoSector<Lie<$mode>, Value> for HalfInt {
             fn into_sector(
                 self,
-                rule: &LieGroupFusionRule<$mode>,
+                rule: &Lie<$mode>,
             ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
                 rule.irrep_from_input(
                     || vec![i64::from(self.doubled())],
@@ -1351,21 +1374,21 @@ macro_rules! lie_into_sector {
             }
         }
 
-        impl<const N: usize> IntoSector<LieGroupFusionRule<$mode>, Value> for [i64; N] {
+        impl<const N: usize> IntoSector<Lie<$mode>, Value> for [i64; N] {
             fn into_sector(
                 self,
-                rule: &LieGroupFusionRule<$mode>,
+                rule: &Lie<$mode>,
             ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
                 rule.irrep_from_input(|| self.to_vec(), |group| group.irrep(&self))
             }
         }
 
-        impl<const N: usize, const K: usize> IntoSector<LieGroupFusionRule<$mode>, Value>
+        impl<const N: usize, const K: usize> IntoSector<Lie<$mode>, Value>
             for ([i64; N], [i64; K])
         {
             fn into_sector(
                 self,
-                rule: &LieGroupFusionRule<$mode>,
+                rule: &Lie<$mode>,
             ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
                 let (dynkin, charges) = self;
                 rule.irrep_from_input(
@@ -1375,24 +1398,24 @@ macro_rules! lie_into_sector {
             }
         }
 
-        impl IntoSector<LieGroupFusionRule<$mode>, Value> for &LieIrrep {
+        impl IntoSector<Lie<$mode>, Value> for &LieIrrep {
             fn into_sector(
                 self,
-                _: &LieGroupFusionRule<$mode>,
+                _: &Lie<$mode>,
             ) -> Result<LieIrrep, <$mode as LieAdmissionMode>::Error> {
                 Ok(self.clone())
             }
         }
     };
 }
-lie_into_sector!(MultiplicityFreeAdmissionMode);
-lie_into_sector!(CheckedGenericAdmissionMode);
+lie_into_sector!(MultiplicityFreeFusion);
+lie_into_sector!(GenericFusion);
 
-impl CheckedGenericRigidSymbols for LieGroupFusionRule {
+impl CheckedGenericRigidSymbols for Lie<GenericFusion> {
     type Scalar = f64;
 
     /// The provider's Weyl dimension, exact below `2^53`, rounded once above
-    /// it, and [`LieGroupFusionRuleError::DimensionNotRepresentable`] past `f64::MAX`.
+    /// it, and [`LieRuleError::DimensionNotRepresentable`] past `f64::MAX`.
     fn try_dim_scalar(&self, sector: SectorId) -> Result<f64, Self::Error> {
         forward::dimension(self, sector, FusionCategory::dim)
     }
@@ -1496,7 +1519,7 @@ impl CheckedGenericRigidSymbols for LieGroupFusionRule {
     }
 }
 
-impl CheckedGenericPivotal for LieGroupFusionRule {
+impl CheckedGenericPivotal for Lie<GenericFusion> {
     fn try_twist_scalar(&self, sector: SectorId) -> Result<f64, Self::Error> {
         forward::twist(self, sector)
     }

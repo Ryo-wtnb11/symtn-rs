@@ -14,12 +14,12 @@ use super::*;
 /// the mode's `dim(c)`:
 ///
 /// ```
-/// use symtn::sector::LieGroupFusionRule;
+/// use symtn::sector::{GenericFusion, Lie};
 /// use symtn::{CudaStorage, TensorMap};
 ///
 /// fn checked_generic_device_operations(engine: &mut dyn symtn::Engine,
-///     lhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
-///     rhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
+///     lhs: &TensorMap<Lie<GenericFusion>, f64, CudaStorage>,
+///     rhs: &TensorMap<Lie<GenericFusion>, f64, CudaStorage>,
 /// ) {
 ///     let _ = lhs.norm(engine);
 ///     let _ = lhs.inner(engine, rhs);

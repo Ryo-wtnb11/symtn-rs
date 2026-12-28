@@ -29,7 +29,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::bounds::TensorScalar;
 use symtn::error::OperationError;
 use symtn::krylov::{self, Lanczos, Vector, Which, Workspace};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{
     BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, Pool, TensorMap,
 };
@@ -268,11 +268,10 @@ fn krylov_reports_operation_errors_as_vector_errors() {
     let b = filled!(engine, [&v, &w], [&v], f64, 5);
     let x0 = filled!(engine, [&v], [&v], f64, 6);
     let mut ws = Workspace::with_capacity(&b, 5, engine).unwrap();
-    let mut op = |engine: &mut (dyn ExecContext + 'static),
-                  x: &TensorMap<U1FusionRule, f64>,
-                  y: &mut TensorMap<U1FusionRule, f64>| {
-        x.axpby_into(engine, Dest::scaled(y, 2.0, 0.0))
-    };
+    let mut op =
+        |engine: &mut (dyn ExecContext + 'static),
+         x: &TensorMap<U1, f64>,
+         y: &mut TensorMap<U1, f64>| { x.axpby_into(engine, Dest::scaled(y, 2.0, 0.0)) };
     let result = krylov::linsolve(
         &mut op,
         &b,
@@ -328,9 +327,9 @@ fn su2_heisenberg<D: Sample>(
 /// `S·S` on `V ⊗ V <- V ⊗ V`, U(1) with charge `2m`: `Sz⊗Sz + (S+⊗S- + S-⊗S+)/2`.
 fn u1_heisenberg<D: Sample>(
     engine: &mut dyn ExecContext,
-    v: &GradedSpace<U1FusionRule>,
+    v: &GradedSpace<U1>,
     twice: usize,
-) -> TensorMap<U1FusionRule, D> {
+) -> TensorMap<U1, D> {
     let s = twice as f64 / 2.0;
     let raise = |m: f64| (s * (s + 1.0) - m * (m + 1.0)).sqrt();
     let lower = |m: f64| (s * (s + 1.0) - m * (m - 1.0)).sqrt();
@@ -470,12 +469,12 @@ fn eigsolve_finds_the_two_site_heisenberg_spectrum() {
 
         // U(1): the same model in the Sz basis, W carrying every charge.
         let v = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (0..=twice).map(|k| (charge(2 * k as i64 - twice as i64), 2)),
         )
         .unwrap();
         let w = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 2)),
         )
         .unwrap();
@@ -604,12 +603,12 @@ fn exponentiate_matches_the_block_exponential() {
         );
 
         let v = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (0..=twice).map(|k| (charge(2 * k as i64 - twice as i64), 2)),
         )
         .unwrap();
         let w = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 1)),
         )
         .unwrap();
@@ -701,13 +700,9 @@ fn warm_eigsolve_allocates_only_its_results() {
     // A random Hermitian H with many distinct eigenvalues, so Lanczos
     // restarts; the map writes in place (`contract_into`).
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 4), (charge(0), 3), (charge(1), 4)],
-    )
-    .unwrap();
+    let v = GradedSpace::new(U1, [(charge(-1), 4), (charge(0), 3), (charge(1), 4)]).unwrap();
     let w = GradedSpace::new(
-        U1FusionRule,
+        U1,
         [
             (charge(-2), 12),
             (charge(-1), 16),
@@ -726,8 +721,8 @@ fn warm_eigsolve_allocates_only_its_results() {
     let alg = Lanczos::new(12, 20, 1e-12);
     let mut ws = Workspace::with_capacity(&x0, 12, engine).unwrap();
     let mut op = |engine: &mut (dyn ExecContext + 'static),
-                  x: &TensorMap<U1FusionRule, f64>,
-                  y: &mut TensorMap<U1FusionRule, f64>| {
+                  x: &TensorMap<U1, f64>,
+                  y: &mut TensorMap<U1, f64>| {
         h.contract_into(engine, x, APPLY, Dest::overwrite(y))
     };
     // Warm the contraction plan and the dense backend.
@@ -785,14 +780,14 @@ fn eigsolve_runs_on_the_callers_engine() {
     let _serial = crate::counting_alloc::serial();
     let twice = 2;
     let v = GradedSpace::new(
-        U1FusionRule,
+        U1,
         (0..=twice).map(|k| (charge(2 * k as i64 - twice as i64), 8)),
     )
     .unwrap();
     // Degeneracies large enough that a four-thread engine has real work in the map's
     // contraction batch.
     let w = GradedSpace::new(
-        U1FusionRule,
+        U1,
         (0..=2 * twice).map(|k| (charge(2 * k as i64 - 2 * twice as i64), 16)),
     )
     .unwrap();
@@ -802,8 +797,8 @@ fn eigsolve_runs_on_the_callers_engine() {
     let want = heisenberg_eigenvalues(twice);
     let solve = |engine: &mut (dyn ExecContext + 'static)| {
         let mut op = |engine: &mut (dyn ExecContext + 'static),
-                      x: &TensorMap<U1FusionRule, f64>,
-                      y: &mut TensorMap<U1FusionRule, f64>| {
+                      x: &TensorMap<U1, f64>,
+                      y: &mut TensorMap<U1, f64>| {
             h.contract_into(engine, x, APPLY, Dest::overwrite(y))
         };
         let mut ws = Workspace::with_capacity(&x0, 10, engine).map_err(krylov::Error::Vector)?;
@@ -850,11 +845,9 @@ fn eigsolve_runs_on_the_callers_engine() {
 /// same block index in both. The ground state is the `S = 2` multiplet at
 /// `λ = −1`, with weight in every block.
 #[cfg(feature = "cuda")]
-fn spin_one(
-    engine: &mut dyn ExecContext,
-) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
+fn spin_one(engine: &mut dyn ExecContext) -> (TensorMap<U1, f64>, TensorMap<U1, f64>) {
     let u1 = |charges: std::ops::RangeInclusive<i32>| {
-        GradedSpace::new(U1FusionRule, charges.map(|k| (charge(2 * i64::from(k)), 2))).unwrap()
+        GradedSpace::new(U1, charges.map(|k| (charge(2 * i64::from(k)), 2))).unwrap()
     };
     let (v, w) = (u1(-1..=1), u1(-2..=2));
     let h = u1_heisenberg::<f64>(engine, &v, 2)
@@ -943,7 +936,7 @@ fn device_davidson_equals_the_host_solve() {
     let cpu = &mut CpuEngine::serial();
     let (h, x0) = spin_one(cpu);
     let (theta_host, x_host, _, _) = davidson!(cpu, h, x0);
-    let agrees = |cpu: &mut CpuEngine, what: &str, theta: f64, x: TensorMap<U1FusionRule, f64>| {
+    let agrees = |cpu: &mut CpuEngine, what: &str, theta: f64, x: TensorMap<U1, f64>| {
         assert!(
             (theta - theta_host).abs() < 1e-10,
             "{what}: {theta} vs {theta_host}"

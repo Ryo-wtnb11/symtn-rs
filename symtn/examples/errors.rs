@@ -5,13 +5,13 @@
 //! Run with `cargo run -p symtn --example errors`.
 
 use symtn::error::Alternative;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{CpuEngine, Error, GradedSpace, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
-    let w = GradedSpace::new(U1FusionRule, [(charge(0), 3)])?;
+    let v = GradedSpace::new(U1, [(charge(0), 2)])?;
+    let w = GradedSpace::new(U1, [(charge(0), 3)])?;
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1)?;
     let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&w], 2)?;
 

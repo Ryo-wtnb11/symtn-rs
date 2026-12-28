@@ -612,7 +612,7 @@ fn spectrum_only_entry_points_return_the_published_orders() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: svd_vals descending, eigh_vals ascending, eig_vals ascending
     // lexicographic (re, im) within every sector.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let hermitian = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let general = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
@@ -667,26 +667,26 @@ fn values_only_public_boundaries_distinguish_empty_sectors_from_a_scalar() {
     assert!(svd_vals(
         engine,
         &mut reject,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &empty)
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &empty)
     )
     .unwrap()
     .is_empty());
     assert!(eigh_vals(
         engine,
         &mut reject,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &empty)
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &empty)
     )
     .unwrap()
     .is_empty());
     assert!(eig_vals(
         engine,
         &mut reject,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), &empty)
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), &empty)
     )
     .unwrap()
     .is_empty());
 
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let homspace =
         FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
@@ -724,8 +724,8 @@ fn values_only_second_sector_failures_publish_no_partial_spectrum() {
     // What: after one successful sector, each dense values failure returns Err
     // without exposing the accumulated prefix or mutating borrowed input.
     let sectors = [SectorId::new(0), SectorId::new(1)];
-    let general = tsvd_test_tensor(&ZNFusionRule::new(2).unwrap(), &sectors);
-    let hermitian = hermitian_test_tensor(&ZNFusionRule::new(2).unwrap(), &sectors);
+    let general = tsvd_test_tensor(&ZN::new(2).unwrap(), &sectors);
+    let hermitian = hermitian_test_tensor(&ZN::new(2).unwrap(), &sectors);
     for operation in [
         ValuesOperation::Svd,
         ValuesOperation::Eigh,
@@ -736,7 +736,7 @@ fn values_only_second_sector_failures_publish_no_partial_spectrum() {
         } else {
             &general
         };
-        let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), tensor);
+        let input = bound_tensor(Arc::new(ZN::new(2).unwrap()), tensor);
         let before = input.data().to_vec();
         let mut dense = fail_second_values(operation);
         let result = match operation {
@@ -757,7 +757,7 @@ fn values_only_ties_follow_the_published_order() {
     // What: equal singular values keep the provider's order, the provider's
     // ascending EIGH spectrum (with a ±2 pair) is published unchanged, and a
     // conjugate EIG pair is published in (re, im) order.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let svd_input =
         one_sector_rectangular_matrix(vec![2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0], 3, 3);
     let eigh_input =
@@ -843,7 +843,7 @@ fn values_only_entry_points_match_untruncated_decomposition_spectra() {
     // not bit-for-bit: LAPACK backends may route the vectors-vs-no-vectors
     // cases through different routines (e.g. `gesdd` divide-and-conquer for the
     // full SVD vs `gesvd` QR for values-only), which differ in the last ULPs.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let hermitian = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let general = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();

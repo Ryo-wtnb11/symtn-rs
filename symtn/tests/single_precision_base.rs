@@ -13,7 +13,7 @@
 use crate::single_precision_oracle;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1Irrep, U1};
 use symtn::{ContractSpec, Direction, LegSelection, Side, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -287,9 +287,9 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 // its off-diagonal zeros.
                 // Compact diagonal storage: an operand that never
                 // materializes its off-diagonal zeros.
-                let compact: TensorMap<U1FusionRule, $narrow> =
+                let compact: TensorMap<U1, $narrow> =
                     TensorMap::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
-                let wide_compact: TensorMap<U1FusionRule, $wide> =
+                let wide_compact: TensorMap<U1, $wide> =
                     TensorMap::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
 
                 for (got, expected) in compact
@@ -382,7 +382,7 @@ mod checked_generic {
     use std::sync::Arc;
 
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     use symtn::GradedSpace;
 
     macro_rules! checked_generic_suite {
@@ -394,8 +394,7 @@ mod checked_generic {
                 fn su3_base_operations_match_the_widened_oracle() {
                     let engine = &mut symtn::CpuEngine::serial();
                     let provider = Arc::new(
-                        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-                            .unwrap(),
+                        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
                     );
                     let adjoint = su_irrep(&[2i64, 2]);
                     let leg =

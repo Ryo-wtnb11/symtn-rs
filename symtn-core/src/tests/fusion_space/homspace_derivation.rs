@@ -135,7 +135,7 @@ fn uncached_coupled_layout_probe_does_not_publish_identity_or_cache_state() {
     let _guard = test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = || {
         SectorLeg::new(
             [
@@ -178,7 +178,7 @@ fn fusion_tree_homspace_compose_matches_nonselfdual_domain_convention() {
     // TensorKit: `A * B` needs `domain(A) == codomain(B)` as spaces, so
     // the stored legs pair verbatim even for non-self-dual sectors
     // (Julia check: `rand(U1Space(0=>1,1=>1) ← same) * itself` works).
-    let rule = U1FusionRule;
+    let rule = U1;
     let physical = u1(1);
     let lhs = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(2), 1)], false)]),
@@ -197,7 +197,7 @@ fn fusion_tree_homspace_compose_matches_nonselfdual_domain_convention() {
 
 #[test]
 fn fusion_tree_homspace_select_dualizes_axes_like_tensorkit() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new([(u1(1), 1)], false),
@@ -223,7 +223,7 @@ fn fusion_tree_homspace_select_dualizes_axes_like_tensorkit() {
 
 #[test]
 fn fusion_tree_homspace_permute_requires_full_axis_permutation() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let hom = FusionTreeHomSpace::from_sectors([(u1(0), 1), (u1(1), 1)], [(u1(2), 1)]);
 
     let err = hom.permute(&rule, &[0], &[2]).unwrap_err();
@@ -247,7 +247,7 @@ fn fusion_tree_homspace_permute_requires_full_axis_permutation() {
 
 #[test]
 fn fusion_tree_homspace_tensorcontract_preserves_canonical_compose() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(2), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(u1(1), 1)], false)]),
@@ -267,7 +267,7 @@ fn fusion_tree_homspace_tensorcontract_preserves_canonical_compose() {
 
 #[test]
 fn fusion_tree_homspace_tensorcontract_matches_tensorkit_structural_formula() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(1), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(u1(5), 1)], false)]),
@@ -296,7 +296,7 @@ fn fusion_tree_homspace_tensorcontract_matches_tensorkit_structural_formula() {
 
 #[test]
 fn fusion_tree_homspace_tensorcontract_accepts_output_permutation_structurally() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(2), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(u1(1), 1)], false)]),
@@ -329,7 +329,7 @@ fn direct_homspace_derivation_matches_reference_for_supported_rules() {
         FusionProductSpace::new([mixed_leg(&u1_sectors, true), mixed_leg(&u1_sectors, false)]),
     );
     assert_direct_contract_matches_reference(
-        &U1FusionRule,
+        &U1,
         &u1_hom,
         &u1_hom,
         &[3, 2],
@@ -344,7 +344,7 @@ fn direct_homspace_derivation_matches_reference_for_supported_rules() {
         FusionProductSpace::new([mixed_leg(&parity, true), mixed_leg(&parity, false)]),
     );
     assert_direct_contract_matches_reference(
-        &FermionParityFusionRule,
+        &FermionParity,
         &fz2_hom,
         &fz2_hom,
         &[3, 2],
@@ -371,10 +371,10 @@ fn direct_homspace_derivation_matches_reference_for_supported_rules() {
         2,
     );
 
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
+    type FpU1Rule = Product<FermionParity, U1>;
+    type ProductRule = Product<FpU1Rule, Su2Rule>;
     let product_rule = ProductRule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        FpU1Rule::new(FermionParity, U1).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -510,7 +510,7 @@ impl FaultyDualRule {
         } else {
             sector
         };
-        U1FusionRule.try_dual_sector(sector)
+        U1.try_dual_sector(sector)
     }
 }
 
@@ -530,7 +530,7 @@ impl FusionRule for FaultyDualRule {
     }
 
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
 
     fn dual(&self, sector: SectorId) -> SectorId {
@@ -538,7 +538,7 @@ impl FusionRule for FaultyDualRule {
     }
 
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        U1FusionRule.fusion_channels(left, right)
+        U1.fusion_channels(left, right)
     }
 }
 
@@ -552,7 +552,7 @@ impl CheckedFusionAlgebra for FaultyDualRule {
         left: SectorId,
         right: SectorId,
     ) -> Result<SectorVec, FusionAlgebraError> {
-        U1FusionRule.try_fusion_channels(left, right)
+        U1.try_fusion_channels(left, right)
     }
 
     fn try_nsymbol(
@@ -561,7 +561,7 @@ impl CheckedFusionAlgebra for FaultyDualRule {
         right: SectorId,
         coupled: SectorId,
     ) -> Result<usize, FusionAlgebraError> {
-        U1FusionRule.try_nsymbol(left, right, coupled)
+        U1.try_nsymbol(left, right, coupled)
     }
 }
 
@@ -602,7 +602,7 @@ fn match_against_build<R: CheckedFusionAlgebra>(
 
 #[test]
 fn homspace_matcher_falls_back_to_the_build_answer_on_every_unproven_leg() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = |charges: std::ops::Range<i32>, dual| {
         SectorLeg::new(
             charges.map(|charge| (u1(charge), (charge.unsigned_abs() % 3) as usize + 1)),
@@ -748,7 +748,7 @@ fn assert_oriented_validation_dual_calls_are_linear<R>(
 #[test]
 fn oriented_composed_leg_membership_is_linear_in_dual_operations() {
     const SECTORS: usize = 256;
-    let u1_rule = DualCountingRule::new(U1FusionRule);
+    let u1_rule = DualCountingRule::new(U1);
     assert_oriented_validation_dual_calls_are_linear(
         &u1_rule,
         (0..SECTORS).map(|index| (u1(index as i32 - 97), index % 5 + 1)),
@@ -756,8 +756,7 @@ fn oriented_composed_leg_membership_is_linear_in_dual_operations() {
     );
 
     let product_rule = DualCountingRule::new(
-        ProductFusionRule::with_codec(U1FusionRule, FermionParityFusionRule, TensorKitProductCodec)
-            .unwrap(),
+        Product::with_codec(U1, FermionParity, TensorKitProductCodec).unwrap(),
     );
     assert_oriented_validation_dual_calls_are_linear(
         &product_rule,
@@ -773,7 +772,7 @@ fn oriented_composed_leg_membership_is_linear_in_dual_operations() {
 
 #[test]
 fn oriented_composed_leg_invalid_path_matches_materialized_error_order() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let lhs = SectorLeg::new([(u1(-3), 1), (u1(2), 2)], false);
     let rhs = SectorLeg::new([(u1(-3), 4), (u1(2), 2)], false);
     let lhs_view = OrientedLegView::borrowed(&lhs).toggled();
@@ -815,7 +814,7 @@ fn checked_mf_complete_epoch_precedes_provider_and_homspace_derivation() {
     if test_support::run_isolated_or_return(
         "SYMTN_MF_PRODUCER_RESET", "tests::fusion_space::homspace_derivation::checked_mf_complete_epoch_precedes_provider_and_homspace_derivation",
     ) { return; }
-    let rule = DualCountingRule::new(U1FusionRule);
+    let rule = DualCountingRule::new(U1);
     let hom = FusionTreeHomSpace::from_sectors([(u1(1), 2)], [(u1(1), 3)]);
     for derive in [false, true] {
         clear_structure_caches();
@@ -861,10 +860,10 @@ fn direct_external_axis_leg_is_codomain_first_with_dualized_domain_and_rejects_o
         FusionProductSpace::new([SectorLeg::new([(u1(3), 1)], false)]),
     );
     let direct = OrientedFusionTreeHomSpace::new(&hom, FusionTreePairOrientation::Direct);
-    assert_eq!(direct.external_axis_leg(&U1FusionRule, 0), Some(codomain));
+    assert_eq!(direct.external_axis_leg(&U1, 0), Some(codomain));
     assert_eq!(
-        direct.external_axis_leg(&U1FusionRule, 1),
+        direct.external_axis_leg(&U1, 1),
         Some(SectorLeg::new([(u1(-3), 1)], true))
     );
-    assert_eq!(direct.external_axis_leg(&U1FusionRule, 2), None);
+    assert_eq!(direct.external_axis_leg(&U1, 2), None);
 }

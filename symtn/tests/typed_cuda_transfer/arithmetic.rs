@@ -7,7 +7,7 @@ use symtn::sector::ZNIrrep;
 fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
@@ -18,7 +18,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
-    let rhs_provider = Arc::new(U1FusionRule);
+    let rhs_provider = Arc::new(U1);
     let rhs_leg = GradedSpace::new(
         Arc::clone(&rhs_provider),
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
@@ -41,8 +41,8 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .dense_data()
         .unwrap()
         .to_vec();
-    let lhs_provider = lhs.rule() as *const U1FusionRule;
-    let rhs_provider = rhs.rule() as *const U1FusionRule;
+    let lhs_provider = lhs.rule() as *const U1;
+    let rhs_provider = rhs.rule() as *const U1;
     let lhs_device = lhs.place(cuda).unwrap();
     let rhs_device = rhs.place(cuda).unwrap();
 
@@ -358,7 +358,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         (su2.place(cuda).unwrap().norm(cuda).unwrap() - su2.norm(engine).unwrap()).abs() < 1e-12
     );
 
-    let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
+    let zn3 = Arc::new(ZN::new(3).unwrap());
     let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],

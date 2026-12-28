@@ -52,7 +52,7 @@ fn checked_generic_polar_covers_scalar_maps() {
 fn polar_rejects_wrong_rectangular_direction_before_dense_execution() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: invalid left/right directions are rejected before any sector SVD starts.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     for (operation, rows, cols) in [("left_polar", 2, 3), ("right_polar", 3, 2)] {
         let tensor = rectangular_svd_tensor(rows, cols);
         let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
@@ -85,7 +85,7 @@ fn assert_polar_direction_error_before_dense(tensor: &TestTensor<f64>, left: boo
     let engine = &mut symtn_dense::CpuEngine::serial();
     let before = tensor.data().to_vec();
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
-    let input = bound_tensor(Arc::new(U1FusionRule), tensor);
+    let input = bound_tensor(Arc::new(U1), tensor);
     let error = if left {
         left_polar(engine, &mut dense, &input.as_ref()).unwrap_err()
     } else {
@@ -102,7 +102,7 @@ fn assert_polar_direction_error_before_dense(tensor: &TestTensor<f64>, left: boo
 
 fn assert_valid_unmatched_left_polar(tensor: &TestTensor<f64>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let input = bound_tensor(Arc::clone(&provider), tensor);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let mut context = default_context();
@@ -132,7 +132,7 @@ fn assert_valid_unmatched_left_polar(tensor: &TestTensor<f64>) {
 
 fn assert_valid_unmatched_right_polar(tensor: &TestTensor<f64>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let input = bound_tensor(Arc::clone(&provider), tensor);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let mut context = default_context();
@@ -188,7 +188,7 @@ fn polar_complete_dimension_preflight_handles_empty_sides_and_empty_products() {
     right_polar(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &empty_codomain),
+        &bound_tensor_ref!(Arc::new(U1), &empty_codomain),
     )
     .unwrap();
 
@@ -198,17 +198,17 @@ fn polar_complete_dimension_preflight_handles_empty_sides_and_empty_products() {
     left_polar(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &empty_domain),
+        &bound_tensor_ref!(Arc::new(U1), &empty_domain),
     )
     .unwrap();
 
     let empty = u1_cross_space_map::<f64>(&[], &[]);
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
-    let input = bound_tensor(Arc::new(U1FusionRule), &empty);
+    let input = bound_tensor(Arc::new(U1), &empty);
     left_polar(engine, &mut dense, &input.as_ref()).unwrap();
     right_polar(engine, &mut dense, &input.as_ref()).unwrap();
 
-    let rule = U1FusionRule;
+    let rule = U1;
     let homspace =
         FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
@@ -234,7 +234,7 @@ fn polar_second_sector_failure_leaves_the_source_unchanged() {
     let canonical = u1_cross_space_map::<f64>(&[(0, 2), (1, 2)], &[(0, 2), (1, 2)]);
     let tensor = canonical;
     let before = tensor.data().to_vec();
-    let input = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let input = bound_tensor(Arc::new(U1), &tensor);
     let fail_at = 2;
     for left in [true, false] {
         let mut dense = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
@@ -443,7 +443,7 @@ fn assert_polar_laws<D: FactorScalar>(
 
 fn check_polar_laws_on_su2<D: FactorScalar>(value: fn(f64, f64) -> D) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    type Mf = symtn_core::MultiplicityFreeAdmissionMode;
+    type Mf = symtn_core::MultiplicityFreeFusion;
     let dense_factor = |output| match output {
         FactorOutput::Dense(factor) => factor,
         FactorOutput::Diagonal { .. } | FactorOutput::DenseAdjoint(_) => {
@@ -531,7 +531,7 @@ fn polar_factors_are_isometric_and_hermitian_positive_on_both_sides() {
 /// SU(2) multi-tree sectors, both directions, real and complex.
 fn check_polar_eigenbasis<D: FactorScalar>(value: fn(f64, f64) -> D) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    type Mf = symtn_core::MultiplicityFreeAdmissionMode;
+    type Mf = symtn_core::MultiplicityFreeFusion;
     let dense_factor = |output| match output {
         FactorOutput::Dense(factor) => factor,
         FactorOutput::Diagonal { .. } | FactorOutput::DenseAdjoint(_) => {
@@ -609,7 +609,7 @@ fn polar_eigenbasis_keeps_the_polar_bits() {
 fn polar_validates_every_sector_before_direct_svd_execution() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: a later invalid sector prevents SVD of an earlier valid sector.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let direct = mixed_rectangular_tensor((4, 2), (1, 3));
     let direct_bound = bound_tensor(Arc::new(rule.clone()), &direct);
     crate::factorize::compact_factor_plan_for_test(direct_bound.space()).unwrap();

@@ -10,9 +10,9 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericRigidSymbols, FusionStyleKind,
+    GenericFArray, GenericFusion, GenericRMatrix, RuleIdentity, SectorId, SectorVec,
+    TypedSectorAdmission,
 };
 use crate::typed::__network::NetworkReuseClass;
 use crate::typed::TensorMap;

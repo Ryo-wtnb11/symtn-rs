@@ -1,6 +1,6 @@
 use fusion_symbols::finite::ZNIrrep;
 
-use super::ZNFusionRule;
+use super::ZN;
 use crate::{
     CheckedFusionAlgebra, FusionAlgebraError, FusionRule, MultiplicityFreeFusionSymbols,
     SectorCodec, SectorId,
@@ -8,21 +8,18 @@ use crate::{
 
 #[test]
 fn zn_identity_contains_the_modulus_and_zero_is_rejected() {
-    let three = || ZNFusionRule::new(3).unwrap();
-    assert_ne!(
-        three().rule_identity(),
-        ZNFusionRule::new(4).unwrap().rule_identity()
-    );
+    let three = || ZN::new(3).unwrap();
+    assert_ne!(three().rule_identity(), ZN::new(4).unwrap().rule_identity());
     assert_eq!(three().rule_identity(), three().rule_identity());
     assert!(matches!(
-        ZNFusionRule::new(0),
+        ZN::new(0),
         Err(FusionAlgebraError::UnrepresentableSectorLabel { .. })
     ));
 }
 
 #[test]
 fn zn_rejects_an_id_past_the_modulus_and_a_foreign_label() {
-    let rule = ZNFusionRule::new(3).unwrap();
+    let rule = ZN::new(3).unwrap();
     assert_eq!(
         rule.try_dual_sector(SectorId::new(3)),
         Err(FusionAlgebraError::InvalidSector {
@@ -38,7 +35,7 @@ fn zn_rejects_an_id_past_the_modulus_and_a_foreign_label() {
 #[test]
 fn zn_ids_round_trip_and_fuse_at_the_u32_boundary() {
     for modulus in [1, 2, 3, 17, u32::MAX] {
-        let rule = ZNFusionRule::new(modulus).unwrap();
+        let rule = ZN::new(modulus).unwrap();
         let label = |charge: i64| ZNIrrep::new(charge, modulus).unwrap();
         for charge in [i64::MIN, -1, 0, 1, i64::MAX] {
             let sector = SectorId::from(label(charge));

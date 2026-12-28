@@ -17,23 +17,23 @@ use symtn::Engine;
 
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::{GenericFusion, Lie};
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::su_irrep;
 use crate::numerics;
 
-type Space = GradedSpace<LieGroupFusionRule>;
+type Space = GradedSpace<Lie<GenericFusion>>;
 type Sectors = Vec<(LieIrrep, usize)>;
 
 /// Contract the codomain leg `lhs` of `x` with the leg `rhs` through
 /// `id(space(x, lhs))`, keeping the remaining legs in their partitions.
 fn contract_pair<D>(
     engine: &mut dyn Engine,
-    x: &TensorMap<LieGroupFusionRule, D>,
+    x: &TensorMap<Lie<GenericFusion>, D>,
     lhs: usize,
     rhs: usize,
-) -> TensorMap<LieGroupFusionRule, D>
+) -> TensorMap<Lie<GenericFusion>, D>
 where
     D: TensorScalar,
 {
@@ -58,7 +58,7 @@ where
 fn assert_trace_matches<D>(
     engine: &mut dyn Engine,
     what: &str,
-    source: &TensorMap<LieGroupFusionRule, D>,
+    source: &TensorMap<Lie<GenericFusion>, D>,
     pairs: &[(usize, usize)],
     source_len: usize,
 ) where
@@ -88,9 +88,7 @@ fn assert_trace_matches<D>(
 }
 
 fn spaces(n: usize) -> (Space, Space) {
-    let rule = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let (v, w): (Sectors, Sectors) = if n == 2 {
         (
             vec![

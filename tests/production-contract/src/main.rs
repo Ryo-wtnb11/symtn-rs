@@ -102,14 +102,14 @@ fn symbol(operation: CategoryOperation, value: f64) -> Result<RBlock<f64>, std::
     }
 }
 
-type Enumerated = EnumeratedCodec<CheckedGenericAdmissionMode>;
+type Enumerated = EnumeratedCodec<GenericFusion>;
 
 struct Codec;
 
 impl CategoryCodec<Probe> for Codec {
     type Sector = u8;
     type Error = FusionAlgebraError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(
@@ -174,7 +174,7 @@ fn main() {
     let unit = SectorId::new(0);
     let source = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             [unit; 2],
             unit,
             [false; 2],
@@ -182,8 +182,7 @@ fn main() {
             [MultiplicityIndex::ONE],
         )
         .unwrap(),
-        FusionTreeKey::try_new_for_rule(&ZNFusionRule::new(2).unwrap(), [], unit, [], [], [])
-            .unwrap(),
+        FusionTreeKey::try_new_for_rule(&ZN::new(2).unwrap(), [], unit, [], [], []).unwrap(),
     );
 
     // Rank two avoids recoupling: repartition uses B; a cyclic transpose uses

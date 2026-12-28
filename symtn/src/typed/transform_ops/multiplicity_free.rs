@@ -323,7 +323,7 @@ where
 
 impl<R, D> MultiplicityFreeTransformExecution<R> for D
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,

@@ -14,7 +14,7 @@ symtn executes the resulting plan locally.
 The default host backend is `cpu-faer`; enable at least one host backend.
 `omeco` adds omeco's exact and TreeSA order search
 ([contraction order](../docs/contraction_order.md)). `cuda` still requires a host backend, while
-`cgc-gen` forwards fusion-symbols' `lie-generated`, which `LieGroupFusionRule`
+`cgc-gen` forwards fusion-symbols' `lie-generated`, which `Lie`
 needs beyond A1/B1/C1/D2 factors; see `Cargo.toml` for the
 other flags.
 

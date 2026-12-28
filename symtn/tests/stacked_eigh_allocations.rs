@@ -8,7 +8,7 @@ use std::hint::black_box;
 use std::num::NonZeroUsize;
 
 use symtn::error::BatchError;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{CpuEngine, Eigh, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
 use tenferro_runtime::ExecutionEngine;
 
@@ -16,7 +16,7 @@ use crate::counting_alloc;
 use crate::prepared::eigh::hermitian_members;
 use crate::prepared::u1_legs;
 
-type Stack = StackedTensorMap<U1FusionRule, f64>;
+type Stack = StackedTensorMap<U1, f64>;
 
 fn stack(count: usize) -> Stack {
     let (leg, _) = u1_legs();
@@ -113,7 +113,7 @@ fn an_engine_limit_below_the_scratch_sheds_it() {
 #[test]
 fn a_rejected_call_keeps_the_scratch() {
     let engine = &mut CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let mut stack = |x: f64| {
         let member =
             TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| x).unwrap();

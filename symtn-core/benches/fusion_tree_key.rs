@@ -1,6 +1,6 @@
 //! `FusionTreeKey` identity hash/eq canary for a multiplicity-free
 //! provider. Vertex labels remain part of exact identity; the benchmark uses
-//! the categorical label one required by `ZNFusionRule`. No timing assertion
+//! the categorical label one required by `ZN`. No timing assertion
 //! is used because shared CI runners are too noisy for a pass/fail latency
 //! gate. The gate is this bench compiling and running plus the `size_of`
 //! bound in `src/tests/fusion_tree/tree_key.rs`.
@@ -9,11 +9,11 @@ use std::hash::{Hash, Hasher};
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use rustc_hash::FxHasher;
-use symtn_core::{FusionTreeKey, MultiplicityIndex, SectorId, ZNFusionRule};
+use symtn_core::{FusionTreeKey, MultiplicityIndex, SectorId, ZN};
 
 fn mult_free_key() -> FusionTreeKey {
     FusionTreeKey::try_new_for_rule(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         [SectorId::new(0); 4],
         SectorId::new(0),
         [false; 4],

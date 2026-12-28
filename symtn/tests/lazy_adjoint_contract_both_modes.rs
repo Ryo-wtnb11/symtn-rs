@@ -18,7 +18,7 @@
 //! - (i) reference steps: `copy(t')` (the uncached `materialize`), then the
 //!   same operation on owned operands;
 //! - (ii) cross-mode agreement: SU(2) admitted multiplicity-free
-//!   (`MF Lie SU(2)`) against checked Generic (`LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`), two
+//!   (`MF Lie SU(2)`) against checked Generic (`Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`), two
 //!   adapters to the same exact A1 provider on one input;
 //! - SU(3) (checked only) with outer multiplicity two (`8 ⊗ 8 → 8`) and a
 //!   dual leg against (i).
@@ -35,7 +35,7 @@ use symtn::sector::LieIrrep;
 use symtn::Engine;
 
 use symtn::__network::{network_reuse_class, NetworkReuseClass};
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::{GenericFusion, Lie};
 use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::su_irrep;
@@ -263,10 +263,10 @@ macro_rules! contract_rows {
 
 fn su2_sources(
     engine: &mut dyn Engine,
-) -> (TensorMap<Su2Rule, f64>, TensorMap<LieGroupFusionRule, f64>) {
+) -> (TensorMap<Su2Rule, f64>, TensorMap<Lie<GenericFusion>, f64>) {
     let mf = GradedSpace::new(su2_rule(), SECTORS.map(|(s, k)| (su2_irrep(s), k))).unwrap();
     let checked = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         SECTORS.map(|(s, k)| (su_irrep(&[s as i64]), k)),
     )
     .unwrap();
@@ -335,7 +335,7 @@ fn su2_adjoint_transforms_stay_lazy_and_agree_across_modes_c64() {
 fn su3_adjoint_transforms_with_outer_multiplicity_stay_lazy() {
     let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -402,7 +402,7 @@ fn su2_adjoint_operands_contract_and_agree_across_modes_c64() {
 fn su3_adjoint_operands_with_outer_multiplicity_contract() {
     let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -430,7 +430,7 @@ fn su3_adjoint_operands_with_outer_multiplicity_contract() {
 fn su3_adjoint_transforms_with_a_dual_leg_stay_lazy() {
     let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),

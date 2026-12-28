@@ -5,12 +5,12 @@
 //!
 //! Run with `cargo run -p symtn --example truncate`.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{CpuEngine, Error, GradedSpace, Svd, TensorMap, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     let spectrum = [(charge(0), vec![3.0, 1.0]), (charge(1), vec![0.5])];
     let a = TensorMap::<_, f64>::diagonal(engine, &v, spectrum)?.materialize(engine)?;
 

@@ -24,9 +24,8 @@ use std::sync::Arc;
 use crate::TreeTransformOperation;
 use num_complex::Complex64;
 use symtn_core::{
-    BlockKey, BlockStructure, DegeneracyStructure, FermionParityFusionRule, FusionRule,
-    FusionTreeKey, FusionTreePairKey, MultiplicityIndex, ProductFusionRule, SectorId,
-    SectorStructure,
+    BlockKey, BlockStructure, DegeneracyStructure, FermionParity, FusionRule, FusionTreeKey,
+    FusionTreePairKey, MultiplicityIndex, Product, SectorId, SectorStructure,
 };
 use symtn_operations::{TreeTransformBlock, TreeTransformStructure};
 
@@ -171,10 +170,10 @@ pub fn su2_space(legs: &[usize], inners: &[Vec<usize>], degeneracy: usize) -> Ar
 /// `Unique ⊞ Simple = Simple` supplies the several fusion channels a recoupling
 /// needs, so this is the one rule in the workspace whose recoupling matrix
 /// carries fermionic signs.
-pub type FermionicSu2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
+pub type FermionicSu2Rule = Product<FermionParity, Su2Rule>;
 
 pub fn fermionic_su2_rule() -> FermionicSu2Rule {
-    symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap()
+    symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap()
 }
 
 /// The fZ2 x SU(2) counterpart of [`su2_space`]: every leg is an odd-parity
@@ -260,10 +259,10 @@ pub fn six_leg_channels() -> Vec<Vec<usize>> {
 /// [`fermionic_space`]) instead.
 pub fn fermion_parity_structure(degeneracy: usize) -> Arc<BlockStructure> {
     let odd = SectorId::new(1);
-    let even = FermionParityFusionRule.vacuum();
+    let even = FermionParity.vacuum();
     let keys = [BlockKey::from(FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule,
+            &FermionParity,
             [odd; 4],
             even,
             [false; 4],
@@ -271,7 +270,7 @@ pub fn fermion_parity_structure(degeneracy: usize) -> Arc<BlockStructure> {
             [MultiplicityIndex::ONE; 3],
         )
         .unwrap(),
-        FusionTreeKey::try_new_for_rule(&FermionParityFusionRule, [], even, [], [], []).unwrap(),
+        FusionTreeKey::try_new_for_rule(&FermionParity, [], even, [], [], []).unwrap(),
     ))];
     Arc::new(
         BlockStructure::from_parts(

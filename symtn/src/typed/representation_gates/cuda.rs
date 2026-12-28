@@ -27,7 +27,7 @@ fn assert_cuda_tensor_matches_host<R>(
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -59,7 +59,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -108,7 +108,7 @@ where
 #[cfg(feature = "cuda")]
 #[test]
 fn typed_cuda_owned_length_validation_names_the_payload_length() {
-    type DeviceTensor = TensorMap<U1FusionRule, f64, CudaStorage>;
+    type DeviceTensor = TensorMap<U1, f64, CudaStorage>;
     assert!(DeviceTensor::validate_cuda_owned_len(7, 7).is_ok());
     assert!(matches!(
         DeviceTensor::validate_cuda_owned_len(7, 6),
@@ -123,7 +123,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let densified = probe::record();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
@@ -346,7 +346,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
 fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
@@ -425,7 +425,7 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
 fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let (m, k, n) = (2, 3, 4);
@@ -446,7 +446,7 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
         for (lhs_adjoint, rhs_adjoint) in
             [(false, false), (true, false), (false, true), (true, true)]
         {
-            let mut device_operand = |logical: &TensorMap<U1FusionRule, f64>, adjoint: bool| {
+            let mut device_operand = |logical: &TensorMap<U1, f64>, adjoint: bool| {
                 if !adjoint {
                     return logical.place(cuda).unwrap();
                 }
@@ -500,7 +500,7 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
 fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let odd = |is_dual| {
         GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)])
             .and_then(|space| if is_dual { space.dual() } else { Ok(space) })
@@ -510,8 +510,7 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
     let rhs = TensorMap::from_subblock_fn(cpu, [&odd(true)], [&odd(false)], |_, _| 3.0).unwrap();
 
     for (lhs_adjoint, rhs_adjoint) in [(false, false), (true, false), (false, true), (true, true)] {
-        let mut device_operand = |logical: &TensorMap<FermionParityFusionRule, f64>,
-                                  adjoint: bool| {
+        let mut device_operand = |logical: &TensorMap<FermionParity, f64>, adjoint: bool| {
             if adjoint {
                 eager_adjoint_oracle(logical)
                     .place(cuda)
@@ -564,8 +563,7 @@ fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
         .unwrap();
     assert_cuda_lazy_contract_orientations(&su2_lhs, &su2_rhs);
 
-    let product_provider =
-        Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap());
+    let product_provider = Arc::new(Product::new(U1, FermionParity).unwrap());
     let product = GradedSpace::new(
         Arc::clone(&product_provider),
         [
@@ -600,7 +598,7 @@ fn typed_cuda_lazy_adjoint_covers_su2_rank_five_and_simple_product() {
 fn device_and_host_operations_refuse_the_other_engine_kind() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let host = TensorMap::<_, f64>::rand_with_seed(cpu, [&leg], [&leg], 3).unwrap();
     let device = host.place(cuda).unwrap();
     let mut destination = host.scale(cpu, 2.0).unwrap().place(cuda).unwrap();
@@ -646,7 +644,7 @@ fn repeated_device_contraction_reuses_its_route() {
     ) {
         return;
     }
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 2)]).unwrap();
     let lhs =
         TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| indices[0] as f64 + 1.0)
@@ -683,18 +681,14 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let other = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let v = GradedSpace::new(
-        U1FusionRule,
-        [(charge(0), 2), (charge(1), 1), (charge(-1), 2)],
-    )
-    .unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1), (charge(-1), 2)]).unwrap();
     let w = v.dual().unwrap();
     let host_t = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &w], [&v, &w], 1).unwrap();
     let host_rhs = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &w], [&v], 2).unwrap();
     let (t, rhs) = (host_t.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[2, 0], &[1]);
     let oracle = &mut crate::typed::CpuEngine::serial();
-    type Device = TensorMap<U1FusionRule, f64, CudaStorage<f64>>;
+    type Device = TensorMap<U1, f64, CudaStorage<f64>>;
     let bits = |device: &Device| -> Vec<u64> {
         device
             .place(&mut crate::typed::CpuEngine::serial())
@@ -707,7 +701,7 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     };
     let mut check =
         |what: &str,
-         like: TensorMap<U1FusionRule, f64>,
+         like: TensorMap<U1, f64>,
          call: &dyn Fn(&mut dyn Engine, &mut Device) -> Result<(), Error>| {
             let mut next = 0u64;
             let mut device = TensorMap::<_, f64>::from_subblock_fn(
@@ -787,7 +781,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -818,7 +812,7 @@ where
     let space = source.logical_space();
     let provider = space.provider();
     let nout = source.codomain_rank();
-    let theta = <MultiplicityFreeAdmissionMode as TypedTensorTwistDispatch<R, D>>::twist_values(
+    let theta = <MultiplicityFreeFusion as TypedTensorTwistDispatch<R, D>>::twist_values(
         EXEC,
         provider,
         space.space().structure(),
@@ -904,7 +898,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
 
     // fZ2 with a dual codomain leg: both sides, both dualities, repeated legs.
     let fz2 = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -942,7 +936,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
     // Fermionic products: fZ2 x U(1), and fZ2 x SU(2) with non-Abelian
     // degeneracies.
     let fu1 = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -967,7 +961,7 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
         }
     }
     let fsu2 = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
+        Product::new(FermionParity, su2_rule()).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, su2_irrep(0)),
@@ -1014,7 +1008,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1138,11 +1132,7 @@ fn adjoint_move_items_match_hand() {
     }
 
     // U(1) `[V, V*] <- [V]`.
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(0), 2), (charge(1), 3), (charge(-1), 1)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3), (charge(-1), 1)]).unwrap();
     let u1_dual = u1.dual().unwrap();
     let real: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(cpu, [&u1, &u1_dual], [&u1], fill).unwrap();
@@ -1167,7 +1157,7 @@ fn adjoint_move_items_match_hand() {
 
     // Fermion parity with a dual leg.
     let fz2 = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
     )
     .unwrap();

@@ -16,9 +16,8 @@ use fusion_symbols::{
 use crate::product_rule::{CatErr, CatObj, ProductCategory};
 use crate::CategoryProvider;
 use crate::{
-    CU1FusionRule, FermionParityFusionRule, LieGroupFusionRule, MultiplicityFreeAdmissionMode,
-    ProductAdmission, ProductFusionRule, ProductSector, TrivialFusionRule, TrivialIrrep,
-    TypedSectorAdmission, U1FusionRule, ZNFusionRule,
+    FermionParity, GenericFusion, Lie, MultiplicityFreeFusion, Product, ProductAdmission,
+    ProductSector, Trivial, TrivialIrrep, TypedSectorAdmission, CU1, U1, ZN,
 };
 
 mod sealed {
@@ -105,9 +104,9 @@ impl std::error::Error for PersistedRuleError {}
 /// A built-in rule that the typed `to_bytes` / `from_bytes` methods persist
 /// without a user codec.
 ///
-/// Implemented for [`TrivialFusionRule`], [`U1FusionRule`], [`ZNFusionRule`],
-/// [`FermionParityFusionRule`], [`CU1FusionRule`], [`LieGroupFusionRule`] in
-/// both admission modes, and [`ProductFusionRule`] of persisted factors under
+/// Implemented for [`Trivial`], [`U1`], [`ZN`],
+/// [`FermionParity`], [`CU1`], [`Lie`] in
+/// both admission modes, and [`Product`] of persisted factors under
 /// any product codec. Sealed. The byte layout is in `docs/persistence.md`.
 pub trait PersistedRule: TypedSectorAdmission + Sized + sealed::Sealed {
     /// Appends this rule's key node.
@@ -193,8 +192,8 @@ fn unbuildable(error: impl fmt::Display) -> PersistedRuleError {
     PersistedRuleError::Unbuildable(error.to_string())
 }
 
-impl sealed::Sealed for TrivialFusionRule {}
-impl PersistedRule for TrivialFusionRule {
+impl sealed::Sealed for Trivial {}
+impl PersistedRule for Trivial {
     fn write_key(&self, out: &mut Vec<u8>) -> Result<(), PersistedRuleError> {
         out.extend_from_slice(&[TAG_TRIVIAL, CONVENTION]);
         Ok(())
@@ -215,8 +214,8 @@ impl PersistedRule for TrivialFusionRule {
     }
 }
 
-impl sealed::Sealed for U1FusionRule {}
-impl PersistedRule for U1FusionRule {
+impl sealed::Sealed for U1 {}
+impl PersistedRule for U1 {
     fn write_key(&self, out: &mut Vec<u8>) -> Result<(), PersistedRuleError> {
         out.extend_from_slice(&[TAG_U1, CONVENTION]);
         Ok(())
@@ -238,8 +237,8 @@ impl PersistedRule for U1FusionRule {
     }
 }
 
-impl sealed::Sealed for ZNFusionRule {}
-impl PersistedRule for ZNFusionRule {
+impl sealed::Sealed for ZN {}
+impl PersistedRule for ZN {
     fn write_key(&self, out: &mut Vec<u8>) -> Result<(), PersistedRuleError> {
         out.extend_from_slice(&[TAG_ZN, CONVENTION]);
         out.extend_from_slice(&self.category().modulus().to_le_bytes());
@@ -271,8 +270,8 @@ impl PersistedRule for ZNFusionRule {
     }
 }
 
-impl sealed::Sealed for FermionParityFusionRule {}
-impl PersistedRule for FermionParityFusionRule {
+impl sealed::Sealed for FermionParity {}
+impl PersistedRule for FermionParity {
     fn write_key(&self, out: &mut Vec<u8>) -> Result<(), PersistedRuleError> {
         out.extend_from_slice(&[TAG_FERMION_PARITY, CONVENTION]);
         Ok(())
@@ -303,8 +302,8 @@ impl PersistedRule for FermionParityFusionRule {
     }
 }
 
-impl sealed::Sealed for CU1FusionRule {}
-impl PersistedRule for CU1FusionRule {
+impl sealed::Sealed for CU1 {}
+impl PersistedRule for CU1 {
     fn write_key(&self, out: &mut Vec<u8>) -> Result<(), PersistedRuleError> {
         out.extend_from_slice(&[TAG_CU1, CONVENTION]);
         Ok(())
@@ -502,20 +501,17 @@ macro_rules! persisted_lie_rule {
     };
 }
 
-persisted_lie_rule!(LieGroupFusionRule, generic);
-persisted_lie_rule!(
-    LieGroupFusionRule<MultiplicityFreeAdmissionMode>,
-    multiplicity_free
-);
+persisted_lie_rule!(Lie<GenericFusion>, generic);
+persisted_lie_rule!(Lie<MultiplicityFreeFusion>, multiplicity_free);
 
-impl<L, R, P> sealed::Sealed for ProductFusionRule<L, R, P>
+impl<L, R, P> sealed::Sealed for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
 {
 }
 
-impl<L, R, P> PersistedRule for ProductFusionRule<L, R, P>
+impl<L, R, P> PersistedRule for Product<L, R, P>
 where
     L: PersistedRule + CategoryProvider,
     R: PersistedRule + CategoryProvider,

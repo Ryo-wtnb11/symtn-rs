@@ -13,7 +13,7 @@
 use symtn::sector::charge;
 use symtn::Engine;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 use symtn_network::plan_cache;
 
@@ -24,7 +24,7 @@ use crate::numerics;
 
 use crate::counting_alloc;
 
-type Map = TensorMap<U1FusionRule, f64>;
+type Map = TensorMap<U1, f64>;
 
 /// Lookups of the process-global completed-transformer cache; this
 /// target serializes all tests, so only this test moves them.
@@ -42,7 +42,7 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
     // is (x, u | y, z) as lhs or (y, z | x, u) as rhs: two codomain legs where
     // the default split has one, a split move either way. Distinct prime
     // degeneracies keep the intermediate payload size unique in the run.
-    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let space = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (x, c, y, z, u, w) = (
         space(11),
         space(13),

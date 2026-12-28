@@ -2,7 +2,7 @@ use std::sync::Arc;
 use symtn_core::{
     BraidingStyleKind, CoreError, FusionRule, FusionStyleKind, FusionTreeHomSpace,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    RuleIdentity, SectorId, SectorVec, U1FusionRule, ZNFusionRule,
+    RuleIdentity, SectorId, SectorVec, U1, ZN,
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand,
@@ -162,9 +162,9 @@ fn assert_rule_mismatch(error: OperationError) {
 
 #[test]
 fn fusion_contract_rejects_z2_spaces_with_u1_despite_overlapping_sector_ids() {
-    let z2 = ZNFusionRule::new(2).unwrap();
+    let z2 = ZN::new(2).unwrap();
     let error = scalar_contract_error(
-        &U1FusionRule,
+        &U1,
         bound_scalar_space(&z2),
         bound_scalar_space(&z2),
         bound_scalar_space(&z2),
@@ -192,7 +192,7 @@ fn fusion_contract_rejects_same_type_rule_with_distinct_identity() {
 #[test]
 fn fusion_contract_bound_same_rule_matches_on_direct_and_fallback_routes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let space = || bind(&rule, &bound_scalar_space(&rule)).unwrap();
     let (dst_space, lhs, rhs) = (space(), space(), space());
     for lhs_operand in [
@@ -236,10 +236,8 @@ where
 fn a_space_binds_to_an_equal_rule_after_its_producer_drops() {
     use crate::tables::*;
     use fusion_symbols::table::TableCategory;
-    use symtn_core::{
-        CategoryRule, EnumeratedCodec, GroupId, LieGroupFusionRule, MultiplicityFreeAdmissionMode,
-    };
-    type Mf = MultiplicityFreeAdmissionMode;
+    use symtn_core::{CategoryRule, EnumeratedCodec, GroupId, Lie, MultiplicityFreeFusion};
+    type Mf = MultiplicityFreeFusion;
     let table = |category: TableCategory| {
         CategoryRule::try_new(category, EnumeratedCodec::<Mf>::new()).unwrap()
     };
@@ -247,24 +245,21 @@ fn a_space_binds_to_an_equal_rule_after_its_producer_drops() {
         || table(TableCategory::fibonacci()),
         table(TableCategory::ising()),
     );
-    let lie = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
+    let lie = |group| Lie::multiplicity_free(group).unwrap();
     binds_after_its_producer_drops(
         || lie(GroupId::su(2).unwrap()),
         lie(GroupId::so(3).unwrap()),
     );
-    binds_after_its_producer_drops(
-        || ZNFusionRule::new(3).unwrap(),
-        ZNFusionRule::new(4).unwrap(),
-    );
+    binds_after_its_producer_drops(|| ZN::new(3).unwrap(), ZN::new(4).unwrap());
     binds_after_its_producer_drops(table_fibonacci, table_ising());
 }
 
 #[test]
 fn a_validated_layout_rebinds_to_an_equal_rule_after_its_binding_drops() {
-    use symtn_core::{GroupId, LieGroupFusionRule};
+    use symtn_core::{GroupId, Lie};
     let bound = |group| {
         BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-            Arc::new(LieGroupFusionRule::generic(group).unwrap()),
+            Arc::new(Lie::generic(group).unwrap()),
             FusionTreeHomSpace::from_sector_ids([], []),
         )
         .unwrap()

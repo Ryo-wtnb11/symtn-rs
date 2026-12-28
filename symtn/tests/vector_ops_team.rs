@@ -19,7 +19,7 @@ fn forked() -> CpuEngine {
     eager_test_engine(THREADS)
 }
 
-fn u1() -> GradedSpace<symtn::sector::U1FusionRule> {
+fn u1() -> GradedSpace<symtn::sector::U1> {
     u1_leg(&[(-1, 5), (0, 6), (1, 4)])
 }
 
@@ -432,7 +432,7 @@ macro_rules! vector_matrix {
 
 vector_matrix!(
     u1_f64,
-    symtn::sector::U1FusionRule,
+    symtn::sector::U1,
     f64,
     0.0,
     u1(),
@@ -442,7 +442,7 @@ vector_matrix!(
 );
 vector_matrix!(
     u1_c64,
-    symtn::sector::U1FusionRule,
+    symtn::sector::U1,
     Complex64,
     0.0,
     u1(),
@@ -452,7 +452,7 @@ vector_matrix!(
 );
 vector_matrix!(
     u1_f32,
-    symtn::sector::U1FusionRule,
+    symtn::sector::U1,
     f32,
     f32::EPSILON as f64,
     u1(),

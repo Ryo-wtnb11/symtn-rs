@@ -28,9 +28,9 @@ fn fz2_typed_fill(
 /// One typed fZ2 operand: rank `2 <- 1` with a dual codomain leg. The codomain carries a non-dual
 /// and a dual leg and the domain a non-dual one, so twist/flip gates can pick
 /// each (side, duality) combination off one fixture.
-fn fz2_index() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn fz2_index() -> TensorMap<symtn::sector::FermionParity, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
+    let provider = Arc::new(symtn::sector::FermionParity);
     let leg = |pairs: &[(u8, usize)]| {
         GradedSpace::new(
             Arc::clone(&provider),
@@ -54,9 +54,9 @@ fn fz2_index() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
 }
 
 /// The typed flip-doctest fixture: fZ2 `V <- V`, even block 2.0, odd block 3.0.
-fn typed_fz2_doctest() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn typed_fz2_doctest() -> TensorMap<symtn::sector::FermionParity, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
+    let provider = Arc::new(symtn::sector::FermionParity);
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [
@@ -75,9 +75,9 @@ fn typed_fz2_doctest() -> TensorMap<symtn::sector::FermionParityFusionRule, f64>
     .unwrap()
 }
 
-fn typed_fz2_two_block(dual: bool) -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn typed_fz2_two_block(dual: bool) -> TensorMap<symtn::sector::FermionParity, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
+    let provider = Arc::new(symtn::sector::FermionParity);
     let leg = GradedSpace::new(
         provider,
         [
@@ -261,7 +261,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
         !structured.domain()[0].is_dual()
     );
 
-    let u1_provider = Arc::new(symtn::sector::U1FusionRule);
+    let u1_provider = Arc::new(symtn::sector::U1);
     let u1_leg = GradedSpace::new(
         u1_provider,
         [
@@ -271,7 +271,7 @@ fn typed_inverse_index_ops_pin_values_and_preserve_structure() {
         ],
     )
     .unwrap();
-    let u1: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let u1: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, _| 7.0).unwrap();
     let u1_twist = u1.twist(engine, &[0, 1], Direction::Inverse).unwrap();
     assert_eq!(
@@ -327,19 +327,19 @@ fn typed_multi_leg_dense_twist_is_the_per_leg_product_by_value() {
     let typed = typed_fz2_doctest();
     // One leg: θ bites, the odd block negates (sanity that the factor is
     // live at all on this fixture).
-    let one: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let one: TensorMap<symtn::sector::FermionParity, f64> =
         typed.twist(engine, &[0], Direction::Forward).unwrap();
     assert_eq!(one.dense_data().unwrap(), &[2.0, -3.0]);
-    let domain_leg: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let domain_leg: TensorMap<symtn::sector::FermionParity, f64> =
         typed.twist(engine, &[1], Direction::Forward).unwrap();
     assert_eq!(domain_leg.dense_data().unwrap(), &[2.0, -3.0]);
     // Two *different* legs: the odd block scales by θ·θ = (−1)² = +1 — the
     // per-leg product, not a single factor.
-    let both: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let both: TensorMap<symtn::sector::FermionParity, f64> =
         typed.twist(engine, &[0, 1], Direction::Forward).unwrap();
     assert_eq!(both.dense_data().unwrap(), &[2.0, 3.0]);
     // The same leg listed twice: identity by value, for the same θ² reason.
-    let twice: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let twice: TensorMap<symtn::sector::FermionParity, f64> =
         typed.twist(engine, &[1, 1], Direction::Forward).unwrap();
     assert_eq!(twice.dense_data().unwrap(), &[2.0, 3.0]);
 }
@@ -352,16 +352,16 @@ fn typed_flip_is_a_fourth_root_of_identity_and_flip_squared_scales_odd_blocks() 
     // flip² returns to the original spaces but scales the odd block by
     // θ = −1; only flip⁴ = id.
     let typed = typed_fz2_doctest();
-    let f1: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let f1: TensorMap<symtn::sector::FermionParity, f64> =
         typed.flip(engine, &[1], Direction::Forward).unwrap();
     assert_eq!(f1.dense_data().unwrap(), &[2.0, -3.0]);
     assert_eq!(f1.domain()[0].is_dual(), !typed.domain()[0].is_dual());
-    let f2: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let f2: TensorMap<symtn::sector::FermionParity, f64> =
         f1.flip(engine, &[1], Direction::Forward).unwrap();
     assert_same_legs(&f2.codomain(), &typed.codomain());
     assert_same_legs(&f2.domain(), &typed.domain());
     assert_eq!(f2.dense_data().unwrap(), &[2.0, -3.0]);
-    let f4: TensorMap<symtn::sector::FermionParityFusionRule, f64> = f2
+    let f4: TensorMap<symtn::sector::FermionParity, f64> = f2
         .flip(engine, &[1], Direction::Forward)
         .unwrap()
         .flip(engine, &[1], Direction::Forward)
@@ -374,7 +374,7 @@ fn typed_flip_rejects_a_repeated_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let u1_leg = GradedSpace::new(
-        symtn::sector::U1FusionRule,
+        symtn::sector::U1,
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
@@ -439,7 +439,7 @@ fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
     for position in 0..=typed.rank() {
         for left in [true, false] {
             for dual in [false, true] {
-                let inserted: TensorMap<symtn::sector::FermionParityFusionRule, f64> = if left {
+                let inserted: TensorMap<symtn::sector::FermionParity, f64> = if left {
                     typed
                         .insert_unit(
                             engine,
@@ -470,7 +470,7 @@ fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
                     .collect();
                 assert_eq!(legs[position].is_dual(), dual);
                 assert_eq!(legs[position].degeneracies(), &[1]);
-                let removed: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+                let removed: TensorMap<symtn::sector::FermionParity, f64> =
                     inserted.remove_unit(engine, position).unwrap();
                 assert_eq!(
                     removed.dense_data().unwrap().as_ptr(),
@@ -517,25 +517,25 @@ fn typed_index_op_error_classes_and_empty_shortcuts_are_stable() {
     }
 
     // Empty leg list: identical clone, shared buffer typed-side.
-    let typed_untwisted: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let typed_untwisted: TensorMap<symtn::sector::FermionParity, f64> =
         typed.twist(engine, &[], Direction::Forward).unwrap();
     assert_eq!(
         typed_untwisted.dense_data().unwrap().as_ptr(),
         typed.dense_data().unwrap().as_ptr()
     );
-    let typed_unflipped: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let typed_unflipped: TensorMap<symtn::sector::FermionParity, f64> =
         typed.flip(engine, &[], Direction::Forward).unwrap();
     assert_eq!(
         typed_unflipped.dense_data().unwrap().as_ptr(),
         typed.dense_data().unwrap().as_ptr()
     );
-    let typed_untwisted_inverse: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let typed_untwisted_inverse: TensorMap<symtn::sector::FermionParity, f64> =
         typed.twist(engine, &[], Direction::Inverse).unwrap();
     assert_eq!(
         typed_untwisted_inverse.dense_data().unwrap().as_ptr(),
         typed.dense_data().unwrap().as_ptr()
     );
-    let typed_unflipped_inverse: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let typed_unflipped_inverse: TensorMap<symtn::sector::FermionParity, f64> =
         typed.flip(engine, &[], Direction::Inverse).unwrap();
     assert_eq!(
         typed_unflipped_inverse.dense_data().unwrap().as_ptr(),
@@ -734,11 +734,11 @@ fn cu1_typed_rank_three_permutation_pins_the_gauge_contract_and_recoupling_value
     let _serial = crate::counting_alloc::serial();
     // What: CU(1) does not certify a trivial associator gauge, and this
     // rank-three charged fixture independently pins its recoupled payload.
-    let rule = Arc::new(CU1FusionRule);
+    let rule = Arc::new(CU1);
     assert!(!rule.has_trivial_associator_gauge());
     let q = CU1Irrep::new(spin(1) / 2, 2).unwrap();
     let leg = GradedSpace::new(Arc::clone(&rule), [(q, 1)]).unwrap();
-    let tensor: TensorMap<CU1FusionRule, f64> =
+    let tensor: TensorMap<CU1, f64> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |_, _| 1.0).unwrap();
     assert_eq!(tensor.codomain().len(), 3);
     assert_eq!(tensor.domain().len(), 1);

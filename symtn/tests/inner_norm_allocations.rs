@@ -10,24 +10,17 @@ use crate::counting_alloc::measure_calls;
 use symtn::bounds::TensorScalar;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::{CheckedGenericRigidSymbols, TypedSectorAdmission};
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
+type Fz2U1Su2Rule = Product<Fz2U1Rule, Su2Rule>;
 
 use crate::counting_alloc;
 
 fn non_abelian_space() -> GradedSpace<Fz2U1Su2Rule> {
     let rule = Arc::new(
-        Fz2U1Su2Rule::new(
-            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-            su2_rule(),
-        )
-        .unwrap(),
+        Fz2U1Su2Rule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap(),
     );
     let label = |parity: u8, charge: i32, twice_spin: usize| {
         ProductSector::new(
@@ -308,18 +301,16 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
 fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
-    let lhs: TensorMap<LieGroupFusionRule, f64> =
+    let lhs: TensorMap<Lie<GenericFusion>, f64> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             trees.codomain_vertices()[0].get() as f64 + indices.iter().sum::<usize>() as f64
         })
         .unwrap();
-    let rhs: TensorMap<LieGroupFusionRule, f64> =
+    let rhs: TensorMap<Lie<GenericFusion>, f64> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             2.0 * trees.domain_vertices()[0].get() as f64 - indices[0] as f64
         })

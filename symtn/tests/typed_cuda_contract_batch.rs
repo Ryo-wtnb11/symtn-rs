@@ -26,9 +26,7 @@ use contract_cases::{
 use num_complex::{Complex32, Complex64};
 use std::sync::Arc;
 use symtn::expert::CudaTransferStats;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{
     ContractSpec, CpuEngine, CudaEngine, CudaStorage, Direction, Engine, Error, GradedSpace,
     StackedTensorMap, TensorMap,
@@ -272,7 +270,7 @@ fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     run::<f64>(engine);
     run::<Complex64>(engine);
     let odd = GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -315,9 +313,7 @@ fn a_signed_core_keeps_inactive_blocks_zero() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -379,7 +375,7 @@ fn a_negative_only_signed_core_matches_the_oracle() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let odd = symtn::GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
             2,
@@ -557,12 +553,12 @@ fn dynamic_tree_routes_match_the_oracle() {
 /// The output transform of `A · B` with its open legs exchanged, and the
 /// operand transform of a `B` that keeps both legs in its codomain, over a leg
 /// of `sectors` charges: one move per charge.
-fn transformed_cases(engine: &mut dyn Engine, sectors: i32) -> [Case<U1FusionRule, f64>; 2] {
+fn transformed_cases(engine: &mut dyn Engine, sectors: i32) -> [Case<U1, f64>; 2] {
     let v = u1(&(0..sectors).map(|charge| (charge, 2)).collect::<Vec<_>>());
     let dual = v.dual().unwrap();
     let a = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(301)).unwrap();
     let b = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(302)).unwrap();
-    let none: [&GradedSpace<U1FusionRule>; 0] = [];
+    let none: [&GradedSpace<U1>; 0] = [];
     let bent = TensorMap::from_subblock_fn(engine, [&v, &dual], none, fill(303)).unwrap();
     let case = |name, rhs, output_axes| Case {
         name,

@@ -20,11 +20,9 @@ fn assert_sun_checked_generic_eigh<D>(
 {
     use std::cell::Cell;
 
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let cross_sector = label.clone();
     let source: TensorMap<_, D> =
@@ -206,11 +204,9 @@ fn assert_sun_checked_generic_eig<D>(engine: &mut dyn Engine, n: usize, label: L
 where
     D: SunEigInput,
 {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let source: TensorMap<_, D> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
@@ -1020,7 +1016,7 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
     // lexicographic `(re, im)`, EIGH ascending), and dense EIG agrees with
     // the multiplicity-free route on the same block.
     use std::cmp::Ordering::{Equal, Greater, Less};
-    use symtn::sector::U1FusionRule;
+    use symtn::sector::U1;
 
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 4)]).unwrap();
@@ -1058,7 +1054,7 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
         v.compose(engine, &d).unwrap().dense_data().unwrap(),
         16,
     );
-    let u1 = GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(0), 4)]).unwrap();
     let mf: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, index| entry(index[0], index[1]))
             .unwrap();

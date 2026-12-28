@@ -16,7 +16,7 @@ use symtn_core::TypedSectorAdmission;
 use symtn_core::{
     generic_braid_tree_pair_checked, generic_permute_tree_pair_checked,
     generic_transpose_tree_pair_checked, BraidingStyleKind, CategoricalScalar, FusionStyleKind,
-    LieGroupFusionRule, LieGroupFusionRuleError, SectorVec,
+    GenericFusion, Lie, LieRuleError, SectorVec,
 };
 
 trait Near: Copy {
@@ -218,7 +218,7 @@ where
 }
 
 fn sun_structure(
-    rule: &LieGroupFusionRule,
+    rule: &Lie<GenericFusion>,
     codomain: &[(SectorId, bool)],
     domain: &[(SectorId, bool)],
 ) -> Arc<BlockStructure> {
@@ -261,8 +261,8 @@ fn all_transposes(codomain_rank: usize, domain_rank: usize) -> Vec<TreeTransform
     operations
 }
 
-fn sun3() -> (LieGroupFusionRule, SectorId, SectorId, SectorId) {
-    let rule = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+fn sun3() -> (Lie<GenericFusion>, SectorId, SectorId, SectorId) {
+    let rule = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let vacuum = rule.encode_irrep_with_charges(&[0, 0], &[]).unwrap();
     let three = rule.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
     let adjoint = rule.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
@@ -279,13 +279,13 @@ fn sun3() -> (LieGroupFusionRule, SectorId, SectorId, SectorId) {
 fn checked_composer_matches_original_step_composition_on_sun() {
     let (rule, _, three, adjoint) = sun3();
     let a = (adjoint, false);
-    let su4 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap();
+    let su4 = Lie::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap();
     let su4_adjoint = (
         su4.encode_irrep_with_charges(&[1, 0, 1], &[]).unwrap(),
         false,
     );
     let mut multis = 0;
-    let cases: Vec<(&LieGroupFusionRule, Legs, Legs)> = vec![
+    let cases: Vec<(&Lie<GenericFusion>, Legs, Legs)> = vec![
         (&rule, vec![a, a], vec![a]),
         (&rule, vec![a, a, a, a], vec![]),
         (&rule, vec![a, a], vec![a, a]),
@@ -427,7 +427,7 @@ struct DenseTensor {
 
 fn sun_irrep(
     category: &fusion_symbols::lie::LieGroup,
-    rule: &LieGroupFusionRule,
+    rule: &Lie<GenericFusion>,
     sector: SectorId,
 ) -> fusion_symbols::lie::LieIrrep {
     category
@@ -441,7 +441,7 @@ fn sun_irrep(
         .unwrap()
 }
 
-fn cgc_dense(rule: &LieGroupFusionRule, a: SectorId, b: SectorId, c: SectorId) -> DenseTensor {
+fn cgc_dense(rule: &Lie<GenericFusion>, a: SectorId, b: SectorId, c: SectorId) -> DenseTensor {
     use fusion_symbols::{
         category::{CgcBlock, GroupRepresentations},
         lie::LieGroup,
@@ -460,12 +460,12 @@ fn cgc_dense(rule: &LieGroupFusionRule, a: SectorId, b: SectorId, c: SectorId) -
     }
 }
 
-fn sector_dim(rule: &LieGroupFusionRule, sector: SectorId) -> usize {
+fn sector_dim(rule: &Lie<GenericFusion>, sector: SectorId) -> usize {
     cgc_dense(rule, sector, CheckedGenericFusion::vacuum(rule), sector).shape[0]
 }
 
 /// `X[m₁ … mₙ, m_c]` of one splitting tree.
-fn tree_tensor(rule: &LieGroupFusionRule, tree: &FusionTreeKey) -> DenseTensor {
+fn tree_tensor(rule: &Lie<GenericFusion>, tree: &FusionTreeKey) -> DenseTensor {
     let uncoupled = tree.uncoupled();
     assert!(tree.is_dual().iter().all(|dual| !dual));
     match uncoupled.len() {
@@ -547,7 +547,7 @@ fn tree_tensor(rule: &LieGroupFusionRule, tree: &FusionTreeKey) -> DenseTensor {
     }
 }
 
-fn pair_tensor(rule: &LieGroupFusionRule, pair: &FusionTreePairKey) -> DenseTensor {
+fn pair_tensor(rule: &Lie<GenericFusion>, pair: &FusionTreePairKey) -> DenseTensor {
     let codomain = tree_tensor(rule, pair.codomain_tree());
     let domain = tree_tensor(rule, pair.domain_tree());
     let dc = *codomain.shape.last().unwrap();
@@ -704,7 +704,7 @@ fn checked_composer_matches_sun_dense_cgc_oracle() {
 // ---------------------------------------------------------------------------
 
 struct GaugedSun {
-    inner: LieGroupFusionRule,
+    inner: Lie<GenericFusion>,
     adjoint: SectorId,
     phases: [Complex64; 2],
 }
@@ -751,7 +751,7 @@ impl GaugedSun {
 impl symtn_core::testing::Provider for GaugedSun {}
 
 impl CheckedGenericFusion for GaugedSun {
-    type Error = LieGroupFusionRuleError;
+    type Error = LieRuleError;
     fn rule_identity(&self) -> RuleIdentity {
         RuleIdentity::of_type::<Self>()
     }
@@ -854,7 +854,7 @@ impl CheckedGenericRigidSymbols for GaugedSun {
 fn checked_composer_is_covariant_under_complex_vertex_gauge() {
     let (rule, _, _, adjoint) = sun3();
     let gauged = GaugedSun {
-        inner: LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        inner: Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         adjoint,
         phases: [
             Complex64::from_polar(1.0, 0.7),

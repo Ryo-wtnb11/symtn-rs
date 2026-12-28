@@ -189,11 +189,11 @@ fn device_embed_round_trip() {
 fn u1_fixture(
     engine: &mut CpuEngine,
 ) -> (
-    symtn::TensorMap<fixtures::U1FusionRule, f64>,
-    GradedSpace<fixtures::U1FusionRule>,
+    symtn::TensorMap<fixtures::U1, f64>,
+    GradedSpace<fixtures::U1>,
 ) {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let a = GradedSpace::new(fixtures::U1FusionRule, [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
+    let a = GradedSpace::new(fixtures::U1, [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
     let dual = a.dual().unwrap();
     let tensor = mixed_members!(engine, &a, &dual, f64, 1).pop().unwrap();
     (tensor, a)

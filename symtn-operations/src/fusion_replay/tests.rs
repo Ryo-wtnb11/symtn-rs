@@ -4,7 +4,7 @@ use std::ops::{Add, Mul};
 
 use num_complex::Complex64;
 use num_traits::Zero;
-use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNFusionRule, ZNIrrep};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNIrrep, ZN};
 
 fn direct_group(rows: usize, cols: usize, offset: Option<usize>) -> FusionBlockMatrixGroup {
     FusionBlockMatrixGroup {
@@ -523,7 +523,7 @@ fn direct_batch_ignores_empty_destination_ranges() {
 
 #[test]
 fn canonical_direct_plan_rejects_equal_dimension_tree_basis_mismatch() {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = || {
         SectorLeg::new(
             [
@@ -705,7 +705,7 @@ fn direct_replay_uses_one_batched_gemm_call() {
         FusionProductSpace::new([leg()]),
         FusionProductSpace::new([leg()]),
     )
-    .coupled_subblock_structure(&ZNFusionRule::new(2).unwrap(), 1, [vec![1, 1], vec![1, 1]])
+    .coupled_subblock_structure(&ZN::new(2).unwrap(), 1, [vec![1, 1], vec![1, 1]])
     .unwrap();
     let structure = Arc::clone(&space);
     let plan = FusionBlockContractPlan::<f64>::try_from_canonical_coupled_regions_with_ops(
@@ -858,7 +858,7 @@ fn scaled_storage_jobs_keep_canonical_coefficients_aligned_and_convert_payload()
         FusionProductSpace::new([leg()]),
         FusionProductSpace::new([leg()]),
     )
-    .coupled_subblock_structure(&ZNFusionRule::new(2).unwrap(), 1, [vec![2, 2], vec![1, 1]])
+    .coupled_subblock_structure(&ZN::new(2).unwrap(), 1, [vec![2, 2], vec![1, 1]])
     .unwrap();
     let structure = Arc::clone(&space);
     let plan = FusionBlockContractPlan::try_from_canonical_coupled_regions_with_ops_and_alpha(
@@ -950,7 +950,7 @@ fn scaled_storage_jobs_keep_canonical_coefficients_aligned_and_convert_payload()
             false,
         )]),
     )
-    .coupled_subblock_structure(&ZNFusionRule::new(2).unwrap(), 1, [vec![1, 1], vec![1, 1]])
+    .coupled_subblock_structure(&ZN::new(2).unwrap(), 1, [vec![1, 1], vec![1, 1]])
     .unwrap();
     let unit_first_structure = Arc::clone(&unit_first_space);
     let unit_first_plan =
@@ -1256,7 +1256,7 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
             FusionProductSpace::new([codomain]),
             FusionProductSpace::new([domain]),
         )
-        .coupled_subblock_structure(&ZNFusionRule::new(2).unwrap(), 1, shapes)
+        .coupled_subblock_structure(&ZN::new(2).unwrap(), 1, shapes)
         .unwrap()
     };
     let dst = space(both(), both(), vec![vec![2, 2], vec![3, 3]]);

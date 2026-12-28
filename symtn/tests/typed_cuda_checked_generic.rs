@@ -1,4 +1,4 @@
-//! Real-device gates for checked-Generic Lie rules (`LieGroupFusionRule`) on
+//! Real-device gates for checked-Generic Lie rules (`Lie`) on
 //! CUDA: transforms, contraction, trace, elementwise, inner/norm,
 //! materialize and the factorizations (compact QR and SVD, eigh, eig) for
 //! every group of `lie_groups::device_matrix` (SU(3), SU(4), Sp(4), G2,
@@ -41,23 +41,26 @@ use symtn::bounds::{
 use symtn::error::CheckedGenericPlanError;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, GroupId, LieGroupFusionRule, LieIrrep,
-    ProductFusionRule, ProductSector,
+    FermionParity, FermionParityIrrep, GenericFusion, GroupId, Lie, LieIrrep, Product,
+    ProductSector,
 };
 use symtn::{
     ContractSpec, CudaStorage, Dest, Direction, Eig, Eigh, Engine, GradedSpace, HermitianTol, Qr,
     Svd, TensorMap, Truncation,
 };
 
-type Lie = LieGroupFusionRule;
-type Host<D> = TensorMap<Lie, D>;
-type Device<D> = TensorMap<Lie, D, CudaStorage<D>>;
+type Host<D> = TensorMap<Lie<GenericFusion>, D>;
+type Device<D> = TensorMap<Lie<GenericFusion>, D, CudaStorage<D>>;
 
 trait Payload: TensorScalar + CudaPayload + Numeric + crate::common::Payload {}
 impl<D: TensorScalar + CudaPayload + Numeric + crate::common::Payload> Payload for D {}
 
 /// `t : V ⊗ V ⊗ V' ← V`, `V' = V.dual()`.
-fn rank4<D: Payload>(cpu: &mut dyn Engine, v: &GradedSpace<Lie>, seed: u64) -> Host<D> {
+fn rank4<D: Payload>(
+    cpu: &mut dyn Engine,
+    v: &GradedSpace<Lie<GenericFusion>>,
+    seed: u64,
+) -> Host<D> {
     let vd = v.dual().unwrap();
     TensorMap::rand_with_seed(cpu, [v, v, &vd], [v], seed).unwrap()
 }
@@ -87,7 +90,7 @@ fn assert_multiplicity<D: Payload>(g: &LieLeg, t: &Host<D>, what: &str) {
 }
 
 /// The quantum dimension of `sector` in the group of `space`.
-fn dim(space: &GradedSpace<Lie>, sector: &LieIrrep) -> f64 {
+fn dim(space: &GradedSpace<Lie<GenericFusion>>, sector: &LieIrrep) -> f64 {
     space.rule().category().dim(sector)
 }
 
@@ -391,7 +394,7 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     refused(device.svd_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     refused(device.qr_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     let v = lie_groups::su3().leg;
-    let square = TensorMap::<Lie, f64>::rand_with_seed(cpu, [&v], [&v], 5)
+    let square = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(cpu, [&v], [&v], 5)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -402,12 +405,12 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     );
 }
 
-type FermionSu3 = ProductFusionRule<LieGroupFusionRule, FermionParityFusionRule>;
+type FermionSu3 = Product<Lie<GenericFusion>, FermionParity>;
 
 fn fermion_leg() -> GradedSpace<FermionSu3> {
-    let su3 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let su3 = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     GradedSpace::new(
-        ProductFusionRule::new(su3, FermionParityFusionRule).unwrap(),
+        Product::new(su3, FermionParity).unwrap(),
         [
             (
                 ProductSector::new(crate::common::su_irrep(&[0, 0]), FermionParityIrrep::EVEN),
@@ -1278,7 +1281,7 @@ fn factorizations<D: FactorPayload>(
 
     // A non-Hermitian input fails as on the Host.
     let v = &g.leg;
-    let skew = TensorMap::<Lie, D>::rand_with_seed(cpu, [v, v], [v, v], 29).unwrap();
+    let skew = TensorMap::<Lie<GenericFusion>, D>::rand_with_seed(cpu, [v, v], [v, v], 29).unwrap();
     let host_error = skew
         .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();
@@ -1289,7 +1292,7 @@ fn factorizations<D: FactorPayload>(
         .unwrap_err();
     assert!(
         matches!(
-            crate::common::plan_cause::<symtn::sector::LieGroupFusionRuleError>(&device_error),
+            crate::common::plan_cause::<symtn::sector::LieRuleError>(&device_error),
             Some(CheckedGenericPlanError::Operation(_))
         ),
         "{what}: non-Hermitian eigh is a factor-plan error: {device_error:?}"

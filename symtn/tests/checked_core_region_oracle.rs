@@ -181,13 +181,11 @@ fn generic_toy_core_composition_matches_block_products() {
 mod racah {
     use super::*;
     use std::collections::BTreeMap;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
     #[test]
     fn su3_staged_contraction_matches_block_products() {
-        let rule = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         // `8 ⊗ 8 → 8` has outer multiplicity two.
         let v = GradedSpace::new(
             Arc::clone(&rule),
@@ -310,9 +308,7 @@ mod racah {
         assert_close("SU(2) MF physical", &pc.data, &want, sa[1] * sa[2]);
         assert!(want.iter().any(|v| v.abs() > 0.5));
 
-        let rule = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        );
+        let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap());
         let v = GradedSpace::new(
             Arc::clone(&rule),
             degeneracies.map(|(s, n)| (su_irrep(&[s as i64]), n)),
@@ -346,19 +342,17 @@ pub(crate) mod fermionic {
     use crate::numerics;
     use symtn::bounds::TensorScalar;
     use symtn::sector::{
-        CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep,
-        LieGroupFusionRule, MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector,
+        FermionParity, FermionParityIrrep, GenericFusion, Lie, MultiplicityFreeFusion, Product,
+        ProductSector,
     };
     use symtn::{Complex64, Direction};
 
-    pub(crate) type Su3 =
-        ProductFusionRule<LieGroupFusionRule<CheckedGenericAdmissionMode>, FermionParityFusionRule>;
+    pub(crate) type Su3 = Product<Lie<GenericFusion>, FermionParity>;
 
     pub(crate) fn su3_space() -> GradedSpace<Su3> {
-        let su3 =
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+        let su3 = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
         GradedSpace::new(
-            ProductFusionRule::new(su3, FermionParityFusionRule).unwrap(),
+            Product::new(su3, FermionParity).unwrap(),
             [
                 (
                     ProductSector::new(su_irrep(&[0, 0]), FermionParityIrrep::EVEN),
@@ -667,18 +661,8 @@ pub(crate) mod fermionic {
 
     #[allow(clippy::type_complexity)]
     pub(crate) fn su2_spaces() -> (
-        GradedSpace<
-            ProductFusionRule<
-                FermionParityFusionRule,
-                LieGroupFusionRule<MultiplicityFreeAdmissionMode>,
-            >,
-        >,
-        GradedSpace<
-            ProductFusionRule<
-                FermionParityFusionRule,
-                LieGroupFusionRule<CheckedGenericAdmissionMode>,
-            >,
-        >,
+        GradedSpace<Product<FermionParity, Lie<MultiplicityFreeFusion>>>,
+        GradedSpace<Product<FermionParity, Lie<GenericFusion>>>,
     ) {
         let labels = [
             (
@@ -691,19 +675,14 @@ pub(crate) mod fermionic {
                 1,
             ),
         ];
-        let checked =
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
+        let checked = Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
         (
             GradedSpace::new(
-                ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
+                Product::new(FermionParity, su2_rule()).unwrap(),
                 labels.clone(),
             )
             .unwrap(),
-            GradedSpace::new(
-                ProductFusionRule::new(FermionParityFusionRule, checked).unwrap(),
-                labels,
-            )
-            .unwrap(),
+            GradedSpace::new(Product::new(FermionParity, checked).unwrap(), labels).unwrap(),
         )
     }
 

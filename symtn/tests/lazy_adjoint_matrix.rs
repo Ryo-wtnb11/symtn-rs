@@ -31,9 +31,7 @@ use symtn::Engine;
 use num_complex::Complex64;
 
 use crate::numerics;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -346,7 +344,7 @@ macro_rules! assert_exact_adjoint {
 #[test]
 fn lazy_adjoint_materialization_and_add_are_exact_on_u1_legs() {
     let engine = &mut symtn::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 3), (0, 2), (1, 4)]);
     let dual = leg.dual().unwrap();
     let other = u1_on(&provider, &[(-1, 1), (0, 3), (1, 2)]);
@@ -391,9 +389,7 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_su2_legs() {
 #[test]
 fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
     let engine = &mut symtn::CpuEngine::serial();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {
@@ -435,11 +431,9 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
 #[test]
 fn lazy_adjoint_materialization_and_add_are_exact_on_su3_multiplicity_legs() {
     let engine = &mut symtn::CpuEngine::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let adjoint = su_irrep(&[2i64, 2]);
     let trivial = su_irrep(&[0i64, 0]);
     let leg =
@@ -478,8 +472,7 @@ mod factorizations {
 
     use num_complex::Complex64;
     use symtn::sector::{
-        charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
-        U1FusionRule, U1Irrep,
+        charge, FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1,
     };
     use symtn::{
         Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum, Svd,
@@ -759,7 +752,7 @@ mod factorizations {
     #[test]
     fn u1_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::CpuEngine::serial();
-        let provider = Arc::new(U1FusionRule);
+        let provider = Arc::new(U1);
         let leg = |pairs: &[(i32, usize)]| {
             GradedSpace::new(
                 Arc::clone(&provider),
@@ -777,8 +770,7 @@ mod factorizations {
     #[test]
     fn fermionic_u1_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::CpuEngine::serial();
-        let provider =
-            Arc::new(ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+        let provider = Arc::new(Product::new(FermionParity, U1).unwrap());
         let leg = |pairs: &[(i32, usize)]| {
             GradedSpace::new(
                 Arc::clone(&provider),
@@ -820,11 +812,10 @@ mod factorizations {
     #[test]
     fn checked_su2_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::CpuEngine::serial();
-        use symtn::sector::LieGroupFusionRule;
+        use symtn::sector::Lie;
 
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap());
         let a = GradedSpace::new(
             Arc::clone(&provider),
             [
@@ -849,11 +840,10 @@ mod factorizations {
     #[test]
     fn checked_su3_multiplicity_lazy_adjoint_factorizations_match_the_materialized_adjoint() {
         let engine = &mut symtn::CpuEngine::serial();
-        use symtn::sector::LieGroupFusionRule;
+        use symtn::sector::Lie;
 
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let a = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[2i64, 2]), 1), (su_irrep(&[0, 0]), 1)],
@@ -891,11 +881,10 @@ mod factorizations {
     #[test]
     fn checked_su3_seams_keep_non_self_dual_sectors_and_dual_legs() {
         let engine = &mut symtn::CpuEngine::serial();
-        use symtn::sector::LieGroupFusionRule;
+        use symtn::sector::Lie;
 
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let three = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 0]), 1)],

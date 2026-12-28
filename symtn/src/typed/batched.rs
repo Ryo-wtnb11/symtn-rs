@@ -97,7 +97,7 @@ mod tests;
 /// separated by `Eq`.
 ///
 /// A rule whose identity is a category or group value (such as
-/// `CategoryRule` or `LieGroupFusionRule`) is compared by value, so a
+/// `CategoryRule` or `Lie`) is compared by value, so a
 /// signature still equals one built later over an equal value after every
 /// rule it was built with is dropped.
 #[derive(Clone)]
@@ -232,11 +232,11 @@ impl StructureSignature {
 ///
 /// ```compile_fail
 /// use symtn::expert::TensorStorage;
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::StackedTensorMap;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
-/// fn reject(stack: &StackedTensorMap<U1FusionRule, f64>) {
+/// fn reject(stack: &StackedTensorMap<U1, f64>) {
 ///     as_storage(stack);
 /// }
 /// ```
@@ -245,11 +245,11 @@ impl StructureSignature {
 ///
 /// ```
 /// use symtn::expert::TensorStorage;
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::StackedTensorMap;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
-/// fn accept(stack: &StackedTensorMap<U1FusionRule, f64>) {
+/// fn accept(stack: &StackedTensorMap<U1, f64>) {
 ///     let _ = stack.signature();
 ///     as_storage(&vec![0.0_f64]);
 /// }
@@ -558,11 +558,11 @@ where
     /// `values[i * n..(i + 1) * n]`.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let member = |engine: &mut _, x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| x + at[0] as f64)
     /// };

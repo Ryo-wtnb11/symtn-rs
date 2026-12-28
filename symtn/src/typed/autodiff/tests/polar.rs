@@ -276,7 +276,7 @@ fn polar_second_order() {
 /// square; for right polar the adjoint shapes. [`descending`] values.
 fn mixed_fixture<D, const RIGHT: bool>(
     engine: &mut CpuEngine,
-) -> Fixture<crate::sector::U1FusionRule, D, RIGHT>
+) -> Fixture<crate::sector::U1, D, RIGHT>
 where
     D: FactorizationScalar + SpectrumMagnitude,
 {

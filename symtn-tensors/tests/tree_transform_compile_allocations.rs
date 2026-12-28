@@ -9,7 +9,7 @@ use symtn_core::{
     BlockKey, BlockStructure, BraidingStyleKind, DegeneracyStructure, FusionProductSpace,
     FusionRule, FusionStyleKind, FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    MultiplicityIndex, SectorId, SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep,
+    MultiplicityIndex, SectorId, SectorLeg, SectorStructure, SectorVec, U1Irrep, U1,
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, TreeTransformBlockSpec, TreeTransformExecutionContext,
@@ -368,7 +368,7 @@ impl<T: Copy> GatheredCoefficients<T> for symtn_tensors::TreeTransformStructure<
 
 /// U(1) on six `q ∈ {0, 1}` legs split three and three, every block of
 /// degeneracy one.
-fn rank_six_u1_layout() -> BoundDynamicFusionMapSpace<U1FusionRule> {
+fn rank_six_u1_layout() -> BoundDynamicFusionMapSpace<U1> {
     let leg = || {
         SectorLeg::new(
             [0, 1].map(|charge| (SectorId::from(U1Irrep::new(charge).unwrap()), 1)),
@@ -379,8 +379,7 @@ fn rank_six_u1_layout() -> BoundDynamicFusionMapSpace<U1FusionRule> {
         FusionProductSpace::new((0..3).map(|_| leg())),
         FusionProductSpace::new((0..3).map(|_| leg())),
     );
-    BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(Arc::new(U1FusionRule), hom)
-        .unwrap()
+    BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(Arc::new(U1), hom).unwrap()
 }
 
 #[test]
@@ -393,10 +392,8 @@ fn unique_cache_three_misses_reuse_the_context_tree_pair_scratch() {
     const SCRATCH_BUFFERS: u64 = 9;
     let parent = rank_six_u1_layout();
     let adjoint =
-        symtn_tensors::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeAdmissionMode>(
-            parent.clone(),
-        )
-        .unwrap();
+        symtn_tensors::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeFusion>(parent.clone())
+            .unwrap();
     let parent_len = parent.space().required_len();
     let operation = TreeTransformOperation::permute([5, 4, 3], [2, 1, 0]);
     let mut miss = |context: &mut TreeTransformExecutionContext<f64>, lazy: bool| {

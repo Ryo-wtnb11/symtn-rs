@@ -21,7 +21,7 @@ use symtn::sector::charge;
 use symtn::Dest;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{
     ContractSpec, CpuEngine, CudaStorage, Direction, Engine, GradedSpace, StackedTensorMap,
     TensorMap,
@@ -29,13 +29,13 @@ use symtn::{
 
 use crate::prepared::{members, u1_legs};
 
-type Host = TensorMap<U1FusionRule, f64>;
-type Device = TensorMap<U1FusionRule, f64, CudaStorage<f64>>;
+type Host = TensorMap<U1, f64>;
+type Device = TensorMap<U1, f64, CudaStorage<f64>>;
 
 const SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 fn fixture(engine: &mut dyn Engine, salt: f64) -> Host {
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 3)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         salt + (index[0] + 2 * index[1]) as f64
     })
@@ -163,7 +163,7 @@ fn a_cuda_engine_is_refused_on_host_permutations_and_value_operations() {
 
 const MEMBERS: usize = 2;
 
-fn stack_values(engine: &mut dyn Engine, stack: &StackedTensorMap<U1FusionRule, f64>) -> Vec<f64> {
+fn stack_values(engine: &mut dyn Engine, stack: &StackedTensorMap<U1, f64>) -> Vec<f64> {
     (0..MEMBERS)
         .flat_map(|member| {
             stack

@@ -7,9 +7,9 @@ use crate::typed::batched::{stacked_len, StackContractExec};
 /// are `f64`, so a rule with complex symbols does not compile here:
 ///
 /// ```compile_fail,E0599
-/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
 /// use symtn::{Complex64, CudaStorage, Engine, TensorMap};
-/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
 ///
 /// fn no_table_device_trace(engine: &mut dyn Engine, t: &TensorMap<Table, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = t.trace_pairs(engine, &[(0, 1)]);
