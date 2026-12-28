@@ -9,7 +9,7 @@ fn checked_generic_compact_reductions_read_only_the_spectrum() {
     // partners; the dense partner's off-diagonal entries are not read.
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let compact = TensorMap::<_, Complex64>::diagonal(
+    let compact = Tensor::<_, Complex64>::diagonal(
         engine,
         &leg,
         [(
@@ -18,8 +18,8 @@ fn checked_generic_compact_reductions_read_only_the_spectrum() {
         )],
     )
     .unwrap();
-    let dense: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let dense: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {
                 (0, 0) => Complex64::new(1.0, -1.0),
                 (1, 1) => Complex64::new(0.5, 2.0),
@@ -117,11 +117,10 @@ fn checked_generic_reductions_do_not_requery_the_admitted_fusion_style() {
     // afterwards is neither asked again nor able to drop the `dim` weights.
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            (indices.iter().sum::<usize>() + 1) as f64
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        (indices.iter().sum::<usize>() + 1) as f64
+    })
+    .unwrap();
     let inner = source.inner(engine, &source).unwrap();
     let norm = source.norm(engine).unwrap();
     provider.style_queries.store(0, Ordering::Relaxed);
@@ -140,8 +139,8 @@ fn checked_generic_reduction_dimension_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.norm(engine).unwrap_err();
@@ -163,8 +162,8 @@ fn sun_checked_generic_adjoint_and_reductions_preserve_provider_and_errors() {
         let provider =
             Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
         let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
                 trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
             })
             .unwrap();
@@ -210,7 +209,7 @@ fn checked_tr_matches_the_literal_weighted_sum_and_keeps_error_precedence() {
     // 2+2 endomorphism: diagonal blocks exist per (coupled, vertices) pair and
     // off-diagonal multiplicity blocks must not contribute.
     let complex =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], lazy_oracle_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], lazy_oracle_value).unwrap();
     assert!((0..complex.subblock_count()).any(|index| {
         let trees = complex.subblock_fusion_trees(index).unwrap();
         trees.codomain_vertices() != trees.domain_vertices()
@@ -271,7 +270,7 @@ fn checked_tr_matches_the_literal_weighted_sum_and_keeps_error_precedence() {
     // Error precedence: endomorphism check before any provider query, then the
     // provider's dim failure, for owned and lazy inputs alike.
     let non_endomorphism =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], lazy_oracle_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], lazy_oracle_value).unwrap();
     provider.fail_dim.store(true, Ordering::Relaxed);
     provider.coefficient_queries.store(0, Ordering::Relaxed);
     for tensor in [
@@ -305,8 +304,8 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     // (B > G), so a per-block weight lookup would be observable as extra
     // provider queries below.
     let lhs =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], lazy_oracle_value).unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], lazy_oracle_value).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
         lazy_oracle_value(trees, indices) * Complex64::new(0.5, -1.5) + Complex64::new(1.0, 2.0)
     })
     .unwrap();
@@ -322,8 +321,8 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         _ => unreachable!(),
     };
     let literal_c64 = |engine: &mut dyn Engine,
-                       a: &TensorMap<CheckedOnlyToy, Complex64>,
-                       b: &TensorMap<CheckedOnlyToy, Complex64>| {
+                       a: &Tensor<CheckedOnlyToy, Complex64>,
+                       b: &Tensor<CheckedOnlyToy, Complex64>| {
         let mut expected = Complex64::new(0.0, 0.0);
         literal_weighted_inner(
             &snapshot!(engine, a),
@@ -334,8 +333,8 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
         expected
     };
     let literal_f64 = |engine: &mut dyn Engine,
-                       a: &TensorMap<CheckedOnlyToy, f64>,
-                       b: &TensorMap<CheckedOnlyToy, f64>| {
+                       a: &Tensor<CheckedOnlyToy, f64>,
+                       b: &Tensor<CheckedOnlyToy, f64>| {
         let mut expected = 0.0;
         literal_weighted_inner(
             &snapshot!(engine, a),
@@ -450,9 +449,9 @@ fn checked_inner_and_norm_take_one_weight_per_sector_and_keep_error_precedence()
     // owned and lazy inputs on both reductions.
     let wide = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
     let mismatched =
-        TensorMap::from_subblock_fn(engine, [&wide, &wide], [&wide, &wide], lazy_oracle_value)
+        Tensor::from_subblock_fn(engine, [&wide, &wide], [&wide, &wide], lazy_oracle_value)
             .unwrap();
-    let diagonal = TensorMap::<_, Complex64>::diagonal(
+    let diagonal = Tensor::<_, Complex64>::diagonal(
         engine,
         &leg,
         [

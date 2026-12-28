@@ -19,21 +19,21 @@ where
     R::Mode: FusionMode<R>,
     D: FactorScalar,
 {
-    /// [`TensorMap::eigh_vals`].
+    /// [`Tensor::eigh_vals`].
     fn eigh_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<RealSpectra<R, D>, Error>;
 
-    /// [`TensorMap::svd_vals`].
+    /// [`Tensor::svd_vals`].
     fn svd_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RealSpectra<R, D>, Error>;
@@ -43,7 +43,7 @@ where
     fn stack_values<O: StackOp<R, D, Spectrum = RealOf<D>>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<SolvedValues<RealOf<D>>, BatchError>;
@@ -58,7 +58,7 @@ where
     fn eigh_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
@@ -69,7 +69,7 @@ where
     fn svd_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RealSpectra<R, D>, Error> {
@@ -79,7 +79,7 @@ where
     fn stack_values<O: StackOp<R, D, Spectrum = RealOf<D>>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D>,
+        source: &StackedTensor<R, D>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<SolvedValues<RealOf<D>>, BatchError> {
@@ -90,7 +90,7 @@ where
 /// The Host body of the values-only `op`, each value published by `publish`.
 pub(super) fn stack_values_host<R, D, O, V>(
     engines: &mut Engines<'_>,
-    source: &StackedTensorMap<R, D>,
+    source: &StackedTensor<R, D>,
     routes: &StackRoutes<R>,
     op: &O,
     publish: impl Fn(O::Spectrum) -> V + Sync,
@@ -137,7 +137,7 @@ where
     Ok(spectra)
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorRootDispatch<R>,

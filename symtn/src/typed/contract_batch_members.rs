@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::sector::{charge, U1};
-use crate::typed::{ContractSpec, GradedSpace, TensorMap};
+use crate::typed::{ContractSpec, GradedSpace, Tensor};
 use symtn_dense::Engine;
 
 /// Exactly representable payload in `{-2, -1, ±0, 1, 2}`.
@@ -28,9 +28,9 @@ fn exact(len: usize, salt: usize) -> Vec<f64> {
 fn assert_members_are_eager(
     engine: &mut dyn Engine,
     what: &str,
-    dst: &StackedTensorMap<U1, f64>,
-    lhs: &StackedTensorMap<U1, f64>,
-    rhs: &StackedTensorMap<U1, f64>,
+    dst: &StackedTensor<U1, f64>,
+    lhs: &StackedTensor<U1, f64>,
+    rhs: &StackedTensor<U1, f64>,
     spec: ContractSpec<'_>,
     members: usize,
 ) {
@@ -66,15 +66,15 @@ fn check_members(
     )
     .unwrap();
     let w = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     let spec = ContractSpec::new(lhs_axes, &[0], codomain, &[2]);
     let (route, _) = route(engine, &a, &b, Some(spec));
     assert_eq!(route.copy_c().is_some(), copy_c, "{name}");
     assert!(!route.is_dynamic_tree(), "{name}");
     for members in [1, 2, 17, 1] {
-        let mut lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
-        let mut rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
+        let mut lhs = StackedTensor::pack(&vec![&a; members]).unwrap();
+        let mut rhs = StackedTensor::pack(&vec![&b; members]).unwrap();
         let lhs_len = lhs.storage.len();
         let rhs_len = rhs.storage.len();
         lhs.storage = exact(lhs_len, 1);

@@ -7,14 +7,14 @@
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::{Direction, Error, GradedSpace, TensorMap};
+use symtn::{Direction, Error, GradedSpace, Tensor};
 
 use crate::tables::*;
 
 use crate::table_fixture;
 use table_fixture::*;
 
-type Table = TensorMap<TableCategoryRule, Complex64>;
+type Table = Tensor<TableCategoryRule, Complex64>;
 
 /// Zero-based symtn legs and TensorKit's `inv`.
 const TWISTS: [(bool, &[usize]); 5] = [
@@ -96,7 +96,7 @@ fn filled(
 ) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = codomain[0].rule();
-    TensorMap::from_subblock_fn(engine, codomain, domain, |trees, index| {
+    Tensor::from_subblock_fn(engine, codomain, domain, |trees, index| {
         entry(rule, tag, trees, index)
     })
     .unwrap()
@@ -370,7 +370,7 @@ fn no_braiding_table_keeps_its_typed_refusals() {
     let rule = Arc::new(table_by_uuid("37fa4e9c-97c6-11f1-8ce9-19309dfc597c"));
     let mixed = space(rule.clone(), &[(1, 2), (3, 1)]);
     let unit = space(rule, &[(1, 2)]);
-    let t: Table = TensorMap::rand_with_seed(engine, [&mixed, &unit], [&mixed], 5).unwrap();
+    let t: Table = Tensor::rand_with_seed(engine, [&mixed, &unit], [&mixed], 5).unwrap();
     let before = t.dense_data().unwrap().to_vec();
 
     assert_same(

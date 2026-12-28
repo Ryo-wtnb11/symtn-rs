@@ -32,7 +32,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::common::completed_transformers;
 use crate::counting_alloc;
@@ -42,7 +42,7 @@ fn check<R, D>(
     engine: &mut dyn Engine,
     v: &GradedSpace<R>,
     symmetry: &str,
-    oracle: impl Fn(&mut dyn Engine, &Case<R, D>) -> TensorMap<R, D>,
+    oracle: impl Fn(&mut dyn Engine, &Case<R, D>) -> Tensor<R, D>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -159,7 +159,7 @@ fn zero_copy_candidates_match_the_tensorkit_blas_contract_sequence() {
 
 fn fermionic_values<D: Payload>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let twist = |engine: &mut dyn Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
+    let twist = |engine: &mut dyn Engine, t: &Tensor<FermionU1, D>, legs: &[usize]| {
         t.twist(engine, legs, Direction::Forward).unwrap()
     };
     // The literal sequence of C2 and L5 contracts B legs that are dual, so
@@ -178,11 +178,11 @@ fn fermionic_values<D: Payload>() {
     let v = fermion_u1();
     let v_dual = v.dual().unwrap();
     let a =
-        TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(4)).unwrap();
+        Tensor::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(4)).unwrap();
     let b =
-        TensorMap::<_, D>::from_subblock_fn(engine, [&v_dual, &v_dual], [&v, &v], fill(5)).unwrap();
+        Tensor::<_, D>::from_subblock_fn(engine, [&v_dual, &v_dual], [&v, &v], fill(5)).unwrap();
     let p =
-        TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(6)).unwrap();
+        Tensor::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(6)).unwrap();
     for (name, rhs) in [
         ("twisted C1", b),
         ("twisted L7", p.adjoint(engine).unwrap()),
@@ -256,7 +256,7 @@ where
                   codomain: &[&GradedSpace<R>],
                   domain: &[&GradedSpace<R>],
                   salt| {
-        TensorMap::<R, D>::from_subblock_fn(
+        Tensor::<R, D>::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -399,7 +399,7 @@ fn mixed_space_candidates_run_no_transform() {
 }
 
 /// The zero-copy candidate with its own output order, then one `permute`.
-fn contract_then_permute<R, D>(case: &Case<R, D>, swapped: bool) -> TensorMap<R, D>
+fn contract_then_permute<R, D>(case: &Case<R, D>, swapped: bool) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -418,7 +418,7 @@ where
 /// TensorKit `copyC`'s two steps spelled with public operations: the
 /// zero-copy candidate contraction with its own output order, and the
 /// permutation (codomain, domain) that places it in the requested order.
-fn copy_c_steps<R, D>(case: &Case<R, D>, swapped: bool) -> (TensorMap<R, D>, Vec<usize>, Vec<usize>)
+fn copy_c_steps<R, D>(case: &Case<R, D>, swapped: bool) -> (Tensor<R, D>, Vec<usize>, Vec<usize>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -546,11 +546,11 @@ where
     let w_dual = w.dual().unwrap();
     Case {
         name: "S3",
-        lhs: TensorMap::from_subblock_fn(engine, [v, &w_dual], [w], fill(84))
+        lhs: Tensor::from_subblock_fn(engine, [v, &w_dual], [w], fill(84))
             .unwrap()
             .adjoint(engine)
             .unwrap(),
-        rhs: TensorMap::from_subblock_fn(engine, [w, v, v], [w], fill(85)).unwrap(),
+        rhs: Tensor::from_subblock_fn(engine, [w, v, v], [w], fill(85)).unwrap(),
         lhs_axes: vec![0],
         rhs_axes: vec![3],
         output_axes: vec![2, 0, 1, 3, 4],
@@ -702,7 +702,7 @@ where
         }
 
         let mut destination = result.scale(engine, D::entry(1.0, 0.0)).unwrap();
-        let mut into = |destination: &mut TensorMap<R, D>| {
+        let mut into = |destination: &mut Tensor<R, D>| {
             case.lhs
                 .contract_into(
                     engine,
@@ -761,7 +761,7 @@ fn uneven_swapped_candidate_with_an_output_permute_runs_one_transform() {
 
 fn fermionic_output_permute_values<D: Payload>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let twist = |engine: &mut dyn Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
+    let twist = |engine: &mut dyn Engine, t: &Tensor<FermionU1, D>, legs: &[usize]| {
         t.twist(engine, legs, Direction::Forward).unwrap()
     };
     // As for the identity-output probes, the literal sequence of the swapped
@@ -784,10 +784,10 @@ fn fermionic_output_permute_values<D: Payload>() {
     // and the result must carry TensorKit's B-role twist.
     let v = fermion_u1();
     let v_dual = v.dual().unwrap();
-    let a = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(86))
-        .unwrap();
-    let p = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(87))
-        .unwrap();
+    let a =
+        Tensor::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(86)).unwrap();
+    let p =
+        Tensor::<_, D>::from_subblock_fn(engine, [&v, &v], [&v_dual, &v_dual], fill(87)).unwrap();
     let case = Case {
         name: "twisted L7p",
         lhs: a,
@@ -835,7 +835,7 @@ fn large_output_cases() -> Vec<Case<symtn::sector::U1, f64>> {
                   codomain: [&GradedSpace<_>; 2],
                   domain: [&GradedSpace<_>; 2],
                   salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
+        Tensor::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
     };
     let a = tensor(engine, [&v, &v], [&c, &c], 91);
     let q = tensor(engine, [&v, &v], [&c, &c], 92)
@@ -846,16 +846,14 @@ fn large_output_cases() -> Vec<Case<symtn::sector::U1, f64>> {
         .unwrap();
     let b = tensor(engine, [&c, &c], [&v, &v], 94);
     let case =
-        |name, lhs: &TensorMap<_, f64>, rhs: &TensorMap<_, f64>, l: [usize; 2], r: [usize; 2]| {
-            Case {
-                name,
-                lhs: lhs.clone(),
-                rhs: rhs.clone(),
-                lhs_axes: l.to_vec(),
-                rhs_axes: r.to_vec(),
-                output_axes: vec![2, 3, 0, 1],
-                dense: false,
-            }
+        |name, lhs: &Tensor<_, f64>, rhs: &Tensor<_, f64>, l: [usize; 2], r: [usize; 2]| Case {
+            name,
+            lhs: lhs.clone(),
+            rhs: rhs.clone(),
+            lhs_axes: l.to_vec(),
+            rhs_axes: r.to_vec(),
+            output_axes: vec![2, 3, 0, 1],
+            dense: false,
         };
     vec![
         case("R1", &a, &q, [3, 2], [1, 0]),
@@ -888,7 +886,7 @@ fn inactive_output_cases() -> Vec<Case<symtn::sector::U1, f64>> {
                   codomain: &[&GradedSpace<_>],
                   domain: &[&GradedSpace<_>],
                   salt| {
-        TensorMap::<_, f64>::from_subblock_fn(
+        Tensor::<_, f64>::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -904,16 +902,15 @@ fn inactive_output_cases() -> Vec<Case<symtn::sector::U1, f64>> {
     let p = tensor(engine, &[&w, &w], &[&v, &v], 98)
         .adjoint(engine)
         .unwrap();
-    let case =
-        |name, lhs: &TensorMap<_, f64>, rhs: &TensorMap<_, f64>, l: &[usize], r: &[usize]| Case {
-            name,
-            lhs: lhs.clone(),
-            rhs: rhs.clone(),
-            lhs_axes: l.to_vec(),
-            rhs_axes: r.to_vec(),
-            output_axes: vec![2, 3, 0, 1],
-            dense: false,
-        };
+    let case = |name, lhs: &Tensor<_, f64>, rhs: &Tensor<_, f64>, l: &[usize], r: &[usize]| Case {
+        name,
+        lhs: lhs.clone(),
+        rhs: rhs.clone(),
+        lhs_axes: l.to_vec(),
+        rhs_axes: r.to_vec(),
+        output_axes: vec![2, 3, 0, 1],
+        dense: false,
+    };
     vec![
         case("X1", &a, &b, &[3, 2], &[1, 0]),
         case("X2", &a, &q, &[3, 2], &[1, 0]),
@@ -978,7 +975,7 @@ fn inactive_sort_case(reach: i32) -> Case<symtn::sector::U1, f64> {
         .collect::<Vec<_>>());
     let w = u1(&[(0, 20)]);
     let mut tensor = |codomain: [&GradedSpace<_>; 2], domain: [&GradedSpace<_>; 2], salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
+        Tensor::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
     };
     Case {
         name: "X1",
@@ -1026,7 +1023,7 @@ fn small_output_copy_c_shapes_match_tensorkit_with_one_output_transform() {
     let v = u1(&[(-1, 8), (0, 8), (1, 8)]);
     let c = u1(&[(0, 2), (1, 1)]);
     let mut tensor = |codomain: [&GradedSpace<_>; 2], domain: [&GradedSpace<_>; 2], salt| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
+        Tensor::<_, f64>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
     };
     let case = |name, lhs, rhs, l: [usize; 2], r: [usize; 2], out: [usize; 4]| Case {
         name,
@@ -1083,7 +1080,7 @@ fn swapped_tie_with_an_identity_output_matches_tensorkit() {
     // Serial: sibling tests read process-global transformer lookup counts.
     let v = u1_non_self_dual();
     let mut tensor =
-        |salt| TensorMap::<_, f64>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(salt));
+        |salt| Tensor::<_, f64>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(salt));
     let case = Case {
         name: "T1",
         lhs: tensor(105).unwrap(),

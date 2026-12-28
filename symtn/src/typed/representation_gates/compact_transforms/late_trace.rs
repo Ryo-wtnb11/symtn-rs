@@ -125,7 +125,7 @@ where
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let diagonal = TensorMap::diagonal(
+    let diagonal = Tensor::diagonal(
         engine,
         &leg,
         [

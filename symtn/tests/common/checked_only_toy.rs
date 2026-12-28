@@ -8,7 +8,7 @@
 // `SectorVec`, `BraidingStyleKind`, `GenericFusion`,
 // `CheckedGenericFusion`, `CheckedGenericRigidSymbols`, `FusionStyleKind`,
 // `GenericFArray`, `GenericRMatrix`, `RuleIdentity`, `TypedSectorAdmission`
-// and `TensorMap`, and resolves `symtn::...` paths (`use crate as symtn;`
+// and `Tensor`, and resolves `symtn::...` paths (`use crate as symtn;`
 // inside the crate). Items one includer leaves unused carry
 // `allow(dead_code)`.
 
@@ -525,8 +525,8 @@ impl TypedSectorAdmission for CheckedOnlyToy {
 
 #[allow(dead_code)]
 fn assert_same_checked_generic_layout_and_close<R, D>(
-    actual: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
+    actual: &Tensor<R, D>,
+    expected: &Tensor<R, D>,
     close: impl Fn(D, D) -> f64,
 ) where
     R: TypedSectorAdmission,

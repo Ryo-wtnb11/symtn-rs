@@ -21,7 +21,7 @@ use std::hint::black_box;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1Irrep, U1};
-use symtn::{Engine, GradedSpace, TensorMap};
+use symtn::{Engine, GradedSpace, Tensor};
 
 use single_precision_oracle::{fermion_su2_leg, u1_leg, u1_leg_with};
 
@@ -171,7 +171,7 @@ macro_rules! assert_same_structure {
 macro_rules! assert_identity_conversion {
     ($engine:ident, $what:expr, $source:expr, $dtype:ty, $two:expr, $bits:ident) => {{
         let (what, source) = ($what, &$source);
-        let logical = |tensor: &TensorMap<_, $dtype>, engine: &mut dyn Engine| {
+        let logical = |tensor: &Tensor<_, $dtype>, engine: &mut dyn Engine| {
             $bits(tensor.materialize(engine).unwrap().dense_data().unwrap())
         };
         let before = logical(source, $engine);
@@ -191,7 +191,7 @@ macro_rules! assert_identity_conversion {
 macro_rules! assert_all_conversions {
     ($engine:ident, $what:expr, $f32:expr) => {{
         let what = $what;
-        let source: TensorMap<_, f32> = $f32;
+        let source: Tensor<_, f32> = $f32;
         let values = source
             .materialize($engine)
             .unwrap()
@@ -340,7 +340,7 @@ macro_rules! assert_all_conversions {
 macro_rules! assert_adjoint_conversions {
     ($engine:ident, $what:expr, $owned:expr) => {{
         let what = $what;
-        let owned: TensorMap<_, f32> = $owned;
+        let owned: Tensor<_, f32> = $owned;
         let lazy32 = owned.adjoint($engine).unwrap();
         let lazy64 = owned
             .convert::<f64>($engine)
@@ -509,8 +509,8 @@ macro_rules! assert_adjoint_conversions {
 macro_rules! filled {
     ($engine:ident, [$($codomain:expr),*], [$($domain:expr),*]) => {{
         let mut next = 0usize;
-        let tensor: TensorMap<_, f32> =
-            TensorMap::from_subblock_fn($engine, [$($codomain),*], [$($domain),*], |_, _| {
+        let tensor: Tensor<_, f32> =
+            Tensor::from_subblock_fn($engine, [$($codomain),*], [$($domain),*], |_, _| {
                 let value = F32_SPECIALS[next % F32_SPECIALS.len()];
                 next += 1;
                 value * (1.0 + next as f32 / 64.0)
@@ -647,7 +647,7 @@ fn compact_diagonal_stays_compact() {
                 .collect(),
         )
     });
-    let source: TensorMap<U1, f32> = TensorMap::diagonal(engine, &leg, spectra.clone()).unwrap();
+    let source: Tensor<U1, f32> = Tensor::diagonal(engine, &leg, spectra.clone()).unwrap();
     let (_, wide) = assert_all_conversions!(engine, "compact diagonal", source.clone());
 
     let widened = symtn::expert::diagonal_spectrum(engine, &wide)
@@ -698,7 +698,7 @@ fn narrowing_rounds_like_as_f32_per_element() {
     let cases = f64_narrowing_cases();
     let leg = GradedSpace::new(U1, [(charge(0), cases.len())]).unwrap();
     let mut entries = cases.iter().map(|&(value, _)| value);
-    let source: TensorMap<U1, f64> = TensorMap::from_subblock_fn(
+    let source: Tensor<U1, f64> = Tensor::from_subblock_fn(
         engine,
         [&leg],
         [&GradedSpace::new(U1, [(charge(0), 1)]).unwrap()],
@@ -845,7 +845,7 @@ fn conversion_payload_allocations() {
         &large,
         lengths,
         &[std::mem::size_of::<Complex64>()],
-        |t: &TensorMap<U1, f32>, engine: &mut dyn Engine| t.convert::<Complex64>(engine).unwrap(),
+        |t: &Tensor<U1, f32>, engine: &mut dyn Engine| t.convert::<Complex64>(engine).unwrap(),
     );
 
     let (small_wide, large_wide) = (
@@ -868,7 +868,7 @@ fn conversion_payload_allocations() {
         &large_wide,
         lengths,
         &[std::mem::size_of::<Complex64>()],
-        |t: &TensorMap<U1, f64>, engine: &mut dyn Engine| t.convert::<Complex64>(engine).unwrap(),
+        |t: &Tensor<U1, f64>, engine: &mut dyn Engine| t.convert::<Complex64>(engine).unwrap(),
     );
     let (small_c32, large_c32) = (
         small.convert::<Complex32>(engine).unwrap(),
@@ -881,7 +881,7 @@ fn conversion_payload_allocations() {
         &large_c32,
         lengths,
         &[std::mem::size_of::<Complex64>()],
-        |t: &TensorMap<U1, Complex32>, engine: &mut dyn Engine| {
+        |t: &Tensor<U1, Complex32>, engine: &mut dyn Engine| {
             t.convert::<Complex64>(engine).unwrap()
         },
     );
@@ -924,7 +924,7 @@ fn converted_lazy_adjoints_are_owned() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let leg = u1_leg();
-    let bond: TensorMap<U1, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 11).unwrap();
+    let bond: Tensor<U1, f64> = Tensor::rand_with_seed(engine, [&leg], [&leg], 11).unwrap();
     let lazy = bond.adjoint(engine).unwrap();
     assert!(
         lazy.diagview(engine).is_invalid_argument("lazy adjoint"),
@@ -972,7 +972,7 @@ fn converted_lazy_adjoints_are_owned() {
         .unwrap();
 
     // A `permute_into` source must be owned.
-    let tensor: TensorMap<U1, f32> = filled!(engine, [&leg, &leg], [&leg]);
+    let tensor: Tensor<U1, f32> = filled!(engine, [&leg, &leg], [&leg]);
     let source = tensor
         .adjoint(engine)
         .unwrap()
@@ -1056,7 +1056,7 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
             vec![f32::NEG_INFINITY, f32::from_bits(1)],
         ),
     ];
-    let source: TensorMap<_, f32> = TensorMap::diagonal(engine, &leg, spectra).unwrap();
+    let source: Tensor<_, f32> = Tensor::diagonal(engine, &leg, spectra).unwrap();
     assert!(source
         .materialize(engine)
         .unwrap()
@@ -1124,7 +1124,7 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
     }
 
     // Finite f64 values, `convert::<Complex64>` of the adjoint.
-    let finite: TensorMap<_, f64> = TensorMap::diagonal(
+    let finite: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [

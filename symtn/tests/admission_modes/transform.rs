@@ -26,8 +26,8 @@ in_both_modes! {
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let mut next = 0.0;
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, _| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, _| {
                 next += 1.0;
                 next
             })
@@ -72,8 +72,8 @@ in_both_modes! {
         let provider = M::provider();
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, ij| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, ij| {
                 (1 + ij[0] + 2 * ij[1] + 4 * ij[2]) as f64
             })
             .unwrap();
@@ -122,17 +122,17 @@ in_both_modes! {
         };
         let (a, b) = (leg(1, 2), leg(2, 1).dual().unwrap());
         let fill = |_: &_, ij: &[usize]| ij.iter().sum::<usize>() as f64 + 1.0;
-        let lhs: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&a, &b], [&leg(1, 1)], fill).unwrap();
+        let lhs: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&a, &b], [&leg(1, 1)], fill).unwrap();
         let lhs_before = lhs.dense_data().unwrap().to_vec();
 
-        let two_domain_legs: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&a, &b], [&leg(1, 1), &leg(1, 1)], fill)
+        let two_domain_legs: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&a, &b], [&leg(1, 1), &leg(1, 1)], fill)
                 .unwrap();
-        let other_codomain: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg(3, 2), &b], [&leg(1, 1)], fill)
+        let other_codomain: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg(3, 2), &b], [&leg(1, 1)], fill)
                 .unwrap();
-        let dual_domain: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+        let dual_domain: Tensor<_, f64> = Tensor::from_subblock_fn(
             engine,
             [&a, &b],
             [&leg(1, 1).dual().unwrap()],
@@ -140,7 +140,7 @@ in_both_modes! {
         )
         .unwrap();
         let mut stack = |domain: GradedSpace<_>| {
-            TensorMap::<_, f64>::from_subblock_fn(
+            Tensor::<_, f64>::from_subblock_fn(
                 engine,
                 [&leg(2, 1)],
                 [&a, &domain],

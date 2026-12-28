@@ -17,7 +17,7 @@ use symtn::Engine;
 
 use symtn::bounds::FactorScalar;
 use symtn::sector::U1;
-use symtn::{Complex32, Complex64, GradedSpace, Qr, Svd, TensorMap, Truncation};
+use symtn::{Complex32, Complex64, GradedSpace, Qr, Svd, Tensor, Truncation};
 
 use crate::counting_alloc;
 
@@ -52,14 +52,14 @@ macro_rules! measure_pipeline {
         let space = $space;
         // Warm the lane, the layout admission and the transform plan, so the
         // measured pass is steady state at both precisions.
-        let warm: TensorMap<U1, $dtype> =
-            TensorMap::rand_with_seed($engine, [space, space], [space], 5_501).unwrap();
+        let warm: Tensor<U1, $dtype> =
+            Tensor::rand_with_seed($engine, [space, space], [space], 5_501).unwrap();
         black_box(warm.permute($engine, &[1], &[2, 0]).unwrap());
         black_box(warm.norm($engine).unwrap());
 
         measured(|| {
-            let tensor: TensorMap<U1, $dtype> =
-                TensorMap::rand_with_seed($engine, [space, space], [space], 5_502).unwrap();
+            let tensor: Tensor<U1, $dtype> =
+                Tensor::rand_with_seed($engine, [space, space], [space], 5_502).unwrap();
             let permuted = tensor.permute($engine, &[1], &[2, 0]).unwrap();
             // `FactorScalar::from_real`, not `<$dtype>::from(1.0)`: an
             // unsuffixed float literal has no type to fall back to that every
@@ -136,8 +136,8 @@ macro_rules! measure_factorization {
     ($engine:ident, $dtype:ty, $space:expr, qr) => {{
         let space = $space;
         let sequence = |$engine: &mut dyn Engine| {
-            let tensor: TensorMap<U1, $dtype> =
-                TensorMap::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
+            let tensor: Tensor<U1, $dtype> =
+                Tensor::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
             let Qr { q, r } = tensor.qr_compact($engine, &[0, 1], &[2]).unwrap();
             (tensor, q, r)
         };
@@ -155,8 +155,8 @@ macro_rules! measure_factorization {
     ($engine:ident, $dtype:ty, $space:expr, svd) => {{
         let space = $space;
         let sequence = |$engine: &mut dyn Engine| {
-            let tensor: TensorMap<U1, $dtype> =
-                TensorMap::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
+            let tensor: Tensor<U1, $dtype> =
+                Tensor::rand_with_seed($engine, [space, space], [space], 7_502).unwrap();
             let Svd { u, s, vh } = tensor.svd_compact($engine, &[0, 1], &[2]).unwrap();
             // The truncated SVD is a composition.
             let found = s.domain()[0]

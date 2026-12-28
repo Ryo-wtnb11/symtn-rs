@@ -6,13 +6,13 @@ use std::sync::Arc;
 use symtn::Engine;
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{GradedSpace, Svd, Tensor, Truncation};
 
 use crate::network_support;
 use network_support::{conj, net, op};
 
 const E_EXACT: f64 = 0.25 - std::f64::consts::LN_2;
-type Map = TensorMap<U1, f64>;
+type Map = Tensor<U1, f64>;
 
 fn space<const N: usize>(rule: &Arc<U1>, sectors: [(i32, usize); N]) -> GradedSpace<U1> {
     GradedSpace::new(
@@ -23,7 +23,7 @@ fn space<const N: usize>(rule: &Arc<U1>, sectors: [(i32, usize); N]) -> GradedSp
 }
 
 fn heisenberg_two_site(engine: &mut dyn Engine, p: &GradedSpace<U1>) -> Map {
-    TensorMap::from_subblock_fn(engine, [p, p], [p, p], |trees, _| {
+    Tensor::from_subblock_fn(engine, [p, p], [p, p], |trees, _| {
         let cod = trees.codomain_uncoupled();
         let dom = trees.domain_uncoupled();
         if cod == dom {
@@ -142,10 +142,10 @@ fn run_itebd(engine: &mut dyn Engine, chi: usize, schedule: &[(f64, usize)]) -> 
     // state; a strict Neel start also works, see the regression test below).
     let vb = space(&rule, [(0, 1)]);
     let va = space(&rule, [(1, 1), (-1, 1)]);
-    let mut ga = TensorMap::from_subblock_fn(engine, [&vb, &p], [&va], |_, _| 1.0).unwrap();
-    let mut la = TensorMap::from_subblock_fn(engine, [&va], [&va], |_, _| 1.0).unwrap();
-    let mut gb = TensorMap::from_subblock_fn(engine, [&va, &p], [&vb], |_, _| 1.0).unwrap();
-    let mut lb = TensorMap::from_subblock_fn(engine, [&vb], [&vb], |_, _| 1.0).unwrap();
+    let mut ga = Tensor::from_subblock_fn(engine, [&vb, &p], [&va], |_, _| 1.0).unwrap();
+    let mut la = Tensor::from_subblock_fn(engine, [&va], [&va], |_, _| 1.0).unwrap();
+    let mut gb = Tensor::from_subblock_fn(engine, [&va, &p], [&vb], |_, _| 1.0).unwrap();
+    let mut lb = Tensor::from_subblock_fn(engine, [&vb], [&vb], |_, _| 1.0).unwrap();
 
     for &(dt, steps) in schedule {
         let gate = h
@@ -183,8 +183,8 @@ fn neel_product_state_contracts_with_the_full_gate() {
     let vl = space(&rule, [(0, 1)]);
     let vm = space(&rule, [(1, 1)]);
     let vr = space(&rule, [(0, 1)]);
-    let a = TensorMap::from_subblock_fn(engine, [&vl, &p], [&vm], |_, _| 1.0_f64).unwrap();
-    let b = TensorMap::from_subblock_fn(engine, [&vm, &p], [&vr], |_, _| 1.0).unwrap();
+    let a = Tensor::from_subblock_fn(engine, [&vl, &p], [&vm], |_, _| 1.0_f64).unwrap();
+    let b = Tensor::from_subblock_fn(engine, [&vm, &p], [&vr], |_, _| 1.0).unwrap();
 
     // The legs report the full graded space, not just populated sectors.
     assert_eq!(a.leg_dims().unwrap(), vec![1, 2, 1]);

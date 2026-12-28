@@ -5,7 +5,7 @@
 //! The planner half (labels, [`NetworkIR`], cost models, optimizer trait,
 //! [`ContractionPlan`], slicing) is **pure structure** over labels and leg
 //! dimensions and never touches tensor data. Execution takes operands of one
-//! storage, typed Host [`symtn::TensorMap`]s or, with the `cuda`
+//! storage, typed Host [`symtn::Tensor`]s or, with the `cuda`
 //! feature, CUDA or `Mixed` ones, and runs the same schedule for each;
 //! explicit execution also takes a caller-owned typed workspace. With the
 //! `autodiff` feature, [`Network::contract`] and [`contract!`] also take
@@ -20,7 +20,7 @@
 //!   -> NetworkIR + DenseCostModel        (per-label dimension map)
 //!   -> DenseContractionOptimizer         (greedy by default)
 //!   -> ContractionPlan                   (reusable, serializable)
-//!   -> PlannedNetwork::execute(&[&TensorMap<R, D>], &mut workspace) -> TensorMap<R, D>
+//!   -> PlannedNetwork::execute(&[&Tensor<R, D>], &mut workspace) -> Tensor<R, D>
 //! ```
 //!
 //! [`Network::contract`] runs the same pipeline eagerly through the
@@ -169,7 +169,7 @@ pub use tree::ContractionTree;
 /// | `[i; k] := …` | a new tensor, codomain `i`, domain `k` (the output's `;` position) |
 /// | `[i, k] := …`, `[i k] := …` | a new tensor with every leg in the codomain |
 /// | `[] := …` | a rank-0 tensor |
-/// | no left-hand side | every label contracted; returns the scalar `D` through [`symtn::TensorMap::scalar`] on the same engine, so it needs a Host tensor over multiplicity-free sectors (as does `[] :=` followed by `.scalar(engine)`); checked-generic operands (e.g. SU(N)) and CUDA operands write `[] :=` and keep the rank-0 tensor |
+/// | no left-hand side | every label contracted; returns the scalar `D` through [`symtn::Tensor::scalar`] on the same engine, so it needs a Host tensor over multiplicity-free sectors (as does `[] :=` followed by `.scalar(engine)`); checked-generic operands (e.g. SU(N)) and CUDA operands write `[] :=` and keep the rank-0 tensor |
 /// | `a[i, j; k]` | operand `a`, labels in its leg order; the `;` must sit at its codomain rank, checked at run time |
 /// | `a[i, j]` (no `;`) | every leg of `a` in the codomain: `a` must have domain rank 0 |
 /// | `conj(a)[i; j]` | the adjoint of `a`, labels in `a`'s own leg order (the [`Network::new`] `conj` convention) |
@@ -180,7 +180,7 @@ pub use tree::ContractionTree;
 ///
 /// Labels are identifiers, separated by `,` or spaces. Compile errors, each
 /// with a hint: a label repeated within one operand (an intra-operand trace,
-/// use `TensorMap::trace_pairs` first), a label on three legs (a
+/// use `Tensor::trace_pairs` first), a label on three legs (a
 /// hyperedge), a sum (`+`, `-`), a scalar factor, `=` and `+=` (a `Network`
 /// has no destination API), an unpaired or unknown label, an indexed
 /// operand such as `w[0][i; j]` (write `(w[0])[i; j]`), and a named output
@@ -196,7 +196,7 @@ pub use tree::ContractionTree;
 ///
 /// ```
 /// use symtn::sector::{charge, U1};
-/// use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+/// use symtn::{CpuEngine, Error, GradedSpace, Tensor};
 /// use symtn_network::contract;
 ///
 /// # fn main() -> Result<(), Error> {
@@ -205,8 +205,8 @@ pub use tree::ContractionTree;
 ///     U1,
 ///     [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
 /// )?;
-/// let a = TensorMap::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
-/// let b = TensorMap::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
+/// let a = Tensor::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
+/// let b = Tensor::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
 /// let c = contract!(&mut engine, [i; k] := a[i; j] * b[j; k])?;
 /// assert_eq!((c.codomain_rank(), c.domain_rank()), (1, 1));
 /// let trace: f64 = contract!(&mut engine, a[i; j] * b[j; i])?;
@@ -229,7 +229,7 @@ pub use symtn_macros::contract;
 /// `contract!(engine, …)` is `network!(…)` followed by
 /// `network.contract(engine, &operands)`. Without a left-hand side the
 /// network's output is rank 0, as for `[] :=`; read the scalar with
-/// [`symtn::TensorMap::scalar`].
+/// [`symtn::Tensor::scalar`].
 ///
 /// The operands are borrowed past the macro call, so each must be a place
 /// that outlives the borrow (a binding or a field chain); a parenthesized
@@ -237,14 +237,14 @@ pub use symtn_macros::contract;
 ///
 /// ```
 /// use symtn::sector::{charge, U1};
-/// use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+/// use symtn::{CpuEngine, Error, GradedSpace, Tensor};
 /// use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace};
 ///
 /// # fn main() -> Result<(), Error> {
 /// let mut engine = CpuEngine::serial();
 /// let v = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)])?;
-/// let a = TensorMap::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
-/// let b = TensorMap::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
+/// let a = Tensor::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
+/// let b = Tensor::<U1, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
 /// let (network, operands) = network!([i; k] := a[i; j] * conj(b)[k; j]);
 /// let planned = network.plan(&operands, &GreedyDenseOptimizer)?;
 /// let mut workspace = NetworkExecutionWorkspace::default();

@@ -3,7 +3,7 @@ use super::*;
 /// Rule identity of a network's operands, the first check of every
 /// preflight; the shared rule identity, `None` without operands.
 pub(super) fn typed_operand_identity<R, D, S>(
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
 ) -> Result<Option<RuleIdentity>, Error>
 where
     R: TypedSectorAdmission,
@@ -24,7 +24,7 @@ where
 /// One operand against the rule identity of the first.
 pub(super) fn match_operand_identity<R, D, S>(
     identity: &RuleIdentity,
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
 ) -> Result<(), Error>
 where
     R: TypedSectorAdmission,
@@ -56,7 +56,7 @@ where
 /// O(N²). `Network::new` rejects a label written twice on one operand, so
 /// every pair spans two operands.
 pub(super) fn network_operand_preflight<R, D, S, L, C>(
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     inputs: &[impl AsRef<[L]>],
     conj: &[bool],
     splits: &[usize],
@@ -162,7 +162,7 @@ where
 /// Lowered axis `axis` of `operand`: the stored leg, and whether the lowered
 /// leg is that leg's dual.
 fn lowered_leg<'t, R, D, S>(
-    tensors: &[&'t TensorMap<R, D, S>],
+    tensors: &[&'t Tensor<R, D, S>],
     conj: &[bool],
     operand: usize,
     axis: usize,
@@ -192,7 +192,7 @@ where
 /// permutes, trace pre-step, sliced accumulator or plan lookup that would
 /// otherwise run before it.
 pub(super) fn admit_network_braiding<R, D, S>(
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     contracts: bool,
 ) -> Result<(), Error>
 where
@@ -213,7 +213,7 @@ where
 /// leg rule [`network_operand_preflight`] applies: the check of
 /// [`PlannedNetwork::execute`], which has no [`Network`] preflight.
 pub(super) fn validate_typed_contracted_pairs<R, D, S>(
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     conj: &[bool],
     pairs: &[InputLegPair],
     identity: &RuleIdentity,
@@ -256,7 +256,7 @@ fn contracted_space_mismatch(
 }
 
 pub(super) fn typed_effective_spaces<R, D, S>(
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
     adjoint: bool,
 ) -> Result<Vec<GradedSpace<R>>, Error>
 where

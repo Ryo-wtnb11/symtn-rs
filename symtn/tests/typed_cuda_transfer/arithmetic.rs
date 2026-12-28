@@ -13,19 +13,18 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
-    let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            indices.iter().sum::<usize>() as f64 + 1.0
-        })
-        .unwrap();
+    let lhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        indices.iter().sum::<usize>() as f64 + 1.0
+    })
+    .unwrap();
     let rhs_provider = Arc::new(U1);
     let rhs_leg = GradedSpace::new(
         Arc::clone(&rhs_provider),
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&rhs_leg], [&rhs_leg], |_, indices| {
+    let rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&rhs_leg], [&rhs_leg], |_, indices| {
             2.0 * indices.iter().sum::<usize>() as f64 - 1.0
         })
         .unwrap();
@@ -120,7 +119,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let nonfinite_values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0];
     let nonfinite_index = std::cell::Cell::new(0usize);
-    let nonfinite = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+    let nonfinite = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         let index = nonfinite_index.get();
         nonfinite_index.set(index + 1);
         nonfinite_values[index % nonfinite_values.len()]
@@ -150,7 +149,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let finite_values = [0.0, -0.0, 2.0, -3.0, 1.0];
     let finite_index = std::cell::Cell::new(0usize);
-    let finite = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+    let finite = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         let index = finite_index.get();
         finite_index.set(index + 1);
         finite_values[index % finite_values.len()]
@@ -344,8 +343,8 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         [(su2_irrep(0), 1), (su2_irrep(1), 1)],
     )
     .unwrap();
-    let su2: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
+    let su2: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
             if trees.coupled() == &su2_irrep(0) {
                 1.0
             } else {
@@ -369,8 +368,8 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| f64::NAN).unwrap();
+    let empty: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| f64::NAN).unwrap();
     let empty_device = empty.place(cuda).unwrap();
     assert!(empty_device
         .scale(cuda, 2.0)
@@ -405,7 +404,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let other_leg =
         GradedSpace::new(Arc::clone(&provider), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
-    let mismatched = TensorMap::from_subblock_fn(engine, [&other_leg], [&other_leg], |_, _| 1.0)
+    let mismatched = Tensor::from_subblock_fn(engine, [&other_leg], [&other_leg], |_, _| 1.0)
         .unwrap()
         .place(cuda)
         .unwrap();

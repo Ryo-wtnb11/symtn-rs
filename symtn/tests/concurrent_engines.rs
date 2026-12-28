@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread;
 use symtn::ContractSpec;
 
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 fn space() -> GradedSpace<Su2Rule> {
     GradedSpace::new(
@@ -23,9 +23,8 @@ fn space() -> GradedSpace<Su2Rule> {
 fn work(seed: u64) -> (f64, f64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = space();
-    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v, &v], seed).unwrap();
-    let b: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&v, &v], [&v, &v], seed + 1).unwrap();
+    let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &v], [&v, &v], seed).unwrap();
+    let b: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &v], [&v, &v], seed + 1).unwrap();
     let c = a
         .contract(
             engine,

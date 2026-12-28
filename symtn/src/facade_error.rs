@@ -16,7 +16,7 @@ use crate::tensor_product::CheckedGenericTensorProductError;
 
 use crate::typed::{PayloadRepresentation, SignatureField};
 
-/// The error every [`TensorMap`](crate::TensorMap) and
+/// The error every [`Tensor`](crate::Tensor) and
 /// [`GradedSpace`](crate::GradedSpace) operation returns.
 ///
 /// Lower-layer errors ([`CoreError`], [`OperationError`]) are passed through,
@@ -56,7 +56,7 @@ pub enum Error {
     /// Invalid user input (axes, sectors, spaces); the message says what.
     InvalidArgument(String),
     /// The array passed to
-    /// [`TensorMap::from_array`](crate::TensorMap::from_array)
+    /// [`Tensor::from_array`](crate::Tensor::from_array)
     /// does not fit the symmetry of the legs.
     NotSymmetric {
         /// Frobenius norm of the part that a symmetric tensor cannot hold;
@@ -217,7 +217,7 @@ impl PartialEq for ExternalError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Alternative {
     /// Copy the input into an owned dense tensor with
-    /// [`TensorMap::materialize`](crate::TensorMap::materialize) and pass that instead.
+    /// [`Tensor::materialize`](crate::Tensor::materialize) and pass that instead.
     Materialize,
 }
 

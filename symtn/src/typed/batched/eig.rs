@@ -31,21 +31,21 @@ where
     /// The storage of the complex factors.
     type Factor: TypedStorage<R, EigOf<D>> + StackExec<EigOf<D>>;
 
-    /// [`TensorMap::eig_full`].
+    /// [`Tensor::eig_full`].
     #[allow(clippy::type_complexity)]
     fn eig_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, EigOf<D>, Self::Factor>>, Error>;
+    ) -> Result<Eig<Tensor<R, EigOf<D>, Self::Factor>>, Error>;
 
-    /// [`TensorMap::eig_vals`].
+    /// [`Tensor::eig_vals`].
     fn eig_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<R::Sector, Complex64>>, Error>;
@@ -55,7 +55,7 @@ where
     fn stack_eig_full<O: StackOp<R, D, Factor = EigOf<D>, Spectrum = EigOf<D>>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Self::Factor, Self::Factor>, BatchError>;
@@ -65,7 +65,7 @@ where
     fn stack_eig_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<SolvedValues<Complex64>, BatchError>;
 }
@@ -82,17 +82,17 @@ where
     fn eig_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, EigOf<D>>>, Error> {
+    ) -> Result<Eig<Tensor<R, EigOf<D>>>, Error> {
         t.eig_full_host(engines, rows, cols)
     }
 
     fn eig_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<R::Sector, Complex64>>, Error> {
@@ -102,7 +102,7 @@ where
     fn stack_eig_full<O: StackOp<R, D, Factor = EigOf<D>, Spectrum = EigOf<D>>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D>,
+        source: &StackedTensor<R, D>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Vec<EigOf<D>>, Vec<EigOf<D>>>, BatchError> {
@@ -112,7 +112,7 @@ where
     fn stack_eig_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D>,
+        source: &StackedTensor<R, D>,
         routes: &StackRoutes<R>,
     ) -> Result<SolvedValues<Complex64>, BatchError> {
         stack_values_host(
@@ -125,7 +125,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -139,7 +139,7 @@ where
     S: EigExec<R, D>,
 {
     /// The general eigendecomposition `t v = v d` of every member: member `i`
-    /// of `d` and `v` is [`TensorMap::eig_full`] of member `i`, complex for a
+    /// of `d` and `v` is [`Tensor::eig_full`] of member `i`, complex for a
     /// real payload too, with its spaces, its order in each coupled sector and
     /// its unit 2-norm eigenvector columns and gauge. `d` is a dense stack;
     /// read its eigenvalues with [`Self::diagview`].
@@ -151,17 +151,17 @@ where
     /// ```
     /// use num_complex::Complex64;
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Eig, GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{Eig, GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // `[[0, -x], [x, 0]]`: eigenvalues `-ix` and `ix`.
     /// let mut member = |x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         x * (at[0] as f64 - at[1] as f64)
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[member(1.0)?, member(3.0)?])?;
+    /// let stack = StackedTensor::pack(&[member(1.0)?, member(3.0)?])?;
     ///
     /// let Eig { d, v } = stack.eig_full(engine, &[0], &[1])?;
     /// // One entry per sector, the members one after the other.
@@ -193,7 +193,7 @@ where
     /// # CUDA storage
     ///
     /// Each block of each member is solved, checked and refused as by the
-    /// device's [`TensorMap::eig_full`], one after the other: a stack saves the
+    /// device's [`Tensor::eig_full`], one after the other: a stack saves the
     /// scans, downloads and the launch that writes the eigenvectors, one each
     /// whatever `B`, but no solver call. A failed solve or check is a
     /// [`BatchError::Solver`], which names the block and not the member.
@@ -203,7 +203,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<StackedTensorMap<R, <D as FactorScalar>::Eig, S::Factor>>, BatchError> {
+    ) -> Result<Eig<StackedTensor<R, <D as FactorScalar>::Eig, S::Factor>>, BatchError> {
         self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
             let routes = StackOp::<R, D>::routes(&EigFull, &t.space)?;
             let payloads = S::stack_eig_full(EXEC, engines, t, &routes, &EigFull)?;
@@ -216,7 +216,7 @@ where
     }
 
     /// The general eigenvalues of every member, without eigenvectors:
-    /// [`TensorMap::eig_vals`] of member `i`, as `Complex64` at every payload
+    /// [`Tensor::eig_vals`] of member `i`, as `Complex64` at every payload
     /// scalar and in its order.
     ///
     /// One entry per coupled sector, in that method's order. As in
@@ -232,17 +232,17 @@ where
     /// ```
     /// use num_complex::Complex64;
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // `[[0, -x], [x, 0]]`: eigenvalues `-ix` and `ix`.
     /// let mut member = |x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         x * (at[0] as f64 - at[1] as f64)
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[member(1.0)?, member(3.0)?])?;
+    /// let stack = StackedTensor::pack(&[member(1.0)?, member(3.0)?])?;
     ///
     /// let spectra = stack.eig_vals(engine, &[0], &[1])?;
     /// for (got, want) in spectra[0].values.iter().zip([-1.0, 1.0, -3.0, 3.0]) {

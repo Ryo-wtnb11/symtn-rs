@@ -16,7 +16,7 @@ use symtn::sector::charge;
 
 use num_complex::Complex64;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
+use symtn::{Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Tensor};
 
 const TOL: f64 = 1e-10;
 
@@ -39,7 +39,7 @@ macro_rules! assert_isometry {
     ($engine:ident, $what:expr, $x:expr, $one:expr) => {{
         let x = &$x;
         let gram = x.adjoint($engine).unwrap().compose($engine, x).unwrap();
-        let identity = TensorMap::isomorphism($engine, &x.domain(), &x.domain()).unwrap();
+        let identity = Tensor::isomorphism($engine, &x.domain(), &x.domain()).unwrap();
         assert_close!($engine, $what, gram, identity, $one);
     }};
 }
@@ -50,7 +50,7 @@ macro_rules! assert_coisometry {
         let x = &$x;
         let x_adjoint = x.adjoint($engine).unwrap();
         let gram = x.compose($engine, &x_adjoint).unwrap();
-        let identity = TensorMap::isomorphism($engine, &x.codomain(), &x.codomain()).unwrap();
+        let identity = Tensor::isomorphism($engine, &x.codomain(), &x.codomain()).unwrap();
         assert_close!($engine, $what, gram, identity, $one);
     }};
 }
@@ -65,11 +65,11 @@ macro_rules! check_all {
         let what = |name: &str, lazy: bool| {
             format!("{} {} {name}", $label, if lazy { "adjoint" } else { "owned" })
         };
-        let tall = TensorMap::<_, $d>::rand_with_seed($engine, [v, v], [v], 2312).unwrap();
-        let wide = TensorMap::<_, $d>::rand_with_seed($engine, [v], [v, v], 2313).unwrap();
+        let tall = Tensor::<_, $d>::rand_with_seed($engine, [v, v], [v], 2312).unwrap();
+        let wide = Tensor::<_, $d>::rand_with_seed($engine, [v], [v, v], 2313).unwrap();
         // Real symmetric blocks with a dominant diagonal: Hermitian for both
         // dtypes.
-        let herm = TensorMap::<_, $d>::from_subblock_fn($engine, [v], [v], |_, ij| {
+        let herm = Tensor::<_, $d>::from_subblock_fn($engine, [v], [v], |_, ij| {
             let (i, j) = (ij[0] as f64, ij[1] as f64);
             <$d>::from(1.0 / (1.0 + i + j) + if ij[0] == ij[1] { 0.37 * (1.0 + i) } else { 0.0 })
         })
@@ -122,7 +122,7 @@ macro_rules! check_all {
         assert_isometry!($engine, what("eigh_full", true) + " v", vectors, one);
         $(
             for lazy in [false, true] {
-                let endo = TensorMap::<_, $d>::rand_with_seed($engine, [v], [v], 2314).unwrap();
+                let endo = Tensor::<_, $d>::rand_with_seed($engine, [v], [v], 2314).unwrap();
                 let endo = if lazy { endo.adjoint($engine).unwrap() } else { endo };
                 let $eig = endo.eig_full($engine, &[0], &[1]).unwrap();
                 let Eig { d, v: vectors } = $eig;

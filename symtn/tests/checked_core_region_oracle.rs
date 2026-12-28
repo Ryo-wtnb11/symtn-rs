@@ -22,7 +22,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 
 use symtn::bounds::TensorRule;
-use symtn::{BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, CoupledBlock, GradedSpace, Tensor};
 
 use crate::toy_rules;
 
@@ -68,10 +68,10 @@ fn operands<R: TensorRule<D>, D: symtn::bounds::TensorScalar>(
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
     value: impl Fn(&BlockFusionTrees<R::Sector>, &[usize], u64) -> D,
-) -> (TensorMap<R, D>, TensorMap<R, D>) {
+) -> (Tensor<R, D>, Tensor<R, D>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let a = TensorMap::from_subblock_fn(engine, [v, w], [v, w], |t, i| value(t, i, 1)).unwrap();
-    let b = TensorMap::from_subblock_fn(engine, [w, v], [v, w], |t, i| value(t, i, 2)).unwrap();
+    let a = Tensor::from_subblock_fn(engine, [v, w], [v, w], |t, i| value(t, i, 1)).unwrap();
+    let b = Tensor::from_subblock_fn(engine, [w, v], [v, w], |t, i| value(t, i, 2)).unwrap();
     (a, b)
 }
 
@@ -103,8 +103,8 @@ fn assert_close(what: &str, got: &[f64], want: &[f64], terms: usize) {
 /// the number of nonzero core sectors.
 fn block_product_case<R>(
     what: &str,
-    a: &TensorMap<R, f64>,
-    b: &TensorMap<R, f64>,
+    a: &Tensor<R, f64>,
+    b: &Tensor<R, f64>,
     check_steps: bool,
 ) -> usize
 where
@@ -236,7 +236,7 @@ mod racah {
     }
 
     fn entries<R: TensorRule<f64>>(
-        t: &TensorMap<R, f64>,
+        t: &Tensor<R, f64>,
         spin: impl Fn(&R::Sector) -> usize + Copy,
     ) -> BTreeMap<String, Vec<f64>> {
         t.subblocks()
@@ -385,12 +385,12 @@ pub(crate) mod fermionic {
         domain: &[&GradedSpace<R>],
         seed: u64,
         value: impl Fn(f64, f64) -> D,
-    ) -> TensorMap<R, D>
+    ) -> Tensor<R, D>
     where
         R: TensorRule<D>,
         D: TensorScalar,
     {
-        TensorMap::from_subblock_fn(
+        Tensor::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -400,12 +400,8 @@ pub(crate) mod fermionic {
     }
 
     // Every entry is bilinear in the original payloads, including recoupling.
-    pub(crate) fn compare<R, D>(
-        what: &str,
-        got: &TensorMap<R, D>,
-        want: &TensorMap<R, D>,
-        terms: usize,
-    ) where
+    pub(crate) fn compare<R, D>(what: &str, got: &Tensor<R, D>, want: &Tensor<R, D>, terms: usize)
+    where
         R: TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,
     {
@@ -505,7 +501,7 @@ pub(crate) mod fermionic {
     pub(crate) fn reference_rows<R, D>(
         v: &GradedSpace<R>,
         value: impl Fn(f64, f64) -> D + Copy,
-    ) -> Vec<(TensorMap<R, D>, usize)>
+    ) -> Vec<(Tensor<R, D>, usize)>
     where
         R: TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,
@@ -687,7 +683,7 @@ pub(crate) mod fermionic {
     }
 
     pub(crate) fn label_entries<R, D>(
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
     ) -> std::collections::BTreeMap<String, Vec<D>>
     where
         R: TensorRule<D>,

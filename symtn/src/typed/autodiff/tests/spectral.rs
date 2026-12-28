@@ -69,11 +69,11 @@ fn part_of(part: Part, at: &dyn Fn(usize, usize) -> Complex64, i: usize, j: usiz
 /// `S(x) ∘ G(d)` per coupled sector of `x`, `G` from the real diagonal of
 /// `d`'s block of that sector.
 fn oracle<R, D>(
-    x: &TensorMap<R, D>,
-    d: &TensorMap<R, D>,
+    x: &Tensor<R, D>,
+    d: &Tensor<R, D>,
     spec: Spectral,
     tol: FactorizationAdTol,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -139,11 +139,11 @@ where
 /// The tracked op of `x` (and `d`, unless the kernel is `DiagRe`).
 fn tracked<R, D>(
     s: &mut AdSession<'_>,
-    x: &TensorMap<R, D, Tracked>,
-    d: &TensorMap<R, D, Tracked>,
+    x: &Tensor<R, D, Tracked>,
+    d: &Tensor<R, D, Tracked>,
     spec: Spectral,
     tol: FactorizationAdTol,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: TensorScalar,
@@ -170,10 +170,10 @@ fn in_derivative_call<T>(
 /// direction `[δX, δD]`, `δD` dense and scaled by `0.1` to keep the high
 /// derivatives of `g` out of the extrapolated central differences.
 struct Fixture<R: TypedSectorAdmission, D> {
-    x: TensorMap<R, D>,
-    d: TensorMap<R, D>,
-    c: TensorMap<R, D>,
-    dirs: [[TensorMap<R, D>; 2]; 2],
+    x: Tensor<R, D>,
+    d: Tensor<R, D>,
+    c: Tensor<R, D>,
+    dirs: [[Tensor<R, D>; 2]; 2],
     dim: fn(&R::Sector) -> f64,
 }
 
@@ -204,7 +204,7 @@ where
     D: FactorizationScalar,
 {
     let mut rand = |seed, (codomain, domain): (usize, usize)| {
-        TensorMap::<R, D>::rand_with_seed(engine, vec![leg; codomain], vec![leg; domain], seed)
+        Tensor::<R, D>::rand_with_seed(engine, vec![leg; codomain], vec![leg; domain], seed)
             .unwrap()
     };
     let (on_x, on_bond) = ((codomain, domain), (legs, legs));
@@ -550,8 +550,8 @@ fn one_pair(k: usize) -> Vec<f64> {
 /// `gauge_atol`; the diagonal counts only for a cotangent (`phase`), where
 /// it is the phase gauge.
 fn over<R, D>(
-    x: &TensorMap<R, D>,
-    d: &TensorMap<R, D>,
+    x: &Tensor<R, D>,
+    d: &Tensor<R, D>,
     part: Part,
     phase: bool,
 ) -> Vec<(crate::sector::SectorId, f64)>
@@ -669,7 +669,7 @@ fn run_checked<R, D>(
     spec: Spectral,
     tol: FactorizationAdTol,
     active: bool,
-) -> Result<(TensorMap<R, D>, Vec<Caution>), Error>
+) -> Result<(Tensor<R, D>, Vec<Caution>), Error>
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
@@ -881,7 +881,7 @@ where
     let operands = terms.iter().flat_map(|term| &term.operands);
     let read = 1 + operands.map(|&(input, _)| input).max().unwrap();
     let one = D::from_real(1.0);
-    let oracle_sum = |inputs: &[TensorMap<R, D>]| {
+    let oracle_sum = |inputs: &[Tensor<R, D>]| {
         let engine = &mut CpuEngine::serial();
         let (d, xs) = inputs.split_last().unwrap();
         let mut total = xs[0].scale(engine, D::from_real(0.0)).unwrap();
@@ -897,7 +897,7 @@ where
         }
         total
     };
-    let tracked_sum = |s: &mut AdSession<'_>, inputs: &[TensorMap<R, D, Tracked>]| {
+    let tracked_sum = |s: &mut AdSession<'_>, inputs: &[Tensor<R, D, Tracked>]| {
         let (d, xs) = inputs.split_last().unwrap();
         let xs: Vec<_> = xs.iter().collect();
         spectral_sum(
@@ -1076,7 +1076,7 @@ fn derivs(p: f64, x: f64) -> [f64; 4] {
 const POWERS: [f64; 3] = [0.5, -1.0, -0.5];
 
 /// A loss of one tracked tensor.
-type PowLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<D>;
+type PowLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> AdScalar<D>;
 
 /// `dⁿ Re L(x + tδ)/dtⁿ` at `t = 0` under [`STRICT`], `n = 1, 2, 3`, by every
 /// composition: `jvp`, `Re⟨grad, δ⟩`; `jvp(jvp)`, `Re⟨jvp(grad), δ⟩`,
@@ -1084,8 +1084,8 @@ type PowLoss<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked
 /// grad(Re⟨δ, grad⟩)⟩), δ⟩`. And the session's cautions.
 fn compositions<R, D>(
     engine: &mut CpuEngine,
-    x: &TensorMap<R, D>,
-    delta: &TensorMap<R, D>,
+    x: &Tensor<R, D>,
+    delta: &Tensor<R, D>,
     dim: fn(&R::Sector) -> f64,
     loss: PowLoss<'_, R, D>,
 ) -> ([f64; 7], Vec<Caution>)
@@ -1127,9 +1127,9 @@ const ORDERS: [usize; 7] = [1, 1, 2, 2, 2, 3, 3];
 
 /// `Re⟨c, y⟩` for `y = d^p` of the tracked `d`.
 fn power_loss<'a, R, D>(
-    c: &'a TensorMap<R, D>,
+    c: &'a Tensor<R, D>,
     p: f64,
-) -> impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<D> + 'a
+) -> impl Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> AdScalar<D> + 'a
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar,
@@ -1144,7 +1144,7 @@ where
 /// `f(λ, at)` on every diagonal entry of `d`, `λ` its real value there and
 /// `at` its payload index, zero elsewhere: a closed form as a tensor on
 /// `d`'s space.
-fn on_diagonal<R, D>(d: &TensorMap<R, D>, f: &dyn Fn(f64, usize) -> f64) -> TensorMap<R, D>
+fn on_diagonal<R, D>(d: &Tensor<R, D>, f: &dyn Fn(f64, usize) -> f64) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -1162,13 +1162,13 @@ where
 
 /// A diagonal `d` with [`descending`] values on `leg ← leg`, a dense
 /// constant `c` and a dense direction `δ` there.
-fn power_fixture<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>) -> [TensorMap<R, D>; 3]
+fn power_fixture<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>) -> [Tensor<R, D>; 3]
 where
     R: TensorRule<D>,
     D: FactorizationScalar,
 {
     let [d, c, delta] = [11, 12, 13]
-        .map(|seed| TensorMap::<R, D>::rand_with_seed(engine, vec![leg], vec![leg], seed).unwrap());
+        .map(|seed| Tensor::<R, D>::rand_with_seed(engine, vec![leg], vec![leg], seed).unwrap());
     [with_diagonal(&d, &descending), c, delta]
 }
 
@@ -1214,7 +1214,7 @@ fn diagonal_pow_value() {
         .unwrap()
         .into_iter()
         .map(|s| (s.sector, s.values));
-    let compact = TensorMap::diagonal(engine, &leg, spectra)
+    let compact = Tensor::diagonal(engine, &leg, spectra)
         .unwrap()
         .map_diagonal(engine, |x| x.powf(0.5))
         .unwrap();
@@ -1272,11 +1272,11 @@ fn diagonal_pow_derivatives() {
 /// truncation keeping 20 of 49 values.
 #[test]
 fn diagonal_pow_through_svd() {
-    type T = TensorMap<crate::sector::U1, f64, Tracked>;
+    type T = Tensor<crate::sector::U1, f64, Tracked>;
     let engine = &mut CpuEngine::serial();
     let leg = u1_leg_2_3_2();
     let [x, c, delta] = [21, 22, 23].map(|seed| {
-        TensorMap::<_, f64>::rand_with_seed(engine, vec![&leg; 2], vec![&leg; 2], seed).unwrap()
+        Tensor::<_, f64>::rand_with_seed(engine, vec![&leg; 2], vec![&leg; 2], seed).unwrap()
     });
     let (rows, cols) = (codomain_axes(&x), domain_axes(&x));
     let cut = Truncation::rank(20);
@@ -1378,16 +1378,16 @@ fn in_session<T>(
 fn two_by_two<D: FactorizationScalar>(
     engine: &mut CpuEngine,
     seed: u64,
-) -> TensorMap<crate::sector::U1, D> {
+) -> Tensor<crate::sector::U1, D> {
     let leg = crate::legs::u1_leg(&[(0, 2)]);
-    TensorMap::rand_with_seed(engine, vec![&leg], vec![&leg], seed).unwrap()
+    Tensor::rand_with_seed(engine, vec![&leg], vec![&leg], seed).unwrap()
 }
 
 /// `values` on the diagonal of `t`'s one sector, zero elsewhere.
 fn diag<R: TypedSectorAdmission, D: TensorScalar>(
-    t: &TensorMap<R, D>,
+    t: &Tensor<R, D>,
     values: [f64; 2],
-) -> TensorMap<R, D> {
+) -> Tensor<R, D> {
     with_diagonal(t, &move |_| values.to_vec())
 }
 
@@ -1427,7 +1427,7 @@ fn diagonal_pow_zero_value() {
             Ok((value, along))
         })
         .unwrap();
-        let close = |what: &str, got: &TensorMap<_, Complex64>, want: [f64; 4]| {
+        let close = |what: &str, got: &Tensor<_, Complex64>, want: [f64; 4]| {
             let want = want.map(|x| Complex64::new(x, 0.0));
             assert_slices_close_scaled(what, got.dense_data().unwrap(), &want, 4, 1.0);
         };
@@ -1442,7 +1442,7 @@ fn diagonal_pow_zero_value() {
         .unwrap();
         assert!(cautions.is_empty(), "p = {p}: {cautions:?}");
 
-        let grad = |engine: &mut CpuEngine, c: &TensorMap<_, Complex64>, tol| {
+        let grad = |engine: &mut CpuEngine, c: &Tensor<_, Complex64>, tol| {
             in_session(engine, Some(tol), |s| {
                 let v = s.variable(&d)?;
                 let loss = power_loss(c, p)(s, &v);
@@ -1493,13 +1493,13 @@ fn diagonal_pow_input_refused() {
     let leg = crate::legs::u1_leg(&[(0, 2)]);
     let dense = two_by_two::<f64>(engine, 32);
     let (d, negative) = (diag(&dense, [1.0, 2.0]), diag(&dense, [1.0, -1.0]));
-    let wide = TensorMap::<_, f64>::rand_with_seed(engine, vec![&leg; 2], vec![&leg], 33).unwrap();
+    let wide = Tensor::<_, f64>::rand_with_seed(engine, vec![&leg; 2], vec![&leg], 33).unwrap();
     let mut complex = diag(&two_by_two::<Complex64>(engine, 34), [1.0, 2.0]);
     let mut data = complex.dense_data().unwrap().to_vec();
     data[3] = Complex64::new(2.0, 0.5);
     complex = complex.with_data(data);
 
-    let pow = |engine: &mut CpuEngine, t: &TensorMap<_, f64>, p, tol| {
+    let pow = |engine: &mut CpuEngine, t: &Tensor<_, f64>, p, tol| {
         in_session(engine, tol, |s| {
             let v = s.constant(t)?;
             let y = v.diagonal_pow(s, p)?;

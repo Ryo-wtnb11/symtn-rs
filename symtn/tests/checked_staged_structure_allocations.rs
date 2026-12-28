@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use symtn::bounds::TensorRule;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -21,10 +21,10 @@ use crate::toy_rules;
 use crate::common::su_irrep;
 use toy_rules::{GenericLabel, GenericToy};
 
-fn tensor<R: TensorRule<f64>>(leg: &GradedSpace<R>, rank: usize) -> TensorMap<R, f64> {
+fn tensor<R: TensorRule<f64>>(leg: &GradedSpace<R>, rank: usize) -> Tensor<R, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let legs = vec![leg; rank / 2];
-    TensorMap::from_subblock_fn(engine, legs.clone(), legs, |trees, indices| {
+    Tensor::from_subblock_fn(engine, legs.clone(), legs, |trees, indices| {
         trees.codomain_vertices().first().map_or(0, |v| v.get()) as f64
             + indices.iter().sum::<usize>() as f64
     })

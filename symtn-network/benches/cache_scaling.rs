@@ -21,7 +21,7 @@
 //!   every thread (shard path, one shared `Arc`), `raw_spread` gets
 //!   per-thread rotating keys (shard path, distinct `Arc`s).
 //!   `raw_publish` admits fresh disjoint keys (the admission path).
-//! - `permute`, `contract` (pairwise `TensorMap::contract`) and `network`
+//! - `permute`, `contract` (pairwise `Tensor::contract`) and `network`
 //!   (`Network::contract`, two operands) on U(1) and SU(2) rank-4 tensors
 //!   with 3 or 6 sectors per leg and degeneracies 2 to 4.
 //!   - `warm`: every thread repeats the same operation on equal spaces (the
@@ -53,7 +53,7 @@ use symtn_core as sector_types;
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::U1;
-use symtn::{ContractSpec, CpuEngine, Engine, GradedSpace, TensorMap};
+use symtn::{ContractSpec, CpuEngine, Engine, GradedSpace, Tensor};
 use symtn_core::{core_reset_epoch, StructureCache};
 use symtn_network::{plan_cache, Network};
 
@@ -364,21 +364,20 @@ macro_rules! ops_rows {
         let operands = |id: usize, sectors: usize| {
             let legs: Vec<_> = degs(id, 4, sectors).iter().map(|d| $leg(d)).collect();
             let engine = &mut CpuEngine::serial();
-            let a = TensorMap::<_, f64>::rand_with_seed(
+            let a = Tensor::<_, f64>::rand_with_seed(
                 engine,
                 [&legs[0], &legs[1]],
                 [&legs[2], &legs[3]],
                 1,
             )
             .expect("a");
-            let b =
-                TensorMap::<_, f64>::rand_with_seed(engine, [&legs[0]], [&legs[0]], 2).expect("b");
+            let b = Tensor::<_, f64>::rand_with_seed(engine, [&legs[0]], [&legs[0]], 2).expect("b");
             (a, b)
         };
         let spec = ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3]);
         let apply = |engine: &mut dyn Engine,
                      op: Op,
-                     (a, b): &(TensorMap<_, f64>, TensorMap<_, f64>),
+                     (a, b): &(Tensor<_, f64>, Tensor<_, f64>),
                      net: &Network| match op {
             Op::Permute => drop(black_box(
                 a.permute(engine, &[1, 2], &[3, 0]).expect("permute"),

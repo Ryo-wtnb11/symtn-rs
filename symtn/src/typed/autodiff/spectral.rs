@@ -14,7 +14,7 @@
 //! and the real diagonal `diag(Re X)` (`src/pushforwards/eigh.jl:10`).
 //!
 //! It is also the tracked power `s^p` of a diagonal factor
-//! ([`TensorMap::diagonal_pow`]), the one term with no block: `G(D)` itself,
+//! ([`Tensor::diagonal_pow`]), the one term with no block: `G(D)` itself,
 //! `X = 1` ([`Kernel::DiagPow`]).
 //!
 //! `X` is a block on the bond itself, or, for the column and row factors, a
@@ -1006,12 +1006,12 @@ impl SpectralScaleOp {
 #[cfg(test)]
 pub(super) fn spectral_scale<R, D>(
     engines: &mut Engines<'_>,
-    x: &TensorMap<R, D, Tracked>,
-    d: Option<&TensorMap<R, D, Tracked>>,
+    x: &Tensor<R, D, Tracked>,
+    d: Option<&Tensor<R, D, Tracked>>,
     spec: Spectral,
     operation: &'static str,
     tol: FactorizationAdTol,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -1030,19 +1030,19 @@ where
         inputs.push(payload(d)?);
     }
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(TensorMap::published(space.clone(), Tracked { value }))
+    Ok(Tensor::published(space.clone(), Tracked { value }))
 }
 
 /// Records the sum of `terms` over the blocks `xs` of the bond `d`'s space.
 #[cfg(test)]
 pub(super) fn spectral_sum<R, D>(
     engines: &mut Engines<'_>,
-    xs: &[&TensorMap<R, D, Tracked>],
-    d: &TensorMap<R, D, Tracked>,
+    xs: &[&Tensor<R, D, Tracked>],
+    d: &Tensor<R, D, Tracked>,
     terms: Vec<Term>,
     operation: &'static str,
     tol: FactorizationAdTol,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -1056,7 +1056,7 @@ where
         .collect::<Result<Vec<_>, _>>()?;
     inputs.push(payload(d)?);
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(TensorMap::published(bond.clone(), Tracked { value }))
+    Ok(Tensor::published(bond.clone(), Tracked { value }))
 }
 
 impl SymtnOp for SpectralScaleOp {
@@ -1112,7 +1112,7 @@ pub(super) fn execute_spectral_scale(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     if inputs.len() != op.arity() {
         return Err(tenferro_tensor::Error::invalid_argument(
             SPECTRAL_SCALE_FAMILY,
@@ -1627,7 +1627,7 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
     }
 }
 
-impl<R, D> TensorMap<R, D, Tracked>
+impl<R, D> Tensor<R, D, Tracked>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -1637,8 +1637,8 @@ where
     /// is `u.compose(cx, &s.diagonal_pow(cx, 0.5)?)`.
     ///
     /// The receiver is a rank-(1,1) `V ← V` map whose payload is a real
-    /// diagonal: `s` of [`TensorMap::svd_compact`] or [`TensorMap::svd_trunc`],
-    /// `d` of [`TensorMap::eigh_full`], another power, or a variable or constant
+    /// diagonal: `s` of [`Tensor::svd_compact`] or [`Tensor::svd_trunc`],
+    /// `d` of [`Tensor::eigh_full`], another power, or a variable or constant
     /// built from such data. The result is a real diagonal on the same
     /// space. Host storage has the same method on a compact diagonal, with
     /// the same values except below `rank_atol`.
@@ -1708,6 +1708,6 @@ where
         })?;
         let op = SpectralScaleOp::power::<R, D>(space, p, tol)?;
         let value = record(engines, Arc::new(op), &[payload(self)?])?;
-        Ok(TensorMap::published(space.clone(), Tracked { value }))
+        Ok(Tensor::published(space.clone(), Tracked { value }))
     }
 }

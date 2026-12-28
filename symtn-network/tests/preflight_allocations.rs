@@ -7,7 +7,7 @@ use std::sync::Arc;
 use symtn::{ContractSpec, Engine};
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 use symtn_network::{
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, Sliced, TemporaryLabel,
 };
@@ -25,7 +25,7 @@ fn allocations<T>(run: impl FnOnce() -> T) -> (u64, T) {
 
 /// `a: [v, v; w]`, `b: [w; v, v]` and `c: [w*; v, v]`, 8 U(1) sectors of
 /// degeneracy 2 per leg.
-fn u1_operands(engine: &mut dyn Engine) -> [TensorMap<U1, f64>; 3] {
+fn u1_operands(engine: &mut dyn Engine) -> [Tensor<U1, f64>; 3] {
     let provider = Arc::new(U1);
     let space = |shift: i32| {
         GradedSpace::new(
@@ -36,9 +36,9 @@ fn u1_operands(engine: &mut dyn Engine) -> [TensorMap<U1, f64>; 3] {
     };
     let (v, w) = (space(0), space(1));
     [
-        TensorMap::rand_with_seed(engine, [&v, &v], [&w], 1_371_100).unwrap(),
-        TensorMap::rand_with_seed(engine, [&w], [&v, &v], 1_371_101).unwrap(),
-        TensorMap::rand_with_seed(engine, [&w.dual().unwrap()], [&v, &v], 1_371_102).unwrap(),
+        Tensor::rand_with_seed(engine, [&v, &v], [&w], 1_371_100).unwrap(),
+        Tensor::rand_with_seed(engine, [&w], [&v, &v], 1_371_101).unwrap(),
+        Tensor::rand_with_seed(engine, [&w.dual().unwrap()], [&v, &v], 1_371_102).unwrap(),
     ]
 }
 
@@ -131,8 +131,8 @@ fn planned_and_sliced_executions_reject_non_symmetric_braiding_first() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::plan_cache_serial();
     let leg = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
-    let lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_371_200).unwrap();
-    let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_371_201).unwrap();
+    let lhs = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_371_200).unwrap();
+    let rhs = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_371_201).unwrap();
     let tensors = [&lhs, &rhs];
     let labels = |names: &[&str]| {
         names

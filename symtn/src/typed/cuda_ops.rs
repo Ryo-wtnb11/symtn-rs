@@ -45,19 +45,19 @@ where
 /// Device compact SVD (`svd_compact`) and Hermitian eigendecomposition
 /// (`eigh_full`) over either device payload (`f64` or `Complex64`).
 ///
-/// [`TensorMap::svd_trunc`] runs on the device too: only the `K` singular
+/// [`Tensor::svd_trunc`] runs on the device too: only the `K` singular
 /// values move to the host, for the decision, and the factors are restricted
 /// on the device:
 ///
 /// ```no_run
 /// use symtn::sector::{charge, U1};
-/// use symtn::{CpuEngine, CudaDeviceId, CudaEngine, GradedSpace, Svd, TensorMap, Truncation};
+/// use symtn::{CpuEngine, CudaDeviceId, CudaEngine, GradedSpace, Svd, Tensor, Truncation};
 ///
 /// # fn main() -> Result<(), symtn::Error> {
 /// let engine = &mut CpuEngine::serial();
 /// let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
 /// let leg = GradedSpace::new(U1, [(charge(0), 4)])?;
-/// let device = TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+/// let device = Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
 ///     (index[0] + 2 * index[1]) as f64
 /// })?
 /// .place(cuda)?;
@@ -89,15 +89,15 @@ where
 /// ```
 /// use num_complex::Complex64;
 /// use symtn::sector::{GenericFusion, Lie};
-/// use symtn::{CudaStorage, HermitianTol, TensorMap};
+/// use symtn::{CudaStorage, HermitianTol, Tensor};
 ///
-/// fn checked_generic_device_factorizations(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Lie<GenericFusion>, f64, CudaStorage>) {
+/// fn checked_generic_device_factorizations(engine: &mut dyn symtn::Engine, tensor: &Tensor<Lie<GenericFusion>, f64, CudaStorage>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 ///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
 /// }
 ///
-/// fn checked_generic_complex_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Lie<GenericFusion>, Complex64, CudaStorage<Complex64>>) {
+/// fn checked_generic_complex_device_svd(engine: &mut dyn symtn::Engine, tensor: &Tensor<Lie<GenericFusion>, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -112,10 +112,10 @@ where
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 /// use symtn::bounds::CudaPayload;
 ///
-/// fn device_payload_only<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D, CudaStorage<D>>) {
+/// fn device_payload_only<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D, CudaStorage<D>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -123,10 +123,10 @@ where
 /// ```compile_fail
 /// use symtn::sector::U1;
 /// use symtn::bounds::{CudaPayload, FactorizationScalar};
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 ///
 /// fn device_payload_and_host_factorizing<D: CudaPayload + FactorizationScalar>(engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
+///     tensor: &Tensor<U1, D, CudaStorage<D>>,
 /// ) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
@@ -134,11 +134,11 @@ where
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 /// use symtn::bounds::CudaFactorizationPayload;
 ///
 /// fn device_factorizing<D: CudaFactorizationPayload>(engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
+///     tensor: &Tensor<U1, D, CudaStorage<D>>,
 /// ) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
@@ -149,13 +149,13 @@ where
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 ///
-/// fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f32, CudaStorage<f32>>) {
+/// fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, f32, CudaStorage<f32>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 ///
-/// fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f64, CudaStorage<f64>>) {
+/// fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, f64, CudaStorage<f64>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -163,17 +163,17 @@ where
 /// ```
 /// use num_complex::{Complex32, Complex64};
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, HermitianTol, TensorMap};
+/// use symtn::{CudaStorage, HermitianTol, Tensor};
 ///
-/// fn c32_device_eigh(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, Complex32, CudaStorage<Complex32>>) {
+/// fn c32_device_eigh(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, Complex32, CudaStorage<Complex32>>) {
 ///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
 /// }
 ///
-/// fn c64_device_eigh(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, Complex64, CudaStorage<Complex64>>) {
+/// fn c64_device_eigh(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
 /// }
 /// ```
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
@@ -271,7 +271,7 @@ where
         Ok(source)
     }
 
-    /// [`TensorMap::svd_compact`] on the current split.
+    /// [`Tensor::svd_compact`] on the current split.
     #[allow(clippy::type_complexity)]
     fn svd_compact_matrix(
         &self,
@@ -320,13 +320,13 @@ where
         };
 
         Ok(Svd {
-            u: TensorMap::published(left_space, left_data),
-            s: TensorMap::published(middle_space, middle_data),
-            vh: TensorMap::published(right_space, right_data),
+            u: Tensor::published(left_space, left_data),
+            s: Tensor::published(middle_space, middle_data),
+            vh: Tensor::published(right_space, right_data),
         })
     }
 
-    /// [`TensorMap::eigh_full`] on the current split.
+    /// [`Tensor::eigh_full`] on the current split.
     #[allow(clippy::type_complexity)]
     fn eigh_full_matrix(
         &self,
@@ -390,17 +390,17 @@ where
         drop(lease);
 
         Ok(Eigh {
-            d: TensorMap::published(middle_space, diagonal_data),
-            v: TensorMap::published(left_space, vector_data),
+            d: Tensor::published(middle_space, diagonal_data),
+            v: Tensor::published(left_space, vector_data),
         })
     }
 
-    /// [`TensorMap::eig_full`] on the current split.
+    /// [`Tensor::eig_full`] on the current split.
     #[allow(clippy::type_complexity)]
     pub(super) fn eig_full_matrix(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Eig<TensorMap<R, D::Eig, CudaStorage<D::Eig>>>, Error>
+    ) -> Result<Eig<Tensor<R, D::Eig, CudaStorage<D::Eig>>>, Error>
     where
         D: FactorScalar<Eig: CudaPayload>,
     {
@@ -427,8 +427,8 @@ where
             .map_err(device_error::<R>)?;
         drop(lease);
         Ok(Eig {
-            d: TensorMap::published(middle_space, d),
-            v: TensorMap::published(left_space, v),
+            d: Tensor::published(middle_space, d),
+            v: Tensor::published(left_space, v),
         })
     }
 }
@@ -459,22 +459,22 @@ where
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 /// use symtn::bounds::CudaFactorizationPayload;
 ///
 /// fn device_qr<D: CudaFactorizationPayload>(engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
+///     tensor: &Tensor<U1, D, CudaStorage<D>>,
 /// ) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }
 /// ```
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
     D: CudaFactorizationPayload,
 {
-    /// [`TensorMap::qr_compact`] on the current split.
+    /// [`Tensor::qr_compact`] on the current split.
     fn qr_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Qr<Self>, Error> {
         // Provider queries and final HomSpace admission belong outside the
         // execution lock; the plan owns every source-to-factor route.
@@ -517,7 +517,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + CudaAdmission<R> + TypedTensorTransformDispatch<R, D>,
@@ -563,7 +563,7 @@ where
 
     fn factor(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RoutedOutput<R, D, Self, O>, Error> {
@@ -573,14 +573,14 @@ where
             O::output(
                 || {
                     let (output, data) = payload.next().ok_or_else(missing_factor)?;
-                    Ok(TensorMap::published(output.space, data))
+                    Ok(Tensor::published(output.space, data))
                 },
                 || {
                     let (output, data) = routes
                         .spectrum
                         .zip(factors.spectrum)
                         .ok_or_else(missing_factor)?;
-                    Ok(TensorMap::published(output.space, data))
+                    Ok(Tensor::published(output.space, data))
                 },
             )
         })
@@ -761,7 +761,7 @@ pub(super) fn cuda_diagonal_blocks<D: CudaPayload>(
     super::cuda_transfer::cuda_unit_moves(cuda, &values, member_len, stacked, &items, operation)
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -805,10 +805,10 @@ where
     fn with_factor_view<T>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+        op: impl FnOnce(&Tensor<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
     ) -> Result<T, Error>
     where
         D: TensorScalar,
@@ -820,33 +820,33 @@ where
     fn permute_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         stack.permuted(engines, rows, cols)
     }
 
     fn qr_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Qr<Tensor<R, D, Self>>, Error> {
         t.qr_compact_matrix(engines)
     }
 
     fn svd_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Svd<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         t.svd_compact_matrix(engines)
     }
 
     fn svd_trunc(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
@@ -867,9 +867,9 @@ where
     fn eigh_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         t.eigh_full_matrix(engines, hermitian_tol)
     }
 }

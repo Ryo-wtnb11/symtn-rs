@@ -15,7 +15,7 @@ mod counting_alloc;
 use std::sync::Arc;
 
 use symtn::sector::{GenericFusion, Lie, MultiplicityFreeFusion};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -35,8 +35,8 @@ fn measure_value<T>(f: impl FnOnce() -> T) -> (T, usize, usize, u128) {
 }
 
 fn assert_same_checked_tensor(
-    actual: &TensorMap<Lie<GenericFusion>, f64>,
-    expected: &TensorMap<Lie<GenericFusion>, f64>,
+    actual: &Tensor<Lie<GenericFusion>, f64>,
+    expected: &Tensor<Lie<GenericFusion>, f64>,
 ) {
     assert_eq!(actual.subblock_count(), expected.subblock_count());
     assert_eq!(
@@ -103,14 +103,14 @@ macro_rules! su2_control {
                     "small" => {
                         let half = space(&[(1, 1)]);
                         let coupled = space(&[(0, 1), (2, 1)]);
-                        let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
+                        let source: Tensor<$rule, f64> = Tensor::rand_with_seed(
                             engine,
                             [&half, &half],
                             [&coupled],
                             783,
                         )
                         .unwrap();
-                        let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
+                        let other: Tensor<$rule, f64> = Tensor::rand_with_seed(
                             engine,
                             [&coupled],
                             [&half, &half],
@@ -121,14 +121,14 @@ macro_rules! su2_control {
                     }
                     "wide" => {
                         let wide = space(&[(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)]);
-                        let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
+                        let source: Tensor<$rule, f64> = Tensor::rand_with_seed(
                             engine,
                             [&wide, &wide],
                             [&wide, &wide],
                             783,
                         )
                         .unwrap();
-                        let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
+                        let other: Tensor<$rule, f64> = Tensor::rand_with_seed(
                             engine,
                             [&wide, &wide],
                             [&wide, &wide],
@@ -142,14 +142,14 @@ macro_rules! su2_control {
                     // has genuine vertex labels.
                     "wide_su3" => {
                         let wide = space(&[(0, 2), (1, 2), (2, 2), (3, 2)]);
-                        let source: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
+                        let source: Tensor<$rule, f64> = Tensor::rand_with_seed(
                             engine,
                             [&wide, &wide],
                             [&wide, &wide],
                             783,
                         )
                         .unwrap();
-                        let other: TensorMap<$rule, f64> = TensorMap::rand_with_seed(
+                        let other: Tensor<$rule, f64> = Tensor::rand_with_seed(
                             engine,
                             [&wide, &wide],
                             [&wide, &wide],
@@ -313,12 +313,12 @@ fn main() {
     };
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap();
-    let mut apply = |source: &TensorMap<Lie<GenericFusion>, f64>| match operation {
+    let mut apply = |source: &Tensor<Lie<GenericFusion>, f64>| match operation {
         "permute" => source.permute(engine, &[1, 0], &[2]).unwrap(),
         "braid" => source.braid(engine, &[1, 0], &[2], &[0, 1, 2]).unwrap(),
         "repartition" => source.repartition(engine, 1).unwrap(),

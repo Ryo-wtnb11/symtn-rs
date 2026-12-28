@@ -14,7 +14,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
 use symtn::sector::U1;
-use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, Tensor};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -100,12 +100,12 @@ fn assert_payloads_agree<D: Parts, W: Parts>(what: &str, narrow: &[D], wide: &[W
 macro_rules! twin {
     ($engine:ident, $narrow:ty, $wide:ty, $codomain:expr, $domain:expr, $seed:expr) => {{
         let mut state = $seed;
-        let narrow: TensorMap<_, $narrow> =
-            TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| draw_parts(&mut state))
+        let narrow: Tensor<_, $narrow> =
+            Tensor::from_subblock_fn($engine, $codomain, $domain, |_, _| draw_parts(&mut state))
                 .unwrap();
         let mut state = $seed;
-        let wide: TensorMap<_, $wide> =
-            TensorMap::from_subblock_fn($engine, $codomain, $domain, |_, _| draw_parts(&mut state))
+        let wide: Tensor<_, $wide> =
+            Tensor::from_subblock_fn($engine, $codomain, $domain, |_, _| draw_parts(&mut state))
                 .unwrap();
         (narrow, wide)
     }};

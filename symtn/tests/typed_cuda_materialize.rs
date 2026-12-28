@@ -21,7 +21,7 @@ use symtn::__network::NetworkReuseClass;
 use symtn::bounds::TensorScalar;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 /// Value classes compared exactly: each real or imaginary part is its bit
 /// pattern, except that every NaN is one class. Tenferro's `conj` negates
@@ -86,7 +86,7 @@ fn bits<D: Bits>(data: &[D]) -> Vec<[Option<u64>; 2]> {
 fn check<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    host: &TensorMap<R, D>,
+    host: &Tensor<R, D>,
     what: &str,
 ) where
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -249,12 +249,11 @@ fn fixtures<R, D>(
     D: Bits + symtn::bounds::CudaPayload,
 {
     let dual = leg.dual().unwrap();
-    let square: TensorMap<R, D> =
-        TensorMap::rand_with_seed(engine, [leg, &dual], [&dual, leg], 1545).unwrap();
+    let square: Tensor<R, D> =
+        Tensor::rand_with_seed(engine, [leg, &dual], [&dual, leg], 1545).unwrap();
     check(engine, cuda, &square, &format!("{what} 2<-2"));
     // nout != nin: the adjoint swaps unequal codomain and domain ranks.
-    let uneven: TensorMap<R, D> =
-        TensorMap::rand_with_seed(engine, [leg], [&dual, leg], 1546).unwrap();
+    let uneven: Tensor<R, D> = Tensor::rand_with_seed(engine, [leg], [&dual, leg], 1546).unwrap();
     check(engine, cuda, &uneven, &format!("{what} 1<-2"));
 }
 
@@ -311,8 +310,8 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
     ];
     let dual = u1.dual().unwrap();
     let mut next = 0;
-    let special: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &dual], [&dual, &u1], |_, _| {
+    let special: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&u1, &dual], [&dual, &u1], |_, _| {
             next += 1;
             specials[next % specials.len()]
         })
@@ -338,8 +337,8 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
         Complex64::new(3.0, -f64::NAN),
     ];
     let mut next = 0;
-    let nan: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &dual], [&dual, &u1], |_, _| {
+    let nan: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&u1, &dual], [&dual, &u1], |_, _| {
             next += 1;
             nans[next % nans.len()]
         })
@@ -371,7 +370,7 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
 fn adjoint_upload<D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    host: &TensorMap<U1, D>,
+    host: &Tensor<U1, D>,
     what: &str,
 ) -> u64
 where
@@ -409,11 +408,10 @@ fn adjoint_upload_independent_of_size() {
     };
     let (small, large) = (leg([32, 33, 34]), leg([64, 65, 70]));
     let real = |leg: &GradedSpace<U1>, engine: &mut symtn::CpuEngine| {
-        TensorMap::<_, f64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1547)
-            .unwrap()
+        Tensor::<_, f64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1547).unwrap()
     };
     let complex = |leg: &GradedSpace<U1>, engine: &mut symtn::CpuEngine| {
-        TensorMap::<_, Complex64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1548)
+        Tensor::<_, Complex64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1548)
             .unwrap()
     };
     let (a, b) = (real(&small, engine), real(&large, engine));

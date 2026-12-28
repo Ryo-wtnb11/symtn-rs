@@ -59,7 +59,7 @@ macro_rules! lease_rows {
         let (v, w) = (&$v, &$w);
         let one = <$dtype>::from_real(1.0);
         let mut rand = |cod: &GradedSpace<_>, dom: &GradedSpace<_>, seed| {
-            TensorMap::<_, $dtype>::rand_with_seed($engine, [cod], [dom], seed).unwrap()
+            Tensor::<_, $dtype>::rand_with_seed($engine, [cod], [dom], seed).unwrap()
         };
         let a = rand(v, v, 1);
         let y = rand(v, v, 2);
@@ -74,7 +74,7 @@ macro_rules! lease_rows {
                 <$dtype>::from_real(0.0),
             )
             .unwrap();
-        let d: TensorMap<_, $dtype> = TensorMap::diagonal(
+        let d: Tensor<_, $dtype> = Tensor::diagonal(
             $engine,
             v,
             spectrum_of(v, |k| <$dtype>::from_real(1.0 + 0.5 * k as f64)),
@@ -291,8 +291,8 @@ fn checked_compact_trace_reads_the_spectrum_without_materializing() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let diagonal: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &v, spectrum_of(&v, |k| 1.0 + 0.5 * k as f64)).unwrap();
+    let diagonal: Tensor<_, f64> =
+        Tensor::diagonal(engine, &v, spectrum_of(&v, |k| 1.0 + 0.5 * k as f64)).unwrap();
     let probe = leases(|| diagonal.trace_pairs(engine, &[(0, 1)]));
     assert!(probe.ok, "{probe:?}");
     assert_eq!(probe.materialized, 0, "{probe:?}");

@@ -23,20 +23,19 @@ use symtn::Dest;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1;
 use symtn::{
-    ContractSpec, CpuEngine, CudaStorage, Direction, Engine, GradedSpace, StackedTensorMap,
-    TensorMap,
+    ContractSpec, CpuEngine, CudaStorage, Direction, Engine, GradedSpace, StackedTensor, Tensor,
 };
 
 use crate::prepared::{members, u1_legs};
 
-type Host = TensorMap<U1, f64>;
-type Device = TensorMap<U1, f64, CudaStorage<f64>>;
+type Host = Tensor<U1, f64>;
+type Device = Tensor<U1, f64, CudaStorage<f64>>;
 
 const SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
 fn fixture(engine: &mut dyn Engine, salt: f64) -> Host {
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         salt + (index[0] + 2 * index[1]) as f64
     })
     .unwrap()
@@ -163,7 +162,7 @@ fn a_cuda_engine_is_refused_on_host_permutations_and_value_operations() {
 
 const MEMBERS: usize = 2;
 
-fn stack_values(engine: &mut dyn Engine, stack: &StackedTensorMap<U1, f64>) -> Vec<f64> {
+fn stack_values(engine: &mut dyn Engine, stack: &StackedTensor<U1, f64>) -> Vec<f64> {
     (0..MEMBERS)
         .flat_map(|member| {
             stack
@@ -196,8 +195,8 @@ fn a_stacked_contraction_runs_on_the_engine_of_its_operands() {
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
     let (v, w) = u1_legs();
-    let lhs = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 1)).unwrap();
-    let rhs = StackedTensorMap::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
+    let lhs = StackedTensor::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 1)).unwrap();
+    let rhs = StackedTensor::pack(&members::<_, f64>(&[&w], &[&v], MEMBERS, 2)).unwrap();
     // An output permutation, so the core destination is scratch.
     let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
     let output = lhs.contract(engine, &rhs, spec).unwrap();
@@ -264,7 +263,7 @@ fn a_device_stack_stays_by_one_device_copy_and_another_engine_is_refused_first()
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
     let (v, w) = u1_legs();
-    let host = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 3)).unwrap();
+    let host = StackedTensor::pack(&members::<_, f64>(&[&v, &v], &[&w], MEMBERS, 3)).unwrap();
     let device = host.place(first).unwrap();
 
     let before = cuda_transfer_stats();
@@ -292,7 +291,7 @@ fn a_device_tensor_downloads_after_its_engine_is_dropped() {
     let (device, stack) = {
         let mut cuda = crate::common::cuda_engine();
         let (v, w) = u1_legs();
-        let stack = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], MEMBERS, 4)).unwrap();
+        let stack = StackedTensor::pack(&members::<_, f64>(&[&v], &[&w], MEMBERS, 4)).unwrap();
         (
             host.place(&mut cuda).unwrap(),
             (stack.place(&mut cuda).unwrap(), stack),

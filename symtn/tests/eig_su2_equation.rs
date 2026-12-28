@@ -1,4 +1,4 @@
-//! `TensorMap::eig_full` on a non-Abelian, non-Hermitian endomorphism: in
+//! `Tensor::eig_full` on a non-Abelian, non-Hermitian endomorphism: in
 //! every coupled sector `c`, `block(t, c) block(v, c) = block(v, c)
 //! diag(d_c)` with nonzero eigenvector columns, and `d_c` is the whole
 //! spectrum of `block(t, c)`, checked through the power sums
@@ -12,11 +12,11 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 use num_complex::Complex64;
-use symtn::{Eig, GradedSpace, TensorMap};
+use symtn::{Eig, GradedSpace, Tensor};
 
 use crate::numerics;
 
-type Map<D> = TensorMap<Su2Rule, D>;
+type Map<D> = Tensor<Su2Rule, D>;
 
 fn leg() -> GradedSpace<Su2Rule> {
     GradedSpace::new(
@@ -39,7 +39,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = leg();
     let mut k = 0;
-    TensorMap::from_subblock_fn(engine, [&space, &space], [&space, &space], |_, _| {
+    Tensor::from_subblock_fn(engine, [&space, &space], [&space, &space], |_, _| {
         k += 1;
         lift(entry(k))
     })

@@ -17,7 +17,7 @@
 
 use num_complex::Complex64;
 use symtn::sector::U1Irrep;
-use symtn::{Eig, GradedSpace, TensorMap};
+use symtn::{Eig, GradedSpace, Tensor};
 
 use crate::numerics;
 use crate::truncation_oracle;
@@ -157,7 +157,7 @@ fn triangular<R, D>(
     mut diagonal: impl FnMut() -> D,
     mut upper: impl FnMut() -> D,
     zero: D,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -169,7 +169,7 @@ where
     D: symtn::bounds::TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::from_subblock_fn(engine, [leg], [leg], |_, indices| {
+    Tensor::from_subblock_fn(engine, [leg], [leg], |_, indices| {
         match indices[0].cmp(&indices[1]) {
             std::cmp::Ordering::Equal => diagonal(),
             std::cmp::Ordering::Less => upper(),
@@ -179,7 +179,7 @@ where
     .unwrap()
 }
 
-fn real_triangular<R>(leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, f64>
+fn real_triangular<R>(leg: &GradedSpace<R>, seed: u64) -> Tensor<R, f64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -199,7 +199,7 @@ where
     triangular(leg, || 4.0 * next(), || 0.5 * next(), 0.0)
 }
 
-fn complex_triangular<R>(leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, Complex64>
+fn complex_triangular<R>(leg: &GradedSpace<R>, seed: u64) -> Tensor<R, Complex64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -303,8 +303,8 @@ fn lazy_adjoint_eig_composition_matches_the_hand_selection() {
 fn a_whole_sector_is_dropped_from_the_eig_bond() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = u1_leg(&[(0, 3), (1, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
             let scale = if trees.coupled() == &U1Irrep::new(0).unwrap() {
                 1.0
             } else {
@@ -338,7 +338,7 @@ fn a_whole_sector_is_dropped_from_the_eig_bond() {
 /// in which `truncation_oracle` lays out rows and columns, so the eigenvalues
 /// are still the hand-set diagonal (`triangular_eigenvalues` checks the
 /// shape).
-fn multi_tree_triangular<R>(codomain: [&GradedSpace<R>; 2], seed: u64) -> TensorMap<R, Complex64>
+fn multi_tree_triangular<R>(codomain: [&GradedSpace<R>; 2], seed: u64) -> Tensor<R, Complex64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -351,7 +351,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut state = seed;
-    TensorMap::from_subblock_fn(engine, codomain, codomain, |trees, indices| {
+    Tensor::from_subblock_fn(engine, codomain, codomain, |trees, indices| {
         let row = (
             trees.codomain_uncoupled().to_vec(),
             trees.codomain_innerlines().to_vec(),
@@ -446,9 +446,9 @@ macro_rules! assert_shuffled_eig_composition {
                 )
             })
             .collect();
-        let d = TensorMap::diagonal($engine, &bond, stored).unwrap();
-        let permutation: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn($engine, [&bond], [&bond], |trees, indices| {
+        let d = Tensor::diagonal($engine, &bond, stored).unwrap();
+        let permutation: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn($engine, [&bond], [&bond], |trees, indices| {
                 let n = bond.degeneracy(trees.coupled().clone()).unwrap();
                 if indices[0] == shuffle(n)[indices[1]] {
                     Complex64::new(1.0, 0.0)

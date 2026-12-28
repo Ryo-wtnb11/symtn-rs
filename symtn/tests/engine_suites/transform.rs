@@ -80,15 +80,15 @@ on_each_engine! {
         let engine = &mut symtn::CpuEngine::serial();
         let u1 = u1_leg_2_1_2();
         let su2 = su2_leg_2_2_1();
-        let u1_tensor: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill)
+        let u1_tensor: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill)
                 .unwrap();
         dense_permute_oracle!(B, device, engine, "U(1)", u1_tensor, false);
-        let su2_tensor: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill)
+        let su2_tensor: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill)
                 .unwrap();
         dense_permute_oracle!(B, device, engine, "SU(2) f64", su2_tensor, true);
-        let su2_tensor: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let su2_tensor: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine, [&su2, &su2], [&su2, &su2], complex_fill,
         )
         .unwrap();
@@ -98,14 +98,14 @@ on_each_engine! {
 
 /// `[leg, leg] <- [leg]` over fZ2, counting fill: four elements across two
 /// blocks, all distinct, so the motion and the sign of every element show.
-fn fz2_rank_three(engine: &mut dyn Engine) -> TensorMap<FermionParity, f64> {
+fn fz2_rank_three(engine: &mut dyn Engine) -> Tensor<FermionParity, f64> {
     let leg = GradedSpace::new(
         FermionParity,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
     let mut next = 0.0;
-    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+    Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
         next += 1.0;
         next
     })
@@ -165,13 +165,13 @@ on_each_engine! {
     }
 }
 
-fn u1_rank_four(engine: &mut dyn Engine) -> TensorMap<symtn::sector::U1, f64> {
+fn u1_rank_four(engine: &mut dyn Engine) -> Tensor<symtn::sector::U1, f64> {
     let u1 = u1_leg_2_1_2();
-    TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap()
+    Tensor::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap()
 }
 
 /// The spaces and fusion-tree identities of every block, in block order.
-fn identity<R, D>(tensor: &TensorMap<R, D>) -> impl PartialEq + std::fmt::Debug
+fn identity<R, D>(tensor: &Tensor<R, D>) -> impl PartialEq + std::fmt::Debug
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -270,8 +270,8 @@ on_each_engine! {
         }
 
         let su2 = su2_leg_2_2_1();
-        let su2_host: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill)
+        let su2_host: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill)
                 .unwrap();
         let su2_source = B::upload(device, &su2_host);
         for num_codomain in [0usize, 1, 3, 4] {
@@ -317,8 +317,8 @@ on_each_engine! {
         let engine = &mut symtn::CpuEngine::serial();
         let codomain = u1_leg(&[(1, 2)]);
         let domain = u1_leg(&[(0, 3)]);
-        let host: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, _| 1.0)
+        let host: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&codomain], [&domain], |_, _| 1.0)
                 .unwrap();
         assert_eq!(host.subblock_count(), 0);
         let source = B::upload(device, &host);

@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar,
 {
@@ -223,7 +223,7 @@ pub struct NetworkDegeneracyRestriction {
     pub partner: bool,
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,

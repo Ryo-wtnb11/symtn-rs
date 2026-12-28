@@ -20,7 +20,7 @@ use crate::fixtures::codomain_axes;
 use crate::fixtures::domain_axes;
 use num_complex::Complex64;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, Lq, Qr, Svd, TensorMap};
+use symtn::{GradedSpace, Lq, Qr, Svd, Tensor};
 
 type Fz2U1Rule = Product<FermionParity, U1>;
 
@@ -50,22 +50,21 @@ macro_rules! side_only_case {
         let right = GradedSpace::new(Arc::clone(&provider), $right).unwrap();
         let mut counter = 0usize;
         let value = $value;
-        let t: TensorMap<_, $scalar> =
-            TensorMap::from_subblock_fn($engine, [&left, &phys], [&right], |_, _| {
+        let t: Tensor<_, $scalar> =
+            Tensor::from_subblock_fn($engine, [&left, &phys], [&right], |_, _| {
                 counter += 1;
                 value(counter)
             })
             .unwrap();
-        let codomain_id: TensorMap<_, $scalar> =
-            TensorMap::isomorphism($engine, [&left, &phys], [&left, &phys]).unwrap();
-        let domain_id: TensorMap<_, $scalar> =
-            TensorMap::isomorphism($engine, [&right], [&right]).unwrap();
-        let unitary = |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>| {
+        let codomain_id: Tensor<_, $scalar> =
+            Tensor::isomorphism($engine, [&left, &phys], [&left, &phys]).unwrap();
+        let domain_id: Tensor<_, $scalar> =
+            Tensor::isomorphism($engine, [&right], [&right]).unwrap();
+        let unitary = |$engine: &mut dyn Engine, u: &Tensor<_, $scalar>| {
             let adjoint = u.adjoint($engine).unwrap();
-            let inner =
-                TensorMap::isomorphism($engine, u.domain().iter(), u.domain().iter()).unwrap();
+            let inner = Tensor::isomorphism($engine, u.domain().iter(), u.domain().iter()).unwrap();
             let outer =
-                TensorMap::isomorphism($engine, u.codomain().iter(), u.codomain().iter()).unwrap();
+                Tensor::isomorphism($engine, u.codomain().iter(), u.codomain().iter()).unwrap();
             assert_close!($engine, &adjoint.compose($engine, u).unwrap(), &inner);
             assert_close!($engine, &u.compose($engine, &adjoint).unwrap(), &outer);
         };
@@ -103,7 +102,7 @@ macro_rules! side_only_case {
         assert_close!(
             $engine,
             &null_adjoint.compose($engine, &null).unwrap(),
-            &TensorMap::isomorphism($engine, null.domain().iter(), null.domain().iter()).unwrap()
+            &Tensor::isomorphism($engine, null.domain().iter(), null.domain().iter()).unwrap()
         );
         let t_compose = &t.compose($engine, &pseudo).unwrap();
         assert_close!(
@@ -127,8 +126,7 @@ macro_rules! side_only_case {
         assert_close!(
             $engine,
             &null.compose($engine, &null_adjoint).unwrap(),
-            &TensorMap::isomorphism($engine, null.codomain().iter(), null.codomain().iter())
-                .unwrap()
+            &Tensor::isomorphism($engine, null.codomain().iter(), null.codomain().iter()).unwrap()
         );
         let pseudo_compose = &pseudo.compose($engine, &t).unwrap();
         assert_close!(
@@ -218,7 +216,7 @@ fn side_only_full_and_null_factors_are_complete_complex() {
 #[cfg(feature = "cgc-gen")]
 macro_rules! full_qr_lq_bond_case {
     ($engine:ident, $scalar:ty, $codomain:expr, $domain:expr, $qr_bond:expr, $lq_bond:expr, $seed:expr) => {{
-        let owned_adjoint = |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>| {
+        let owned_adjoint = |$engine: &mut dyn Engine, u: &Tensor<_, $scalar>| {
             let adjoint = u.adjoint($engine).unwrap();
             adjoint
                 .axpby($engine, 1.0.into(), &adjoint, 0.0.into())
@@ -227,7 +225,7 @@ macro_rules! full_qr_lq_bond_case {
         // Checked Generic has no `id`: a Hermitian map is the identity iff
         // every eigenvalue is one, and a count equal to the expected reduced
         // dimension rules out an unstored (zero) side-only block.
-        let identity = |$engine: &mut dyn Engine, gram: TensorMap<_, $scalar>, reduced: usize| {
+        let identity = |$engine: &mut dyn Engine, gram: Tensor<_, $scalar>, reduced: usize| {
             let values = gram
                 .eigh_vals(
                     $engine,
@@ -246,16 +244,15 @@ macro_rules! full_qr_lq_bond_case {
             );
         };
         let reduced = |space: &GradedSpace<_>| space.degeneracies().iter().sum::<usize>();
-        let unitary =
-            |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>, bond: &GradedSpace<_>| {
-                let adjoint = owned_adjoint($engine, u);
-                let adjoint_compose = adjoint.compose($engine, u).unwrap();
-                identity($engine, adjoint_compose, reduced(bond));
-                let u_compose = u.compose($engine, &adjoint).unwrap();
-                identity($engine, u_compose, reduced(bond));
-            };
-        let t: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed($engine, $codomain, $domain, $seed).unwrap();
+        let unitary = |$engine: &mut dyn Engine, u: &Tensor<_, $scalar>, bond: &GradedSpace<_>| {
+            let adjoint = owned_adjoint($engine, u);
+            let adjoint_compose = adjoint.compose($engine, u).unwrap();
+            identity($engine, adjoint_compose, reduced(bond));
+            let u_compose = u.compose($engine, &adjoint).unwrap();
+            identity($engine, u_compose, reduced(bond));
+        };
+        let t: Tensor<_, $scalar> =
+            Tensor::rand_with_seed($engine, $codomain, $domain, $seed).unwrap();
         let Qr { q, r } = t
             .qr_full($engine, &codomain_axes(&t), &domain_axes(&t))
             .unwrap();
@@ -464,15 +461,15 @@ mod checked_generic {
 
     macro_rules! literal_side_only_case {
         ($engine:ident, $scalar:ty, $codomain:expr, $domain:expr, $qr_bond:expr, $lq_bond:expr, $seed:expr) => {{
-            let owned_adjoint = |$engine: &mut dyn Engine, u: &TensorMap<_, $scalar>| {
+            let owned_adjoint = |$engine: &mut dyn Engine, u: &Tensor<_, $scalar>| {
                 let adjoint = u.adjoint($engine).unwrap();
                 adjoint
                     .axpby($engine, 1.0.into(), &adjoint, 0.0.into())
                     .unwrap()
             };
             let reduced = |space: &GradedSpace<_>| space.degeneracies().iter().sum::<usize>();
-            let t: TensorMap<_, $scalar> =
-                TensorMap::rand_with_seed($engine, $codomain, $domain, $seed).unwrap();
+            let t: Tensor<_, $scalar> =
+                Tensor::rand_with_seed($engine, $codomain, $domain, $seed).unwrap();
             let Qr { q, r } = t
                 .qr_full($engine, &codomain_axes(&t), &domain_axes(&t))
                 .unwrap();

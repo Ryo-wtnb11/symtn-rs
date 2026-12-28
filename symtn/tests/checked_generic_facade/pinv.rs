@@ -19,8 +19,8 @@ macro_rules! assert_sun_polar_laws {
             (wh, p)
         };
         let assert_close = |$engine: &mut dyn Engine,
-                            actual: &TensorMap<_, _>,
-                            expected: &TensorMap<_, _>,
+                            actual: &Tensor<_, _>,
+                            expected: &Tensor<_, _>,
                             what: &str| {
             let error = actual
                 .axpby($engine, 1.0.into(), expected, (-1.0).into())
@@ -34,7 +34,7 @@ macro_rules! assert_sun_polar_laws {
         };
         // Checked Generic contraction reads owned tensors only; the lazy
         // adjoint's logical data is replayed into an owned map.
-        let owned_adjoint = |$engine: &mut dyn Engine, tensor: &TensorMap<_, _>| {
+        let owned_adjoint = |$engine: &mut dyn Engine, tensor: &Tensor<_, _>| {
             tensor
                 .adjoint($engine)
                 .unwrap()
@@ -43,7 +43,7 @@ macro_rules! assert_sun_polar_laws {
         };
         // A rank-0 map names no leg to rebuild its adjoint from; checked eigh
         // admission is the Hermitian (real scalar) test there.
-        let assert_hermitian = |$engine: &mut dyn Engine, tensor: &TensorMap<_, _>, what: &str| {
+        let assert_hermitian = |$engine: &mut dyn Engine, tensor: &Tensor<_, _>, what: &str| {
             if tensor.rank() == 0 {
                 assert!(
                     tensor
@@ -93,7 +93,7 @@ macro_rules! assert_sun_polar_laws {
                 "W isometry"
             );
         } else {
-            let identity = TensorMap::from_subblock_fn(
+            let identity = Tensor::from_subblock_fn(
                 $engine,
                 spaces.iter().copied(),
                 spaces.iter().copied(),
@@ -155,7 +155,7 @@ macro_rules! assert_sun_polar_laws {
 fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_four() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What: polar and pinv are defined for every TensorMap (TensorKit
+    // What: polar and pinv are defined for every Tensor (TensorKit
     // left_polar / right_polar / pinv); multi-leg SU(3) facade layouts with
     // outer multiplicity satisfy A = WP / PW, W isometric, and P Hermitian
     // PSD with P^2 = A^H A / A A^H (which fixes P uniquely), and the
@@ -191,7 +191,7 @@ fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_fo
     ];
     for (codomain, domain, left) in cases {
         let mut salt = 0;
-        let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+        let real: Tensor<_, f64> = Tensor::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -208,7 +208,7 @@ fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_fo
             domain.iter().copied(),
             left
         );
-        let complex: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let complex: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -235,7 +235,7 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let bond = GradedSpace::new(provider, [(Label::Vacuum, 2), (Label::X, 2)]).unwrap();
 
-    let real: TensorMap<_, f32> = TensorMap::diagonal(
+    let real: Tensor<_, f32> = Tensor::diagonal(
         engine,
         &bond,
         [(Label::Vacuum, vec![8.0, 2.0]), (Label::X, vec![-4.0, 0.0])],
@@ -263,7 +263,7 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
         assert!((actual - expected).abs() <= 1e-6);
     }
 
-    let complex: TensorMap<_, Complex32> = TensorMap::diagonal(
+    let complex: Tensor<_, Complex32> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -301,7 +301,7 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
     // finite entry whose f32 magnitude overflows is retained and inverted;
     // a retained subnormal stays compact with its IEEE reciprocal.
     let large_value = Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75);
-    let large: TensorMap<_, Complex32> = TensorMap::diagonal(
+    let large: Tensor<_, Complex32> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -322,7 +322,7 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
     );
 
     for value in [f32::from_bits(1), f32::from_bits(1 << 22)] {
-        let tiny: TensorMap<_, f32> = TensorMap::diagonal(
+        let tiny: Tensor<_, f32> = Tensor::diagonal(
             engine,
             &bond,
             [
@@ -340,7 +340,7 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
     }
 
     for value in [f64::from_bits(1), 1e-308] {
-        let tiny: TensorMap<_, f64> = TensorMap::diagonal(
+        let tiny: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &bond,
             [
@@ -358,7 +358,7 @@ fn checked_compact_diagonal_pinv_precision_limits_follow_multiplicity_free_seman
     }
 
     let tiny = Complex32::new(f32::from_bits(1), 0.0);
-    let tiny_complex: TensorMap<_, Complex32> = TensorMap::diagonal(
+    let tiny_complex: Tensor<_, Complex32> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -387,8 +387,8 @@ fn assert_sun_checked_generic_pinv<D>(
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
-    let source: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let source: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             let row = index[0] + 2 * index[1];
             let column = index[2] + 2 * index[3];
             if trees.codomain_vertices() == trees.domain_vertices() && row == column {
@@ -421,8 +421,8 @@ fn assert_sun_checked_generic_pinv<D>(
     assert!(std::ptr::eq(pseudo.rule(), provider.as_ref()));
     assert_eq!(pseudo.codomain(), source.domain());
     assert_eq!(pseudo.domain(), source.codomain());
-    let expected: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let expected: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             let row = index[0] + 2 * index[1];
             let column = index[2] + 2 * index[3];
             if trees.codomain_vertices() == trees.domain_vertices() && row == column {
@@ -559,8 +559,8 @@ fn checked_compact_diagonal_pinv_keeps_the_input_space_without_provider_queries(
             if dual {
                 bond = bond.dual().unwrap();
             }
-            let diagonal: TensorMap<_, f64> =
-                TensorMap::diagonal(engine, &bond, [(Label::X, vec![2.0, 0.0])]).unwrap();
+            let diagonal: Tensor<_, f64> =
+                Tensor::diagonal(engine, &bond, [(Label::X, vec![2.0, 0.0])]).unwrap();
             match fault {
                 "fail_algebra" => provider.fail_algebra.store(true, Ordering::Relaxed),
                 _ => provider.invalid_style.store(true, Ordering::Relaxed),

@@ -1,6 +1,6 @@
 //! Allocation contracts of the Host Core and CopyC routes, of one tensor
-//! (`TensorMap::contract_into`) and of a stack
-//! (`StackedTensorMap::{contract, compose, contract_into}` at B = 1, 17), on
+//! (`Tensor::contract_into`) and of a stack
+//! (`StackedTensor::{contract, compose, contract_into}` at B = 1, 17), on
 //! one thread:
 //!
 //! - a warm stacked `contract_into` allocates nothing, at B = 1 and B = 17;
@@ -29,7 +29,7 @@ use symtn::Dest;
 
 use symtn::cache::StructureCacheKind;
 use symtn::sector::{charge, U1};
-use symtn::{ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{ContractSpec, GradedSpace, StackedTensor, Tensor};
 
 use crate::counting_alloc;
 use crate::counting_alloc::calls;
@@ -101,8 +101,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
         }),
     )
     .unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     let spec = ContractSpec::new(&[2], &[0], codomain, &[2]);
     let mut out = a.contract(engine, &b, spec).unwrap();
     a.contract_into(engine, &b, spec, Dest::overwrite(&mut out))
@@ -133,8 +133,8 @@ fn row(codomain: &[usize], reach: i32) -> Row {
     let unreported = trimmed.freed_bytes - retained as u64;
 
     let mut member = |members: usize| {
-        let lhs = StackedTensorMap::pack(&vec![&a; members]).unwrap();
-        let rhs = StackedTensorMap::pack(&vec![&b; members]).unwrap();
+        let lhs = StackedTensor::pack(&vec![&a; members]).unwrap();
+        let rhs = StackedTensor::pack(&vec![&b; members]).unwrap();
         let mut dst = lhs.contract(engine, &rhs, spec).unwrap();
         // The same call first fills the process-wide caches, so the cold call
         // below measures only what an engine without scratch allocates. An
@@ -261,10 +261,10 @@ fn stacked_scratch_over_the_limit_is_shed_and_the_call_stays_right() {
     let _serial = crate::counting_alloc::serial();
     let free = &mut symtn_dense::CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(-1), 4), (charge(0), 5)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(free, [&v, &v], [&v], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(free, [&v], [&v], 6).unwrap();
-    let lhs = StackedTensorMap::pack(&vec![&a; 256]).unwrap();
-    let rhs = StackedTensorMap::pack(&vec![&b; 256]).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(free, [&v, &v], [&v], 5).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(free, [&v], [&v], 6).unwrap();
+    let lhs = StackedTensor::pack(&vec![&a; 256]).unwrap();
+    let rhs = StackedTensor::pack(&vec![&b; 256]).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
     let expected = lhs.contract(free, &rhs, spec).unwrap();
     let limit = symtn::scratch::engine_stats(free).retained_bytes / 2;
@@ -308,8 +308,8 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     )
     .unwrap();
     let w = GradedSpace::new(rule, [(charge(0), 4), (charge(1), 3)]).unwrap();
-    let a = TensorMap::<_, Complex64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, Complex64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
+    let a = Tensor::<_, Complex64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = Tensor::<_, Complex64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
     // The swapped codomain is a CopyC route: the core writes a default-layout
     // temporary of the output's size, then permutes it into `out`.
     let spec = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
@@ -317,7 +317,7 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     let out_bytes = std::mem::size_of_val(out.dense_data().unwrap());
     a.contract_into(engine, &b, spec, Dest::overwrite(&mut out))
         .unwrap();
-    let into = |engine: &mut symtn_dense::CpuEngine, out: &mut TensorMap<_, Complex64>| {
+    let into = |engine: &mut symtn_dense::CpuEngine, out: &mut Tensor<_, Complex64>| {
         counting_alloc::measure_matching(out_bytes..=out_bytes, || {
             a.contract_into(engine, &b, spec, Dest::overwrite(out))
                 .unwrap()

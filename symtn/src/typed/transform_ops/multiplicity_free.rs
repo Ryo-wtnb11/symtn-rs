@@ -124,8 +124,8 @@ where
 #[allow(private_bounds)]
 fn tree_transform_into_multiplicity_free<R, D, S>(
     engines: &mut Engines<'_>,
-    source: &TensorMap<R, D, S>,
-    destination: &mut TensorMap<R, D, S>,
+    source: &Tensor<R, D, S>,
+    destination: &mut Tensor<R, D, S>,
     alpha: D,
     beta: D,
     operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
@@ -233,7 +233,7 @@ where
 #[allow(private_bounds)]
 fn transform_bond_spectrum_multiplicity_free<R, D>(
     engines: &mut Engines<'_>,
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
     operation: &TreeTransformOperation,
     require_representable: bool,
@@ -300,9 +300,9 @@ impl<R, D> BondTransform<R, D> {
 /// is a lazy adjoint.
 pub(in crate::typed) fn lazy_adjoint_of_transformed_parent<R, D, S>(
     engines: &mut Engines<'_>,
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
     operation: &TreeTransformOperation,
-) -> Result<Option<TensorMap<R, D, S>>, Error>
+) -> Result<Option<Tensor<R, D, S>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedAdjointSpace<R>,
@@ -336,7 +336,7 @@ where
 {
     fn transform_bond_spectrum(
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, Self>,
+        tensor: &Tensor<R, Self>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<Self>],
         operation: &TreeTransformOperation,
         require_representable: bool,
@@ -352,15 +352,15 @@ where
 
     fn try_lazy_adjoint<S: TransformExec<R, Self>>(
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, Self, S>,
+        tensor: &Tensor<R, Self, S>,
         operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, Self, S>>, Error> {
+    ) -> Result<Option<Tensor<R, Self, S>>, Error> {
         lazy_adjoint_of_transformed_parent(engines, tensor, operation)
     }
 
     fn transform<S: TransformExec<R, Self>>(
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, Self, S>,
+        tensor: &Tensor<R, Self, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         // Why owned: a lazy adjoint input already took the mode's
@@ -383,7 +383,7 @@ where
 
     fn transform_members<S: TransformExec<R, Self> + StackExec<Self>>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, Self, S>,
+        stack: &StackedTensor<R, Self, S>,
         operation: &TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         tree_transform_multiplicity_free::<R, Self, S, _>(
@@ -436,8 +436,8 @@ where
 
     fn transform_into<S: TransformExec<R, Self>>(
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, Self, S>,
-        destination: &mut TensorMap<R, Self, S>,
+        source: &Tensor<R, Self, S>,
+        destination: &mut Tensor<R, Self, S>,
         alpha: Self,
         beta: Self,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,

@@ -16,7 +16,7 @@ use symtn::sector::{
     FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix, RuleIdentity, SectorId,
     SectorVec, TypedSectorAdmission,
 };
-use symtn::{Complex64, Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, StackedTensor, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -387,14 +387,14 @@ fn tree_marker(trees: &symtn::BlockFusionTrees<Label>) -> usize {
 fn fixture<D>(
     provider: &Arc<CheckedPivotalToy>,
     value: impl Fn(usize) -> D,
-) -> TensorMap<CheckedPivotalToy, D>
+) -> Tensor<CheckedPivotalToy, D>
 where
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mixed = GradedSpace::new(Arc::clone(provider), [(Label::Unit, 1), (Label::X, 2)]).unwrap();
     let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&mixed, &x], [&x], |trees, indices| {
+    Tensor::from_subblock_fn(engine, [&mixed, &x], [&x], |trees, indices| {
         value(
             tree_marker(trees)
                 + indices
@@ -408,7 +408,7 @@ where
 }
 
 fn assert_values<D>(
-    tensor: &TensorMap<CheckedPivotalToy, D>,
+    tensor: &Tensor<CheckedPivotalToy, D>,
     value: impl Fn(usize) -> D,
     factor: impl Fn(&symtn::BlockFusionTrees<Label>) -> f64,
 ) where
@@ -593,8 +593,8 @@ fn checked_generic_twist_handles_nobraiding_bosonic_and_staged_identity_sharing(
         -1.0,
     ));
     let unit = GradedSpace::new(Arc::clone(&no_braiding), [(Label::Unit, 1)]).unwrap();
-    let unit_tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&unit], [&unit], |_, _| 3.0).unwrap();
+    let unit_tensor: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&unit], [&unit], |_, _| 3.0).unwrap();
     no_braiding.reset_ledger(0);
     let unit_twist = unit_tensor
         .twist(engine, &[0, 1], Direction::Forward)
@@ -838,8 +838,8 @@ fn checked_generic_flip_uses_staged_nontrivial_fs_and_twist_factors() {
     let x_dual = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)])
         .and_then(|space| space.dual())
         .unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&x_dual], [&x_dual], |_, _| 3.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&x_dual], [&x_dual], |_, _| 3.0).unwrap();
 
     let codomain = source.flip(engine, &[0], Direction::Forward).unwrap();
     let domain = source.flip(engine, &[1], Direction::Forward).unwrap();
@@ -869,7 +869,7 @@ fn assert_sun_identity_case<D>(
     let legs = [2, 1, 2].map(|degeneracy| {
         GradedSpace::new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
     });
-    let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
+    let source: Tensor<_, D> = Tensor::from_subblock_fn(
         engine,
         [&legs[0], &legs[1], &legs[2]],
         [],
@@ -932,7 +932,7 @@ fn assert_sun_flip_case<D>(
     let legs = [2, 1, 2].map(|degeneracy| {
         GradedSpace::new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
     });
-    let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
+    let source: Tensor<_, D> = Tensor::from_subblock_fn(
         engine,
         [&legs[0], &legs[1], &legs[2]],
         [],
@@ -989,7 +989,7 @@ type TreeKey = (Label, Vec<Label>, Vec<Label>, Vec<usize>);
 
 /// Every block as `(codomain tree, domain tree, shape, row-major values)`.
 fn tree_blocks<D>(
-    tensor: &TensorMap<CheckedPivotalToy, D>,
+    tensor: &Tensor<CheckedPivotalToy, D>,
 ) -> Vec<(TreeKey, TreeKey, Vec<usize>, Vec<D>)>
 where
     D: TensorScalar,
@@ -1032,9 +1032,9 @@ where
 /// every middle tree `t` (inner lines and vertex labels included) and its
 /// degeneracy multi-index `j`. No braid, twist, or sign enters.
 fn assert_compose_oracle<D>(
-    lhs: &TensorMap<CheckedPivotalToy, D>,
-    rhs: &TensorMap<CheckedPivotalToy, D>,
-    actual: &TensorMap<CheckedPivotalToy, D>,
+    lhs: &Tensor<CheckedPivotalToy, D>,
+    rhs: &Tensor<CheckedPivotalToy, D>,
+    actual: &Tensor<CheckedPivotalToy, D>,
 ) where
     D: TensorScalar + Into<Complex64>,
 {
@@ -1097,7 +1097,7 @@ fn assert_compose_any_braiding<D>(
     let mut filled = |offset: usize,
                       codomain: &[&GradedSpace<CheckedPivotalToy>],
                       domain: &[&GradedSpace<CheckedPivotalToy>]| {
-        TensorMap::from_subblock_fn(
+        Tensor::from_subblock_fn(
             engine,
             codomain.to_vec(),
             domain.to_vec(),
@@ -1126,8 +1126,7 @@ fn assert_compose_any_braiding<D>(
     // Empty middle (outer product through the unit): V ← () and () ← W.
     let column = filled(11, &[&v], &[]);
     let row = filled(13, &[], &[&w]);
-    let mut composed = |lhs: &TensorMap<CheckedPivotalToy, D>,
-                        rhs: &TensorMap<CheckedPivotalToy, D>| {
+    let mut composed = |lhs: &Tensor<CheckedPivotalToy, D>, rhs: &Tensor<CheckedPivotalToy, D>| {
         let composed = lhs
             .compose(engine, rhs)
             .unwrap_or_else(|error| panic!("{braiding:?}: {error:?}"));
@@ -1211,8 +1210,8 @@ where
         let label = if rotated { Label::Unit } else { Label::X };
         let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let dual = leg.dual().unwrap();
-        let mut matrix = |offset: f64| -> TensorMap<_, D> {
-            TensorMap::from_subblock_fn(engine, [&dual], [&dual], |_, index| {
+        let mut matrix = |offset: f64| -> Tensor<_, D> {
+            Tensor::from_subblock_fn(engine, [&dual], [&dual], |_, index| {
                 value(offset + (2 * index[0] + index[1]) as f64)
             })
             .unwrap()
@@ -1341,7 +1340,7 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
     let provider = Arc::new(CheckedPivotalToy::new(40, BraidingStyleKind::Anyonic, 1.0));
     let unit = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 2)]).unwrap();
     let wide = GradedSpace::new(Arc::clone(&provider), [(Label::Unit, 3)]).unwrap();
-    let t: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&unit], [&wide], |_, index| {
+    let t: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&unit], [&wide], |_, index| {
         1.0 + (3 * index[0] + index[1]) as f64
     })
     .unwrap();
@@ -1379,7 +1378,7 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
         );
     }
 
-    let square: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&unit], [&unit]).unwrap();
+    let square: Tensor<_, f64> = Tensor::isomorphism(engine, [&unit], [&unit]).unwrap();
     assert!(square
         .solve(engine, &[0], &[1], &square, &[0], &[1])
         .is_ok());
@@ -1396,7 +1395,7 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
         assert!(anyonic_permute(&error), "{error:?}");
     }
 
-    let stack = StackedTensorMap::pack(std::slice::from_ref(&square)).unwrap();
+    let stack = StackedTensor::pack(std::slice::from_ref(&square)).unwrap();
     assert!(stack.inv(engine, &[0], &[1]).is_ok());
     let expected = square.inv(engine, &[1], &[0]).err().unwrap();
     assert!(anyonic_permute(&expected), "{expected:?}");
@@ -1424,7 +1423,7 @@ fn checked_generic_trace_gates_non_symmetric_braiding_before_the_pair_list() {
     ] {
         let provider = Arc::new(CheckedPivotalToy::new(9, braiding, -1.0));
         let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-        let square = TensorMap::<_, f64>::from_subblock_fn(engine, [&x], [&x], |_, indices| {
+        let square = Tensor::<_, f64>::from_subblock_fn(engine, [&x], [&x], |_, indices| {
             indices.iter().sum::<usize>() as f64
         })
         .unwrap();
@@ -1468,7 +1467,7 @@ fn checked_trace_pivotal_failure_does_not_publish_destination() {
 
     let provider = Arc::new(CheckedPivotalToy::new(51, BraidingStyleKind::Bosonic, 1.0));
     let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&x], [&x], |_, indices| {
+    let source = Tensor::<_, Complex64>::from_subblock_fn(engine, [&x], [&x], |_, indices| {
         Complex64::new((indices[0] + 2 * indices[1]) as f64, 0.5)
     })
     .unwrap();
@@ -1520,7 +1519,7 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
             (info.admissions(), info.entries(), info.charged_bytes())
         })
     };
-    let bits = |tensor: &TensorMap<CheckedPivotalToy, Complex64>| {
+    let bits = |tensor: &Tensor<CheckedPivotalToy, Complex64>| {
         tensor
             .dense_data()
             .unwrap()
@@ -1546,7 +1545,7 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
         .unwrap();
         let dual = v.dual().unwrap();
         let mut filled = |codomain: &[&GradedSpace<_>], domain: &[&GradedSpace<_>], seed: f64| {
-            TensorMap::from_subblock_fn(
+            Tensor::from_subblock_fn(
                 engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),

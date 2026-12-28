@@ -1,4 +1,4 @@
-//! `StackedTensorMap::select` on a real device.
+//! `StackedTensor::select` on a real device.
 //!
 //! `cuda_transfer_stats` is thread-local. Run with `cargo test -p symtn --no-default-features
 //! --features cuda,cpu-faer --test integration stacked_select_cuda:: -- --ignored`.
@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::{Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{Error, GradedSpace, StackedTensor, Tensor};
 
 use crate::stacked_fixtures as fixtures;
 use crate::stacked_fixtures::gather_counts;
@@ -28,7 +28,7 @@ macro_rules! device_select {
         // B = 3, 17 and 64: the submission count must not move with B.
         for count in [3usize, 17, 64] {
             let members = members!($engine, $a, $d, count);
-            let device = StackedTensorMap::pack(&members).unwrap().place($cuda).unwrap();
+            let device = StackedTensor::pack(&members).unwrap().place($cuda).unwrap();
             let mut selections: Vec<Vec<usize>> =
                 SELECTIONS.iter().map(|selection| selection.to_vec()).collect();
             selections.push((0..count).rev().collect());
@@ -83,8 +83,8 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
-    let device = StackedTensorMap::pack(&[&empty, &empty])
+    let empty = Tensor::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
+    let device = StackedTensor::pack(&[&empty, &empty])
         .unwrap()
         .place(cuda)
         .unwrap();

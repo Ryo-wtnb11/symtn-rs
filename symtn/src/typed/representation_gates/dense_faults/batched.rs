@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::sector::charge;
-use crate::typed::{BatchError, StackedTensorMap};
+use crate::typed::{BatchError, StackedTensor};
 
 const COUNT: usize = 3;
 
@@ -20,12 +20,12 @@ fn members(
     domain: &[&GradedSpace<U1>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<U1, f64>> {
+) -> Vec<Tensor<U1, f64>> {
     let engine = &mut crate::typed::CpuEngine::serial();
     (0..count)
         .map(|member| {
             let mut next = 1000 * member + 100 * salt;
-            TensorMap::from_subblock_fn(
+            Tensor::from_subblock_fn(
                 engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
@@ -45,7 +45,7 @@ fn hermitian_members(
     codomain: &[&GradedSpace<U1>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<U1, f64>> {
+) -> Vec<Tensor<U1, f64>> {
     let engine = &mut crate::typed::CpuEngine::serial();
     members(codomain, codomain, count, salt)
         .into_iter()
@@ -65,7 +65,7 @@ fn inject_fault(kernels: &'static [Kernel]) -> (Arc<SpyCounts>, probe::DenseInje
     (counts, dense)
 }
 
-fn assert_members(label: &str, stack: &StackedTensorMap<U1, f64>, expected: &[Vec<f64>]) {
+fn assert_members(label: &str, stack: &StackedTensor<U1, f64>, expected: &[Vec<f64>]) {
     let engine = &mut crate::typed::CpuEngine::serial();
     assert_eq!(stack.len(), expected.len(), "{label}");
     for (member, expected) in expected.iter().enumerate() {
@@ -95,7 +95,7 @@ fn an_executor_numerical_failure_is_not_a_member_fault() {
         "injected numerical fault",
     );
     let _dense = probe::inject_dense(Box::new(spy));
-    let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
+    let stack = StackedTensor::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
     assert!(matches!(
         stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
         Err(BatchError::Operation(Error::Operation(error)))
@@ -128,7 +128,7 @@ fn the_call_after_a_failed_eigh_equals_eager() {
         })
         .collect();
     let (counts, _dense) = inject_fault(Kernel::EIGH);
-    let stack = StackedTensorMap::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
+    let stack = StackedTensor::pack(&hermitian_members(&[&v], COUNT, 7)).unwrap();
     assert!(matches!(
         stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
         Err(BatchError::Operation(_))

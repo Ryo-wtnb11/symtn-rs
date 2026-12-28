@@ -6,11 +6,11 @@
 
 use symtn::sector::{charge, U1};
 use symtn::{
-    AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace, TensorMap,
+    AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace, Tensor,
     Truncation,
 };
 
-type T = TensorMap<U1, f64>;
+type T = Tensor<U1, f64>;
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

@@ -18,8 +18,8 @@ where
         _: &mut Engines<'_>,
         _: ExecToken,
         _: ContractReplay<'_, D, C>,
-        _: &TensorMap<R, D, Self>,
-        _: &TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
+        _: &Tensor<R, D, Self>,
     ) -> Result<Self, TransformExecError>
     where
         D: RecouplingCoefficientAction<C>,
@@ -31,8 +31,8 @@ where
         _: &mut Engines<'_>,
         _: ExecToken,
         _: ContractReplay<'_, D, C>,
-        _: &TensorMap<R, D, Self>,
-        _: &TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
+        _: &Tensor<R, D, Self>,
         _: &mut Self,
         _: D,
         _: D,
@@ -46,10 +46,10 @@ where
     fn record_contract(
         engines: &mut Engines<'_>,
         _: ExecToken,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
         contraction: Contraction<'_>,
-    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
+    ) -> Option<Result<Tensor<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorContractDispatch<R, D>,
@@ -74,10 +74,10 @@ where
 /// [`ContractMap`] for which route it keeps).
 fn record_contraction<R, D>(
     engines: &mut Engines<'_>,
-    lhs: &TensorMap<R, D, Tracked>,
-    rhs: &TensorMap<R, D, Tracked>,
+    lhs: &Tensor<R, D, Tracked>,
+    rhs: &Tensor<R, D, Tracked>,
     kind: ContractKind,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -104,20 +104,20 @@ where
         Arc::new(ContractOp(Arc::new(map))),
         &[payload(lhs)?, payload(rhs)?],
     )?;
-    Ok(TensorMap::published(target, Tracked { value }))
+    Ok(Tensor::published(target, Tracked { value }))
 }
 
 /// The axes of a recorded contraction, owned.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum ContractKind {
-    /// [`TensorMap::contract`] with these [`ContractSpec`] fields.
+    /// [`Tensor::contract`] with these [`ContractSpec`] fields.
     Contract {
         lhs: Vec<usize>,
         rhs: Vec<usize>,
         codomain: Vec<usize>,
         domain: Vec<usize>,
     },
-    /// [`TensorMap::compose`].
+    /// [`Tensor::compose`].
     Compose,
 }
 
@@ -272,7 +272,7 @@ trait PayloadContract: std::fmt::Debug + Send + Sync {
         engine: &mut dyn tenferro_tensor::Engine,
         lhs: &TensorRead<'_>,
         rhs: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>>;
 
     /// Emits the transpose toward operand `slot` of the output cotangent
     /// `delta`, given the other operand's value `other`.
@@ -520,7 +520,7 @@ where
         engine: &mut dyn tenferro_tensor::Engine,
         lhs: &TensorRead<'_>,
         rhs: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
         let output = self.contract(&mut Engines::single(engine), lhs, rhs);
         payload_output(output.map_err(failed(CONTRACT_FAMILY))?)
     }
@@ -739,7 +739,7 @@ pub(super) fn execute_contract(
     engine: &mut dyn tenferro_tensor::Engine,
     store: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [lhs, rhs] = exact(CONTRACT_FAMILY, inputs)?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
         op.0.execute(engine, lhs, rhs)

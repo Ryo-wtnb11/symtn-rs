@@ -98,7 +98,7 @@ impl Network {
 
     pub(super) fn contract_preflight<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
     ) -> Result<(), Error>
     where
         R: TypedSectorAdmission,
@@ -131,7 +131,7 @@ where
 {
     fn admit_operands(
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, Self>],
+        tensors: &[&Tensor<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error>;
 
@@ -144,9 +144,9 @@ where
     fn execute_sliced(
         engines: &mut symtn::Engines<'_>,
         planned: &PlannedNetwork,
-        tensors: &[&TensorMap<R, D, Self>],
+        tensors: &[&Tensor<R, D, Self>],
         payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error>;
+    ) -> Result<(Tensor<R, D, Self>, SymmetricSliceStats), Error>;
 }
 
 impl<R, D> NetworkOperandStorage<R, D> for Vec<D>
@@ -157,7 +157,7 @@ where
 {
     fn admit_operands(
         _engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D>],
+        tensors: &[&Tensor<R, D>],
         contracts: bool,
     ) -> Result<(), Error> {
         admit_network_braiding(tensors, contracts)
@@ -166,9 +166,9 @@ where
     fn execute_sliced(
         engines: &mut symtn::Engines<'_>,
         planned: &PlannedNetwork,
-        tensors: &[&TensorMap<R, D>],
+        tensors: &[&Tensor<R, D>],
         payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D>, SymmetricSliceStats), Error> {
+    ) -> Result<(Tensor<R, D>, SymmetricSliceStats), Error> {
         let sliced = planned.sliced_execution();
         sliced
             .network
@@ -186,7 +186,7 @@ where
 {
     fn admit_operands(
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, Self>],
+        tensors: &[&Tensor<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error> {
         cuda_operand_admission(engines, tensors, contracts)
@@ -195,9 +195,9 @@ where
     fn execute_sliced(
         _engines: &mut symtn::Engines<'_>,
         _planned: &PlannedNetwork,
-        _tensors: &[&TensorMap<R, D, Self>],
+        _tensors: &[&Tensor<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
+    ) -> Result<(Tensor<R, D, Self>, SymmetricSliceStats), Error> {
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no device implementation".to_string(),
         ))
@@ -217,7 +217,7 @@ where
 {
     fn admit_operands(
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, Self>],
+        tensors: &[&Tensor<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error> {
         __network::admit_mixed_tensors(engines, tensors)?;
@@ -227,9 +227,9 @@ where
     fn execute_sliced(
         _engines: &mut symtn::Engines<'_>,
         _planned: &PlannedNetwork,
-        _tensors: &[&TensorMap<R, D, Self>],
+        _tensors: &[&Tensor<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
+    ) -> Result<(Tensor<R, D, Self>, SymmetricSliceStats), Error> {
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no Mixed implementation".to_string(),
         ))
@@ -253,7 +253,7 @@ where
 {
     fn admit_operands(
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, Self>],
+        tensors: &[&Tensor<R, D, Self>],
         contracts: bool,
     ) -> Result<(), Error> {
         __network::admit_tracked_engine(engines)?;
@@ -265,16 +265,16 @@ where
     fn execute_sliced(
         _engines: &mut symtn::Engines<'_>,
         _planned: &PlannedNetwork,
-        _tensors: &[&TensorMap<R, D, Self>],
+        _tensors: &[&Tensor<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
+    ) -> Result<(Tensor<R, D, Self>, SymmetricSliceStats), Error> {
         Err(Error::UnsupportedAutodiff {
             operation: "sliced PlannedNetwork::execute",
         })
     }
 }
 
-impl<R, D, S> network_operand_sealed::Sealed for TensorMap<R, D, S>
+impl<R, D, S> network_operand_sealed::Sealed for Tensor<R, D, S>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -293,7 +293,7 @@ where
     }
 }
 
-impl<R, D, S> NetworkOperand for TensorMap<R, D, S>
+impl<R, D, S> NetworkOperand for Tensor<R, D, S>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: NetworkModeDispatch<R, D>,

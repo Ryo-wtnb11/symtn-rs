@@ -13,21 +13,21 @@ in_both_modes! {
         let provider = M::provider();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
-        let rectangular: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
-        let skew: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, ij| {
+        let rectangular: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
+        let skew: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&wide], [&wide], |_, ij| {
                 (2 * ij[0] + ij[1]) as f64
             })
             .unwrap();
-        let singular: TensorMap<_, f64> = TensorMap::diagonal(
+        let singular: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &wide,
             [(M::charged(), vec![0.0, 1.0])],
         )
         .unwrap();
-        let narrow_square: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
+        let narrow_square: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
                 .unwrap();
         let space_mismatch = |error: OperationError| {
             assert!(matches!(error, OperationError::SpaceMismatch { .. }), "{error:?}")
@@ -59,12 +59,12 @@ in_both_modes! {
             &[1],
             Dest::overwrite(&mut wrong_destination),
         )));
-        space_mismatch(operation_err(TensorMap::<_, f64>::isomorphism(
+        space_mismatch(operation_err(Tensor::<_, f64>::isomorphism(
             engine,
             [&wide],
             [&narrow],
         )));
-        space_mismatch(operation_err(TensorMap::<_, f64>::isometry(
+        space_mismatch(operation_err(Tensor::<_, f64>::isometry(
             engine,
             [&narrow],
             [&wide],

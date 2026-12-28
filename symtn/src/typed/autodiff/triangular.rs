@@ -245,12 +245,12 @@ impl TriangularSolveOp {
 #[cfg(test)]
 pub(super) fn triangular_solve<R, D>(
     engines: &mut Engines<'_>,
-    [x, r]: [&TensorMap<R, D, Tracked>; 2],
-    c: Option<&TensorMap<R, D, Tracked>>,
+    [x, r]: [&Tensor<R, D, Tracked>; 2],
+    c: Option<&Tensor<R, D, Tracked>>,
     narrow: &BoundDynamicFusionMapSpace<R>,
     adjoint: bool,
     tol: FactorizationAdTol,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -270,7 +270,7 @@ where
         inputs.push(payload(c)?);
     }
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(TensorMap::published(wide.clone(), Tracked { value }))
+    Ok(Tensor::published(wide.clone(), Tracked { value }))
 }
 
 impl SymtnOp for TriangularSolveOp {
@@ -438,7 +438,7 @@ pub(super) fn execute_triangular_solve(
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let fail = failure(TRIANGULAR_SOLVE_FAMILY);
     if inputs.len() != op.arity() {
         return Err(tenferro_tensor::Error::invalid_argument(
@@ -1009,7 +1009,7 @@ pub(super) fn execute_rank_mask(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     if inputs.len() != op.arity() {
         return Err(tenferro_tensor::Error::invalid_argument(
             RANK_MASK_FAMILY,

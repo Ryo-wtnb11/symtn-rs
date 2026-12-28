@@ -33,13 +33,13 @@ pub(super) fn broadened(epsilon: f64) -> FactorizationAdTol {
 }
 
 /// The tracked factors of `F`.
-pub(super) type TrackedFactors<F, R, D> = <F as Factorization>::Factors<TensorMap<R, D, Tracked>>;
+pub(super) type TrackedFactors<F, R, D> = <F as Factorization>::Factors<Tensor<R, D, Tracked>>;
 
 /// `f` with its values at the payload dtype.
 #[allow(clippy::type_complexity)]
 pub(super) fn tracked_payload_svd<R, D: TensorScalar>(
     s: &mut AdSession<'_>,
-    f: Svd<TensorMap<R, D, Tracked>, TensorMap<R, RealOf<D>, Tracked>>,
+    f: Svd<Tensor<R, D, Tracked>, Tensor<R, RealOf<D>, Tracked>>,
 ) -> TrackedFactors<SvdOp, R, D> {
     Svd {
         u: f.u,
@@ -51,8 +51,8 @@ pub(super) fn tracked_payload_svd<R, D: TensorScalar>(
 /// `f` with its values dense at the payload dtype.
 pub(super) fn payload_svd<R, D>(
     engine: &mut CpuEngine,
-    f: Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>,
-) -> Result<<SvdOp as Factorization>::Factors<TensorMap<R, D>>, Error>
+    f: Svd<Tensor<R, D>, Tensor<R, RealOf<D>>>,
+) -> Result<<SvdOp as Factorization>::Factors<Tensor<R, D>>, Error>
 where
     R: TensorRule<D>,
     D: FactorizationScalar,
@@ -76,7 +76,7 @@ pub(super) trait Factorization {
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
-        a: &TensorMap<R, D, Tracked>,
+        a: &Tensor<R, D, Tracked>,
     ) -> Result<TrackedFactors<Self, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
@@ -84,8 +84,8 @@ pub(super) trait Factorization {
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
-    ) -> Result<Self::Factors<TensorMap<R, D>>, Error>
+        a: &Tensor<R, D>,
+    ) -> Result<Self::Factors<Tensor<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude;
@@ -94,7 +94,7 @@ pub(super) trait Factorization {
     fn parts<T>(f: &Self::Factors<T>) -> Vec<&T>;
 
     /// `t` projected into the factorization's domain.
-    fn admissible<R, D>(_engine: &mut CpuEngine, t: TensorMap<R, D>) -> TensorMap<R, D>
+    fn admissible<R, D>(_engine: &mut CpuEngine, t: Tensor<R, D>) -> Tensor<R, D>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -106,9 +106,9 @@ pub(super) trait Factorization {
     /// on the singular vectors of `x`.
     fn with_spectrum<R, D>(
         engine: &mut CpuEngine,
-        x: &TensorMap<R, D>,
+        x: &Tensor<R, D>,
         values: &dyn Fn(usize) -> Vec<f64>,
-    ) -> TensorMap<R, D>
+    ) -> Tensor<R, D>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -136,7 +136,7 @@ impl Factorization for EighOp {
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
-        a: &TensorMap<R, D, Tracked>,
+        a: &Tensor<R, D, Tracked>,
     ) -> Result<TrackedFactors<EighOp, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
@@ -150,8 +150,8 @@ impl Factorization for EighOp {
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
-    ) -> Result<<EighOp as Factorization>::Factors<TensorMap<R, D>>, Error>
+        a: &Tensor<R, D>,
+    ) -> Result<<EighOp as Factorization>::Factors<Tensor<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -168,7 +168,7 @@ impl Factorization for EighOp {
         vec![&f.d, &f.v]
     }
 
-    fn admissible<R, D>(engine: &mut CpuEngine, t: TensorMap<R, D>) -> TensorMap<R, D>
+    fn admissible<R, D>(engine: &mut CpuEngine, t: Tensor<R, D>) -> Tensor<R, D>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -180,9 +180,9 @@ impl Factorization for EighOp {
     /// on the eigenvectors of `x`.
     fn with_spectrum<R, D>(
         engine: &mut CpuEngine,
-        x: &TensorMap<R, D>,
+        x: &Tensor<R, D>,
         values: &dyn Fn(usize) -> Vec<f64>,
-    ) -> TensorMap<R, D>
+    ) -> Tensor<R, D>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -205,7 +205,7 @@ impl Factorization for SvdOp {
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
-        a: &TensorMap<R, D, Tracked>,
+        a: &Tensor<R, D, Tracked>,
     ) -> Result<TrackedFactors<SvdOp, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
@@ -218,8 +218,8 @@ impl Factorization for SvdOp {
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
-    ) -> Result<<SvdOp as Factorization>::Factors<TensorMap<R, D>>, Error>
+        a: &Tensor<R, D>,
+    ) -> Result<<SvdOp as Factorization>::Factors<Tensor<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -240,8 +240,8 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
-        a: &TensorMap<R, D, Tracked>,
-    ) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
+        a: &Tensor<R, D, Tracked>,
+    ) -> Result<[Tensor<R, D, Tracked>; 2], Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -256,10 +256,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
         })
     }
 
-    fn untracked<R, D>(
-        engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
-    ) -> Result<[TensorMap<R, D>; 2], Error>
+    fn untracked<R, D>(engine: &mut CpuEngine, a: &Tensor<R, D>) -> Result<[Tensor<R, D>; 2], Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -289,8 +286,8 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
-        a: &TensorMap<R, D, Tracked>,
-    ) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
+        a: &Tensor<R, D, Tracked>,
+    ) -> Result<[Tensor<R, D, Tracked>; 2], Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -305,10 +302,7 @@ impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
         })
     }
 
-    fn untracked<R, D>(
-        engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
-    ) -> Result<[TensorMap<R, D>; 2], Error>
+    fn untracked<R, D>(engine: &mut CpuEngine, a: &Tensor<R, D>) -> Result<[Tensor<R, D>; 2], Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -338,8 +332,8 @@ pub(super) trait Gauged: Factorization {
     /// cotangent `c`, written out from the untracked factors.
     fn gauge_residuals<R, D>(
         engine: &mut CpuEngine,
-        f: &Self::Factors<TensorMap<R, D>>,
-        c: &TensorMap<R, D>,
+        f: &Self::Factors<Tensor<R, D>>,
+        c: &Tensor<R, D>,
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
         R: TensorRule<D>,
@@ -353,8 +347,8 @@ impl Gauged for EighOp {
 
     fn gauge_residuals<R, D>(
         engine: &mut CpuEngine,
-        f: &<EighOp as Factorization>::Factors<TensorMap<R, D>>,
-        c: &TensorMap<R, D>,
+        f: &<EighOp as Factorization>::Factors<Tensor<R, D>>,
+        c: &Tensor<R, D>,
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
         R: TensorRule<D>,
@@ -371,8 +365,8 @@ impl Gauged for SvdOp {
 
     fn gauge_residuals<R, D>(
         engine: &mut CpuEngine,
-        f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
-        c: &TensorMap<R, D>,
+        f: &<SvdOp as Factorization>::Factors<Tensor<R, D>>,
+        c: &Tensor<R, D>,
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
         R: TensorRule<D>,
@@ -402,15 +396,13 @@ where
 
 /// Each coupled sector of a dense payload on `t`'s space, with its
 /// contiguous column-major region.
-pub(super) fn regions<R, D, S>(t: &TensorMap<R, D, S>) -> Arc<[symtn_core::CoupledSectorRegion]> {
+pub(super) fn regions<R, D, S>(t: &Tensor<R, D, S>) -> Arc<[symtn_core::CoupledSectorRegion]> {
     let space = t.logical_space().space();
     crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
 }
 
 /// Each coupled sector's `(sector, start, rows, cols)` of a dense payload.
-pub(super) fn blocks<R, D>(
-    t: &TensorMap<R, D>,
-) -> Vec<(crate::sector::SectorId, usize, usize, usize)>
+pub(super) fn blocks<R, D>(t: &Tensor<R, D>) -> Vec<(crate::sector::SectorId, usize, usize, usize)>
 where
     R: TypedSectorAdmission,
 {
@@ -428,7 +420,7 @@ where
 }
 
 /// `t`'s adjoint, materialized.
-pub(super) fn adjoint<R, D>(engine: &mut CpuEngine, t: &TensorMap<R, D>) -> TensorMap<R, D>
+pub(super) fn adjoint<R, D>(engine: &mut CpuEngine, t: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -438,7 +430,7 @@ where
 
 /// `X³` of a diagonal factor `X` (`D` of `eigh`, `S` of the SVD), whose
 /// trace is `Σ_c dim(c) Σ x³`: a cotangent reaches `X` alone.
-pub(super) fn cube<R, D, S>(cx: &mut impl ExecContext, x: &TensorMap<R, D, S>) -> TensorMap<R, D, S>
+pub(super) fn cube<R, D, S>(cx: &mut impl ExecContext, x: &Tensor<R, D, S>) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -454,9 +446,9 @@ where
 /// Uᴴ = A Aᴴ`): gauge-invariant, with derivatives on both factors.
 pub(super) fn sandwich_square<R, D, S>(
     cx: &mut impl ExecContext,
-    basis: &TensorMap<R, D, S>,
-    x: &TensorMap<R, D, S>,
-) -> TensorMap<R, D, S>
+    basis: &Tensor<R, D, S>,
+    x: &Tensor<R, D, S>,
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -476,9 +468,9 @@ where
 /// isometry's range (domain), or a factor's Gram matrix.
 pub(super) fn gram<R, D, S>(
     cx: &mut impl ExecContext,
-    x: &TensorMap<R, D, S>,
+    x: &Tensor<R, D, S>,
     adjoint_first: bool,
-) -> TensorMap<R, D, S>
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -492,7 +484,7 @@ where
     }
 }
 
-pub(super) fn hermitian<R, D>(engine: &mut CpuEngine, x: &TensorMap<R, D>) -> TensorMap<R, D>
+pub(super) fn hermitian<R, D>(engine: &mut CpuEngine, x: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -505,9 +497,9 @@ where
 /// `values(n)` written on the diagonal of each sector of a dense
 /// `bond <- bond` tensor, zero elsewhere.
 pub(super) fn with_diagonal<R, D>(
-    d: &TensorMap<R, D>,
+    d: &Tensor<R, D>,
     values: &dyn Fn(usize) -> Vec<f64>,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -553,7 +545,7 @@ pub(super) fn degenerate(k: usize) -> Vec<f64> {
 
 /// A fixed dense tensor on `t`'s space, `sin(a k) + i cos(b k)` at payload
 /// index `k` (its real part for a real payload).
-pub(super) fn wave<R, D: TensorScalar>(t: &TensorMap<R, D>, a: f64, b: f64) -> TensorMap<R, D> {
+pub(super) fn wave<R, D: TensorScalar>(t: &Tensor<R, D>, a: f64, b: f64) -> Tensor<R, D> {
     let data = (0..t.dense_data().unwrap().len())
         .map(|k| {
             let k = k as f64;
@@ -564,12 +556,12 @@ pub(super) fn wave<R, D: TensorScalar>(t: &TensorMap<R, D>, a: f64, b: f64) -> T
 }
 
 /// [`wave`] at `a = 0.7`, `b = 1.3`.
-pub(super) fn c_on<R, D: TensorScalar>(t: &TensorMap<R, D>) -> TensorMap<R, D> {
+pub(super) fn c_on<R, D: TensorScalar>(t: &Tensor<R, D>) -> Tensor<R, D> {
     wave(t, 0.7, 1.3)
 }
 
 /// `Re inner(C, y)` for the constant `C = c_on(y)` of `y`'s value.
-pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar<D>
+pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &Tensor<R, D, Tracked>) -> AdScalar<D>
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -584,9 +576,9 @@ where
 /// phases of those columns.
 pub(super) fn bond_projector<R, D, S>(
     cx: &mut impl ExecContext,
-    factor: &TensorMap<R, D, S>,
+    factor: &Tensor<R, D, S>,
     count: usize,
-) -> TensorMap<R, D, S>
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -663,18 +655,18 @@ pub(super) fn assert_oracle(what: &str, got: f64, oracle: Oracle, terms: usize, 
 
 pub(super) type TrackedLoss<'a, R, D, F> = &'a dyn Fn(
     &mut AdSession<'_>,
-    &<F as Factorization>::Factors<TensorMap<R, D, Tracked>>,
+    &<F as Factorization>::Factors<Tensor<R, D, Tracked>>,
 ) -> AdScalar<D>;
 pub(super) type Loss<'a, R, D, F> =
-    &'a dyn Fn(&mut CpuEngine, &<F as Factorization>::Factors<TensorMap<R, D>>) -> Complex64;
+    &'a dyn Fn(&mut CpuEngine, &<F as Factorization>::Factors<Tensor<R, D>>) -> Complex64;
 
 /// `a`, the perturbation `delta`, and constants `c` on `a`'s space and `p`
 /// on `codomain(a) ← codomain(a)`.
 pub(super) struct FactorFixture<R: TypedSectorAdmission, D, F> {
-    pub(super) a: TensorMap<R, D>,
-    pub(super) delta: TensorMap<R, D>,
-    pub(super) c: TensorMap<R, D>,
-    pub(super) p: TensorMap<R, D>,
+    pub(super) a: Tensor<R, D>,
+    pub(super) delta: Tensor<R, D>,
+    pub(super) c: Tensor<R, D>,
+    pub(super) p: Tensor<R, D>,
     pub(super) dim: fn(&R::Sector) -> f64,
     pub(super) op: PhantomData<F>,
 }
@@ -714,7 +706,7 @@ where
     D: FactorizationScalar + SpectrumMagnitude,
 {
     let rand = |engine: &mut CpuEngine, seed| {
-        let t = TensorMap::<R, D>::rand_with_seed(engine, codomain.to_vec(), domain.to_vec(), seed)
+        let t = Tensor::<R, D>::rand_with_seed(engine, codomain.to_vec(), domain.to_vec(), seed)
             .unwrap();
         F::admissible(engine, t)
     };
@@ -724,7 +716,7 @@ where
         .scale(engine, D::from_real(F::DELTA))
         .unwrap();
     let p =
-        TensorMap::<R, D>::rand_with_seed(engine, codomain.to_vec(), codomain.to_vec(), 4).unwrap();
+        Tensor::<R, D>::rand_with_seed(engine, codomain.to_vec(), codomain.to_vec(), 4).unwrap();
     let a = match values {
         Some(values) => F::with_spectrum(engine, &x, values),
         None => x,
@@ -751,7 +743,7 @@ where
         engine: &mut CpuEngine,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
-    ) -> Result<(TensorMap<R, D>, Vec<Caution>), Error> {
+    ) -> Result<(Tensor<R, D>, Vec<Caution>), Error> {
         self.grad_on(&AdRuntime::new().unwrap(), engine, tol, tracked)
     }
 
@@ -762,7 +754,7 @@ where
         engine: &mut CpuEngine,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
-    ) -> Result<(TensorMap<R, D>, Vec<Caution>), Error> {
+    ) -> Result<(Tensor<R, D>, Vec<Caution>), Error> {
         let s = &mut ad.session(engine)?;
         s.set_factorization_tol(tol)?;
         let a = s.variable(&self.a)?;
@@ -789,7 +781,7 @@ where
     pub(super) fn jvp_at(
         &self,
         engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
+        a: &Tensor<R, D>,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
     ) -> Result<(f64, Vec<Caution>), Error> {
@@ -859,7 +851,7 @@ where
         let loss = tracked(s, &f);
         let dl = s.jvp(&loss, &a, &self.delta).unwrap();
         let ddl = s.jvp(&dl, &a, &self.delta).unwrap();
-        let values = |s: &mut AdSession<'_>, ts: &[TensorMap<R, D, Tracked>]| {
+        let values = |s: &mut AdSession<'_>, ts: &[Tensor<R, D, Tracked>]| {
             ts.iter().map(|t| s.value(t).unwrap()).collect::<Vec<_>>()
         };
         let hessian = match reverse {
@@ -1033,7 +1025,7 @@ where
 pub(super) fn check_third<F, R, D>(
     engine: &mut CpuEngine,
     fixture: &FactorFixture<R, D, F>,
-    positive: impl Fn(&TrackedFactors<F, R, D>) -> &TensorMap<R, D, Tracked>,
+    positive: impl Fn(&TrackedFactors<F, R, D>) -> &Tensor<R, D, Tracked>,
 ) where
     F: Factorization,
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
@@ -1080,20 +1072,20 @@ pub(super) fn check_third<F, R, D>(
 /// direction for every input, the constant `C` on `Y`'s space, and
 /// TensorKit's `dim(c)`.
 pub(super) struct Operator<'a, R: TypedSectorAdmission, D> {
-    pub(super) inputs: Vec<&'a TensorMap<R, D>>,
-    pub(super) dirs: Vec<Vec<&'a TensorMap<R, D>>>,
-    pub(super) c: &'a TensorMap<R, D>,
+    pub(super) inputs: Vec<&'a Tensor<R, D>>,
+    pub(super) dirs: Vec<Vec<&'a Tensor<R, D>>>,
+    pub(super) c: &'a Tensor<R, D>,
     pub(super) dim: fn(&R::Sector) -> f64,
 }
 
 /// The tracked op of an [`Operator`], on its tracked inputs.
 pub(super) type TrackedOp<'a, R, D> = &'a dyn Fn(
     &mut AdSession<'_>,
-    &[TensorMap<R, D, Tracked>],
-) -> Result<TensorMap<R, D, Tracked>, Error>;
+    &[Tensor<R, D, Tracked>],
+) -> Result<Tensor<R, D, Tracked>, Error>;
 
 /// The independent oracle of an [`Operator`]'s op, on untracked inputs.
-pub(super) type OracleOp<'a, R, D> = &'a dyn Fn(&[TensorMap<R, D>]) -> TensorMap<R, D>;
+pub(super) type OracleOp<'a, R, D> = &'a dyn Fn(&[Tensor<R, D>]) -> Tensor<R, D>;
 
 impl<R, D> Operator<'_, R, D>
 where
@@ -1101,7 +1093,7 @@ where
     D: FactorizationScalar + Numeric,
 {
     /// The inputs moved by `t` along the directions.
-    fn at(&self, engine: &mut CpuEngine, t: &[f64]) -> Vec<TensorMap<R, D>> {
+    fn at(&self, engine: &mut CpuEngine, t: &[f64]) -> Vec<Tensor<R, D>> {
         let one = D::from_real(1.0);
         (0..self.inputs.len())
             .map(|input| {
@@ -1293,7 +1285,7 @@ fn factor_values_match_untracked() {
 
 /// `bad`, an input outside `F`'s domain, is refused by the tracked
 /// factorization with the untracked kernel's error.
-pub(super) fn check_bad_input<F, R, D>(engine: &mut CpuEngine, bad: &TensorMap<R, D>)
+pub(super) fn check_bad_input<F, R, D>(engine: &mut CpuEngine, bad: &Tensor<R, D>)
 where
     F: Factorization,
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,

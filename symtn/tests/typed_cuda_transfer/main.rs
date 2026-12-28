@@ -26,7 +26,7 @@ use symtn::sector::{
     U1Irrep, U1, ZN,
 };
 use symtn::{
-    BlockFusionTrees, ContractSpec, CudaStorage, Eigh, GradedSpace, Qr, Svd, TensorMap, Truncation,
+    BlockFusionTrees, ContractSpec, CudaStorage, Eigh, GradedSpace, Qr, Svd, Tensor, Truncation,
 };
 
 use crate::numerics;
@@ -41,16 +41,16 @@ const FACTOR_TERMS: usize = 64;
 /// composition on Host factors, with the kept values widened to `f64` and
 /// ordered by provider label.
 struct HostSvdTrunc<R: SectorCodec, D: FactorScalar> {
-    u: TensorMap<R, D>,
-    s: TensorMap<R, D::Real>,
-    vh: TensorMap<R, D>,
+    u: Tensor<R, D>,
+    s: Tensor<R, D::Real>,
+    vh: Tensor<R, D>,
     singular_values: Vec<symtn::SectorSpectrum<R::Sector, f64>>,
     error: f64,
 }
 
 fn labelled_f64<R, D>(
     engine: &mut dyn symtn::Engine,
-    factor: &TensorMap<R, D>,
+    factor: &Tensor<R, D>,
     to_f64: impl Fn(D) -> f64,
 ) -> Vec<symtn::SectorSpectrum<<R as SectorCodec>::Sector, f64>>
 where
@@ -249,7 +249,7 @@ impl SectorCodec for ReentrantDimensionRule {
 }
 
 fn structural_snapshot<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
 ) -> StructuralSnapshot<<R as SectorCodec>::Sector>
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -287,7 +287,7 @@ where
 fn assert_typed_cuda_svd_matches_host<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    source: &TensorMap<R, f64>,
+    source: &Tensor<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -321,13 +321,12 @@ fn assert_typed_cuda_svd_matches_host<R>(
 }
 
 /// Host and device factors, as `svd_compact` returns them.
-type HostSvdFactors<R> = Svd<TensorMap<R, f64>, TensorMap<R, f64>>;
-type DeviceSvdFactors<R> =
-    Svd<TensorMap<R, f64, CudaStorage<f64>>, TensorMap<R, f64, CudaStorage<f64>>>;
+type HostSvdFactors<R> = Svd<Tensor<R, f64>, Tensor<R, f64>>;
+type DeviceSvdFactors<R> = Svd<Tensor<R, f64, CudaStorage<f64>>, Tensor<R, f64, CudaStorage<f64>>>;
 
 fn assert_cuda_svd_result<R>(
     engine: &mut dyn symtn::Engine,
-    source: &TensorMap<R, f64>,
+    source: &Tensor<R, f64>,
     expected: &HostSvdFactors<R>,
     factors: DeviceSvdFactors<R>,
 ) where
@@ -432,8 +431,8 @@ fn distinct_c64_fill<S>() -> impl FnMut(&BlockFusionTrees<S>, &[usize]) -> Compl
 }
 
 fn assert_device_factor_handles<R, D: CudaPayload, const N: usize>(
-    source: &TensorMap<R, Complex64>,
-    factors: [&TensorMap<R, D, CudaStorage<D>>; N],
+    source: &Tensor<R, Complex64>,
+    factors: [&Tensor<R, D, CudaStorage<D>>; N],
 ) where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
 {
@@ -447,7 +446,7 @@ fn assert_device_factor_handles<R, D: CudaPayload, const N: usize>(
 fn assert_c64_svd_matches_host<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    source: &TensorMap<R, Complex64>,
+    source: &Tensor<R, Complex64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,

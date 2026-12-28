@@ -6,14 +6,14 @@
 
 use symtn::sector::{charge, U1};
 use symtn::{
-    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Error, GradedSpace, PinStrategy, Pool, TensorMap,
+    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Error, GradedSpace, PinStrategy, Pool, Tensor,
 };
 
 fn main() -> Result<(), Error> {
     let v = GradedSpace::new(U1, (-2..=2).map(|q| (charge(q), 16)))?;
     let serial = &mut CpuEngine::serial();
-    let a = TensorMap::<_, f64>::rand_with_seed(serial, [&v, &v], [&v], 1)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(serial, [&v], [&v, &v], 2)?;
+    let a = Tensor::<_, f64>::rand_with_seed(serial, [&v, &v], [&v], 1)?;
+    let b = Tensor::<_, f64>::rand_with_seed(serial, [&v], [&v, &v], 2)?;
     let want = a.compose(serial, &b)?;
 
     // A pool of four threads, packed onto the lowest CPUs. The engine's batch

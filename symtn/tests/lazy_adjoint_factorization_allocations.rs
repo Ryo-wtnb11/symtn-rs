@@ -11,7 +11,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -73,7 +73,7 @@ macro_rules! assert_excess_is_metadata {
         for scale in [1usize, 3] {
             let leg = $leg(scale);
             let parent =
-                TensorMap::<_, Complex64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 7)
+                Tensor::<_, Complex64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 7)
                     .unwrap();
             payload_bytes.push(
                 (parent.dense_data().unwrap().len() * std::mem::size_of::<Complex64>()) as i64,

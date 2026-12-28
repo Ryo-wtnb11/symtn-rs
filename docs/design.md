@@ -6,7 +6,7 @@ structure. [Layering](layering.md) records the crate and dependency boundaries.
 
 ## Public model
 
-`TensorMap<R, D, S>` is a map `codomain <- domain`: `R` is the provider,
+`Tensor<R, D, S>` is a map `codomain <- domain`: `R` is the provider,
 `D` the payload scalar, and `S` the storage (Host by default). Rank, sectors
 and degeneracy dimensions are runtime values. A `GradedSpace<R>` describes
 one leg by sector labels, degeneracies and duality.
@@ -31,7 +31,7 @@ for dispatch and per-operation bounds.
 ## One operation's path
 
 ```text
-TensorMap method and argument validation
+Tensor method and argument validation
   -> provider admission, fusion trees and reduced-block layout
   -> structural transforms and dense jobs
   -> symtn-dense -> Tenferro, or structural movement through Strided
@@ -100,7 +100,7 @@ QSpace has no symmetric-tensor QR counterpart. See
 An owned Host compact diagonal on `V <- V` bypasses the plan and dense
 executor for QR, returning both factors in compact storage with `W = V`,
 including dual orientation, for multiplicity-free and checked Generic
-providers; see the `TensorMap::qr_compact` rustdoc in
+providers; see the `Tensor::qr_compact` rustdoc in
 [`factorize/api.rs`](../symtn/src/typed/factorize/api.rs).
 
 Truncation is a separate composition: factorize, inspect the spectrum with
@@ -132,9 +132,9 @@ Destination methods expose output reuse and validate layout, aliasing and
 ownership. They do not provide general transactional rollback after execution
 starts; each method documents its error guarantees.
 
-`StackedTensorMap` is an expert fixed-stride representation of homogeneous
+`StackedTensor` is an expert fixed-stride representation of homogeneous
 members, not a required container for ordinary operations. Host and CUDA
-stacks contract by plain methods with the names of `TensorMap` (`contract`,
+stacks contract by plain methods with the names of `Tensor` (`contract`,
 `compose`, `contract_into`): the route comes from the structure cache the
 eager contraction uses, and the scratch from the caller's engine. The core
 submits one member's block jobs with the member count and strides, so neither
@@ -153,7 +153,7 @@ solver's lanes; on CUDA they follow the solves, split between grouped and
 vendor GEMMs as a contraction's core step is. Those of `pinv` are one GEMM
 batch with the member count and strides on the Host, and split the same way on
 CUDA. `exp` chooses its algorithm per member, as the eager one does per
-tensor. Every one of them takes the leg roles of its `TensorMap` form: the
+tensor. Every one of them takes the leg roles of its `Tensor` form: the
 members' current split is read in place, and any other is one permute of all
 members, by the transform a stacked contraction uses, before the factorization.
 `svd_trunc` decides every member alone

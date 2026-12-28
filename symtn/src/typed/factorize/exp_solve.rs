@@ -31,7 +31,7 @@ pub(in crate::typed) fn solve_homspace<R>(
     )
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -213,13 +213,13 @@ where
             |value| value,
         )
         .map_err(Error::from)?;
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(output, data)),
         })
     }
 }
 
-impl<R: TypedSectorAdmission, D, S> TensorMap<R, D, S> {
+impl<R: TypedSectorAdmission, D, S> Tensor<R, D, S> {
     /// The operand checks of a solve, ahead of its operand shapes: the
     /// rule.
     pub(super) fn require_solve_operands(&self, rhs: &Self) -> Result<(), Error> {

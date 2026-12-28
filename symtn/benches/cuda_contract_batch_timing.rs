@@ -36,7 +36,7 @@ use contract_cases::{
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::{CpuEngine, CudaDeviceId, CudaEngine, Engine, StackedTensorMap, TensorMap};
+use symtn::{CpuEngine, CudaDeviceId, CudaEngine, Engine, StackedTensor, Tensor};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -108,8 +108,8 @@ fn run<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut CudaEngine, case: &Case<R
         let right: Vec<_> = (0..count)
             .map(|i| case.rhs.scale(&mut *cpu, 1.0 - i as f64 / 32.0).unwrap())
             .collect();
-        let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
-        let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
+        let lhs = StackedTensor::pack(&left).unwrap().place(cuda).unwrap();
+        let rhs = StackedTensor::pack(&right).unwrap().place(cuda).unwrap();
         // The cold call plans the route and uploads its device state.
         symtn::cache::clear();
         symtn::scratch::trim(cuda);
@@ -120,7 +120,7 @@ fn run<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut CudaEngine, case: &Case<R
             black_box(lhs.contract(cuda, &rhs, case.spec()).unwrap());
         });
         let dest = case.host(&mut *cpu);
-        let mut dst = StackedTensorMap::pack(&vec![&dest; count])
+        let mut dst = StackedTensor::pack(&vec![&dest; count])
             .unwrap()
             .place(cuda)
             .unwrap();
@@ -173,8 +173,8 @@ fn main() {
     }
     let space = fermion_u1();
     let dual = space.dual().unwrap();
-    let a = TensorMap::<_, f64>::from_subblock_fn(cpu, [&space], [&dual], fill(201)).unwrap();
-    let b = TensorMap::<_, f64>::from_subblock_fn(cpu, [&dual], [&space], fill(202)).unwrap();
+    let a = Tensor::<_, f64>::from_subblock_fn(cpu, [&space], [&dual], fill(201)).unwrap();
+    let b = Tensor::<_, f64>::from_subblock_fn(cpu, [&dual], [&space], fill(202)).unwrap();
     for swapped in [false, true] {
         let (lhs, rhs) = if swapped { (&b, &a) } else { (&a, &b) };
         let case = Case {

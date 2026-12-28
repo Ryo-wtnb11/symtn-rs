@@ -482,22 +482,22 @@ where
     fn exp(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let source = t.cuda_factor_source(engines, NAME, Some(EndomorphismFamily::Exp))?;
             let routes = exp_routes(t.logical_space()).map_err(device_error::<R>)?;
             let data = exp_blocks(engines, source, &routes, 1).map_err(device_error::<R>)?;
-            Ok(TensorMap::published(t.logical_space().clone(), data))
+            Ok(Tensor::published(t.logical_space().clone(), data))
         })
     }
 
     fn stack_exp(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError> {
         Ok(exp_blocks(

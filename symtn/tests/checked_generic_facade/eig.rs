@@ -25,8 +25,8 @@ fn assert_sun_checked_generic_eigh<D>(
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let cross_sector = label.clone();
-    let source: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let source: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             let row = index[0] + 2 * index[1];
             let column = index[2] + 2 * index[3];
             if row != column {
@@ -91,8 +91,8 @@ fn assert_sun_checked_generic_eigh<D>(
     let position = Cell::new(0usize);
     let codomain = v.domain();
     let domain = v.codomain();
-    let vh: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, codomain.iter(), domain.iter(), |_, _| {
+    let vh: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, codomain.iter(), domain.iter(), |_, _| {
             let index = position.get();
             position.set(index + 1);
             logical_vh[index]
@@ -114,7 +114,7 @@ fn assert_sun_checked_generic_eigh<D>(
     let d = d.convert::<D>(engine).unwrap();
     let identity_codomain = d.codomain();
     let identity_domain = d.domain();
-    let identity: TensorMap<_, D> = TensorMap::from_subblock_fn(
+    let identity: Tensor<_, D> = Tensor::from_subblock_fn(
         engine,
         identity_codomain.iter(),
         identity_domain.iter(),
@@ -148,8 +148,8 @@ fn assert_sun_checked_generic_eigh<D>(
         .unwrap()
         .compose(engine, &vh)
         .unwrap();
-    let expected: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let expected: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             let row = index[0] + 2 * index[1];
             let column = index[2] + 2 * index[3];
             if trees.coupled() != &label || row != 0 || column != 0 {
@@ -208,8 +208,8 @@ where
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
-    let source: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let source: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             let row = index[0] + 2 * index[1];
             let column = index[2] + 2 * index[3];
             if row != column {
@@ -268,7 +268,7 @@ where
     });
 
     let lambda_plus = Complex64::new(1.0, 3.0_f64.sqrt());
-    let identity: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+    let identity: Tensor<_, Complex64> = Tensor::from_subblock_fn(
         engine,
         d.codomain().iter(),
         d.domain().iter(),
@@ -303,8 +303,8 @@ where
         .compose(engine, v_inv)
         .unwrap();
     let root = 3.0_f64.sqrt();
-    let expected: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let expected: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             let row = index[0] + 2 * index[1];
             let column = index[2] + 2 * index[3];
             if trees.coupled() != &label || row != 0 || column != 0 {
@@ -343,8 +343,7 @@ fn checked_generic_compact_eigh_vals_surfaces_a_decode_failure() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let compact: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &leg, [(Label::X, vec![2.5])]).unwrap();
+    let compact: Tensor<_, f64> = Tensor::diagonal(engine, &leg, [(Label::X, vec![2.5])]).unwrap();
     provider.fail_decode.store(true, Ordering::Relaxed);
     assert!(matches!(
         compact.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT),
@@ -361,11 +360,10 @@ fn checked_generic_eigh_lazy_success_and_failure_leave_the_view_lazy() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let hermitian: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [[2.0, 1.0], [1.0, -1.0]][index[0]][index[1]]
-        })
-        .unwrap();
+    let hermitian: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [[2.0, 1.0], [1.0, -1.0]][index[0]][index[1]]
+    })
+    .unwrap();
     let lazy = hermitian.adjoint(engine).unwrap();
     assert!(
         symtn::__network::network_reuse_class(&lazy, false)
@@ -379,8 +377,8 @@ fn checked_generic_eigh_lazy_success_and_failure_leave_the_view_lazy() {
             == symtn::__network::NetworkReuseClass::LazyAdjoint
     );
 
-    let nonhermitian: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let nonhermitian: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             [[0.0, 1.0], [0.0, 0.0]][index[0]][index[1]]
         })
         .unwrap();
@@ -402,11 +400,10 @@ fn checked_generic_eigh_qdim_and_decode_failures_publish_no_pair() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [2.0, -1.0][index[0]] * f64::from(index[0] == index[1])
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [2.0, -1.0][index[0]] * f64::from(index[0] == index[1])
+    })
+    .unwrap();
     let before = source.dense_data().unwrap().to_vec();
 
     // The truncation composition decodes labels in `diagview` and reads the
@@ -443,11 +440,10 @@ fn checked_generic_eig_qdim_and_decode_failures_publish_no_pair() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
+    })
+    .unwrap();
     let before = source.dense_data().unwrap().to_vec();
 
     // The truncation composition decodes labels in `diagview` and reads the
@@ -484,11 +480,10 @@ fn checked_generic_eigh_signed_ties_are_stable_and_degenerate_projectors_are_inv
 
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
-    let tied: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [-2.0, 2.0, 1.0][index[0]] * f64::from(index[0] == index[1])
-        })
-        .unwrap();
+    let tied: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [-2.0, 2.0, 1.0][index[0]] * f64::from(index[0] == index[1])
+    })
+    .unwrap();
     let Eigh { d, .. } = tied
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
         .unwrap();
@@ -505,8 +500,8 @@ fn checked_generic_eigh_signed_ties_are_stable_and_degenerate_projectors_are_inv
         3,
     );
 
-    let degenerate: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let degenerate: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             [2.0, 2.0, -1.0][index[0]] * f64::from(index[0] == index[1])
         })
         .unwrap();
@@ -516,7 +511,7 @@ fn checked_generic_eigh_signed_ties_are_stable_and_degenerate_projectors_are_inv
     let selector_codomain = d.codomain();
     let selector_domain = d.domain();
     let d_dense = d.materialize(engine).unwrap();
-    let selector: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let selector: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         selector_codomain.iter(),
         selector_domain.iter(),
@@ -535,8 +530,8 @@ fn checked_generic_eigh_signed_ties_are_stable_and_degenerate_projectors_are_inv
     let position = Cell::new(0usize);
     let codomain = v.domain();
     let domain = v.codomain();
-    let vh: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, codomain.iter(), domain.iter(), |_, _| {
+    let vh: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, codomain.iter(), domain.iter(), |_, _| {
             let index = position.get();
             position.set(index + 1);
             data[index]
@@ -561,15 +556,14 @@ fn checked_generic_eig_vals_preserves_spectrum_and_dtype() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            if indices[0] == indices[1] {
-                (indices[0] + 2) as f64
-            } else {
-                0.0
-            }
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        if indices[0] == indices[1] {
+            (indices[0] + 2) as f64
+        } else {
+            0.0
+        }
+    })
+    .unwrap();
 
     let spectra = source.eig_vals(engine, &[0], &[1]).unwrap();
     assert_eq!(spectra.len(), 1);
@@ -582,7 +576,7 @@ fn checked_generic_eig_vals_preserves_spectrum_and_dtype() {
     let complex = source.convert::<Complex64>(engine).unwrap();
     assert_eq!(complex.eig_vals(engine, &[0], &[1]).unwrap(), spectra);
 
-    let compact: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let compact: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -614,11 +608,10 @@ fn checked_generic_eig_ties_are_stable_and_degenerate_projectors_are_invariant()
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 3)]).unwrap();
-    let tied: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [-2.0, 2.0, 1.0][index[0]] * f64::from(index[0] == index[1])
-        })
-        .unwrap();
+    let tied: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [-2.0, 2.0, 1.0][index[0]] * f64::from(index[0] == index[1])
+    })
+    .unwrap();
     let Eig { d, .. } = tied.eig_full(engine, &[0], &[1]).unwrap();
     numerics::assert_slices_close(
         "eig_full tied spectrum",
@@ -635,14 +628,14 @@ fn checked_generic_eig_ties_are_stable_and_degenerate_projectors_are_invariant()
         3,
     );
 
-    let degenerate: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let degenerate: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             [2.0, 2.0, -1.0][index[0]] * f64::from(index[0] == index[1])
         })
         .unwrap();
     let Eig { d, v } = degenerate.eig_full(engine, &[0], &[1]).unwrap();
     let d_dense = d.materialize(engine).unwrap();
-    let selector: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+    let selector: Tensor<_, Complex64> = Tensor::from_subblock_fn(
         engine,
         d.codomain().iter(),
         d.domain().iter(),
@@ -756,8 +749,8 @@ fn eig_full_publishes_unit_norm_phase_gauged_columns_in_both_modes() {
             let from: fn(Complex64) -> $dtype = $from;
             let lambda = |sector: &_| $lambda[usize::from(sector != &$first)];
             for fixture in [jordan, triangular] {
-                let source: TensorMap<_, $dtype> =
-                    TensorMap::from_subblock_fn($engine, [&$leg], [&$leg], |trees, index| {
+                let source: Tensor<_, $dtype> =
+                    Tensor::from_subblock_fn($engine, [&$leg], [&$leg], |trees, index| {
                         from(fixture(lambda(trees.coupled()), index[0], index[1]))
                     })
                     .unwrap();
@@ -853,8 +846,8 @@ fn eig_full_never_returns_nonfinite_eigenvectors_of_finite_input_in_both_modes()
     macro_rules! check {
         ($engine:ident, $leg:expr, $dtype:ty, $from:expr) => {{
             let from: fn(f64) -> $dtype = $from;
-            let source: TensorMap<_, $dtype> =
-                TensorMap::from_subblock_fn($engine, [&$leg], [&$leg], |_, index| {
+            let source: Tensor<_, $dtype> =
+                Tensor::from_subblock_fn($engine, [&$leg], [&$leg], |_, index| {
                     from(jordan(index[0], index[1]))
                 })
                 .unwrap();
@@ -907,11 +900,10 @@ fn checked_generic_eig_lazy_calls_leave_the_source_view_lazy() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
+    })
+    .unwrap();
     let lazy = source.adjoint(engine).unwrap();
     assert!(
         symtn::__network::network_reuse_class(&lazy, false)
@@ -934,8 +926,8 @@ fn checked_nondual_compact_diagonal_eigh_full_makes_no_provider_query() {
     for fault in ["fail_algebra", "invalid_style"] {
         let provider = Arc::new(CheckedOnlyToy::new_product_probe(1));
         let bond = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-        let diagonal: TensorMap<_, f64> =
-            TensorMap::diagonal(engine, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
+        let diagonal: Tensor<_, f64> =
+            Tensor::diagonal(engine, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
         match fault {
             "fail_algebra" => provider.fail_algebra.store(true, Ordering::Relaxed),
             _ => provider.invalid_style.store(true, Ordering::Relaxed),
@@ -965,8 +957,8 @@ fn checked_generic_eigh_admits_at_the_given_hermitian_tolerance() {
     ] {
         for (factor, admitted) in [(0.97, true), (1.03, false)] {
             let delta = factor * tol * 10.0_f64.sqrt();
-            let dense: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
+            let dense: Tensor<_, f64> =
+                Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
                     [0, 0] => 1.0,
                     [1, 0] => delta,
                     [1, 1] => 2.0,
@@ -982,7 +974,7 @@ fn checked_generic_eigh_admits_at_the_given_hermitian_tolerance() {
                 admitted
             );
             let delta = factor * tol * 5.0_f64.sqrt();
-            let diagonal: TensorMap<_, Complex64> = TensorMap::diagonal(
+            let diagonal: Tensor<_, Complex64> = Tensor::diagonal(
                 engine,
                 &leg,
                 [(
@@ -1032,8 +1024,8 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
     let mut want = diagonal.to_vec();
     want.sort_by(|a, b| (a.re, a.im).partial_cmp(&(b.re, b.im)).unwrap());
 
-    let general: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| entry(index[0], index[1]))
+    let general: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| entry(index[0], index[1]))
             .unwrap();
     let Eig { d, v } = general.eig_full(engine, &[0], &[1]).unwrap();
     let got = d.diagview(engine).unwrap().remove(0).values;
@@ -1055,8 +1047,8 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
         16,
     );
     let u1 = GradedSpace::new(U1, [(charge(0), 4)]).unwrap();
-    let mf: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, index| entry(index[0], index[1]))
+    let mf: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&u1], [&u1], |_, index| entry(index[0], index[1]))
             .unwrap();
     let Eig { d: mf_d, .. } = mf.eig_full(engine, &[0], &[1]).unwrap();
     numerics::assert_slices_close(
@@ -1066,8 +1058,8 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
         16,
     );
 
-    let compact: TensorMap<_, Complex64> =
-        TensorMap::diagonal(engine, &leg, [(Label::X, diagonal.to_vec())]).unwrap();
+    let compact: Tensor<_, Complex64> =
+        Tensor::diagonal(engine, &leg, [(Label::X, diagonal.to_vec())]).unwrap();
     let Eig { d, v } = compact.eig_full(engine, &[0], &[1]).unwrap();
     assert_eq!(d.diagview(engine).unwrap().remove(0).values, want);
     assert_eq!(
@@ -1084,8 +1076,8 @@ fn checked_generic_eig_order_matches_the_lexicographic_oracle_and_the_mf_route()
     );
 
     let real = [2.0, -3.0, 0.5, -2.0];
-    let compact: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &leg, [(Label::X, real.to_vec())]).unwrap();
+    let compact: Tensor<_, f64> =
+        Tensor::diagonal(engine, &leg, [(Label::X, real.to_vec())]).unwrap();
     let ascending = vec![-3.0, -2.0, 0.5, 2.0];
     let Eigh { d, v } = compact
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)

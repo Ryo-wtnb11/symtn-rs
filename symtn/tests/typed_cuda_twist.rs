@@ -33,7 +33,7 @@ use crate::common::subblock_fill::real_fill;
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 trait Payload: TensorScalar + Copy + PartialEq + std::fmt::Debug {
     fn negated(self) -> Self;
@@ -104,10 +104,10 @@ fn device_twist_matches_the_host_on_fermion_parity() {
     let dual = fz2_leg(true);
     // A dual leg in the codomain and a plain one in the domain, so the leg
     // indices below reach both sides and both dualities.
-    let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg, &leg], real_fill).unwrap();
-    let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg, &leg], complex_fill).unwrap();
+    let real: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &dual], [&leg, &leg], real_fill).unwrap();
+    let complex: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &dual], [&leg, &leg], complex_fill).unwrap();
     assert!(real.subblock_count() >= 2, "multi-block fixture");
 
     // Single codomain leg, single dual codomain leg, single domain leg.
@@ -191,8 +191,8 @@ fn device_twist_matches_the_host_for_product_providers() {
         ],
     )
     .unwrap();
-    let host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], real_fill).unwrap();
+    let host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], real_fill).unwrap();
     for legs in [&[1usize][..], &[2][..], &[0, 2][..]] {
         let what = format!("fZ2xU1 twist {legs:?}");
         let twisted = device_matches_host!(engine, cuda, &what, host, |e, t| t.twist(
@@ -224,8 +224,8 @@ fn device_twist_matches_the_host_for_product_providers() {
         ],
     )
     .unwrap();
-    let host: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], complex_fill).unwrap();
+    let host: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], complex_fill).unwrap();
     for legs in [&[0usize][..], &[3][..], &[1, 3][..]] {
         let what = format!("fZ2xSU2 twist {legs:?}");
         let twisted = device_matches_host!(engine, cuda, &what, host, |e, t| t.twist(
@@ -259,8 +259,8 @@ fn device_twist_on_a_lazy_adjoint_matches_the_host() {
     let cuda = &mut crate::common::cuda_engine();
     let leg = fz2_leg(false);
     let dual = fz2_leg(true);
-    let host: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg], complex_fill).unwrap();
+    let host: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &dual], [&leg], complex_fill).unwrap();
     let device = host.place(cuda).unwrap();
 
     for legs in [&[0usize][..], &[2][..], &[0, 1, 2][..]] {

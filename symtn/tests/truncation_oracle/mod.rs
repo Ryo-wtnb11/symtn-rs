@@ -697,8 +697,8 @@ macro_rules! assert_kept_bond {
 macro_rules! assert_canonical_layout {
     ($engine:ident, $tensor:expr, $what:expr) => {{
         let got = &$tensor;
-        let want: symtn::TensorMap<_, f64> =
-            symtn::TensorMap::zeros($engine, got.codomain().iter(), got.domain().iter()).unwrap();
+        let want: symtn::Tensor<_, f64> =
+            symtn::Tensor::zeros($engine, got.codomain().iter(), got.domain().iter()).unwrap();
         assert_eq!(
             got.subblock_count(),
             want.subblock_count(),

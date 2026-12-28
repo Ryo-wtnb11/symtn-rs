@@ -7,7 +7,7 @@ values are correct. Different constant factors are allowed; a different
 asymptotic order is not an implementation detail.
 
 symtn retains compact diagonal and lazy-adjoint representations behind one
-`TensorMap` API. Structural routes belong at the layer that can still see the
+`Tensor` API. Structural routes belong at the layer that can still see the
 representation. A numerically supported fallback whose structured complexity
 is unproved must be documented as a gap. External implementations supply
 comparison evidence, not the definition of this contract.
@@ -31,7 +31,7 @@ Densifying first would instead use `O(d²)` diagonal storage and
 The fast path covers the documented composition-equivalent leg orientations,
 not every single-axis contraction. Use `compose` where it expresses the
 operation. Exact geometry bounds are in
-[`TensorMap::contract`](../symtn/src/typed/contract_ops.rs); the matching
+[`Tensor::contract`](../symtn/src/typed/contract_ops.rs); the matching
 value and destination-space tests are in
 [diagonal tests](../symtn/tests/typed_facade/diagonal.rs).
 

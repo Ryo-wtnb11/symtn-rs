@@ -17,7 +17,7 @@ use symtn_core as sector_types;
 
 use symtn::bounds::TensorScalar;
 use symtn::sector::U1;
-use symtn::{Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, TensorMap};
+use symtn::{Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, Tensor};
 
 use symtn::bounds::FactorScalar;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
@@ -594,17 +594,17 @@ fn bench_public_shape<T: OrientedScalar>(
 }
 
 struct PublicFixture<T: TensorScalar> {
-    lhs: TensorMap<U1, T>,
-    lhs_adjoint: TensorMap<U1, T>,
-    rhs: TensorMap<U1, T>,
-    expected_direct: TensorMap<U1, T>,
-    expected_adjoint: TensorMap<U1, T>,
+    lhs: Tensor<U1, T>,
+    lhs_adjoint: Tensor<U1, T>,
+    rhs: Tensor<U1, T>,
+    expected_direct: Tensor<U1, T>,
+    expected_adjoint: Tensor<U1, T>,
 }
 
 struct PublicInputs<T: TensorScalar> {
-    lhs: TensorMap<U1, T>,
-    lhs_adjoint: TensorMap<U1, T>,
-    rhs: TensorMap<U1, T>,
+    lhs: Tensor<U1, T>,
+    lhs_adjoint: Tensor<U1, T>,
+    rhs: Tensor<U1, T>,
 }
 
 fn discard_public_oracles<T: OrientedScalar>(
@@ -654,14 +654,14 @@ fn public_fixture<T: OrientedScalar>(
     let rhs_value = |charge: i32, indices: &[usize]| {
         T::sample(charge as usize * 1013 + 2 * indices[0] + 5 * indices[1] + 401)
     };
-    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+    let lhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         lhs_value(trees.coupled().charge(), indices)
     })?;
     let lhs_adjoint = lhs.adjoint(engine)?;
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+    let rhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         rhs_value(trees.coupled().charge(), indices)
     })?;
-    let expected_direct = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+    let expected_direct = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         let charge = trees.coupled().charge();
         let mut sum = T::zero();
         for inner in 0..degeneracy {
@@ -670,17 +670,16 @@ fn public_fixture<T: OrientedScalar>(
         }
         sum
     })?;
-    let expected_adjoint =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
-            let charge = trees.coupled().charge();
-            let mut sum = T::zero();
-            for inner in 0..degeneracy {
-                sum = sum
-                    + lhs_value(charge, &[inner, indices[0]]).maybe_conj(true)
-                        * rhs_value(charge, &[inner, indices[1]]);
-            }
-            sum
-        })?;
+    let expected_adjoint = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+        let charge = trees.coupled().charge();
+        let mut sum = T::zero();
+        for inner in 0..degeneracy {
+            sum = sum
+                + lhs_value(charge, &[inner, indices[0]]).maybe_conj(true)
+                    * rhs_value(charge, &[inner, indices[1]]);
+        }
+        sum
+    })?;
     Ok(PublicFixture {
         lhs,
         lhs_adjoint,
@@ -691,8 +690,8 @@ fn public_fixture<T: OrientedScalar>(
 }
 
 fn assert_public_fixture<T: OrientedScalar>(
-    actual: &TensorMap<U1, T>,
-    expected: &TensorMap<U1, T>,
+    actual: &Tensor<U1, T>,
+    expected: &Tensor<U1, T>,
 ) -> Result<(), Error> {
     assert_eq!(actual.codomain(), expected.codomain());
     assert_eq!(actual.domain(), expected.domain());
@@ -1693,9 +1692,9 @@ fn assert_checked_eig<D: HarnessScalar<Eig = Complex64>>(
 
 fn assert_mf_eig<D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<U1, D>,
-    d: &TensorMap<U1, Complex64>,
-    v: &TensorMap<U1, Complex64>,
+    source: &Tensor<U1, D>,
+    d: &Tensor<U1, Complex64>,
+    v: &Tensor<U1, Complex64>,
     sector_count: usize,
 ) -> Result<(), Error>
 where
@@ -1888,7 +1887,7 @@ where
             U1,
             (0..sector_count).map(|sector| (charge(sector as i64), d)),
         )?;
-        Ok(TensorMap::<U1, D>::from_subblock_fn(
+        Ok(Tensor::<U1, D>::from_subblock_fn(
             engine,
             [&space],
             [&space],
@@ -2287,12 +2286,8 @@ macro_rules! run_provider {
                 if !form_enabled(form) {
                     continue;
                 }
-                let source = TensorMap::<$rule, f64>::rand_with_seed(
-                    $engine,
-                    [&space, &space],
-                    [&space],
-                    724,
-                )?;
+                let source =
+                    Tensor::<$rule, f64>::rand_with_seed($engine, [&space, &space], [&space], 724)?;
                 if form == "owned" {
                     let cold = bench(
                         $symmetry,
@@ -2359,7 +2354,7 @@ macro_rules! run_provider {
             if !operation_enabled(operation) || !form_enabled("owned") {
                 continue;
             }
-            let source = TensorMap::<$rule, f64>::rand_with_seed(
+            let source = Tensor::<$rule, f64>::rand_with_seed(
                 $engine,
                 [&space, &space],
                 [&space, &space],
@@ -2384,18 +2379,10 @@ macro_rules! run_provider {
             assert_same_tensor!($engine, traced, expected, logical_source);
         }
 
-        let lhs = TensorMap::<$rule, f64>::rand_with_seed(
-            $engine,
-            [&space, &space],
-            [&space, &space],
-            728,
-        )?;
-        let rhs = TensorMap::<$rule, f64>::rand_with_seed(
-            $engine,
-            [&space, &space],
-            [&space, &space],
-            729,
-        )?;
+        let lhs =
+            Tensor::<$rule, f64>::rand_with_seed($engine, [&space, &space], [&space, &space], 728)?;
+        let rhs =
+            Tensor::<$rule, f64>::rand_with_seed($engine, [&space, &space], [&space, &space], 729)?;
         let lhs_adjoint = lhs.adjoint($engine)?;
         let rhs_adjoint = rhs.adjoint($engine)?;
         for (suffix, left, right) in [("", &lhs, &rhs), ("_adjoint", &lhs_adjoint, &rhs_adjoint)] {
@@ -2464,13 +2451,13 @@ macro_rules! run_provider {
         }
 
         if operation_enabled("compose") && form_enabled("owned") {
-            let lhs = TensorMap::<$rule, f64>::rand_with_seed(
+            let lhs = Tensor::<$rule, f64>::rand_with_seed(
                 $engine,
                 [&space, &space],
                 [&space, &space],
                 725,
             )?;
-            let rhs = TensorMap::<$rule, f64>::rand_with_seed(
+            let rhs = Tensor::<$rule, f64>::rand_with_seed(
                 $engine,
                 [&space, &space],
                 [&space, &space],
@@ -2523,13 +2510,13 @@ macro_rules! run_provider {
                 if !form_enabled(form) {
                     continue;
                 }
-                let lhs = TensorMap::<$rule, f64>::rand_with_seed(
+                let lhs = Tensor::<$rule, f64>::rand_with_seed(
                     $engine,
                     [&space, &space],
                     [&space, &space],
                     725,
                 )?;
-                let rhs = TensorMap::<$rule, f64>::rand_with_seed(
+                let rhs = Tensor::<$rule, f64>::rand_with_seed(
                     $engine,
                     [&space, &space],
                     [&space, &space],
@@ -2595,7 +2582,7 @@ fn run_checked_sun(
         if qr_only || !operation_enabled(operation) || !form_enabled("owned") {
             continue;
         }
-        let source = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(
+        let source = Tensor::<Lie<GenericFusion>, f64>::rand_with_seed(
             engine,
             [&space, &space],
             [&space],
@@ -2628,13 +2615,13 @@ fn run_checked_sun(
         println!("# {symmetry}: trace rows not measured: this matrix has no checked-Generic trace row; checked trace is exercised by the trace test suites");
     }
 
-    let lhs = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(
+    let lhs = Tensor::<Lie<GenericFusion>, f64>::rand_with_seed(
         engine,
         [&space, &space],
         [&space, &space],
         725,
     )?;
-    let rhs = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(
+    let rhs = Tensor::<Lie<GenericFusion>, f64>::rand_with_seed(
         engine,
         [&space, &space],
         [&space, &space],
@@ -2944,7 +2931,7 @@ fn run_adapter_shape_cycle<T: OrientedScalar>(
     Ok(())
 }
 
-fn observe_owned<T: OrientedScalar>(output: TensorMap<U1, T>) -> (usize, T, usize) {
+fn observe_owned<T: OrientedScalar>(output: Tensor<U1, T>) -> (usize, T, usize) {
     let marker = (
         0,
         output.dense_data().unwrap()[0],

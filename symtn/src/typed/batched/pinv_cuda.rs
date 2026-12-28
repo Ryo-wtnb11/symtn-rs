@@ -49,18 +49,18 @@ where
     fn pinv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         rcond: f64,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             admit_rcond(rcond)?;
             let (routes, factors) = t.routed_factors::<PinvSvd>(engines)?;
             let (space, plan) = pinv_plan(t.logical_space(), routes, 1)?;
             let data =
                 <Self as PinvExec<R, D>>::pinv_products(EXEC, engines, &plan, factors, rcond)?;
-            Ok(TensorMap::published(space, data))
+            Ok(Tensor::published(space, data))
         })
     }
 

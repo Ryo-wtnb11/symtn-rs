@@ -11,9 +11,9 @@ fn cases<D: symtn::bounds::TensorScalar>(
     bad: D,
     one: D,
     zero: D,
-) -> [TensorMap<CheckedOnlyToy, D>; 2] {
+) -> [Tensor<CheckedOnlyToy, D>; 2] {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let dense = TensorMap::from_subblock_fn(engine, [leg], [leg], |trees, index| {
+    let dense = Tensor::from_subblock_fn(engine, [leg], [leg], |trees, index| {
         match (
             *trees.coupled() == Label::X && index == [1, 0],
             index[0] == index[1],
@@ -24,7 +24,7 @@ fn cases<D: symtn::bounds::TensorScalar>(
         }
     })
     .unwrap();
-    let diagonal = TensorMap::diagonal(
+    let diagonal = Tensor::diagonal(
         engine,
         leg,
         [(Label::Vacuum, vec![one, one]), (Label::X, vec![one, bad])],
@@ -37,7 +37,7 @@ fn cases<D: symtn::bounds::TensorScalar>(
 /// every `rcond`, after validating `rcond` itself.
 fn assert_pinv_refusals<D: symtn::bounds::AdvancedLinalgScalar>(
     engine: &mut symtn_dense::CpuEngine,
-    t: &TensorMap<CheckedOnlyToy, D>,
+    t: &Tensor<CheckedOnlyToy, D>,
     case: &str,
 ) {
     for rcond in [0.0, 0.5] {

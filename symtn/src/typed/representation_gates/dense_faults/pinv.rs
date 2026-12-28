@@ -9,7 +9,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x60));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -61,7 +61,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
     assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
     assert_eq!(gemm_calls.total(), 0);
 
-    let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -108,8 +108,8 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
         .dual()
         .unwrap();
     let dual_sector = dual_bond.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &dual_bond, [(dual_sector, vec![-2.0, 0.0])]).unwrap();
+    let dual: Tensor<_, f64> =
+        Tensor::diagonal(engine, &dual_bond, [(dual_sector, vec![-2.0, 0.0])]).unwrap();
     let dual_result = dual.pinv(engine, &[0], &[1], 0.0).unwrap();
     assert_eq!(dual_result.codomain(), dual.domain());
     assert_eq!(dual_result.domain(), dual.codomain());
@@ -127,7 +127,7 @@ fn checked_generic_pinv_normalized_empty_skips_dense_execution() {
     let _dense = probe::inject_dense(Box::new(pinv_spy(&svd_calls, None, None)));
     let provider = Arc::new(CheckedOnlyToy::new(0x61));
     let empty = GradedSpace::new(Arc::clone(&provider), [(Label::X, 0)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::zeros(engine, [&empty], [&empty]).unwrap();
+    let source: Tensor<_, f64> = Tensor::zeros(engine, [&empty], [&empty]).unwrap();
 
     assert!(source.dense_data().unwrap().is_empty());
     let pseudo = source.pinv(engine, &[0], &[1], 0.0).unwrap();
@@ -154,8 +154,8 @@ fn checked_generic_pinv_stages_svd_and_gemm_failures_without_publication() {
         let provider = Arc::new(CheckedOnlyToy::new(0x62));
         let bond =
             GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, _| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, _| {
                 if trees.coupled() == &Label::Vacuum {
                     2.0
                 } else {

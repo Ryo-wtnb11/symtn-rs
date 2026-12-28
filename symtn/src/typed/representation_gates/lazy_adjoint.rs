@@ -13,7 +13,7 @@ fn checked_generic_lazy_transforms_do_not_materialize_uncached_input() {
     let fundamental = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
     let antifundamental =
         GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[0, 1]), 3)]).unwrap();
-    let source: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+    let source: Tensor<_, Complex64> = Tensor::from_subblock_fn(
         engine,
         [&fundamental, &fundamental],
         [&antifundamental],
@@ -86,8 +86,8 @@ fn coupled_block_reads_do_not_materialize_a_lazy_adjoint() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let source: TensorMap<_, num_complex::Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, index| {
+    let source: Tensor<_, num_complex::Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, index| {
             num_complex::Complex64::new(index[0] as f64, index[2] as f64 + 1.0)
         })
         .unwrap();
@@ -119,7 +119,7 @@ fn generic_lazy_adjoint_keeps_parent_storage_and_refuses_a_dense_borrow() {
         parent.space.clone(),
     )
     .unwrap();
-    let lazy = TensorMap {
+    let lazy = Tensor {
         repr: TypedTensorRepr::Adjoint(Arc::new(TypedAdjointView::new(
             Arc::clone(&parent),
             adjoint,
@@ -139,7 +139,7 @@ fn generic_lazy_adjoint_keeps_parent_storage_and_refuses_a_dense_borrow() {
     assert!(Arc::ptr_eq(&parent, &view.parent));
 }
 
-fn assert_lazy_involution<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_lazy_involution<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -254,8 +254,8 @@ fn checked_generic_inv_lazy_is_detached_and_keeps_receiver_cold() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
     let lazy = source.adjoint(engine).unwrap();
     let inverse = lazy.inv(engine, &[0], &[1]).unwrap();
 
@@ -284,8 +284,8 @@ fn checked_generic_null_lazy_redirects_are_owned_and_keep_receiver_cold() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             let row = indices[0] + 2 * indices[1];
             let column = indices[2] + 2 * indices[3];
             f64::from(row == column)
@@ -353,8 +353,8 @@ fn checked_generic_lazy_adjoint_factorizations_follow_the_rule_table() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
             trees.codomain_vertices()[0].get() as f64 + 0.25 * indices.iter().sum::<usize>() as f64
         })
         .unwrap();
@@ -422,9 +422,8 @@ fn checked_generic_exp_lazy_is_owned_and_stays_cold() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| f64::from(ij == [0, 1]))
-            .unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| f64::from(ij == [0, 1])).unwrap();
     let lazy = source.adjoint(engine).unwrap();
     let actual = lazy.exp(engine, &[0], &[1]).unwrap();
     let expected = source
@@ -450,8 +449,8 @@ fn checked_generic_lazy_flip_stays_cold_and_keeps_logical_duality() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[2, 2]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap();
@@ -749,9 +748,9 @@ fn absorb_uses_operation_local_logical_payloads_without_warming_lazy_inputs() {
 
 fn assert_parent_native_transform<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
-    eager: &TensorMap<R, D>,
-    operation: impl Fn(&mut dyn Engine, &TensorMap<R, D>) -> Result<TensorMap<R, D>, Error>,
+    source: &Tensor<R, D>,
+    eager: &Tensor<R, D>,
+    operation: impl Fn(&mut dyn Engine, &Tensor<R, D>) -> Result<Tensor<R, D>, Error>,
 ) where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedAdjointSpace<R>,
@@ -795,8 +794,8 @@ fn assert_parent_native_transform<R, D>(
 /// `eager` is an independently built `source^H`.
 fn assert_parent_native_transform_suite<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
-    eager: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
+    eager: &Tensor<R, D>,
 ) where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D> + TypedAdjointSpace<R>,
@@ -863,8 +862,8 @@ fn nonidentity_adjoint_transforms_stay_parent_native_for_checked_generic_and_bot
     )
     .unwrap();
     for leg in [su2, su3] {
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
                 indices.iter().sum::<usize>() as f64 + trees.coupled().dynkin().sum::<i64>() as f64
                     - 1.5
             })
@@ -892,7 +891,7 @@ fn nonidentity_adjoint_transforms_stay_parent_native_for_checked_generic_and_bot
 
 fn assert_parent_native_elementwise<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
     alpha: D,
     beta: D,
 ) where
@@ -1037,7 +1036,7 @@ fn adjoint_elementwise_and_reductions_stay_parent_native() {
     );
 }
 
-fn assert_parent_native_trace_pairs<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_parent_native_trace_pairs<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -1085,7 +1084,7 @@ fn adjoint_trace_pairs_stays_parent_native() {
     let u1_open = GradedSpace::new(u1_provider, [(charge(-1), 1), (charge(0), 1)])
         .and_then(|space| space.dual())
         .unwrap();
-    let u1 = TensorMap::from_subblock_fn(
+    let u1 = Tensor::from_subblock_fn(
         engine,
         [&u1_traced, &u1_open],
         [&u1_traced],
@@ -1101,7 +1100,7 @@ fn adjoint_trace_pairs_stays_parent_native() {
     let su2_open = GradedSpace::new(su2_provider, [(su2_irrep(0), 1), (su2_irrep(1), 1)])
         .and_then(|space| space.dual())
         .unwrap();
-    let su2 = TensorMap::from_subblock_fn(
+    let su2 = Tensor::from_subblock_fn(
         engine,
         [&su2_traced, &su2_open, &su2_open],
         [&su2_traced],
@@ -1132,7 +1131,7 @@ fn adjoint_trace_pairs_stays_parent_native() {
     assert_parent_native_trace_pairs(engine, &su2_c64);
 }
 
-fn assert_parent_native_tr<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_parent_native_tr<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -1158,13 +1157,13 @@ fn adjoint_positive_trace_conjugates_the_parent_without_materializing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let u1_source = u1_lazy_fixture(engine);
     let u1_leg = u1_source.codomain().remove(0);
-    let u1 = TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, indices| {
+    let u1 = Tensor::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, indices| {
         (indices[0] + 2 * indices[1]) as f64 + 1.0
     })
     .unwrap();
     let su2_source = su2_lazy_fixture(engine);
     let su2_leg = su2_source.codomain().remove(0);
-    let su2 = TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
+    let su2 = Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
         (indices[0] + 2 * indices[1]) as f64 + 1.0
     })
     .unwrap();
@@ -1184,10 +1183,8 @@ fn adjoint_positive_trace_conjugates_the_parent_without_materializing() {
     assert_parent_native_tr(engine, &su2_c64);
 }
 
-fn assert_parent_native_contract_and_compose<R, D>(
-    engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
-) where
+fn assert_parent_native_contract_and_compose<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
+where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
@@ -1262,13 +1259,13 @@ fn adjoint_contract_and_compose_stay_parent_native() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let u1_source = u1_lazy_fixture(engine);
     let u1_leg = u1_source.codomain().remove(0);
-    let u1 = TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, indices| {
+    let u1 = Tensor::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, indices| {
         (indices[0] + 2 * indices[1]) as f64 + 1.0
     })
     .unwrap();
     let su2_source = su2_lazy_fixture(engine);
     let su2_leg = su2_source.codomain().remove(0);
-    let su2 = TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
+    let su2 = Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
         (indices[0] + 2 * indices[1]) as f64 + 1.0
     })
     .unwrap();
@@ -1296,7 +1293,7 @@ fn adjoint_contract_and_compose_stay_parent_native() {
 #[cfg(feature = "cgc-gen")]
 fn assert_checked_adjoint_contract_and_compose<D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<symtn_core::Lie<symtn_core::GenericFusion>, D>,
+    source: &Tensor<symtn_core::Lie<symtn_core::GenericFusion>, D>,
 ) where
     D: TensorScalar + core::fmt::Debug,
 {
@@ -1330,7 +1327,7 @@ fn assert_checked_adjoint_contract_and_compose<D>(
     ];
     assert_eq!(adjoint.get(Event::AdjointMaterialization), 0);
     assert!(matches!(&lazy.repr, TypedTensorRepr::Adjoint(_)));
-    let close = |actual: &TensorMap<_, D>, expected: &TensorMap<_, D>| {
+    let close = |actual: &Tensor<_, D>, expected: &Tensor<_, D>| {
         assert_eq!(
             actual.logical_space().space(),
             expected.logical_space().space()
@@ -1383,8 +1380,8 @@ fn checked_generic_su3_adjoint_contract_and_compose_read_the_parent() {
         ],
     )
     .unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, indices| {
             indices.iter().sum::<usize>() as f64 + trees.coupled().dynkin().sum::<i64>() as f64
                 - 1.5
         })
@@ -1400,7 +1397,7 @@ fn checked_generic_su3_adjoint_contract_and_compose_read_the_parent() {
 
 fn assert_rank_three_su2_contract_and_compose<D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<Su2Rule, D>,
+    source: &Tensor<Su2Rule, D>,
 ) where
     D: TensorScalar + core::fmt::Debug,
 {
@@ -1476,7 +1473,7 @@ fn rank_three_su2_adjoint_contract_and_compose_use_oriented_recoupling() {
 
 fn assert_fermionic_contract_and_compose_semantics<D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<FermionParity, D>,
+    source: &Tensor<FermionParity, D>,
 ) where
     D: TensorScalar + core::fmt::Debug,
 {
@@ -1534,7 +1531,7 @@ fn fermionic_lazy_contract_keeps_the_supertrace_distinct_from_compose() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         let sector = trees.codomain_uncoupled[0];
         let parity_weight = if sector == FermionParityIrrep::ODD {
             3.0
@@ -1567,7 +1564,7 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
     let source = {
         let fixture = u1_lazy_fixture(engine);
         let leg = fixture.codomain().remove(0);
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             (indices[0] + 2 * indices[1] + 1) as f64
         })
         .unwrap()
@@ -1589,7 +1586,7 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
         [(charge(7), 1)],
     )
     .unwrap();
-    let bad = TensorMap::from_subblock_fn(engine, [&bad_leg], [&bad_leg], |_, _| 1.0).unwrap();
+    let bad = Tensor::from_subblock_fn(engine, [&bad_leg], [&bad_leg], |_, _| 1.0).unwrap();
     let lazy = source.adjoint(engine).unwrap();
     assert_same_error(
         lazy.contract(engine, &bad, ContractSpec::new(&[1], &[0], &[0], &[0]))
@@ -1611,8 +1608,8 @@ fn lazy_contract_preserves_validation_precedence_without_materializing() {
         [(ZNIrrep::new(0, z3.category().modulus()).unwrap(), 2)],
     )
     .unwrap();
-    let z2_tensor = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 1.0).unwrap();
-    let z3_tensor = TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| 1.0).unwrap();
+    let z2_tensor = Tensor::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 1.0).unwrap();
+    let z3_tensor = Tensor::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| 1.0).unwrap();
     let eager = eager_adjoint_oracle(&z2_tensor);
     let lazy = z2_tensor.adjoint(engine).unwrap();
     assert_same_error(
@@ -1634,11 +1631,11 @@ fn lazy_binary_outputs_keep_the_lhs_provider_allocation() {
         GradedSpace::new(Arc::clone(&lhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let rhs_leg =
         GradedSpace::new(Arc::clone(&rhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&lhs_leg], [&lhs_leg], |_, indices| {
+    let lhs = Tensor::from_subblock_fn(engine, [&lhs_leg], [&lhs_leg], |_, indices| {
         (indices[0] + 2 * indices[1] + 1) as f64
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&rhs_leg], [&rhs_leg], |_, indices| {
+    let rhs = Tensor::from_subblock_fn(engine, [&rhs_leg], [&rhs_leg], |_, indices| {
         (2 * indices[0] + indices[1] + 1) as f64
     })
     .unwrap();
@@ -1725,7 +1722,7 @@ fn identity_transforms_preserve_the_cold_lazy_view() {
 fn lazy_adjoint_constructor_rejects_a_compact_diagonal_parent() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let bond = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let diagonal = TensorMap::diagonal(engine, &bond, [(charge(0), vec![1.0, 2.0])]).unwrap();
+    let diagonal = Tensor::diagonal(engine, &bond, [(charge(0), vec![1.0, 2.0])]).unwrap();
     let _ = TypedAdjointView::new(
         Arc::clone(owned(&diagonal)),
         symtn_tensors::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeFusion>(
@@ -1741,8 +1738,8 @@ fn compact_adjoint_never_enters_the_lazy_representation() {
     let densified = probe::record();
     let provider = Arc::new(U1);
     let bond = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let real = TensorMap::diagonal(engine, &bond, [(charge(0), vec![1.0, 2.0])]).unwrap();
-    let complex = TensorMap::diagonal(
+    let real = Tensor::diagonal(engine, &bond, [(charge(0), vec![1.0, 2.0])]).unwrap();
+    let complex = Tensor::diagonal(
         engine,
         &bond,
         [(
@@ -1810,7 +1807,7 @@ fn lazy_cat_matches_eager_adjoint_cat_without_materializing_an_adjoint() {
     let left = leg([2, 1]);
     let right = leg([4, 2]);
     let mut parent = |codomain: &GradedSpace<U1>, domain: &GradedSpace<U1>, seed| {
-        TensorMap::<U1, num_complex::Complex64>::rand_with_seed(engine, [codomain], [domain], seed)
+        Tensor::<U1, num_complex::Complex64>::rand_with_seed(engine, [codomain], [domain], seed)
             .unwrap()
     };
 
@@ -1855,7 +1852,7 @@ fn checked_trace_nonselfdual_multiblock_lazy_matches_hand_weighted_trace() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         Complex64::new(
             (1 + ij[0] + 4 * ij[1]) as f64,
             0.5 + ij[0] as f64 - 2.0 * ij[1] as f64,
@@ -1896,7 +1893,7 @@ fn checked_trace_nonselfdual_multiblock_real_matches_hand_weighted_trace() {
         [(su_irrep(&[1, 0]), 2), (su_irrep(&[2, 0]), 3)],
     )
     .unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         (1 + ij[0] + 4 * ij[1]) as f64
     })
     .unwrap();

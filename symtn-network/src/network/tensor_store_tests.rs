@@ -15,8 +15,8 @@ type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>
 
 fn normalize<R, D, S>(
     cx: &mut (impl ExecContext + ?Sized),
-    t: &TensorMap<R, D, S>,
-) -> Result<TensorMap<R, D, S>, Error>
+    t: &Tensor<R, D, S>,
+) -> Result<Tensor<R, D, S>, Error>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -27,9 +27,9 @@ where
 
 fn two_site<R, D, S>(
     cx: &mut (impl ExecContext + ?Sized),
-    a: &TensorMap<R, D, S>,
-    b: &TensorMap<R, D, S>,
-) -> Result<[TensorMap<R, D, S>; 2], Error>
+    a: &Tensor<R, D, S>,
+    b: &Tensor<R, D, S>,
+) -> Result<[Tensor<R, D, S>; 2], Error>
 where
     R: TensorRule<D>,
     D: FactorizationScalar,
@@ -44,11 +44,11 @@ where
 
 fn apply<R, D, S>(
     cx: &mut (impl ExecContext + ?Sized),
-    h: &TensorMap<R, D, S>,
-    x: &TensorMap<R, D, S>,
-) -> Result<TensorMap<R, D, S>, Error>
+    h: &Tensor<R, D, S>,
+    x: &Tensor<R, D, S>,
+) -> Result<Tensor<R, D, S>, Error>
 where
-    TensorMap<R, D, S>: NetworkOperand<Error = Error>,
+    Tensor<R, D, S>: NetworkOperand<Error = Error>,
 {
     contract!(cx, [l, p; r] := h[l; m] * h[p; q] * x[m, q; r])
 }
@@ -56,19 +56,19 @@ where
 /// `u` and `s · vh` of the two-site update, and `h` applied to `a`.
 pub(super) fn sweep<R, D, S>(
     cx: &mut (impl ExecContext + ?Sized),
-    [a, b, h]: [&TensorMap<R, D, S>; 3],
-) -> Result<[TensorMap<R, D, S>; 3], Error>
+    [a, b, h]: [&Tensor<R, D, S>; 3],
+) -> Result<[Tensor<R, D, S>; 3], Error>
 where
     R: TensorRule<D>,
     D: FactorizationScalar,
     S: TensorStore<R, D>,
-    TensorMap<R, D, S>: NetworkOperand<Error = Error>,
+    Tensor<R, D, S>: NetworkOperand<Error = Error>,
 {
     let [u, rest] = two_site(cx, a, b)?;
     Ok([u, rest, apply(cx, h, a)?])
 }
 
-type Host = TensorMap<U1, f64>;
+type Host = Tensor<U1, f64>;
 
 /// The operands of [`sweep`], and its results by the concrete Host calls.
 pub(super) fn fixture(engine: &mut CpuEngine) -> ([Host; 3], [Host; 3]) {
@@ -111,7 +111,7 @@ fn generic_sweep_on_host() {
 #[cfg(feature = "cuda")]
 #[test]
 fn generic_sweep_type_checks_on_devices() {
-    type On<S> = TensorMap<U1, f64, S>;
+    type On<S> = Tensor<U1, f64, S>;
     let _ = |cx: &mut symtn::CudaEngine, t: [&On<CudaStorage<f64>>; 3]| sweep(cx, t);
     let _ = |cx: &mut symtn::HeteroEngine, t: [&On<Mixed<f64>>; 3]| sweep(cx, t);
 }

@@ -7,7 +7,7 @@ use super::factor::{assert_oracle, Oracle, STRICT};
 use super::*;
 use crate::sector::{ZNIrrep, ZN};
 
-type Constant = TensorMap<ZN, f64>;
+type Constant = Tensor<ZN, f64>;
 
 /// TRG steps: `2⁸` sites, the last at weight `2⁻⁸`.
 const STEPS: i32 = 8;

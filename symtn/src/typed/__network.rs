@@ -4,7 +4,7 @@
 //! Not part of the facade. Every item here exists for `symtn-network`, which
 //! sits above this crate and so cannot reach `pub(crate)` items; keeping them
 //! in one hidden module keeps them out of the inherent namespaces of
-//! [`TensorMap`] and [`GradedSpace`].
+//! [`Tensor`] and [`GradedSpace`].
 
 use super::*;
 use crate::sector::RuleIdentity;
@@ -18,14 +18,14 @@ pub use super::transform_ops::TransformExec;
 pub use symtn_tensors::admit_braiding;
 
 pub use super::network_seam::NetworkDegeneracyRestriction;
-pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, ProviderDetachedTensorMap};
+pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, ProviderDetachedTensor};
 
 /// The engine that keeps the state of a network call on `tensors`
 /// ([`NetworkPayloadStorage::network_home`]). It depends only on the set and
 /// the operands, so a call's checkout and check-in meet the same engine.
 fn network_home<'a, R, D, S>(
     engines: &'a mut Engines<'_>,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
 ) -> &'a mut dyn Engine
 where
     S: NetworkPayloadStorage<D>,
@@ -44,7 +44,7 @@ where
 /// is kept.
 pub fn checkout_engine_value<T: Send + 'static, R, D, S>(
     engines: &mut Engines<'_>,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
 ) -> Option<T>
 where
     S: NetworkPayloadStorage<D>,
@@ -60,7 +60,7 @@ where
 /// `symtn_dense::engine_slot::checkin` decides.
 pub fn checkin_engine_value<T: Send + 'static, R, D, S>(
     engines: &mut Engines<'_>,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     value: T,
     charge: fn(&T) -> usize,
     need: fn(&T) -> usize,
@@ -88,7 +88,7 @@ pub fn peek_engine_value<T: Send + 'static, O>(
 #[cfg(feature = "cuda")]
 pub fn cuda_engine_device<R, D: CudaPayload>(
     cx: &mut (impl ExecContext + ?Sized),
-    tensors: &[&TensorMap<R, D, CudaStorage<D>>],
+    tensors: &[&Tensor<R, D, CudaStorage<D>>],
 ) -> Result<usize, Error> {
     let engines = &mut cx.engines();
     cuda_engine_device_impl(engines, tensors)
@@ -97,7 +97,7 @@ pub fn cuda_engine_device<R, D: CudaPayload>(
 #[cfg(feature = "cuda")]
 fn cuda_engine_device_impl<R, D: CudaPayload>(
     engines: &mut Engines<'_>,
-    tensors: &[&TensorMap<R, D, CudaStorage<D>>],
+    tensors: &[&Tensor<R, D, CudaStorage<D>>],
 ) -> Result<usize, Error> {
     let payloads: Vec<&CudaDenseStorage> = tensors
         .iter()
@@ -118,7 +118,7 @@ fn cuda_engine_device_impl<R, D: CudaPayload>(
 #[cfg(feature = "cuda")]
 pub fn admit_mixed_tensors<R, D: CudaPayload>(
     cx: &mut (impl ExecContext + ?Sized),
-    tensors: &[&TensorMap<R, D, Mixed<D>>],
+    tensors: &[&Tensor<R, D, Mixed<D>>],
 ) -> Result<(), Error> {
     super::hetero::admit_tensors(&mut cx.engines(), "network", tensors)
 }
@@ -136,7 +136,7 @@ pub fn admit_tracked_engine(cx: &mut (impl ExecContext + ?Sized)) -> Result<(), 
 
 /// The block residency of the payload `tensor` stores (a lazy adjoint's is
 /// its parent's); `None` for a compact payload.
-pub fn network_block_residency<R, D, S>(tensor: &TensorMap<R, D, S>) -> Option<S::BlockResidency>
+pub fn network_block_residency<R, D, S>(tensor: &Tensor<R, D, S>) -> Option<S::BlockResidency>
 where
     S: NetworkPayloadStorage<D>,
 {
@@ -147,14 +147,12 @@ where
 }
 
 /// Parks an ordinary dense destination without its provider.
-pub fn detach_provider<R, D, S>(
-    tensor: TensorMap<R, D, S>,
-) -> Option<ProviderDetachedTensorMap<D, S>> {
+pub fn detach_provider<R, D, S>(tensor: Tensor<R, D, S>) -> Option<ProviderDetachedTensor<D, S>> {
     tensor.detach_provider()
 }
 
 /// Identity and retained bytes of the dense payload allocation `tensor` owns.
-pub fn network_owned_payload<R, D, S>(tensor: &TensorMap<R, D, S>) -> Option<(usize, usize)>
+pub fn network_owned_payload<R, D, S>(tensor: &Tensor<R, D, S>) -> Option<(usize, usize)>
 where
     S: NetworkPayloadStorage<D>,
 {
@@ -162,17 +160,14 @@ where
 }
 
 /// The representation `tensor` has after an optional adjoint.
-pub fn network_reuse_class<R, D, S>(
-    tensor: &TensorMap<R, D, S>,
-    adjoint: bool,
-) -> NetworkReuseClass {
+pub fn network_reuse_class<R, D, S>(tensor: &Tensor<R, D, S>, adjoint: bool) -> NetworkReuseClass {
     tensor.network_reuse_class(adjoint)
 }
 
 /// Whether `tensor`, after an optional adjoint, has the expected legs and
 /// representation; allocation-free.
 pub fn network_input_metadata_matches<R, D, S>(
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
     adjoint: bool,
     expected_legs: &[SectorLeg],
     expected_class: NetworkReuseClass,
@@ -184,16 +179,16 @@ where
 }
 
 /// The stored logical leg of source axis `axis`.
-pub fn network_source_leg<R, D, S>(tensor: &TensorMap<R, D, S>, axis: usize) -> Option<&SectorLeg> {
+pub fn network_source_leg<R, D, S>(tensor: &Tensor<R, D, S>, axis: usize) -> Option<&SectorLeg> {
     tensor.network_source_leg(axis)
 }
 
 /// Restricts tensor-local degeneracy coordinates for network slicing.
 pub fn network_restrict_degeneracies<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     adjoint: bool,
     restrictions: &[NetworkDegeneracyRestriction],
-) -> Result<TensorMap<R, D>, Error>
+) -> Result<Tensor<R, D>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -203,7 +198,7 @@ where
 }
 
 /// Whether `tensor` stores a compact diagonal payload.
-pub fn network_has_compact_payload<R, D>(tensor: &TensorMap<R, D>) -> bool
+pub fn network_has_compact_payload<R, D>(tensor: &Tensor<R, D>) -> bool
 where
     D: TensorScalar,
 {
@@ -212,10 +207,10 @@ where
 
 /// A zero tensor on `tensor`'s provider over the given effective legs.
 pub fn network_zeros_from_effective_legs<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     codomain: &[GradedSpace<R>],
     domain: &[GradedSpace<R>],
-) -> Result<TensorMap<R, D>, Error>
+) -> Result<Tensor<R, D>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -227,8 +222,8 @@ where
 /// Adds every block of `source` into the matching rectangle of `destination`.
 pub fn network_scatter_add_assign<R, D>(
     cx: &mut (impl ExecContext + ?Sized),
-    destination: &mut TensorMap<R, D>,
-    source: &TensorMap<R, D>,
+    destination: &mut Tensor<R, D>,
+    source: &Tensor<R, D>,
     ranges: &[Option<std::ops::Range<usize>>],
 ) -> Result<(), Error>
 where
@@ -241,8 +236,8 @@ where
 
 fn network_scatter_add_assign_impl<R, D>(
     engines: &mut Engines<'_>,
-    destination: &mut TensorMap<R, D>,
-    source: &TensorMap<R, D>,
+    destination: &mut Tensor<R, D>,
+    source: &Tensor<R, D>,
     ranges: &[Option<std::ops::Range<usize>>],
 ) -> Result<(), Error>
 where

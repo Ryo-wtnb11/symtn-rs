@@ -4,7 +4,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -31,10 +31,8 @@ fn typed_otimes_allocates_one_output_payload_and_no_dense_kron_temporary() {
     let lhs_domain = leg(&rule, 20);
     let rhs_codomain = leg(&rule, 18);
     let rhs_domain = leg(&rule, 16);
-    let lhs =
-        TensorMap::from_subblock_fn(engine, [&lhs_codomain], [&lhs_domain], |_, _| 2.0).unwrap();
-    let rhs =
-        TensorMap::from_subblock_fn(engine, [&rhs_codomain], [&rhs_domain], |_, _| 3.0).unwrap();
+    let lhs = Tensor::from_subblock_fn(engine, [&lhs_codomain], [&lhs_domain], |_, _| 2.0).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&rhs_codomain], [&rhs_domain], |_, _| 3.0).unwrap();
     let warm = lhs.otimes(engine, &rhs).unwrap();
     let output_bytes = std::mem::size_of_val(warm.dense_data().unwrap());
     drop(warm);

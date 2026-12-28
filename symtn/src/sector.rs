@@ -4,7 +4,7 @@
 //! A category defined outside this workspace is a `fusion_symbols` category;
 //! [`CategoryRule`] with an [`EnumeratedCodec`] (or a [`CategoryCodec`] of
 //! its own) makes it a provider that uses the same
-//! [`TensorMap`](crate::TensorMap) API as the built-in rules ([`U1`],
+//! [`Tensor`](crate::Tensor) API as the built-in rules ([`U1`],
 //! [`Lie`], ...) exported here. [`Trivial`] is the
 //! rule of tensors without symmetry, as in TensorKit (spaces `ℂ^n`). The provider traits are sealed
 //! bounds, not an extension point. This module is the only path to each item
@@ -28,7 +28,7 @@
 //!     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
 //!     TableCategory,
 //! };
-//! use symtn::{Complex64, GradedSpace, TensorMap};
+//! use symtn::{Complex64, GradedSpace, Tensor};
 //!
 //! # fn main() -> Result<(), symtn::Error> {
 //! let engine = &mut symtn::CpuEngine::serial();
@@ -40,7 +40,7 @@
 //! // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
 //! let tau = rule.decode_sector(SectorId::new(1))?;
 //! let v = GradedSpace::new(rule, [(tau, 2)])?;
-//! let tensor: TensorMap<_, Complex64> = TensorMap::zeros(engine, [&v], [&v])?;
+//! let tensor: Tensor<_, Complex64> = Tensor::zeros(engine, [&v], [&v])?;
 //! assert_eq!(tensor.subblock_count(), 1);
 //! # Ok(())
 //! # }
@@ -52,13 +52,13 @@
 //! write its labels as pairs (stored as [`ProductSector`]). `fZ2 ⊠ U(1)`, or
 //! any other ordered product of admitted components, then goes through the
 //! same [`GradedSpace::new`](crate::GradedSpace::new) and
-//! [`TensorMap::zeros`](crate::TensorMap::zeros) as a single symmetry:
+//! [`Tensor::zeros`](crate::Tensor::zeros) as a single symmetry:
 //!
 //! ```
 //! use symtn::sector::{
 //!     charge, FermionParity, FermionParityIrrep, Product, U1,
 //! };
-//! use symtn::{Error, GradedSpace, TensorMap};
+//! use symtn::{Error, GradedSpace, Tensor};
 //!
 //! # fn main() -> Result<(), Error> {
 //! let engine = &mut symtn::CpuEngine::serial();
@@ -69,7 +69,7 @@
 //! let v = GradedSpace::new(rule, [(even, 2), (odd, 1)])?;
 //! assert_eq!(v.degeneracy(even)?, 2);
 //!
-//! let t: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
+//! let t: Tensor<_, f64> = Tensor::zeros(engine, [&v], [&v])?;
 //! assert_eq!(t.subblock_count(), 2);
 //! # Ok(())
 //! # }
@@ -143,7 +143,7 @@ pub use symtn_core::{
 pub use symtn_core::{GenericFusion, MultiplicityFreeFusion};
 pub use symtn_core::{GroupId, Lie, LieIrrep, LieRuleError};
 // The built-in rules a snapshot stores by name, and the error of rebuilding
-// one (`TensorMap::from_bytes`).
+// one (`Tensor::from_bytes`).
 pub use symtn_core::{PersistedRule, PersistedRuleError};
 // Vocabulary the rule traits' signatures use.
 pub use symtn_core::{PhysicalBasisError, ProductSectorComponent, SymbolShapeError};

@@ -11,7 +11,7 @@ pub(super) mod sealed {
     /// or skips an admission. `admit_shortcut_engine` only checks; `resolve`
     /// returns an engine the caller itself put in the set; `finish_adjoint`
     /// returns its argument, or records the adjoint of a tracked tensor as
-    /// `TensorMap::adjoint` does.
+    /// `Tensor::adjoint` does.
     pub trait Sealed: Sized {
         /// Admits the caller's engine for an operation that returns without
         /// any work (an identity permutation, a unit twist): the refusal the
@@ -33,13 +33,13 @@ pub(super) mod sealed {
             engines.host()
         }
 
-        /// Finishes `TensorMap::adjoint` from its lazy view: the view itself
+        /// Finishes `Tensor::adjoint` from its lazy view: the view itself
         /// for every storage but a tracked one, whose payload is one eager
         /// value with no view, so it records the materialized adjoint.
         fn finish_adjoint<R, D>(
             _engines: &mut crate::typed::Engines<'_>,
-            view: crate::typed::TensorMap<R, D, Self>,
-        ) -> Result<crate::typed::TensorMap<R, D, Self>, crate::typed::Error> {
+            view: crate::typed::Tensor<R, D, Self>,
+        ) -> Result<crate::typed::Tensor<R, D, Self>, crate::typed::Error> {
             Ok(view)
         }
     }
@@ -78,8 +78,8 @@ impl<D> sealed::Sealed for Vec<D> {
 /// methods take an `ExecToken` that only this crate can construct:
 ///
 /// ```compile_fail,E0061
-/// use symtn::{TensorMap, __network::ContractExec};
-/// fn call<R, S: ContractExec<R, f64>>(t: TensorMap<R, f64>) { let _ = S::from_host(t); }
+/// use symtn::{Tensor, __network::ContractExec};
+/// fn call<R, S: ContractExec<R, f64>>(t: Tensor<R, f64>) { let _ = S::from_host(t); }
 /// ```
 ///
 /// The families outside [`TensorStore`] and that seam are in no bound a caller
@@ -94,32 +94,32 @@ pub trait TypedStorage<R, D>: TensorStorage<D> + sealed::Sealed + Sized + 'stati
     ///
     /// Only compact arms may branch on it; CUDA tensors never hold compact
     /// data, since `place` densifies and every device kernel outputs dense.
-    fn as_host(_: ExecToken, t: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>>;
+    fn as_host(_: ExecToken, t: &Tensor<R, D, Self>) -> Option<&Tensor<R, D>>;
 
     /// [`Self::as_host`] for a compact arm's existing destination.
-    fn as_host_mut(_: ExecToken, t: &mut TensorMap<R, D, Self>) -> Option<&mut TensorMap<R, D>>;
+    fn as_host_mut(_: ExecToken, t: &mut Tensor<R, D, Self>) -> Option<&mut Tensor<R, D>>;
 
     /// The inverse of [`Self::as_host`] for a compact arm's result. Reached
     /// only after `as_host` returned `Some`, so the CUDA impl's error is
     /// unreachable.
-    fn from_host(_: ExecToken, t: TensorMap<R, D>) -> Result<TensorMap<R, D, Self>, Error>;
+    fn from_host(_: ExecToken, t: Tensor<R, D>) -> Result<Tensor<R, D, Self>, Error>;
 }
 
 impl<R, D: 'static> TypedStorage<R, D> for Vec<D> {
-    fn as_host(_: ExecToken, t: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>> {
+    fn as_host(_: ExecToken, t: &Tensor<R, D, Self>) -> Option<&Tensor<R, D>> {
         Some(t)
     }
 
-    fn as_host_mut(_: ExecToken, t: &mut TensorMap<R, D, Self>) -> Option<&mut TensorMap<R, D>> {
+    fn as_host_mut(_: ExecToken, t: &mut Tensor<R, D, Self>) -> Option<&mut Tensor<R, D>> {
         Some(t)
     }
 
-    fn from_host(_: ExecToken, t: TensorMap<R, D>) -> Result<TensorMap<R, D, Self>, Error> {
+    fn from_host(_: ExecToken, t: Tensor<R, D>) -> Result<Tensor<R, D, Self>, Error> {
         Ok(t)
     }
 }
 
-impl<R, D, S: TypedStorage<R, D>> TensorMap<R, D, S> {
+impl<R, D, S: TypedStorage<R, D>> Tensor<R, D, S> {
     /// [`sealed::Sealed::admit_shortcut_engine`] for this tensor's stored
     /// payload, called by every short circuit before it returns a clone.
     pub(super) fn admit_shortcut_engine(&self, engines: &mut Engines<'_>) -> Result<(), Error> {
@@ -163,7 +163,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 }
 
 /// The one bound generic code over a payload storage names: for
-/// `S: TensorStore<R, D>`, every operation of [`TensorMap`]`<R, D, S>` that all
+/// `S: TensorStore<R, D>`, every operation of [`Tensor`]`<R, D, S>` that all
 /// storages have (Host `Vec<D>`; `CudaStorage<D>` and `Mixed<D>`, feature
 /// `cuda`; `Tracked`, feature `autodiff`) is available, so one function body
 /// serves them all.
@@ -175,16 +175,16 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// ```
 /// use symtn::bounds::{FactorizationScalar, TensorRule, TensorStore};
 /// use symtn::sector::{charge, U1};
-/// use symtn::{CpuEngine, Error, ExecContext, GradedSpace, Svd, TensorMap, Truncation};
+/// use symtn::{CpuEngine, Error, ExecContext, GradedSpace, Svd, Tensor, Truncation};
 ///
 /// /// The two-site tensor `a · b` cut to a bond of `chi`: an isometry and the
 /// /// normalized rest.
 /// fn two_site<R, D, S>(
 ///     cx: &mut (impl ExecContext + ?Sized),
-///     a: &TensorMap<R, D, S>,
-///     b: &TensorMap<R, D, S>,
+///     a: &Tensor<R, D, S>,
+///     b: &Tensor<R, D, S>,
 ///     chi: usize,
-/// ) -> Result<(TensorMap<R, D, S>, TensorMap<R, D, S>), Error>
+/// ) -> Result<(Tensor<R, D, S>, Tensor<R, D, S>), Error>
 /// where
 ///     R: TensorRule<D>,
 ///     D: FactorizationScalar,
@@ -199,8 +199,8 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 ///
 /// let engine = &mut CpuEngine::serial();
 /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
-/// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v], 1)?;
-/// let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v, &v], 2)?;
+/// let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &v], [&v], 1)?;
+/// let b: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v, &v], 2)?;
 /// let (_, rest) = two_site(engine, &a, &b, 2)?;
 /// assert!((rest.norm(engine)? - 1.0).abs() < 1e-12);
 ///
@@ -231,13 +231,13 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 ///
 /// | For | Methods |
 /// |---|---|
-/// | Linear | [`scale`](TensorMap::scale), [`add`](TensorMap::add), [`sub`](TensorMap::sub), [`axpby`](TensorMap::axpby), [`axpby_into`](TensorMap::axpby_into), [`zeros_like`](TensorMap::zeros_like) |
-/// | Reductions | [`norm`](TensorMap::norm), [`norm_with`](TensorMap::norm_with), [`normalize`](TensorMap::normalize), [`inner`](TensorMap::inner) |
-/// | Legs | [`permute`](TensorMap::permute), [`braid`](TensorMap::braid), [`transpose`](TensorMap::transpose), [`repartition`](TensorMap::repartition), each with its `_into`; [`adjoint`](TensorMap::adjoint), [`twist`](TensorMap::twist) |
-/// | Products | [`compose`](TensorMap::compose); [`contract`](TensorMap::contract), [`planar_contract`](TensorMap::planar_contract), each with its `_into` |
-/// | Partial trace | [`trace_pairs`](TensorMap::trace_pairs), [`trace_pairs_into`](TensorMap::trace_pairs_into) |
-/// | Factorizations | [`qr_compact`](TensorMap::qr_compact), [`svd_compact`](TensorMap::svd_compact), [`svd_trunc`](TensorMap::svd_trunc), [`eigh_full`](TensorMap::eigh_full) |
-/// | Spectrum to payload scalar | [`convert`](TensorMap::convert)`::<D>` of the real `s` or `d` factor |
+/// | Linear | [`scale`](Tensor::scale), [`add`](Tensor::add), [`sub`](Tensor::sub), [`axpby`](Tensor::axpby), [`axpby_into`](Tensor::axpby_into), [`zeros_like`](Tensor::zeros_like) |
+/// | Reductions | [`norm`](Tensor::norm), [`norm_with`](Tensor::norm_with), [`normalize`](Tensor::normalize), [`inner`](Tensor::inner) |
+/// | Legs | [`permute`](Tensor::permute), [`braid`](Tensor::braid), [`transpose`](Tensor::transpose), [`repartition`](Tensor::repartition), each with its `_into`; [`adjoint`](Tensor::adjoint), [`twist`](Tensor::twist) |
+/// | Products | [`compose`](Tensor::compose); [`contract`](Tensor::contract), [`planar_contract`](Tensor::planar_contract), each with its `_into` |
+/// | Partial trace | [`trace_pairs`](Tensor::trace_pairs), [`trace_pairs_into`](Tensor::trace_pairs_into) |
+/// | Factorizations | [`qr_compact`](Tensor::qr_compact), [`svd_compact`](Tensor::svd_compact), [`svd_trunc`](Tensor::svd_trunc), [`eigh_full`](Tensor::eigh_full) |
+/// | Spectrum to payload scalar | [`convert`](Tensor::convert)`::<D>` of the real `s` or `d` factor |
 ///
 /// `S::Norm` and `S::Inner` are what `norm` and `inner` return, and
 /// `S::Spectrum` is the storage of the real factor. Any other operation on
@@ -253,24 +253,24 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 ///
 /// | Method | Missing on | Write instead |
 /// |---|---|---|
-/// | [`tr`](TensorMap::tr) | `CudaStorage`, `Mixed` | `id.inner(cx, t)`, with the identity `id` on `t`'s codomain a parameter on storage `S` |
-/// | [`scalar`](TensorMap::scalar) | `CudaStorage`, `Mixed` | [`inner`](TensorMap::inner) of the last two factors, instead of contracting them to rank 0 |
-/// | [`lq_compact`](TensorMap::lq_compact) | `Mixed` | [`svd_compact`](TensorMap::svd_compact), whose `vh` is the right isometry and `u · s` the rest |
-/// | [`left_polar`](TensorMap::left_polar), [`right_polar`](TensorMap::right_polar) | `Mixed` | [`svd_compact`](TensorMap::svd_compact): the isometry is `u · vh`, the positive factor `vh† · s · vh` or `u · s · u†` |
-/// | [`restrict_leg`](TensorMap::restrict_leg), [`embed_leg`](TensorMap::embed_leg) | `Mixed` | [`svd_trunc`](TensorMap::svd_trunc) to cut a bond; else a function over the concrete storage |
-/// | [`flip`](TensorMap::flip) | `CudaStorage`, `Mixed` | a function over the concrete storage |
-/// | [`materialize`](TensorMap::materialize) | `Tracked`, whose [`adjoint`](TensorMap::adjoint) is already materialized | a function over the concrete storage |
-/// | [`place`](TensorMap::place) | `Tracked` | place at the caller, around the generic function; it names a concrete engine |
-/// | [`StackedTensorMap`] and its methods | `Mixed`, `Tracked` | a function over the concrete storage |
+/// | [`tr`](Tensor::tr) | `CudaStorage`, `Mixed` | `id.inner(cx, t)`, with the identity `id` on `t`'s codomain a parameter on storage `S` |
+/// | [`scalar`](Tensor::scalar) | `CudaStorage`, `Mixed` | [`inner`](Tensor::inner) of the last two factors, instead of contracting them to rank 0 |
+/// | [`lq_compact`](Tensor::lq_compact) | `Mixed` | [`svd_compact`](Tensor::svd_compact), whose `vh` is the right isometry and `u · s` the rest |
+/// | [`left_polar`](Tensor::left_polar), [`right_polar`](Tensor::right_polar) | `Mixed` | [`svd_compact`](Tensor::svd_compact): the isometry is `u · vh`, the positive factor `vh† · s · vh` or `u · s · u†` |
+/// | [`restrict_leg`](Tensor::restrict_leg), [`embed_leg`](Tensor::embed_leg) | `Mixed` | [`svd_trunc`](Tensor::svd_trunc) to cut a bond; else a function over the concrete storage |
+/// | [`flip`](Tensor::flip) | `CudaStorage`, `Mixed` | a function over the concrete storage |
+/// | [`materialize`](Tensor::materialize) | `Tracked`, whose [`adjoint`](Tensor::adjoint) is already materialized | a function over the concrete storage |
+/// | [`place`](Tensor::place) | `Tracked` | place at the caller, around the generic function; it names a concrete engine |
+/// | [`StackedTensor`] and its methods | `Mixed`, `Tracked` | a function over the concrete storage |
 ///
 /// Constructors, `otimes`, `cat`, `exp`, `solve` and the other methods of
-/// `TensorMap<R, D>` alone are Host operations: build on the Host, then place
+/// `Tensor<R, D>` alone are Host operations: build on the Host, then place
 /// or track.
 ///
 /// ```compile_fail,E0599
 /// use symtn::bounds::{TensorRule, TensorScalar, TensorStore};
-/// use symtn::{ExecContext, TensorMap};
-/// fn trace<R, D, S>(cx: &mut impl ExecContext, t: &TensorMap<R, D, S>)
+/// use symtn::{ExecContext, Tensor};
+/// fn trace<R, D, S>(cx: &mut impl ExecContext, t: &Tensor<R, D, S>)
 /// where
 ///     R: TensorRule<D>,
 ///     D: TensorScalar,
@@ -287,7 +287,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// | takes any storage | `S: TensorStore<R, D>` |
 /// | takes a device tensor over a generic rule | `CudaStorage<D>: TensorStore<R, D>` (or `Mixed<D>`): a device needs a rule with `f64` symbols |
 /// | takes a tracked tensor over a generic rule | `R: TensorRule<D> + Send + Sync`, which gives `Tracked: TensorStore<R, D>` |
-/// | writes `symtn-network`'s `contract!` | `TensorMap<R, D, S>: NetworkOperand<Error = Error>` too |
+/// | writes `symtn-network`'s `contract!` | `Tensor<R, D, S>: NetworkOperand<Error = Error>` too |
 ///
 /// An error that names an `…Exec` trait means the storage lacks the operation
 /// or one of these bounds is missing; the trait itself cannot be named.

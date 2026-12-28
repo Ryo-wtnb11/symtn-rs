@@ -50,8 +50,8 @@ pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 #[allow(clippy::type_complexity)]
 pub(super) fn record_svd<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
-) -> Result<Svd<TensorMap<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
+    t: &Tensor<R, D, Tracked>,
+) -> Result<Svd<Tensor<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -106,8 +106,8 @@ where
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        let Svd { u, s, vh } = TensorMap::svd_compact_of(engines, space, source)?;
+    ) -> Result<Vec<Tensor<R, D>>, Error> {
+        let Svd { u, s, vh } = Tensor::svd_compact_of(engines, space, source)?;
         Ok(vec![u, payload_spectrum(engines, &s)?, vh])
     }
 
@@ -548,11 +548,11 @@ where
 #[allow(clippy::type_complexity)]
 pub(super) fn record_trunc<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
-    compact: [TensorMap<R, D>; 3],
+    t: &Tensor<R, D, Tracked>,
+    compact: [Tensor<R, D>; 3],
     selection: &LegSelection<R>,
     tol: FactorizationAdTol,
-) -> Result<Svd<TensorMap<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
+) -> Result<Svd<Tensor<R, D, Tracked>, SpectrumMap<R, D, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -577,7 +577,8 @@ where
     // The owned compact factors move into the constants, uncopied.
     for factor in compact {
         let data = into_dense_payload(factor)?;
-        let tensor = Tensor::from_vec_col_major(vec![data.len()], data).map_err(ad_error)?;
+        let tensor = tenferro_tensor::Tensor::from_vec_col_major(vec![data.len()], data)
+            .map_err(ad_error)?;
         inputs.push(
             Arc::clone(source.runtime())
                 .with_eager_session(ad_engine(engines)?, |session| session.constant_from(tensor))
@@ -601,7 +602,7 @@ where
     let [u, s, vh]: [_; 3] = kept
         .into_iter()
         .zip(values)
-        .map(|(space, value)| TensorMap::published(space, Tracked { value }))
+        .map(|(space, value)| Tensor::published(space, Tracked { value }))
         .collect::<Vec<_>>()
         .try_into()
         .map_err(|_| Error::Internal("the truncated SVD returns three kept factors"))?;
@@ -640,7 +641,7 @@ trait KeptPayload: std::fmt::Debug + Send + Sync {
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         factors: [&TensorRead<'_>; 3],
-    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>>;
 
     /// The tangent of each output (absent where `active` is false) from
     /// the source's `tangent`, with `outputs` the op's six outputs.
@@ -754,7 +755,7 @@ where
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         factors: [&TensorRead<'_>; 3],
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
         let fail = failure(KEPT_SVD_FAMILY);
         admit_host_engine(&mut Engines::single(&mut *engine)).map_err(|error| fail(&error))?;
         let compact = &self.compact.outputs;
@@ -891,7 +892,7 @@ pub(super) fn execute_kept_svd(
     engine: &mut dyn tenferro_tensor::Engine,
     store: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [_, u, s, vh] = exact(KEPT_SVD_FAMILY, inputs)?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
         op.map.execute(engine, [u, s, vh])

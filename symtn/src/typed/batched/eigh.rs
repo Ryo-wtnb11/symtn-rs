@@ -11,7 +11,7 @@ use symtn_matrixalgebra::seam::{
     EIGH_EIGENVALUE_CHECK, EIG_EIGENVALUE_CHECK,
 };
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -24,7 +24,7 @@ where
     S: StackFactorExec<R, D, EighFull>,
 {
     /// The Hermitian eigendecomposition `t v = v d` of every member: member
-    /// `i` of `d` and `v` is [`TensorMap::eigh_full`] of member `i`, with its
+    /// `i` of `d` and `v` is [`Tensor::eigh_full`] of member `i`, with its
     /// spaces, ascending order and gauge. `d` is a dense stack; read its
     /// eigenvalues with [`Self::diagview`].
     ///
@@ -35,17 +35,17 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Eigh, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+    /// use symtn::{Eigh, GradedSpace, HermitianTol, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // Eigenvalues `x - 1` and `x + 1`.
     /// let mut member = |x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { x } else { 1.0 }
     ///     })
     /// };
-    /// let rho = StackedTensorMap::pack(&[member(1.0)?, member(5.0)?])?;
+    /// let rho = StackedTensor::pack(&[member(1.0)?, member(5.0)?])?;
     ///
     /// let Eigh { d, v } = rho.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     /// let spectra = d.diagview(engine)?;
@@ -116,7 +116,7 @@ where
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self, StackedTensorMap<R, RealOf<D>, S::Spectrum>>, BatchError> {
+    ) -> Result<Eigh<Self, StackedTensor<R, RealOf<D>, S::Spectrum>>, BatchError> {
         self.with_leg_roles(&mut cx.engines(), rows, cols, |t, engines| {
             // Checked before the admission of a member, which reads every
             // `InvalidArgument` of the region check as a non-Hermitian member.
@@ -131,7 +131,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -144,7 +144,7 @@ where
     S: SpectraExec<R, D>,
 {
     /// The Hermitian eigenvalues of every member, without eigenvectors:
-    /// [`TensorMap::eigh_vals`] of member `i`, ascending within each sector.
+    /// [`Tensor::eigh_vals`] of member `i`, ascending within each sector.
     ///
     /// One entry per coupled sector, in that method's order. As in
     /// [`Self::diagview`], its `values` hold every member's eigenvalues in
@@ -158,17 +158,17 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, HermitianTol, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // Eigenvalues `x - 1` and `x + 1`.
     /// let mut member = |x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { x } else { 1.0 }
     ///     })
     /// };
-    /// let rho = StackedTensorMap::pack(&[member(1.0)?, member(5.0)?])?;
+    /// let rho = StackedTensor::pack(&[member(1.0)?, member(5.0)?])?;
     ///
     /// let spectra = rho.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     /// let expected: [f64; 4] = [0.0, 2.0, 4.0, 6.0];
@@ -190,7 +190,7 @@ where
     ///
     /// # CUDA storage
     ///
-    /// One body with the device tensor's [`TensorMap::eigh_vals`], on the
+    /// One body with the device tensor's [`Tensor::eigh_vals`], on the
     /// admission and routes of [`Self::eigh_full`]. The spectra of all sectors
     /// and members are one download. On given routes the member count changes
     /// no transfer, kernel launch or solver call; inside its one call per

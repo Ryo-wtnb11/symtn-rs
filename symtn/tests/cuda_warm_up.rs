@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{charge, U1};
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -20,11 +20,11 @@ fn a_first_contract_does_no_backend_initialization_work() {
     let cuda = &mut crate::common::cuda_engine();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let lhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let rhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 - 1.0
     })
     .unwrap();

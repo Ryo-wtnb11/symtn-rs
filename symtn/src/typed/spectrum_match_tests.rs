@@ -5,7 +5,7 @@
 //! the walk costs one comparison per block regardless of G.
 
 use super::fusion_tree::add_spectrum_counting_misses;
-use super::{GradedSpace, TensorMap};
+use super::{GradedSpace, Tensor};
 use symtn_core::{U1Irrep, U1};
 
 fn misses_and_data(groups: usize) -> (usize, Vec<f64>) {
@@ -14,7 +14,7 @@ fn misses_and_data(groups: usize) -> (usize, Vec<f64>) {
         .map(|k| U1Irrep::new(31 * k - 15_000).unwrap())
         .collect();
     let bond = GradedSpace::new(U1, sectors.iter().map(|&s| (s, 1))).unwrap();
-    let compact = TensorMap::<U1, f64>::diagonal(
+    let compact = Tensor::<U1, f64>::diagonal(
         engine,
         &bond,
         sectors

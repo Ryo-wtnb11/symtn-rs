@@ -1,10 +1,10 @@
 //! Execution scratch, movement calibration and eager device state kept in the
 //! caller's CPU or CUDA engine between calls.
 //!
-//! A Host contraction ([`TensorMap::contract`](crate::TensorMap::contract),
+//! A Host contraction ([`Tensor::contract`](crate::Tensor::contract),
 //! `contract_into`, `compose`, the planar contractions, every step of a
 //! `symtn-network` network, and the contractions of a
-//! [`StackedTensorMap`](crate::StackedTensorMap)) takes its execution scratch from the engine it
+//! [`StackedTensor`](crate::StackedTensor)) takes its execution scratch from the engine it
 //! runs on and returns it afterwards: the transformed operands, one core
 //! destination (shared by the `copyC` temporary and a `DynamicTree` core), the
 //! last stacked core's GEMM job list for one member, the tree-transform workspaces, the planning scratch and the
@@ -18,7 +18,7 @@
 //! warm engine therefore allocates none of that scratch.
 //!
 //! A stacked Host factorization (such as
-//! [`StackedTensorMap::qr_compact`](crate::StackedTensorMap::qr_compact))
+//! [`StackedTensor::qr_compact`](crate::StackedTensor::qr_compact))
 //! keeps the solver's factors and its spectra, one buffer each, in a slot of
 //! its own per payload type. Every other factorization builds its scratch per
 //! call.

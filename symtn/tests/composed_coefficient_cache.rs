@@ -16,7 +16,7 @@ use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::{
     charge, FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1,
 };
-use symtn::{Engine, GradedSpace, TensorMap};
+use symtn::{Engine, GradedSpace, Tensor};
 
 fn cache(kind: StructureCacheKind) -> StructureCacheInfo {
     symtn::cache::stats()
@@ -48,7 +48,7 @@ macro_rules! tensor {
     ($engine:ident, $leg:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
-        TensorMap::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
+        Tensor::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
     }};
 }
 
@@ -61,7 +61,7 @@ macro_rules! check_rule {
         let (cached, a, b, c): (bool, _, _, _) = ($cached, $a, $b, $c);
         let operations: [(
             &str,
-            &dyn Fn(&mut dyn Engine, &TensorMap<_, f64>) -> TensorMap<_, f64>,
+            &dyn Fn(&mut dyn Engine, &Tensor<_, f64>) -> Tensor<_, f64>,
         ); 4] = [
             ("permute", &|engine, t| {
                 t.permute(engine, &[2, 0], &[3, 1]).unwrap()

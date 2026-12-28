@@ -10,7 +10,7 @@
 use symtn::{ContractSpec, Direction, Engine};
 
 use symtn::sector::{FermionParity, FermionParityIrrep};
-use symtn::{Complex64, Eig, GradedSpace, Svd, TensorMap};
+use symtn::{Complex64, Eig, GradedSpace, Svd, Tensor};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -22,8 +22,8 @@ fn fz2_map(
     v: &GradedSpace<FermionParity>,
     even: f64,
     odd: f64,
-) -> TensorMap<FermionParity, f64> {
-    TensorMap::from_subblock_fn(engine, [v], [v], move |trees, _| {
+) -> Tensor<FermionParity, f64> {
+    Tensor::from_subblock_fn(engine, [v], [v], move |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             even
         } else {
@@ -33,7 +33,7 @@ fn fz2_map(
     .unwrap()
 }
 
-fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParity, f64>) -> f64 {
+fn scalar(engine: &mut dyn Engine, t: Tensor<FermionParity, f64>) -> f64 {
     t.scalar(engine).unwrap()
 }
 
@@ -100,7 +100,7 @@ fn fz2_contractions_match_tensorkit() {
 
     // What: `eig_full().d` uses genuine complex diagonal storage. Its ordinary
     // trace sums both sectors without the odd parity twist.
-    let complex_source = TensorMap::from_subblock_fn(engine, [&v], [&v], |trees, _| {
+    let complex_source = Tensor::from_subblock_fn(engine, [&v], [&v], |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             Complex64::new(2.0, 1.0)
         } else {

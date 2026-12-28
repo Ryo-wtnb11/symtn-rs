@@ -15,7 +15,7 @@ use symtn::{ContractSpec, Dest};
 use num_complex::{Complex32, Complex64};
 use symtn::bounds::TensorScalar;
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -55,9 +55,8 @@ fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
     // must not equal the size of a metadata allocation on this route.
     let open = u1_space(&provider, &[(-1, 3), (0, 3), (1, 2)]);
     let bond = u1_space(&provider, &[(0, 2)]);
-    let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&open], [&bond], seed).unwrap();
-    let rhs: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, [&bond], [&open], seed + 1).unwrap();
+    let lhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&open], [&bond], seed).unwrap();
+    let rhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&bond], [&open], seed + 1).unwrap();
     let warm = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap();
@@ -114,8 +113,8 @@ fn su2_compose_measurement<D: TensorScalar>(seed: u64) -> u64 {
     let a = su2_space(&provider, &[(0, 2), (2, 3)]);
     let c = su2_space(&provider, &[(1, 2)]);
     let b = su2_space(&provider, &[(1, 3)]);
-    let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&a, &c], [&b], seed).unwrap();
-    let rhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&b], [&a, &c], seed + 1).unwrap();
+    let lhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&a, &c], [&b], seed).unwrap();
+    let rhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&b], [&a, &c], seed + 1).unwrap();
     let warm = lhs.compose(engine, &rhs).unwrap();
     let payload_bytes = std::mem::size_of_val(warm.dense_data().unwrap());
     let measurement = measure(payload_bytes, || {
@@ -164,9 +163,8 @@ fn moved_output_allocations(r: &[(i32, usize)]) -> (usize, (u64, u64)) {
     let q = u1_space(&provider, &[(0, 2), (1, 4)]);
     let c = u1_space(&provider, &[(0, 3), (1, 3), (2, 3)]);
     let r = u1_space(&provider, r);
-    let lhs: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&p, &q], [&c], 1_212_501).unwrap();
-    let rhs: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&c], [&r], 1_212_502).unwrap();
+    let lhs: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&p, &q], [&c], 1_212_501).unwrap();
+    let rhs: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&c], [&r], 1_212_502).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let mut destination = lhs.contract(engine, &rhs, spec).unwrap();
     lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut destination))

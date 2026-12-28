@@ -29,7 +29,7 @@ fn map_diagonal_matches_hand_built_diagonals_on_a_dual_u1_bond() {
     .unwrap();
     assert!(bond.is_dual());
     let q = |charge| symtn::sector::U1Irrep::new(charge).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::diagonal(
+    let source: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[
@@ -41,7 +41,7 @@ fn map_diagonal_matches_hand_built_diagonals_on_a_dual_u1_bond() {
     .unwrap();
 
     let root = source.map_diagonal(engine, f64::sqrt).unwrap();
-    let expected: TensorMap<_, f64> = TensorMap::diagonal(
+    let expected: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[
@@ -63,7 +63,7 @@ fn map_diagonal_matches_hand_built_diagonals_on_a_dual_u1_bond() {
     );
 
     let reciprocal = source.map_diagonal(engine, |value| 1.0 / value).unwrap();
-    let expected: TensorMap<_, f64> = TensorMap::diagonal(
+    let expected: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[
@@ -85,7 +85,7 @@ fn map_diagonal_matches_hand_built_diagonals_on_a_dual_u1_bond() {
     );
 
     // Complex payload: `f` decides the branch; `Complex64::sqrt` is principal.
-    let source: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let source: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[
@@ -134,7 +134,7 @@ fn map_diagonal_on_su2_repeats_each_value_over_its_carrier_dimension() {
     // diagonal. Oracle: the hand-listed physical diagonal.
     let j = su2_irrep;
     let bond = GradedSpace::new(su2_rule(), [(j(0), 2), (j(1), 1), (j(2), 2)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::diagonal(
+    let source: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[
@@ -145,7 +145,7 @@ fn map_diagonal_on_su2_repeats_each_value_over_its_carrier_dimension() {
     )
     .unwrap();
     let root = source.map_diagonal(engine, f64::sqrt).unwrap();
-    let expected: TensorMap<_, f64> = TensorMap::diagonal(
+    let expected: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[
@@ -200,7 +200,7 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
         .unwrap()
         .dual()
         .unwrap();
-    let source: TensorMap<_, f64> = TensorMap::diagonal(
+    let source: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[(q(0), &[4.0, 0.3, 0.0][..]), (q(-1), &[1e-300, 7.0][..])]),
@@ -221,7 +221,7 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
         }
     }
     // `f32` is raised in `f64` and rounded once, not raised in `f32`.
-    let single: TensorMap<_, f32> = TensorMap::diagonal(
+    let single: Tensor<_, f32> = Tensor::diagonal(
         engine,
         &bond,
         spectra(&[(q(0), &[4.0, 0.3, 0.0][..]), (q(-1), &[1e-30, 7.0][..])]),
@@ -243,7 +243,7 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
     }
     // A complex payload on the real line, a negative value under integer `p`.
     let c = |re| Complex64::new(re, 0.0);
-    let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -271,7 +271,7 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
         }
     }
     let mut at_zero = |p: f64, zero: f64| {
-        let d: TensorMap<_, f64> = TensorMap::diagonal(
+        let d: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &bond,
             spectra(&[(q(0), &[zero, -2.0, 1.0][..]), (q(-1), &[2.0, 4.0][..])]),
@@ -296,15 +296,15 @@ fn diagonal_pow_on_host_refuses_what_the_tracked_power_refuses() {
     // `InvalidArgument`, as on `Tracked` storage. Oracle: the error variant.
     let q = |charge| symtn::sector::U1Irrep::new(charge).unwrap();
     let bond = GradedSpace::new(symtn::sector::U1, [(q(0), 2)]).unwrap();
-    let real: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &bond, spectra(&[(q(0), &[4.0, -1.0][..])])).unwrap();
+    let real: Tensor<_, f64> =
+        Tensor::diagonal(engine, &bond, spectra(&[(q(0), &[4.0, -1.0][..])])).unwrap();
     for p in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.5, -0.5] {
         assert!(matches!(
             real.diagonal_pow(engine, p),
             Err(symtn::Error::InvalidArgument(_))
         ));
     }
-    let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [(
@@ -317,7 +317,7 @@ fn diagonal_pow_on_host_refuses_what_the_tracked_power_refuses() {
         complex.diagonal_pow(engine, 2.0),
         Err(symtn::Error::InvalidArgument(_))
     ));
-    let dense: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&bond], [&bond]).unwrap();
+    let dense: Tensor<_, f64> = Tensor::isomorphism(engine, [&bond], [&bond]).unwrap();
     assert!(matches!(
         dense.diagonal_pow(engine, 2.0),
         Err(symtn::Error::InvalidArgument(_))

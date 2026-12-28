@@ -1,4 +1,4 @@
-error: label `j` is repeated within one operand (an intra-operand trace), which contract! does not take; hint: trace it first with `TensorMap::trace_pairs`
+error: label `j` is repeated within one operand (an intra-operand trace), which contract! does not take; hint: trace it first with `Tensor::trace_pairs`
  --> tests/ui/trace.rs:4:51
   |
 4 |     let _ = contract!(&mut engine, [i] := a[i, j, j]);

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
 use crate::tables::*;
-use symtn::{Complex64, Engine, GradedSpace, TensorMap};
+use symtn::{Complex64, Engine, GradedSpace, Tensor};
 
 use crate::common::bits;
 use crate::numerics;
@@ -45,7 +45,7 @@ macro_rules! source_groups {
         let leg = $leg;
         let dual = leg.dual().unwrap();
         let mut groups = HashSet::new();
-        TensorMap::<_, f64>::from_subblock_fn($engine, [leg, &dual], [leg, &dual], |trees, _| {
+        Tensor::<_, f64>::from_subblock_fn($engine, [leg, &dual], [leg, &dual], |trees, _| {
             groups.insert(format!(
                 "{:?}",
                 (trees.codomain_uncoupled(), trees.domain_uncoupled())
@@ -61,7 +61,7 @@ macro_rules! tensor {
     ($engine:ident, $leg:expr) => {{
         let leg = $leg;
         let dual = leg.dual().unwrap();
-        TensorMap::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
+        Tensor::<_, f64>::rand_with_seed($engine, [leg, &dual], [leg, &dual], 17).unwrap()
     }};
 }
 
@@ -83,7 +83,7 @@ macro_rules! check_rule {
 
         let operations: [(
             &str,
-            &dyn Fn(&mut dyn Engine, &TensorMap<_, f64>) -> TensorMap<_, f64>,
+            &dyn Fn(&mut dyn Engine, &Tensor<_, f64>) -> Tensor<_, f64>,
         ); 4] = [
             ("permute", &|engine, t| {
                 t.permute(engine, &[2, 0], &[3, 1]).unwrap()
@@ -169,7 +169,7 @@ macro_rules! check_rule {
     }};
 }
 
-type Su2Operation = dyn Fn(&mut dyn Engine, &TensorMap<Su2Rule, f64>) -> TensorMap<Su2Rule, f64>;
+type Su2Operation = dyn Fn(&mut dyn Engine, &Tensor<Su2Rule, f64>) -> Tensor<Su2Rule, f64>;
 
 fn su2_leg(sectors: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
     GradedSpace::new(su2_rule(), sectors.iter().map(|&(j, d)| (su2_irrep(j), d))).unwrap()
@@ -406,9 +406,9 @@ fn plan_store_distinguishes_operations_on_the_same_groups() {
         GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 2)]).unwrap();
     let fib_tensor = |engine: &mut dyn Engine| {
         let dual = fib.dual().unwrap();
-        TensorMap::<_, Complex64>::rand_with_seed(engine, [&fib, &dual], [&fib, &dual], 5).unwrap()
+        Tensor::<_, Complex64>::rand_with_seed(engine, [&fib, &dual], [&fib, &dual], 5).unwrap()
     };
-    let complex_bits = |engine: &mut dyn Engine, t: &TensorMap<TableCategoryRule, Complex64>| {
+    let complex_bits = |engine: &mut dyn Engine, t: &Tensor<TableCategoryRule, Complex64>| {
         t.materialize(engine)
             .unwrap()
             .dense_data()

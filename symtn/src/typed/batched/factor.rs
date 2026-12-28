@@ -154,7 +154,7 @@ where
     fn factor_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError>;
@@ -170,7 +170,7 @@ where
     fn factor_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError> {
@@ -191,7 +191,7 @@ where
     fn factor_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Self, Self::Spectrum>, BatchError> {
@@ -199,7 +199,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -207,7 +207,7 @@ where
     S: FactorExec<R, D>,
 {
     /// Runs `op` on the matrix view `permute(rows, cols)` of every member, as
-    /// [`TensorMap::with_leg_roles`] does for one tensor: the current split
+    /// [`Tensor::with_leg_roles`] does for one tensor: the current split
     /// borrows `self`, any other is one replay for all members, whose errors
     /// are returned before `op` runs.
     pub(super) fn with_leg_roles<T>(
@@ -235,7 +235,7 @@ where
         rows: &[usize],
         cols: &[usize],
         op: &O,
-    ) -> Result<O::Output<Self, StackedTensorMap<R, RealOf<D>, S::Spectrum>>, BatchError>
+    ) -> Result<O::Output<Self, StackedTensor<R, RealOf<D>, S::Spectrum>>, BatchError>
     where
         O: RoutedOp,
         S: StackFactorExec<R, D, O>,
@@ -275,8 +275,8 @@ where
         (routes, payloads): (StackRoutes<R>, StackPayloads<F, W>),
     ) -> Result<
         (
-            std::vec::IntoIter<StackedTensorMap<R, E, F>>,
-            Option<StackedTensorMap<R, V, W>>,
+            std::vec::IntoIter<StackedTensor<R, E, F>>,
+            Option<StackedTensor<R, V, W>>,
         ),
         Error,
     >
@@ -296,14 +296,14 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
     D: TensorScalar,
     S: TransformExec<R, D> + StackExec<D>,
 {
-    /// [`TensorMap::permute`] of every member, in one replay.
+    /// [`Tensor::permute`] of every member, in one replay.
     pub(in crate::typed) fn permuted(
         &self,
         engines: &mut Engines<'_>,
@@ -378,7 +378,7 @@ fn write_identities<R, D: FactorScalar>(output: &StackOutput<R>, data: &mut [D])
 /// member-major outputs.
 pub(super) fn factor_stack_host<R, D, O>(
     engines: &mut Engines<'_>,
-    source: &StackedTensorMap<R, D>,
+    source: &StackedTensor<R, D>,
     routes: &StackRoutes<R>,
     op: &O,
 ) -> Result<HostPayloads<R, D, O>, BatchError>
@@ -436,7 +436,7 @@ where
 /// took is void.
 pub(super) fn solve_stack_host<R, D, O>(
     engines: &mut Engines<'_>,
-    source: &StackedTensorMap<R, D>,
+    source: &StackedTensor<R, D>,
     routes: &StackRoutes<R>,
     op: &O,
     mut land: impl FnMut(usize, &Solved<'_, O::Factor, O::Spectrum>) + Send,

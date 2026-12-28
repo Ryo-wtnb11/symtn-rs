@@ -19,7 +19,7 @@ use std::hint::black_box;
 use symtn::ContractSpec;
 
 use symtn::sector::{ZNIrrep, ZN};
-use symtn::{Complex64, GradedSpace, Svd, TensorMap};
+use symtn::{Complex64, GradedSpace, Svd, Tensor};
 
 use crate::counting_alloc;
 
@@ -53,21 +53,21 @@ fn leg_with(degeneracy: usize) -> GradedSpace<ZN> {
     .unwrap()
 }
 
-fn source(seed: u64) -> TensorMap<ZN, f64> {
+fn source(seed: u64) -> Tensor<ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     let mut state = seed;
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
         pseudo_random(&mut state)
     })
     .unwrap()
 }
 
-fn complex_source(seed: u64) -> TensorMap<ZN, Complex64> {
+fn complex_source(seed: u64) -> Tensor<ZN, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     let mut state = seed;
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
         Complex64::new(pseudo_random(&mut state), pseudo_random(&mut state))
     })
     .unwrap()
@@ -79,10 +79,10 @@ fn measured_bytes<T>(operation: impl FnOnce() -> T) -> u64 {
     allocs.bytes
 }
 
-fn constructed_diagonal(degeneracy: usize) -> TensorMap<ZN, f64> {
+fn constructed_diagonal(degeneracy: usize) -> Tensor<ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let bond = leg_with(degeneracy);
-    TensorMap::diagonal(
+    Tensor::diagonal(
         engine,
         &bond,
         [(ZNIrrep::new(0, 2).unwrap(), vec![1.0; degeneracy])],
@@ -192,7 +192,7 @@ fn a_truncated_s_stays_compact_too() {
     // What: truncation is two-leg `restrict_leg` on `svd_compact`'s `s`, and the
     // restriction keeps the compact storage.
     let tensor = source(0x5eed_0002);
-    let mut truncated = |tensor: &TensorMap<ZN, f64>| {
+    let mut truncated = |tensor: &Tensor<ZN, f64>| {
         let s = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
         let found = s.domain()[0]
             .find_truncated(&s.diagview(engine).unwrap(), &symtn::Truncation::full())
@@ -246,7 +246,7 @@ fn warmed_payloads<T>(payload_bytes: usize, mut operation: impl FnMut() -> T) ->
     allocs.matched_calls
 }
 
-fn spectrum(seed: u64) -> TensorMap<ZN, f64> {
+fn spectrum(seed: u64) -> Tensor<ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     source(seed).svd_compact(engine, &[0], &[1]).unwrap().s
 }
@@ -305,7 +305,7 @@ fn a_mixed_add_allocates_only_its_own_dense_result() {
     // straight into the owned result. Materializing the spectrum first would
     // double this, which is what the ceiling rejects.
     let d = spectrum(0x5eed_0012);
-    let dense = TensorMap::isomorphism(engine, &d.domain(), &d.domain()).unwrap();
+    let dense = Tensor::isomorphism(engine, &d.domain(), &d.domain()).unwrap();
     // Reading `dense` must not be what pays for the diagonal: warm nothing on
     // `d` beyond what the operation itself needs.
     let bytes = warmed_bytes(|| d.axpby(engine, 0.75, &dense, -0.5).unwrap());

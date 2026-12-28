@@ -5,7 +5,7 @@ use symtn::sector::charge;
 use symtn::Dest;
 
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -37,7 +37,7 @@ macro_rules! warm_trace_calls {
     ($engine:ident, $leg:expr, $half:expr, $pairs:expr) => {{
         let leg = $leg;
         let legs = vec![&leg; $half];
-        let source = TensorMap::<_, f64>::rand_with_seed(
+        let source = Tensor::<_, f64>::rand_with_seed(
             $engine,
             legs.iter().copied(),
             legs.iter().copied(),

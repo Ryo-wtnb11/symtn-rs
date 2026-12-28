@@ -642,7 +642,7 @@ fn external_multiplicity_free_provider_contracts_direct_with_output_order() {
 
 /// A rank-3 Z2 tensor map built through the typed facade, so the gate
 /// below measures the whole typed route, not this module in isolation.
-fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::TensorMap<ZN, f64> {
+fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::Tensor<ZN, f64> {
     let leg = crate::GradedSpace::new(
         ZN::new(2).unwrap(),
         [
@@ -651,7 +651,7 @@ fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::TensorMap<ZN, f64> 
         ],
     )
     .unwrap();
-    crate::TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+    crate::Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
         (indices[0] * 7 + indices[1] * 3 + indices[2]) as f64 + 1.0
     })
     .unwrap()

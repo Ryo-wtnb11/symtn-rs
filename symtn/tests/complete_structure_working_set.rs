@@ -7,7 +7,7 @@ use symtn::sector::charge;
 
 use crate::common::structure_cache_info;
 use symtn::sector::U1;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 /// Activity between two snapshots: (hits, misses, admissions, evictions, bypasses).
 fn delta(before: StructureCacheInfo, after: StructureCacheInfo) -> (u64, u64, u64, u64, u64) {
@@ -42,10 +42,9 @@ fn warm_working_sets_never_evict() {
     // `benches/eager_overhead_ledger.rs` run, so their structures share the
     // cache.
     let leg = GradedSpace::new(U1, (-1..=1).map(|q| (charge(q), 2))).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
-    let square =
-        TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
-    let matrix = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 3).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
+    let square = Tensor::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
+    let matrix = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 3).unwrap();
     assert_warm("permute", 1, || {
         a.permute(engine, &[1, 2], &[3, 0]).unwrap();
     });
@@ -84,7 +83,7 @@ fn warm_working_sets_never_evict() {
         .collect();
     let sites: Vec<_> = (0..8)
         .map(|i| {
-            TensorMap::<_, f64>::rand_with_seed(
+            Tensor::<_, f64>::rand_with_seed(
                 engine,
                 [&bonds[i], &physical],
                 [&bonds[i + 1]],

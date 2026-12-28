@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use symtn::__network::{self, NetworkDegeneracyRestriction};
 use symtn::sector::{charge, TypedSectorAdmission, U1Irrep, U1};
-use symtn::{LegSelection, StackedTensorMap, Svd, TensorMap};
+use symtn::{LegSelection, StackedTensor, Svd, Tensor};
 
 use crate::counting_alloc;
 
@@ -50,8 +50,8 @@ fn restrict_measurement(scale: usize) -> (Measurement, usize) {
         &[(-1, 2 * scale), (0, 3 * scale), (1, 2 * scale)],
     );
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 1)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg], [&other, &other], 41).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg], [&other, &other], 41).unwrap();
     let selection = LegSelection::new(
         &leg,
         [(charge(-1), 0..scale), (charge(0), scale..3 * scale)],
@@ -116,8 +116,7 @@ fn three_axis_measurement(scale: usize, sequential: bool) -> (Measurement, usize
         &[(-1, 2 * scale), (0, 3 * scale), (1, 2 * scale)],
     );
     let dual = leg.dual().unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &dual], [&leg], 53).unwrap();
+    let source: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg, &dual], [&leg], 53).unwrap();
     let on_leg = LegSelection::new(
         &leg,
         [(charge(-1), 0..scale), (charge(0), scale..3 * scale)],
@@ -197,8 +196,7 @@ fn the_network_restriction_of_several_axes_fills_no_payload() {
     let zero = U1Irrep::new(0).unwrap();
     let rows = u1_on(&provider, &[(0, 6)]);
     let columns = u1_on(&provider, &[(0, 8)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&rows], [&columns], 43).unwrap();
+    let source: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&rows], [&columns], 43).unwrap();
     let zero_id = TypedSectorAdmission::try_encode_label(provider.as_ref(), &zero).unwrap();
     let restrictions = [
         NetworkDegeneracyRestriction {
@@ -242,7 +240,7 @@ fn compact_restrict_measurement(scale: usize) -> Measurement {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2 * scale), (0, 3 * scale)]);
-    let source: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 47).unwrap();
+    let source: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg], [&leg], 47).unwrap();
     let Svd { s, .. } = source.svd_compact(engine, &[0], &[1]).unwrap();
     let bond = s.domain()[0].clone();
     let selection = LegSelection::new(&bond, [(charge(-1), 0..2), (charge(0), 0..3)]).unwrap();
@@ -295,10 +293,10 @@ fn lazy_adjoint_add_and_materialization_fill_no_payload() {
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 3)]);
-    let square: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&leg, &other], 53).unwrap();
-    let partner: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&leg, &other], 59).unwrap();
+    let square: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&leg, &other], 53).unwrap();
+    let partner: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&leg, &other], 59).unwrap();
     let lazy = square.adjoint(engine).unwrap();
     let payload_bytes = std::mem::size_of_val(square.dense_data().unwrap());
     assert!(square.subblock_count() > 1);
@@ -364,8 +362,8 @@ fn steady_multi_row_restrict(scale: usize, reach: i32) -> (Measurement, usize) {
             .map(|charge| (charge, if charge == 0 { 2 } else { 1 }))
             .collect::<Vec<_>>(),
     );
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&leg, &other], 61).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&leg, &other], 61).unwrap();
     let selection = LegSelection::new(
         &leg,
         [(charge(-1), 0..scale), (charge(0), scale..3 * scale)],
@@ -430,13 +428,13 @@ fn stacked_restrict_measurement(members: usize) -> (Measurement, usize) {
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 1)]);
-    let tensors: Vec<TensorMap<_, f64>> = (0..members)
+    let tensors: Vec<Tensor<_, f64>> = (0..members)
         .map(|seed| {
-            TensorMap::rand_with_seed(engine, [&leg, &other], [&leg, &other], 67 + seed as u64)
+            Tensor::rand_with_seed(engine, [&leg, &other], [&leg, &other], 67 + seed as u64)
                 .unwrap()
         })
         .collect();
-    let stack = StackedTensorMap::pack(&tensors).unwrap();
+    let stack = StackedTensor::pack(&tensors).unwrap();
     let selection = LegSelection::new(&leg, [(charge(-1), 0..1), (charge(0), 1..3)]).unwrap();
     let warm = stack.restrict_leg(engine, &[(0, &selection)]).unwrap();
     let payload_bytes =
@@ -496,8 +494,8 @@ fn alternate_runs_measurement(scale: usize) -> (Measurement, Measurement, usize,
         &[(-1, 2 * scale), (0, 3 * scale), (1, 2 * scale)],
     );
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 1)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&other], 71).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&other], 71).unwrap();
     let every_other = |degeneracy: usize| (0..degeneracy).step_by(2).collect::<Vec<_>>();
     let selection = LegSelection::new(
         &leg,

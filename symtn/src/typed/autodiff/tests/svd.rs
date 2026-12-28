@@ -15,8 +15,8 @@ type Fixture<R, D> = FactorFixture<R, D, SvdOp>;
 /// `U S² Vᴴ`: gauge-invariant, with cotangents on every factor.
 fn rebuilt_with_squares<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
-) -> TensorMap<R, D, S>
+    f: &Svd<Tensor<R, D, S>, Tensor<R, D, S>>,
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -33,8 +33,8 @@ where
 /// `U S Vᴴ`.
 fn rebuilt<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
-) -> TensorMap<R, D, S>
+    f: &Svd<Tensor<R, D, S>, Tensor<R, D, S>>,
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -49,7 +49,7 @@ where
 /// The kept set of `truncation` on the spectrum `s`, read as `f64`.
 fn kept_set<R, D>(
     cx: &mut impl ExecContext,
-    s: &TensorMap<R, D>,
+    s: &Tensor<R, D>,
     truncation: &Truncation,
 ) -> TruncatedSelection<R>
 where
@@ -71,9 +71,9 @@ where
 /// `f` cut to `selection` of its bond: `restrict_leg` on `u`, `s` and `vh`.
 fn restricted<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
+    f: &Svd<Tensor<R, D, S>, Tensor<R, D, S>>,
     selection: &LegSelection<R>,
-) -> Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>
+) -> Svd<Tensor<R, D, S>, Tensor<R, D, S>>
 where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -136,8 +136,8 @@ where
 /// phase, read from `Vᴴ` alone.
 fn right_projector<R, D, S>(
     cx: &mut impl ExecContext,
-    f: &Svd<TensorMap<R, D, S>, TensorMap<R, D, S>>,
-) -> TensorMap<R, D, S>
+    f: &Svd<Tensor<R, D, S>, Tensor<R, D, S>>,
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -263,7 +263,7 @@ where
         .unwrap()
         .axpby(engine, D::from_real(1.0), &a_delta, D::from_real(1.0))
         .unwrap();
-    let trace = |engine: &mut CpuEngine, x: &TensorMap<R, D>, y: &TensorMap<R, D>| {
+    let trace = |engine: &mut CpuEngine, x: &Tensor<R, D>, y: &Tensor<R, D>| {
         x.compose(engine, y)
             .unwrap()
             .tr(engine)
@@ -490,8 +490,8 @@ fn svd_derivatives() {
 /// components ([`gauge_components`]).
 pub(super) fn gauge_residuals<R, D>(
     engine: &mut CpuEngine,
-    f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
-    c_u: &TensorMap<R, D>,
+    f: &<SvdOp as Factorization>::Factors<Tensor<R, D>>,
+    c_u: &Tensor<R, D>,
 ) -> Vec<(crate::sector::SectorId, f64)>
 where
     R: TensorRule<D>,
@@ -511,8 +511,8 @@ where
 /// (`svd.jl:87-88`).
 fn gauge_components<R, D>(
     engine: &mut CpuEngine,
-    f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
-    c_u: &TensorMap<R, D>,
+    f: &<SvdOp as Factorization>::Factors<Tensor<R, D>>,
+    c_u: &Tensor<R, D>,
 ) -> Vec<(crate::sector::SectorId, [f64; 2])>
 where
     R: TensorRule<D>,
@@ -789,7 +789,7 @@ fn past_rank_vector_cotangent_refused() {
             .take_while(|&i| s_data[start + i * (k + 1)] >= STRICT.rank_atol)
             .count()
     };
-    let losses: [(TrackedLoss<'_, _, f64, SvdOp>, &TensorMap<_, f64>, bool); 2] = [
+    let losses: [(TrackedLoss<'_, _, f64, SvdOp>, &Tensor<_, f64>, bool); 2] = [
         (&|s, f| against_c(s, &f.u), &f.u, true),
         (&|s, f| against_c(s, &f.vh), &f.vh, false),
     ];
@@ -876,7 +876,7 @@ struct TruncOp<const K: usize>;
 
 /// A rank, a max-weight rank and a tolerance cut at the gap of a [`gapped`]
 /// spectrum, each keeping exactly the values above `2`.
-fn truncations<R, D>(cx: &mut impl ExecContext, a: &TensorMap<R, D>) -> [Truncation; 3]
+fn truncations<R, D>(cx: &mut impl ExecContext, a: &Tensor<R, D>) -> [Truncation; 3]
 where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -898,7 +898,7 @@ impl<const K: usize> Factorization for TruncOp<K> {
 
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
-        a: &TensorMap<R, D, Tracked>,
+        a: &Tensor<R, D, Tracked>,
     ) -> Result<TrackedFactors<Self, R, D>, Error>
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
@@ -913,8 +913,8 @@ impl<const K: usize> Factorization for TruncOp<K> {
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
-        a: &TensorMap<R, D>,
-    ) -> Result<Self::Factors<TensorMap<R, D>>, Error>
+        a: &Tensor<R, D>,
+    ) -> Result<Self::Factors<Tensor<R, D>>, Error>
     where
         R: TensorRule<D>,
         D: FactorizationScalar + SpectrumMagnitude,
@@ -999,7 +999,7 @@ fn truncated_svd_derivatives() {
 
 /// `B'`: `y` restricted to the first position of every sector of its first
 /// codomain leg, a second `restrict_leg` after the truncation's.
-fn first_rows<R, D, S>(cx: &mut impl ExecContext, y: &TensorMap<R, D, S>) -> TensorMap<R, D, S>
+fn first_rows<R, D, S>(cx: &mut impl ExecContext, y: &Tensor<R, D, S>) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -1035,19 +1035,19 @@ where
         let y = first_rows(s, &y);
         against_c(s, &y)
     };
-    let entry = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
+    let entry = |s: &mut AdSession<'_>, a: &Tensor<R, D, Tracked>| {
         let (cut, _) = a.svd_trunc(s, &rows, &cols, &truncation).unwrap();
         let cut = tracked_payload_svd(s, cut);
         kept_loss(s, &cut)
     };
-    let composed = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
+    let composed = |s: &mut AdSession<'_>, a: &Tensor<R, D, Tracked>| {
         let f = SvdOp::tracked(s, a).unwrap();
         let values = s.value(&f.s).unwrap();
         let selection = kept_set(s, &values, &truncation).selection;
         let cut = restricted(s, &f, &selection);
         kept_loss(s, &cut)
     };
-    let trace = |s: &mut AdSession<'_>, a: &TensorMap<R, D, Tracked>| {
+    let trace = |s: &mut AdSession<'_>, a: &Tensor<R, D, Tracked>| {
         SvdOp::tracked(s, a).unwrap().s.tr(s).unwrap()
     };
     let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D, D>| {
@@ -1166,7 +1166,7 @@ fn inv_safe_needed() {
 fn check_tangent_frame<R, D>(
     engine: &mut CpuEngine,
     fixture: &Fixture<R, D>,
-    f: &<SvdOp as Factorization>::Factors<TensorMap<R, D>>,
+    f: &<SvdOp as Factorization>::Factors<Tensor<R, D>>,
 ) where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,

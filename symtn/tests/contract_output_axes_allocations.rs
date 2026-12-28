@@ -10,7 +10,7 @@ use std::hint::black_box;
 use symtn::Engine;
 
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 use crate::numerics;
 
@@ -89,10 +89,10 @@ macro_rules! assert_output_axes_cost {
     ($engine:ident, $provider:expr, $sectors:expr $(,)?) => {{
         let v = GradedSpace::new($provider, $sectors.into_iter().map(|s| (s, 3))).unwrap();
         for w in [v.clone(), v.dual().unwrap()] {
-            let a = TensorMap::<_, f64>::rand_with_seed($engine, [&v, &v], [&w, &w], 1).unwrap();
-            let b = TensorMap::<_, f64>::rand_with_seed($engine, [&w, &w], [&v], 2).unwrap();
-            let m = TensorMap::<_, f64>::rand_with_seed($engine, [&w], [&w], 3).unwrap();
-            let x = TensorMap::<_, f64>::rand_with_seed($engine, [&w, &w], [&v, &v], 4).unwrap();
+            let a = Tensor::<_, f64>::rand_with_seed($engine, [&v, &v], [&w, &w], 1).unwrap();
+            let b = Tensor::<_, f64>::rand_with_seed($engine, [&w, &w], [&v], 2).unwrap();
+            let m = Tensor::<_, f64>::rand_with_seed($engine, [&w], [&w], 3).unwrap();
+            let x = Tensor::<_, f64>::rand_with_seed($engine, [&w, &w], [&v, &v], 4).unwrap();
             // What: the value matches an independent route. Pre-permuting the
             // left operand to `[0, 2] <- [1, 3]` puts its contracted legs at
             // `[1, 3]`, off the core form, so the one-call source-transform

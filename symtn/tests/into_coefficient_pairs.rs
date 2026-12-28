@@ -21,7 +21,7 @@ use symtn::{Dest, Engine};
 use num_complex::{Complex32, Complex64};
 use symtn::bounds::TensorScalar;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
+use symtn::{ContractSpec, Error, GradedSpace, Tensor};
 
 use crate::numerics;
 
@@ -115,7 +115,7 @@ macro_rules! suite {
                     codomain: &[&GradedSpace<_>],
                     domain: &[&GradedSpace<_>],
                     seed: u64| {
-            TensorMap::<_, D>::rand_with_seed(
+            Tensor::<_, D>::rand_with_seed(
                 $engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
@@ -137,7 +137,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.permute_into(
+                |d: &mut Tensor<_, D>| t.permute_into(
                     $engine,
                     &[2, 0],
                     &[1, 3],
@@ -154,7 +154,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.braid_into(
+                |d: &mut Tensor<_, D>| t.braid_into(
                     $engine,
                     &[1, 0],
                     &[3, 2],
@@ -171,7 +171,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.transpose_into(
+                |d: &mut Tensor<_, D>| t.transpose_into(
                     $engine,
                     &[1, 3],
                     &[0, 2],
@@ -187,7 +187,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.repartition_into($engine, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D>| t.repartition_into($engine, Dest::scaled(d, alpha, beta)),
                 8
             );
 
@@ -201,7 +201,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.trace_pairs_into(
+                |d: &mut Tensor<_, D>| t.trace_pairs_into(
                     $engine,
                     &pairs,
                     Dest::scaled(d, alpha, beta)
@@ -221,7 +221,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| lazy.trace_pairs_into(
+                |d: &mut Tensor<_, D>| lazy.trace_pairs_into(
                     $engine,
                     &pairs,
                     Dest::scaled(d, alpha, beta)
@@ -237,7 +237,7 @@ macro_rules! suite {
                 t2,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.axpby_into($engine, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D>| t.axpby_into($engine, Dest::scaled(d, alpha, beta)),
                 2
             );
             let before = t2.adjoint($engine).unwrap().materialize($engine).unwrap();
@@ -248,7 +248,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| lazy.axpby_into($engine, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D>| lazy.axpby_into($engine, Dest::scaled(d, alpha, beta)),
                 2
             );
 
@@ -268,7 +268,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.contract_into(
+                |d: &mut Tensor<_, D>| t.contract_into(
                     $engine,
                     &rhs,
                     spec,
@@ -288,7 +288,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| lazy.contract_into(
+                |d: &mut Tensor<_, D>| lazy.contract_into(
                     $engine,
                     &rhs,
                     spec,
@@ -311,7 +311,7 @@ macro_rules! suite {
                 before,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| t.planar_contract_into(
+                |d: &mut Tensor<_, D>| t.planar_contract_into(
                     $engine,
                     &rhs,
                     planar,
@@ -353,7 +353,7 @@ macro_rules! suite {
                 prior,
                 alpha,
                 beta,
-                |d: &mut TensorMap<_, D>| lhs.contract_into(
+                |d: &mut Tensor<_, D>| lhs.contract_into(
                     $engine,
                     &rhs,
                     spec,
@@ -397,7 +397,7 @@ macro_rules! suite {
                 before,
                 zero,
                 beta,
-                |d: &mut TensorMap<_, D>| nan_source.permute_into(
+                |d: &mut Tensor<_, D>| nan_source.permute_into(
                     $engine,
                     &[2, 0],
                     &[1, 3],
@@ -413,7 +413,7 @@ macro_rules! suite {
                 before,
                 zero,
                 beta,
-                |d: &mut TensorMap<_, D>| nan_source.trace_pairs_into(
+                |d: &mut Tensor<_, D>| nan_source.trace_pairs_into(
                     $engine,
                     &[(0, 2)],
                     Dest::scaled(d, zero, beta)
@@ -427,8 +427,7 @@ macro_rules! suite {
                 t2,
                 zero,
                 beta,
-                |d: &mut TensorMap<_, D>| nan_source
-                    .axpby_into($engine, Dest::scaled(d, zero, beta)),
+                |d: &mut Tensor<_, D>| nan_source.axpby_into($engine, Dest::scaled(d, zero, beta)),
                 2
             );
             check_into!(
@@ -438,7 +437,7 @@ macro_rules! suite {
                 prior,
                 zero,
                 beta,
-                |d: &mut TensorMap<_, D>| nan_lhs.contract_into(
+                |d: &mut Tensor<_, D>| nan_lhs.contract_into(
                     $engine,
                     &rhs,
                     spec,
@@ -649,7 +648,7 @@ macro_rules! device_suite {
                     codomain: &[&GradedSpace<_>],
                     domain: &[&GradedSpace<_>],
                     seed: u64| {
-            TensorMap::<_, D>::rand_with_seed(
+            Tensor::<_, D>::rand_with_seed(
                 engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
@@ -695,13 +694,13 @@ macro_rules! device_suite {
             same!(
                 &what("permute_into"),
                 t2.permute(engine, &[2, 0], &[1, 3]).unwrap(),
-                |d: &mut TensorMap<_, D>| t.permute_into(
+                |d: &mut Tensor<_, D>| t.permute_into(
                     engine,
                     &[2, 0],
                     &[1, 3],
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dt.permute_into(
+                |d: &mut Tensor<_, D, _>| dt.permute_into(
                     cuda,
                     &[2, 0],
                     &[1, 3],
@@ -712,14 +711,14 @@ macro_rules! device_suite {
             same!(
                 &what("braid_into"),
                 t2.braid(engine, &[1, 0], &[3, 2], &levels).unwrap(),
-                |d: &mut TensorMap<_, D>| t.braid_into(
+                |d: &mut Tensor<_, D>| t.braid_into(
                     engine,
                     &[1, 0],
                     &[3, 2],
                     &levels,
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dt.braid_into(
+                |d: &mut Tensor<_, D, _>| dt.braid_into(
                     cuda,
                     &[1, 0],
                     &[3, 2],
@@ -731,13 +730,13 @@ macro_rules! device_suite {
             same!(
                 &what("transpose_into"),
                 t2.transpose(engine, &[1, 3], &[0, 2]).unwrap(),
-                |d: &mut TensorMap<_, D>| t.transpose_into(
+                |d: &mut Tensor<_, D>| t.transpose_into(
                     engine,
                     &[1, 3],
                     &[0, 2],
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dt.transpose_into(
+                |d: &mut Tensor<_, D, _>| dt.transpose_into(
                     cuda,
                     &[1, 3],
                     &[0, 2],
@@ -748,20 +747,19 @@ macro_rules! device_suite {
             same!(
                 &what("repartition_into"),
                 t2.repartition(engine, 1).unwrap(),
-                |d: &mut TensorMap<_, D>| t.repartition_into(engine, Dest::scaled(d, alpha, beta)),
-                |d: &mut TensorMap<_, D, _>| dt
-                    .repartition_into(cuda, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D>| t.repartition_into(engine, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D, _>| dt.repartition_into(cuda, Dest::scaled(d, alpha, beta)),
                 8
             );
             same!(
                 &what("trace_pairs_into"),
                 t2.trace_pairs(engine, &[(0, 2)]).unwrap(),
-                |d: &mut TensorMap<_, D>| t.trace_pairs_into(
+                |d: &mut Tensor<_, D>| t.trace_pairs_into(
                     engine,
                     &[(0, 2)],
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dt.trace_pairs_into(
+                |d: &mut Tensor<_, D, _>| dt.trace_pairs_into(
                     cuda,
                     &[(0, 2)],
                     Dest::scaled(d, alpha, beta)
@@ -774,12 +772,12 @@ macro_rules! device_suite {
                     .unwrap()
                     .trace_pairs(engine, &[(0, 2)])
                     .unwrap(),
-                |d: &mut TensorMap<_, D>| lazy.trace_pairs_into(
+                |d: &mut Tensor<_, D>| lazy.trace_pairs_into(
                     engine,
                     &[(0, 2)],
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dlazy.trace_pairs_into(
+                |d: &mut Tensor<_, D, _>| dlazy.trace_pairs_into(
                     cuda,
                     &[(0, 2)],
                     Dest::scaled(d, alpha, beta)
@@ -789,8 +787,8 @@ macro_rules! device_suite {
             same!(
                 &what("axpby_into"),
                 t2,
-                |d: &mut TensorMap<_, D>| t.axpby_into(engine, Dest::scaled(d, alpha, beta)),
-                |d: &mut TensorMap<_, D, _>| dt.axpby_into(cuda, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D>| t.axpby_into(engine, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D, _>| dt.axpby_into(cuda, Dest::scaled(d, alpha, beta)),
                 2
             );
             same!(
@@ -799,13 +797,13 @@ macro_rules! device_suite {
                     .unwrap()
                     .scale(engine, D::real(0.5))
                     .unwrap(),
-                |d: &mut TensorMap<_, D>| t.contract_into(
+                |d: &mut Tensor<_, D>| t.contract_into(
                     engine,
                     &rhs,
                     spec,
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dt.contract_into(
+                |d: &mut Tensor<_, D, _>| dt.contract_into(
                     cuda,
                     &drhs,
                     spec,
@@ -819,13 +817,13 @@ macro_rules! device_suite {
                     .unwrap()
                     .scale(engine, D::real(0.5))
                     .unwrap(),
-                |d: &mut TensorMap<_, D>| lazy.contract_into(
+                |d: &mut Tensor<_, D>| lazy.contract_into(
                     engine,
                     &rhs,
                     spec,
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dlazy.contract_into(
+                |d: &mut Tensor<_, D, _>| dlazy.contract_into(
                     cuda,
                     &drhs,
                     spec,
@@ -836,13 +834,13 @@ macro_rules! device_suite {
             same!(
                 &what("partial contract_into"),
                 prior_partial,
-                |d: &mut TensorMap<_, D>| lhs.contract_into(
+                |d: &mut Tensor<_, D>| lhs.contract_into(
                     engine,
                     &prhs,
                     partial,
                     Dest::scaled(d, alpha, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dlhs.contract_into(
+                |d: &mut Tensor<_, D, _>| dlhs.contract_into(
                     cuda,
                     &dprhs,
                     partial,
@@ -854,13 +852,13 @@ macro_rules! device_suite {
                 same!(
                     &what("NaN partial contract_into"),
                     prior_partial.scale(engine, nan).unwrap(),
-                    |d: &mut TensorMap<_, D>| lhs.contract_into(
+                    |d: &mut Tensor<_, D>| lhs.contract_into(
                         engine,
                         &prhs,
                         partial,
                         Dest::scaled(d, alpha, beta)
                     ),
-                    |d: &mut TensorMap<_, D, _>| dlhs.contract_into(
+                    |d: &mut Tensor<_, D, _>| dlhs.contract_into(
                         cuda,
                         &dprhs,
                         partial,
@@ -874,13 +872,13 @@ macro_rules! device_suite {
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
-                    |d: &mut TensorMap<_, D>| t.permute_into(
+                    |d: &mut Tensor<_, D>| t.permute_into(
                         engine,
                         &[2, 0],
                         &[1, 3],
                         Dest::scaled(d, alpha, beta)
                     ),
-                    |d: &mut TensorMap<_, D, _>| dt.permute_into(
+                    |d: &mut Tensor<_, D, _>| dt.permute_into(
                         cuda,
                         &[2, 0],
                         &[1, 3],
@@ -894,13 +892,13 @@ macro_rules! device_suite {
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
-                    |d: &mut TensorMap<_, D>| lazy.contract_into(
+                    |d: &mut Tensor<_, D>| lazy.contract_into(
                         engine,
                         &rhs,
                         spec,
                         Dest::scaled(d, alpha, beta)
                     ),
-                    |d: &mut TensorMap<_, D, _>| dlazy.contract_into(
+                    |d: &mut Tensor<_, D, _>| dlazy.contract_into(
                         cuda,
                         &drhs,
                         spec,
@@ -914,14 +912,14 @@ macro_rules! device_suite {
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
-                    |d: &mut TensorMap<_, D>| t.braid_into(
+                    |d: &mut Tensor<_, D>| t.braid_into(
                         engine,
                         &[1, 0],
                         &[3, 2],
                         &levels,
                         Dest::scaled(d, alpha, beta)
                     ),
-                    |d: &mut TensorMap<_, D, _>| dt.braid_into(
+                    |d: &mut Tensor<_, D, _>| dt.braid_into(
                         cuda,
                         &[1, 0],
                         &[3, 2],
@@ -936,13 +934,13 @@ macro_rules! device_suite {
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
-                    |d: &mut TensorMap<_, D>| t.transpose_into(
+                    |d: &mut Tensor<_, D>| t.transpose_into(
                         engine,
                         &[1, 3],
                         &[0, 2],
                         Dest::scaled(d, alpha, beta)
                     ),
-                    |d: &mut TensorMap<_, D, _>| dt.transpose_into(
+                    |d: &mut Tensor<_, D, _>| dt.transpose_into(
                         cuda,
                         &[1, 3],
                         &[0, 2],
@@ -956,9 +954,8 @@ macro_rules! device_suite {
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
-                    |d: &mut TensorMap<_, D>| t
-                        .repartition_into(engine, Dest::scaled(d, alpha, beta)),
-                    |d: &mut TensorMap<_, D, _>| dt
+                    |d: &mut Tensor<_, D>| t.repartition_into(engine, Dest::scaled(d, alpha, beta)),
+                    |d: &mut Tensor<_, D, _>| dt
                         .repartition_into(cuda, Dest::scaled(d, alpha, beta)),
                     8
                 );
@@ -968,12 +965,12 @@ macro_rules! device_suite {
                         .unwrap()
                         .scale(engine, nan)
                         .unwrap(),
-                    |d: &mut TensorMap<_, D>| t.trace_pairs_into(
+                    |d: &mut Tensor<_, D>| t.trace_pairs_into(
                         engine,
                         &[(0, 2)],
                         Dest::scaled(d, alpha, beta)
                     ),
-                    |d: &mut TensorMap<_, D, _>| dt.trace_pairs_into(
+                    |d: &mut Tensor<_, D, _>| dt.trace_pairs_into(
                         cuda,
                         &[(0, 2)],
                         Dest::scaled(d, alpha, beta)
@@ -983,8 +980,8 @@ macro_rules! device_suite {
                 same!(
                     &what("NaN axpby_into"),
                     t2.scale(engine, nan).unwrap(),
-                    |d: &mut TensorMap<_, D>| t.axpby_into(engine, Dest::scaled(d, alpha, beta)),
-                    |d: &mut TensorMap<_, D, _>| dt.axpby_into(cuda, Dest::scaled(d, alpha, beta)),
+                    |d: &mut Tensor<_, D>| t.axpby_into(engine, Dest::scaled(d, alpha, beta)),
+                    |d: &mut Tensor<_, D, _>| dt.axpby_into(cuda, Dest::scaled(d, alpha, beta)),
                     2
                 );
             }
@@ -1003,13 +1000,13 @@ macro_rules! device_suite {
             same!(
                 &what("permute_into"),
                 t2.permute(engine, &[2, 0], &[1, 3]).unwrap(),
-                |d: &mut TensorMap<_, D>| nan_t.permute_into(
+                |d: &mut Tensor<_, D>| nan_t.permute_into(
                     engine,
                     &[2, 0],
                     &[1, 3],
                     Dest::scaled(d, zero, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dnan_t.permute_into(
+                |d: &mut Tensor<_, D, _>| dnan_t.permute_into(
                     cuda,
                     &[2, 0],
                     &[1, 3],
@@ -1020,13 +1017,13 @@ macro_rules! device_suite {
             same!(
                 &what("contract_into"),
                 t2.contract(engine, &rhs, spec).unwrap(),
-                |d: &mut TensorMap<_, D>| t.contract_into(
+                |d: &mut Tensor<_, D>| t.contract_into(
                     engine,
                     &nan_rhs,
                     spec,
                     Dest::scaled(d, zero, beta)
                 ),
-                |d: &mut TensorMap<_, D, _>| dt.contract_into(
+                |d: &mut Tensor<_, D, _>| dt.contract_into(
                     cuda,
                     &dnan_rhs,
                     spec,
@@ -1037,8 +1034,8 @@ macro_rules! device_suite {
             same!(
                 &what("axpby_into"),
                 t2,
-                |d: &mut TensorMap<_, D>| nan_t.axpby_into(engine, Dest::scaled(d, zero, beta)),
-                |d: &mut TensorMap<_, D, _>| dnan_t.axpby_into(cuda, Dest::scaled(d, zero, beta)),
+                |d: &mut Tensor<_, D>| nan_t.axpby_into(engine, Dest::scaled(d, zero, beta)),
+                |d: &mut Tensor<_, D, _>| dnan_t.axpby_into(cuda, Dest::scaled(d, zero, beta)),
                 2
             );
         }
@@ -1053,17 +1050,17 @@ macro_rules! device_suite {
                     $label
                 ),
                 prior,
-                |d: &mut TensorMap<_, D>| lazy.axpby_into(engine, Dest::scaled(d, alpha, beta)),
-                |d: &mut TensorMap<_, D, _>| dlazy.axpby_into(cuda, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D>| lazy.axpby_into(engine, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D, _>| dlazy.axpby_into(cuda, Dest::scaled(d, alpha, beta)),
                 2
             );
         }
         same!(
             &format!("{} device lazy axpby_into over NaN, beta=0", $label),
             poisoned,
-            |d: &mut TensorMap<_, D>| lazy
+            |d: &mut Tensor<_, D>| lazy
                 .axpby_into(engine, Dest::scaled(d, D::beta(), D::real(0.0))),
-            |d: &mut TensorMap<_, D, _>| dlazy
+            |d: &mut Tensor<_, D, _>| dlazy
                 .axpby_into(cuda, Dest::scaled(d, D::beta(), D::real(0.0))),
             2
         );

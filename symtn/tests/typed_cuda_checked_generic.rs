@@ -46,11 +46,11 @@ use symtn::sector::{
 };
 use symtn::{
     ContractSpec, CudaStorage, Dest, Direction, Eig, Eigh, Engine, GradedSpace, HermitianTol, Qr,
-    Svd, TensorMap, Truncation,
+    Svd, Tensor, Truncation,
 };
 
-type Host<D> = TensorMap<Lie<GenericFusion>, D>;
-type Device<D> = TensorMap<Lie<GenericFusion>, D, CudaStorage<D>>;
+type Host<D> = Tensor<Lie<GenericFusion>, D>;
+type Device<D> = Tensor<Lie<GenericFusion>, D, CudaStorage<D>>;
 
 trait Payload: TensorScalar + CudaPayload + Numeric + crate::common::Payload {}
 impl<D: TensorScalar + CudaPayload + Numeric + crate::common::Payload> Payload for D {}
@@ -62,10 +62,10 @@ fn rank4<D: Payload>(
     seed: u64,
 ) -> Host<D> {
     let vd = v.dual().unwrap();
-    TensorMap::rand_with_seed(cpu, [v, v, &vd], [v], seed).unwrap()
+    Tensor::rand_with_seed(cpu, [v, v, &vd], [v], seed).unwrap()
 }
 
-fn assert_has_second_vertex<R, D>(t: &TensorMap<R, D>, what: &str)
+fn assert_has_second_vertex<R, D>(t: &Tensor<R, D>, what: &str)
 where
     R: symtn::bounds::TensorRule<D>,
     D: TensorScalar,
@@ -394,7 +394,7 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     refused(device.svd_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     refused(device.qr_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     let v = lie_groups::su3().leg;
-    let square = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(cpu, [&v], [&v], 5)
+    let square = Tensor::<Lie<GenericFusion>, f64>::rand_with_seed(cpu, [&v], [&v], 5)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -442,11 +442,11 @@ fn fermion_twist_and_braid<D: Payload>(
 ) {
     let v = fermion_leg();
     let vd = v.dual().unwrap();
-    let t = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, [&v, &v], [&vd], 5).unwrap();
+    let t = Tensor::<FermionSu3, D>::rand_with_seed(cpu, [&v, &v], [&vd], 5).unwrap();
     assert_has_second_vertex(&t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.place(cuda).unwrap();
-    let close = |what: &str, got: &TensorMap<FermionSu3, D>, want: &TensorMap<FermionSu3, D>| {
+    let close = |what: &str, got: &Tensor<FermionSu3, D>, want: &Tensor<FermionSu3, D>| {
         assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
         assert_eq!(got.domain(), want.domain(), "{what}: domain");
         numerics::assert_slices_close(
@@ -504,7 +504,7 @@ fn fermion_twist_and_braid<D: Payload>(
 
     // A fermionic contraction: its source moves carry the folded twist over
     // recoupling (Multi) blocks.
-    let y = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, [&v], [&v, &v], 6).unwrap();
+    let y = Tensor::<FermionSu3, D>::rand_with_seed(cpu, [&v], [&v, &v], 6).unwrap();
     let spec = ContractSpec::new(&[0], &[1], &[0, 2], &[1, 3]);
     let host = t.contract(cpu, &y, spec).unwrap();
     let dy = y.place(cuda).unwrap();
@@ -678,7 +678,7 @@ fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut symtn::CudaEngine, g: &Li
     assert_same(&format!("{what}: trace"), &download(&got), &host, terms);
 
     // Tracing (0, 3) is contracting them with id(V ← V), on the device.
-    let id = TensorMap::<_, D>::isomorphism(cpu, [v], [v])
+    let id = Tensor::<_, D>::isomorphism(cpu, [v], [v])
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -1281,7 +1281,7 @@ fn factorizations<D: FactorPayload>(
 
     // A non-Hermitian input fails as on the Host.
     let v = &g.leg;
-    let skew = TensorMap::<Lie<GenericFusion>, D>::rand_with_seed(cpu, [v, v], [v, v], 29).unwrap();
+    let skew = Tensor::<Lie<GenericFusion>, D>::rand_with_seed(cpu, [v, v], [v, v], 29).unwrap();
     let host_error = skew
         .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();

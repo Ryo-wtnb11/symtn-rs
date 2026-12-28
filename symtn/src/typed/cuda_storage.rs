@@ -47,15 +47,15 @@ where
     R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
-    fn as_host(_: ExecToken, _: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>> {
+    fn as_host(_: ExecToken, _: &Tensor<R, D, Self>) -> Option<&Tensor<R, D>> {
         None
     }
 
-    fn as_host_mut(_: ExecToken, _: &mut TensorMap<R, D, Self>) -> Option<&mut TensorMap<R, D>> {
+    fn as_host_mut(_: ExecToken, _: &mut Tensor<R, D, Self>) -> Option<&mut Tensor<R, D>> {
         None
     }
 
-    fn from_host(_: ExecToken, _: TensorMap<R, D>) -> Result<TensorMap<R, D, Self>, Error> {
+    fn from_host(_: ExecToken, _: Tensor<R, D>) -> Result<Tensor<R, D, Self>, Error> {
         Err(Error::UnsupportedOnDevice(
             "compact diagonal storage is host-only".to_string(),
         ))
@@ -74,8 +74,8 @@ where
     fn convert(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, To, CudaStorage<To>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, To, CudaStorage<To>>, Error> {
         // Why materialize rather than convert the parent and keep the view:
         // the Host conversion returns an owned tensor, and so does this one.
         let owned;
@@ -89,6 +89,6 @@ where
         let mut cuda = crate::engine_lease::cuda_context(cuda_engine(engines, source))?;
         ensure_cuda_owns(&cuda, "convert", &[&source.0])?;
         let output = source.cast::<To>(&mut cuda)?;
-        Ok(TensorMap::published(t.logical_space().clone(), output))
+        Ok(Tensor::published(t.logical_space().clone(), output))
     }
 }

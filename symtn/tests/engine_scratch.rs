@@ -16,7 +16,7 @@ use crate::tables::*;
 use num_complex::Complex64;
 use symtn::bounds::{TensorRule, TensorScalar};
 use symtn::sector::U1;
-use symtn::{ContractSpec, CpuEngine, GradedSpace, TensorMap};
+use symtn::{ContractSpec, CpuEngine, GradedSpace, Tensor};
 use tenferro_runtime::ExecutionEngine;
 
 #[cfg(feature = "cgc-gen")]
@@ -46,7 +46,7 @@ fn sized_allocs(
         .sum()
 }
 
-fn payload_bytes<R, D>(t: &TensorMap<R, D>) -> usize {
+fn payload_bytes<R, D>(t: &Tensor<R, D>) -> usize {
     std::mem::size_of_val(t.dense_data().unwrap())
 }
 
@@ -78,14 +78,14 @@ macro_rules! cases {
         let (c, p, q, r, s) = ($leg(2), $leg(3), $leg(4), $leg(5), $leg(6));
         let three = (
             "3x3",
-            TensorMap::<_, $d>::rand_with_seed($engine, [&c, &q], [&p], 1).unwrap(),
-            TensorMap::<_, $d>::rand_with_seed($engine, [&r], [&c, &s], 2).unwrap(),
+            Tensor::<_, $d>::rand_with_seed($engine, [&c, &q], [&p], 1).unwrap(),
+            Tensor::<_, $d>::rand_with_seed($engine, [&r], [&c, &s], 2).unwrap(),
             ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]),
         );
         let four = (
             "4x2",
-            TensorMap::<_, $d>::rand_with_seed($engine, [&p, &q], [&c, &r], 3).unwrap(),
-            TensorMap::<_, $d>::rand_with_seed($engine, [&c], [&s], 4).unwrap(),
+            Tensor::<_, $d>::rand_with_seed($engine, [&p, &q], [&c, &r], 3).unwrap(),
+            Tensor::<_, $d>::rand_with_seed($engine, [&c], [&s], 4).unwrap(),
             ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]),
         );
         [three, four]
@@ -172,8 +172,8 @@ fn warm_planar_contract_allocates_no_route_scratch() {
     macro_rules! check {
         ($name:expr, $v:expr, $w:expr, $d:ty) => {{
             let (v, w) = ($v, $w);
-            let a = TensorMap::<_, $d>::rand_with_seed(setup, [&v, &w], [&v, &w], 1).unwrap();
-            let b = TensorMap::<_, $d>::rand_with_seed(setup, [&v, &w], [&v, &w], 2).unwrap();
+            let a = Tensor::<_, $d>::rand_with_seed(setup, [&v, &w], [&v, &w], 1).unwrap();
+            let b = Tensor::<_, $d>::rand_with_seed(setup, [&v, &w], [&v, &w], 2).unwrap();
             let sizes = [payload_bytes(&a)];
             let out = a.planar_contract(setup, &b, spec).unwrap();
             assert_ne!(payload_bytes(&out), sizes[0], "{}: sizes coincide", $name);
@@ -215,8 +215,8 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
         .unwrap()
     };
     let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
-    let a = TensorMap::<_, f64>::rand_with_seed(setup, [&c, &q], [&p], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(setup, [&r], [&c, &s], 2).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(setup, [&c, &q], [&p], 1).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(setup, [&r], [&c, &s], 2).unwrap();
     let spec = ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]);
     let out = a.contract(setup, &b, spec).unwrap();
     let sizes = [payload_bytes(&a), payload_bytes(&b)];
@@ -266,8 +266,8 @@ fn refused_contract_into_keeps_the_engine_scratch() {
             .unwrap()
         };
         let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
-        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&c, &q], [&p], 1).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&r], [&c, &s], 2).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed(engine, [&c, &q], [&p], 1).unwrap();
+        let b = Tensor::<_, f64>::rand_with_seed(engine, [&r], [&c, &s], 2).unwrap();
         let spec = ContractSpec::new(&[0], &[1], &[0, 1], &[2, 3]);
         let mut dst = a.contract(engine, &b, spec).unwrap();
         a.contract_into(engine, &b, spec, Dest::overwrite(&mut dst))
@@ -329,7 +329,7 @@ fn warm_tree_transform_allocates_no_scratch() {
             let engine = &mut engine;
             let tensor = |setup: &mut CpuEngine, base: usize| {
                 let (v, p) = ($leg(base), $leg(1));
-                TensorMap::<_, $d>::rand_with_seed(setup, [&v, &p], [&p, &v], 7).unwrap()
+                Tensor::<_, $d>::rand_with_seed(setup, [&v, &p], [&p, &v], 7).unwrap()
             };
             let (small, large) = (tensor(setup, 2), tensor(setup, 5));
             if $width > 1 {
@@ -375,7 +375,7 @@ fn warm_tree_transform_allocates_no_scratch() {
     let swap = [2usize, 5].map(|base| {
         let sectors = [(0, base), (1, base + 1), (2, 1)];
         let values = sectors.iter().map(|&(_, n)| n).sum::<usize>() * std::mem::size_of::<f64>();
-        let diagonal = TensorMap::<Su2Rule, f64>::diagonal(
+        let diagonal = Tensor::<Su2Rule, f64>::diagonal(
             engine,
             &su2(base),
             sectors.map(|(twice, n)| (su2_irrep(twice), vec![1.0; n])),
@@ -401,7 +401,7 @@ fn warm_tree_transform_allocates_no_scratch() {
         };
         let checked = [2usize, 5].map(|base| {
             let (v, p) = (leg(base), leg(1));
-            let x = TensorMap::<_, f64>::rand_with_seed(setup, [&v, &p], [&p, &v], 7).unwrap();
+            let x = Tensor::<_, f64>::rand_with_seed(setup, [&v, &p], [&p, &v], 7).unwrap();
             let mut dst = x.permute(engine, &[0, 3], &[2, 1]).unwrap();
             warm_bytes(engine, |e| {
                 x.permute_into(e, &[0, 3], &[2, 1], Dest::overwrite(&mut dst))
@@ -426,17 +426,17 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
             u1(scale + 3),
             u1(scale + 4),
         );
-        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 3).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&s], 4).unwrap();
-        let x = TensorMap::<_, f64>::rand_with_seed(engine, [&p, &q], [&c], 5).unwrap();
-        let y = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&s], 6).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 3).unwrap();
+        let b = Tensor::<_, f64>::rand_with_seed(engine, [&c], [&s], 4).unwrap();
+        let x = Tensor::<_, f64>::rand_with_seed(engine, [&p, &q], [&c], 5).unwrap();
+        let y = Tensor::<_, f64>::rand_with_seed(engine, [&c], [&s], 6).unwrap();
         (a, b, x, y)
     };
     let dynamic_tree = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
     let copy_c = ContractSpec::new(&[2], &[0], &[1, 0], &[2]);
     let (large, small) = (shapes(engine, 4), shapes(engine, 1));
-    type Tensor = TensorMap<U1, f64>;
-    let run = |engine: &mut CpuEngine, (a, b, x, y): &(Tensor, Tensor, Tensor, Tensor)| {
+    type U1Tensor = Tensor<U1, f64>;
+    let run = |engine: &mut CpuEngine, (a, b, x, y): &(U1Tensor, U1Tensor, U1Tensor, U1Tensor)| {
         let first = a.contract(engine, b, dynamic_tree).unwrap();
         let second = x.contract(engine, y, copy_c).unwrap();
         (payload_bytes(&first), payload_bytes(&second))
@@ -497,8 +497,8 @@ where
 {
     let setup = &mut CpuEngine::serial();
     let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
-    let a = TensorMap::<_, D>::rand_with_seed(setup, [&p, &q], [&c, &r], 1).unwrap();
-    let b = TensorMap::<_, D>::rand_with_seed(setup, [&c], [&s], 2).unwrap();
+    let a = Tensor::<_, D>::rand_with_seed(setup, [&p, &q], [&c, &r], 1).unwrap();
+    let b = Tensor::<_, D>::rand_with_seed(setup, [&c], [&s], 2).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
     let out = payload_bytes(&a.contract(setup, &b, spec).unwrap());
     let payload = [payload_bytes(&a), payload_bytes(&b), out];
@@ -560,8 +560,8 @@ fn scratch_above_the_default_limit_stays_warm() {
     let engine = &mut CpuEngine::serial();
     // Large free legs and small contracted ones: many bytes, little work.
     let (c, p, q, r, s) = (u1(1), u1(49), u1(50), u1(51), u1(2));
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&s], 2).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 1).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&c], [&s], 2).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
     let out = payload_bytes(&a.contract(engine, &b, spec).unwrap());
     let stats = symtn::scratch::engine_stats(engine);
@@ -633,7 +633,7 @@ fn over_limit_lease_rebuilds_only_shed_buffers() {
     }
 }
 
-type U1Map = TensorMap<U1, f64>;
+type U1Map = Tensor<U1, f64>;
 
 /// `contract` over the physical dense expansions: `lhs_axes` against
 /// `rhs_axes`, the open legs (lhs, then rhs) arranged in `order`. Column-major

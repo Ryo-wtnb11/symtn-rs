@@ -8,7 +8,7 @@
 //! serial engine, which runs the unchanged calling-thread loops.
 
 use num_complex::{Complex32, Complex64};
-use symtn::{CpuEngine, Dest, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Dest, GradedSpace, Tensor};
 use symtn_operations::host_pool::eager_test_engine;
 
 use crate::legs::{su2_dim, su2_leg, u1_leg};
@@ -96,10 +96,10 @@ macro_rules! vector_matrix {
             fn filled(
                 engine: &mut CpuEngine,
                 value: impl Fn(usize) -> (f64, f64),
-            ) -> TensorMap<Rule, D> {
+            ) -> Tensor<Rule, D> {
                 let v = $leg;
                 let mut count = 0;
-                TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| {
+                Tensor::from_subblock_fn(engine, [&v, &v], [&v], |_, _| {
                     count += 1;
                     scalar(value(count))
                 })
@@ -192,13 +192,13 @@ macro_rules! vector_matrix {
                             )
                         })
                         .collect();
-                    TensorMap::<_, D>::diagonal(engine, &v, spectrum).unwrap()
+                    Tensor::<_, D>::diagonal(engine, &v, spectrum).unwrap()
                 };
                 let beta = scalar((-0.75, 0.25));
                 let run = |engine: &mut CpuEngine| {
                     let source = spectrum(engine);
                     let mut count = 0;
-                    let mut y = TensorMap::from_subblock_fn(engine, [&v], [&v], |_, _| {
+                    let mut y = Tensor::from_subblock_fn(engine, [&v], [&v], |_, _| {
                         count += 1;
                         scalar(special(count, 6))
                     })
@@ -215,11 +215,11 @@ macro_rules! vector_matrix {
             /// fill callbacks, over integer payloads.
             fn integer_pair(
                 engine: &mut CpuEngine,
-            ) -> (TensorMap<Rule, D>, TensorMap<Rule, D>, Complex64, f64) {
+            ) -> (Tensor<Rule, D>, Tensor<Rule, D>, Complex64, f64) {
                 let v = $leg;
                 let (mut inner, mut norm2) = (Complex64::new(0.0, 0.0), 0.0);
                 let mut count = 0;
-                let x = TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |trees, _| {
+                let x = Tensor::from_subblock_fn(engine, [&v, &v], [&v], |trees, _| {
                     count += 1;
                     let a = wide(scalar(integer(count, 1)));
                     let b = wide(scalar(integer(count, 2)));
@@ -230,7 +230,7 @@ macro_rules! vector_matrix {
                 })
                 .unwrap();
                 let mut count = 0;
-                let y = TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| {
+                let y = Tensor::from_subblock_fn(engine, [&v, &v], [&v], |_, _| {
                     count += 1;
                     scalar(integer(count, 2))
                 })
@@ -279,7 +279,7 @@ macro_rules! vector_matrix {
                 };
                 let (mut magnitude, mut count) = (0.0, 0usize);
                 let mut values = Vec::new();
-                let x = TensorMap::from_subblock_fn(
+                let x = Tensor::from_subblock_fn(
                     &mut CpuEngine::serial(),
                     [&v, &v],
                     [&v],
@@ -294,13 +294,11 @@ macro_rules! vector_matrix {
                 )
                 .unwrap();
                 let mut next = values.into_iter();
-                let y = TensorMap::from_subblock_fn(
-                    &mut CpuEngine::serial(),
-                    [&v, &v],
-                    [&v],
-                    |_, _| next.next().unwrap(),
-                )
-                .unwrap();
+                let y =
+                    Tensor::from_subblock_fn(&mut CpuEngine::serial(), [&v, &v], [&v], |_, _| {
+                        next.next().unwrap()
+                    })
+                    .unwrap();
                 let team = &mut forked();
                 let first = wide(x.inner(team, &y).unwrap());
                 let again = wide(x.inner(team, &y).unwrap());
@@ -350,9 +348,9 @@ macro_rules! vector_matrix {
                 // team holds bit for bit what the serial engine stores.
                 let (team, serial) = (&mut forked(), &mut CpuEngine::serial());
                 let v = $leg;
-                let built = |engine: &mut CpuEngine| -> Vec<TensorMap<Rule, D>> {
+                let built = |engine: &mut CpuEngine| -> Vec<Tensor<Rule, D>> {
                     let mut count = 0;
-                    let filled = TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| {
+                    let filled = Tensor::from_subblock_fn(engine, [&v, &v], [&v], |_, _| {
                         count += 1;
                         scalar(special(count, 3))
                     })
@@ -361,10 +359,10 @@ macro_rules! vector_matrix {
                     vec![
                         filled,
                         zeros_like,
-                        TensorMap::zeros(engine, [&v, &v], [&v]).unwrap(),
-                        TensorMap::rand_with_seed(engine, [&v, &v], [&v], 7).unwrap(),
-                        TensorMap::isomorphism(engine, [&v], [&v]).unwrap(),
-                        TensorMap::isometry(engine, [&v, &v], [&v]).unwrap(),
+                        Tensor::zeros(engine, [&v, &v], [&v]).unwrap(),
+                        Tensor::rand_with_seed(engine, [&v, &v], [&v], 7).unwrap(),
+                        Tensor::isomorphism(engine, [&v], [&v]).unwrap(),
+                        Tensor::isometry(engine, [&v, &v], [&v]).unwrap(),
                     ]
                 };
                 for (forked, reference) in built(team).iter().zip(built(serial)) {
@@ -381,7 +379,7 @@ macro_rules! vector_matrix {
                 let v = $leg;
                 for magnitude in [1e200, 1e-200] {
                     let mut weight = 0.0;
-                    let x = TensorMap::from_subblock_fn(team, [&v, &v], [&v], |trees, _| {
+                    let x = Tensor::from_subblock_fn(team, [&v, &v], [&v], |trees, _| {
                         weight += dim(trees.coupled());
                         scalar((magnitude, 0.0))
                     })
@@ -397,7 +395,7 @@ macro_rules! vector_matrix {
                 }
                 let poisoned = |value: f64| {
                     let mut count = 0;
-                    TensorMap::from_subblock_fn(&mut forked(), [&v, &v], [&v], |_, _| {
+                    Tensor::from_subblock_fn(&mut forked(), [&v, &v], [&v], |_, _| {
                         count += 1;
                         scalar(if count == 17 {
                             (value, 0.0)

@@ -37,7 +37,7 @@ use lru::LruCache;
 use symtn::bounds::TensorScalar;
 use symtn::expert::TensorStorage;
 use symtn::sector::TypedSectorAdmission;
-use symtn::{Error, ExecContext, TensorMap};
+use symtn::{Error, ExecContext, Tensor};
 
 mod config;
 
@@ -258,8 +258,8 @@ impl CachedPlan {
     pub(crate) fn execute<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, S>],
-    ) -> Result<TensorMap<R, D, S>, Error>
+        tensors: &[&Tensor<R, D, S>],
+    ) -> Result<Tensor<R, D, S>, Error>
     where
         R: TypedSectorAdmission + Send + Sync + 'static,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -280,14 +280,14 @@ impl CachedPlan {
     fn execute_leased<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         execute: impl FnOnce(
             &PlannedNetwork,
             &mut symtn::Engines<'_>,
-            &[&TensorMap<R, D, S>],
+            &[&Tensor<R, D, S>],
             &mut NetworkExecutionWorkspace<R, D, S>,
-        ) -> Result<TensorMap<R, D, S>, Error>,
-    ) -> Result<TensorMap<R, D, S>, Error>
+        ) -> Result<Tensor<R, D, S>, Error>,
+    ) -> Result<Tensor<R, D, S>, Error>
     where
         R: TypedSectorAdmission + Send + Sync + 'static,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -387,7 +387,7 @@ struct NetworkAlias {
 fn topology_matches<R, D, S>(
     topology: &NetworkTopology,
     network: &Network,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     optimizer: &Optimizer,
 ) -> bool
 where
@@ -436,7 +436,7 @@ fn network_alias_hash(network: &Network, optimizer: &Optimizer) -> u64 {
 /// fault would only cost the next call a search.
 pub(crate) fn get_or_plan_network<R, D, S>(
     network: &Network,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
 ) -> Result<CachedPlan, Error>
 where
     R: TypedSectorAdmission,
@@ -818,7 +818,7 @@ fn needs_replan(policy: ReplanPolicy, snapshot: &[Vec<usize>], current: &[Vec<us
 fn needs_replan_tensors<R, D, S>(
     policy: ReplanPolicy,
     snapshot: &[Vec<usize>],
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
 ) -> Result<bool, Error>
 where
     R: TypedSectorAdmission,
@@ -906,7 +906,7 @@ fn promote_if_resident(
 
 fn plan_fresh<R, D, S>(
     network: &Network,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     optimizer: &Optimizer,
 ) -> Result<PlannedNetwork, Error>
 where
@@ -922,7 +922,7 @@ where
 
 fn topology_for<R, D, S>(
     network: &Network,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     optimizer: &Optimizer,
 ) -> Arc<NetworkTopology>
 where
@@ -954,7 +954,7 @@ where
 /// One uncached plan, for a process whose plan cache is disabled.
 fn plan_uncached<R, D, S>(
     network: &Network,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     optimizer: &Optimizer,
 ) -> Result<CachedPlan, Error>
 where
@@ -975,7 +975,7 @@ where
 /// returns, with the planning-time dims that alias measures drift from.
 fn plan_through_topology<R, D, S>(
     network: &Network,
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     optimizer: &Optimizer,
     mut install_alias: impl FnMut(
         &mut PlanCache,

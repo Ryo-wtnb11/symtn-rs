@@ -44,7 +44,7 @@ where
     fn eigh_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
@@ -57,7 +57,7 @@ where
     fn svd_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RealSpectra<R, D>, Error> {
@@ -69,7 +69,7 @@ where
     fn stack_values<O: StackOp<R, D, Spectrum = RealOf<D>>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<SolvedValues<RealOf<D>>, BatchError> {
@@ -88,7 +88,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>

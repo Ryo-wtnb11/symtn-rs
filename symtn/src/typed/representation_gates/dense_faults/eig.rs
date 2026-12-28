@@ -27,9 +27,9 @@ fn eigh_fault_spy(counts: &Arc<SpyCounts>, fail_at: Option<usize>) -> SpyExecuto
     }
 }
 fn assert_checked_generic_eig_reconstruction(
-    source: &TensorMap<CheckedOnlyToy, Complex64>,
-    d: &TensorMap<CheckedOnlyToy, Complex64>,
-    v: &TensorMap<CheckedOnlyToy, Complex64>,
+    source: &Tensor<CheckedOnlyToy, Complex64>,
+    d: &Tensor<CheckedOnlyToy, Complex64>,
+    v: &Tensor<CheckedOnlyToy, Complex64>,
 ) {
     let engine = &mut crate::typed::CpuEngine::serial();
     assert!(std::ptr::eq(d.rule(), source.rule()));
@@ -95,11 +95,10 @@ fn checked_generic_eig_dense_failure_preserves_the_source() {
     let _dense = probe::inject_dense(Box::new(eig_fault_spy()));
     let provider = Arc::new(CheckedOnlyToy::new(0x40));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
+    })
+    .unwrap();
     let before = source.dense_data().unwrap().to_vec();
     assert!(matches!(
         source.eig_full(engine, &[0], &[1]),
@@ -115,11 +114,10 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0x41));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
-        })
-        .unwrap();
+    let real: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [[1.0, -3.0], [1.0, 1.0]][index[0]][index[1]]
+    })
+    .unwrap();
     let Eig {
         d: real_d,
         v: real_v,
@@ -167,7 +165,7 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
         .any(|value| value.im.abs() > 1.0));
     assert_checked_generic_eig_reconstruction(&complex, &complex_d, &complex_v);
 
-    let compact: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let compact: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -186,8 +184,8 @@ fn checked_generic_eig_full_is_complex_and_reconstructs_nonnormal_inputs() {
     let _dense = probe::inject_dense(Box::new(eig_fault_spy()));
     let fault_provider = Arc::new(CheckedOnlyToy::new(0x42));
     let fault_leg = GradedSpace::new(Arc::clone(&fault_provider), [(Label::X, 2)]).unwrap();
-    let compact_on = |engine: &mut dyn Engine, leg: &GradedSpace<_>| -> TensorMap<_, Complex64> {
-        TensorMap::diagonal(
+    let compact_on = |engine: &mut dyn Engine, leg: &GradedSpace<_>| -> Tensor<_, Complex64> {
+        Tensor::diagonal(
             engine,
             leg,
             [(
@@ -236,11 +234,10 @@ fn checked_generic_eigh_dense_failure_preserves_the_source() {
     let _dense = probe::inject_dense(Box::new(eigh_fault_spy(&calls, Some(1))));
     let provider = Arc::new(CheckedOnlyToy::new(0x43));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            [[2.0, 1.0], [1.0, -1.0]][index[0]][index[1]]
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        [[2.0, 1.0], [1.0, -1.0]][index[0]][index[1]]
+    })
+    .unwrap();
     let before = source.dense_data().unwrap().to_vec();
     assert!(matches!(
         source.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
@@ -259,8 +256,8 @@ fn checked_generic_eigh_preflights_all_sectors_and_runs_once_per_sector() {
     let _dense = probe::inject_dense(Box::new(eigh_fault_spy(&calls, None)));
     let provider = Arc::new(CheckedOnlyToy::new(0x44));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 2)]).unwrap();
-    let hermitian: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+    let hermitian: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             if index[0] == index[1] {
                 if trees.coupled() == &Label::Vacuum {
                     1.0
@@ -278,8 +275,8 @@ fn checked_generic_eigh_preflights_all_sectors_and_runs_once_per_sector() {
     assert_eq!(calls.of(EIGH_OWNED), 2);
 
     calls.reset();
-    let nonhermitian: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+    let nonhermitian: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             if trees.coupled() == &Label::X && index == [0, 1] {
                 1.0
             } else {
@@ -319,8 +316,8 @@ fn eig_full_accepts_finite_defective_sectors_in_both_modes_without_a_rank_svd() 
         ($leg:expr, $first:expr, $dtype:ty, $from:expr, $lambda:expr) => {{
             let from: fn(Complex64) -> $dtype = $from;
             let lambda = |sector: &_| $lambda[usize::from(sector != &$first)];
-            let source: TensorMap<_, $dtype> =
-                TensorMap::from_subblock_fn(engine, [&$leg], [&$leg], |trees, index| {
+            let source: Tensor<_, $dtype> =
+                Tensor::from_subblock_fn(engine, [&$leg], [&$leg], |trees, index| {
                     from(jordan(lambda(trees.coupled()), index[0], index[1]))
                 })
                 .unwrap();
@@ -482,8 +479,8 @@ fn eig_full_rejects_provider_nonfinite_eigenvectors_in_both_modes() {
     macro_rules! check {
         ($leg:expr, $dtype:ty, $from:expr) => {{
             let from: fn(f64) -> $dtype = $from;
-            let source: TensorMap<_, $dtype> =
-                TensorMap::from_subblock_fn(engine, [&$leg], [&$leg], |_, index| {
+            let source: Tensor<_, $dtype> =
+                Tensor::from_subblock_fn(engine, [&$leg], [&$leg], |_, index| {
                     from(jordan(index[0], index[1]))
                 })
                 .unwrap();

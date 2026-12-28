@@ -6,7 +6,7 @@
 use std::hint::black_box;
 
 use num_complex::Complex64;
-use symtn::{CpuEngine, Dest, TensorMap};
+use symtn::{CpuEngine, Dest, Tensor};
 use symtn_operations::host_pool::{eager_test_engine, region, HostPoolSite};
 
 use crate::counting_alloc;
@@ -40,8 +40,8 @@ fn calls<T>(engine: &mut CpuEngine, operation: impl FnOnce(&mut CpuEngine) -> T)
 macro_rules! op_calls {
     ($engine:expr, $v:expr, $d:ty, $scale:expr) => {{
         let setup = &mut CpuEngine::serial();
-        let x: TensorMap<_, $d> = TensorMap::rand_with_seed(setup, [$v, $v], [$v], 61).unwrap();
-        let mut y: TensorMap<_, $d> = TensorMap::rand_with_seed(setup, [$v, $v], [$v], 62).unwrap();
+        let x: Tensor<_, $d> = Tensor::rand_with_seed(setup, [$v, $v], [$v], 61).unwrap();
+        let mut y: Tensor<_, $d> = Tensor::rand_with_seed(setup, [$v, $v], [$v], 62).unwrap();
         let (one, zero, scale) = (<$d>::from(1.0), <$d>::from(0.0), $scale);
         let engine: &mut CpuEngine = $engine;
         let mut rows = Vec::new();

@@ -1,4 +1,4 @@
-//! Device gates of `StackedTensorMap::eigh_full` and `StackedTensorMap::diagview`.
+//! Device gates of `StackedTensor::eigh_full` and `StackedTensor::diagview`.
 //!
 //! CUDA transfer counters are thread-local, so these tests run concurrently.
 //! Run with `cargo test -p symtn --no-default-features --features cuda,cpu-faer
@@ -25,7 +25,7 @@ use symtn::HermitianTol;
 use num_complex::{Complex32, Complex64};
 use symtn::error::{BatchError, MemberFault};
 use symtn::expert::cuda_transfer_stats;
-use symtn::{Eigh, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{Eigh, GradedSpace, StackedTensor, Tensor};
 use symtn_dense::cost::CudaSmallFactorCosts;
 
 use crate::prepared_complex_eigh::{
@@ -49,13 +49,13 @@ fn check_device_batch<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
     label: &str,
-    inputs: &[TensorMap<R, f64>],
+    inputs: &[Tensor<R, f64>],
 ) where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Debug,
 {
     let device: Vec<_> = inputs.iter().map(|t| t.place(cuda).unwrap()).collect();
-    let stack = StackedTensorMap::pack(inputs).unwrap().place(cuda).unwrap();
+    let stack = StackedTensor::pack(inputs).unwrap().place(cuda).unwrap();
     let output = stack
         .eigh_full(
             cuda,
@@ -249,10 +249,7 @@ where
         let provider = if mixed { 1 } else { sizes.len() as u64 };
         let kernel = u64::from(mixed);
         let sum_n: usize = sizes.iter().sum();
-        let stack = StackedTensorMap::pack(&inputs)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
+        let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
         let mut measured = || {
             let before = cuda_transfer_stats();
             let output = stack
@@ -368,10 +365,7 @@ fn non_hermitian_members_are_named_before_any_solver_launch() {
         let x = members::<_, f64>(&[&leg, &leg], &[&leg, &leg], 1, 4).remove(0);
         inputs[1] = x.clone();
         inputs[count - 1] = x;
-        let stack = StackedTensorMap::pack(&inputs)
-            .unwrap()
-            .place(cuda)
-            .unwrap();
+        let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
         let before = cuda_transfer_stats();
         let got = rejected(stack.eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT));
         let counts = delta(cuda_transfer_stats(), before);
@@ -426,10 +420,7 @@ fn mixed_scale_admission_verdicts_equal_device_eager_per_member() {
         expected.len() >= 3 && expected.len() < inputs.len(),
         "{expected:?}"
     );
-    let stack = StackedTensorMap::pack(&inputs)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
     assert_eq!(
         rejected(stack.eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)),
         expected
@@ -444,10 +435,7 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
     let (leg, _) = u1_legs();
     let mut inputs = single_leg(&leg, 5, |_, _, _| 1.0);
     inputs[1] = inputs[1].scale(engine, f64::NAN).unwrap();
-    let stack = StackedTensorMap::pack(&inputs)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
     assert_eq!(
         rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)),
         vec![(1, MemberFault::NotHermitian)]
@@ -488,10 +476,7 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
         [Some(true), None, None, Some(true), None],
         "eager reports the overflow as Host's numerical failure"
     );
-    let stack = StackedTensorMap::pack(&inputs)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
     let fault = MemberFault::NonFiniteEigenvalue;
     assert_eq!(
         rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)),
@@ -504,7 +489,7 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
     let leg = mixed_route_leg();
     let inputs: Vec<_> = (0..5)
         .map(|member| {
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+            Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
                 let overflows = match member {
                     1 => *trees.coupled() == symtn::sector::U1Irrep::new(0).unwrap(),
                     3 => *trees.coupled() == symtn::sector::U1Irrep::new(1).unwrap(),
@@ -519,10 +504,7 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
             .unwrap()
         })
         .collect();
-    let stack = StackedTensorMap::pack(&inputs)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
     assert_eq!(
         rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)),
         vec![(1, fault), (3, fault)]
@@ -538,14 +520,14 @@ fn check_complex_device_batch<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
     what: &str,
-    inputs: &[TensorMap<R, D>],
+    inputs: &[Tensor<R, D>],
     oracles: Option<&[Vec<SectorOracle<<R as symtn::sector::SectorCodec>::Sector>>]>,
 ) where
     R: DeviceRule,
     <R as symtn::sector::SectorCodec>::Sector: Clone + PartialEq + Debug,
     D: ComplexPayload + symtn::bounds::CudaFactorizationPayload,
 {
-    let host_stack = StackedTensorMap::pack(inputs).unwrap();
+    let host_stack = StackedTensor::pack(inputs).unwrap();
     let rows = codomain_axes(&inputs[0]);
     let cols = domain_axes(&inputs[0]);
     let host = host_stack
@@ -667,17 +649,14 @@ where
     let (leg, _) = u1_legs();
     // `Sᵀ = S` with imaginary off-diagonal entries: equal to its transpose,
     // not to its conjugate transpose.
-    let symmetric = TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let symmetric = Tensor::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         let (lo, hi) = (index[0].min(index[1]), index[0].max(index[1]));
         D::entry(1.0 + lo as f64, (hi - lo) as f64 / 2.0)
     })
     .unwrap();
     let (mut inputs, _) = spectral_members::<_, D>(&leg, 3, 0);
     inputs[1] = symmetric;
-    let stack = StackedTensorMap::pack(&inputs)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
     let before = cuda_transfer_stats();
     let got = rejected(stack.eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT));
     let counts = delta(cuda_transfer_stats(), before);
@@ -698,7 +677,7 @@ fn a_complex_symmetric_device_member_is_rejected_before_any_solver_launch() {
 }
 
 /// The eigenvalue stack of a payload `D`.
-type RealStack<R, D> = StackedTensorMap<
+type RealStack<R, D> = StackedTensor<
     R,
     <D as symtn::bounds::FactorScalar>::Real,
     symtn::CudaStorage<<D as symtn::bounds::FactorScalar>::Real>,
@@ -754,7 +733,7 @@ fn a_stack_of_another_engine_is_refused() {
     let first = &mut crate::common::cuda_engine();
     let second = &mut crate::common::cuda_engine();
     let (leg, _) = u1_legs();
-    let stack = StackedTensorMap::pack(&hermitian_members(&[&leg], 2, 7))
+    let stack = StackedTensor::pack(&hermitian_members(&[&leg], 2, 7))
         .unwrap()
         .place(first)
         .unwrap();

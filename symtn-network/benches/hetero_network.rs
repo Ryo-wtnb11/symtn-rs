@@ -60,7 +60,7 @@ use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::U1;
 use symtn::{
     CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Device, GradedSpace, HeteroEngine, Pool,
-    TensorMap,
+    Tensor,
 };
 use symtn_network::plan_cache;
 
@@ -120,7 +120,7 @@ fn parse_config() -> Config {
 struct Ctx {
     hx: HeteroEngine,
     /// One one-element tensor per GPU, the completion barrier's operand.
-    tiny: Vec<TensorMap<U1, f64, CudaStorage<f64>>>,
+    tiny: Vec<Tensor<U1, f64, CudaStorage<f64>>>,
 }
 
 impl Ctx {
@@ -137,7 +137,7 @@ impl Ctx {
         let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
         let tiny = (0..config.gpus)
             .map(|ordinal| {
-                TensorMap::<U1, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
+                Tensor::<U1, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
                     .unwrap()
                     .place(hx.cuda_mut(ordinal).unwrap())
                     .unwrap()
@@ -238,14 +238,14 @@ fn devices(sizes: &[usize], threshold: usize, two: bool) -> Vec<Device> {
 }
 
 /// Block sizes of each tensor, in block order.
-fn block_sizes<R, D>(tensors: &[TensorMap<R, D>]) -> Vec<Vec<usize>>
+fn block_sizes<R, D>(tensors: &[Tensor<R, D>]) -> Vec<Vec<usize>>
 where
-    TensorMap<R, D>: Blocks,
+    Tensor<R, D>: Blocks,
 {
     tensors.iter().map(Blocks::sizes).collect()
 }
 
-/// `TensorMap::blocks` sizes; a trait so `block_sizes` stays rule-generic
+/// `Tensor::blocks` sizes; a trait so `block_sizes` stays rule-generic
 /// without restating the facade's bounds.
 trait Blocks {
     fn sizes(&self) -> Vec<usize>;
@@ -253,7 +253,7 @@ trait Blocks {
 
 macro_rules! impl_blocks {
     ($($rule:ty),*) => {$(
-        impl Blocks for TensorMap<$rule, f64> {
+        impl Blocks for Tensor<$rule, f64> {
             fn sizes(&self) -> Vec<usize> {
                 self.blocks()
                     .unwrap()

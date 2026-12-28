@@ -5,7 +5,7 @@
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::cache::StructureCacheKind;
 use symtn::sector::{charge, ZNIrrep, U1, ZN};
-use symtn::{Engine, GradedSpace, TensorMap};
+use symtn::{Engine, GradedSpace, Tensor};
 
 fn sector_lookups() -> u64 {
     let info = symtn::cache::stats()
@@ -23,7 +23,7 @@ macro_rules! assert_memoized {
         // codomain/domain split.
         let splits: [(&[usize], &[usize]); 2] = [(&[1, 2], &[3, 0, 4]), (&[4, 0, 3, 1], &[2])];
         for (codomain, domain) in splits {
-            let permute = |$engine: &mut dyn Engine, a: &TensorMap<_, f64>| {
+            let permute = |$engine: &mut dyn Engine, a: &Tensor<_, f64>| {
                 let t = a.permute($engine, codomain, domain).unwrap();
                 let bits: Vec<u64> = t
                     .dense_data()
@@ -34,7 +34,7 @@ macro_rules! assert_memoized {
                 (bits, t.codomain(), t.domain())
             };
             let source = |$engine: &mut dyn Engine| {
-                TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &dual, &leg], [&dual, &leg], 7)
+                Tensor::<_, f64>::rand_with_seed($engine, [&leg, &dual, &leg], [&dual, &leg], 7)
                     .unwrap()
             };
             symtn::cache::clear();

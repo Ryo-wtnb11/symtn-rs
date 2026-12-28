@@ -14,7 +14,7 @@ use symtn::sector::charge;
 use symtn::Engine;
 
 use symtn::sector::U1;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 use symtn_network::plan_cache;
 
 use crate::network_support;
@@ -24,7 +24,7 @@ use crate::numerics;
 
 use crate::counting_alloc;
 
-type Map = TensorMap<U1, f64>;
+type Map = Tensor<U1, f64>;
 
 /// Lookups of the process-global completed-transformer cache; this
 /// target serializes all tests, so only this test moves them.

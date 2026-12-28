@@ -1,7 +1,7 @@
 # Krylov methods on tensors
 
 Feature `krylov` implements `krylov::Vector` for supported
-`TensorMap<R, D, S>` with `D = f32, f64, Complex32, Complex64` on every
+`Tensor<R, D, S>` with `D = f32, f64, Complex32, Complex64` on every
 storage `S`: Host, a CUDA device (`CudaStorage`) and a payload split between
 the Host and devices (`Mixed`), the last two with feature `cuda`. Import
 `symtn::krylov` to use the exact trait version symtn implements.
@@ -41,7 +41,7 @@ the solver runs on the caller's engine and threads.
 
 For `eigsolve`, `exponentiate`, `linsolve` and Arnoldi solvers, a linear map
 is a closure
-`FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), Error>`
+`FnMut(&mut (dyn ExecContext + 'static), &Tensor<R, D, S>, &mut Tensor<R, D, S>) -> Result<(), Error>`
 that runs on the context it receives rather than capturing one. A closure
 annotates that argument as `&mut (dyn ExecContext + 'static)`, the type
 krylov passes; a plain `&mut dyn ExecContext` annotation does not satisfy the

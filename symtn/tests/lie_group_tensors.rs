@@ -14,7 +14,7 @@ use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::error::CheckedGenericStructureError;
 use symtn::sector::{Lie, LieRuleError};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::numerics;
 
@@ -146,8 +146,8 @@ fn host_round_trips<D>(
     .unwrap();
     let coupled = provider.category().irrep(coupled).unwrap();
     let output = GradedSpace::new(provider, [(coupled, 2)]).unwrap();
-    let source: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&left, &right], [&output], |trees, indices| {
+    let source: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&left, &right], [&output], |trees, indices| {
             value(
                 1 + 100 * trees.codomain_vertices()[0].get()
                     + indices[0]

@@ -23,7 +23,7 @@ use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCo
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use crate::tables::*;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 fn permutations(n: usize) -> Vec<Vec<usize>> {
     if n == 0 {
@@ -46,8 +46,8 @@ fn permutations(n: usize) -> Vec<Vec<usize>> {
 /// destination of another split is rejected and left bit-identical.
 fn check_every_spec<R, D>(
     what: &str,
-    lhs: &TensorMap<R, D>,
-    rhs: &TensorMap<R, D>,
+    lhs: &Tensor<R, D>,
+    rhs: &Tensor<R, D>,
     lhs_axes: &[usize],
     rhs_axes: &[usize],
 ) -> usize
@@ -74,7 +74,7 @@ where
     );
     let contracted = lhs.contract(engine, rhs, default).unwrap();
     // An entry is bilinear in the operands, so their lengths bound its terms.
-    let mut len = |t: &TensorMap<R, D>| t.materialize(engine).unwrap().dense_data().unwrap().len();
+    let mut len = |t: &Tensor<R, D>| t.materialize(engine).unwrap().dense_data().unwrap().len();
     let terms = len(lhs) * len(rhs);
     let mut checked = 0;
     for order in permutations(open) {
@@ -157,13 +157,13 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dual = v.dual().unwrap();
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, [v, &dual], [v], fill(11)).unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, [v], [&dual, v], fill(12)).unwrap();
-    let lazy = TensorMap::<R, D>::from_subblock_fn(engine, [v], [v, &dual], fill(13))
+    let a = Tensor::<R, D>::from_subblock_fn(engine, [v, &dual], [v], fill(11)).unwrap();
+    let b = Tensor::<R, D>::from_subblock_fn(engine, [v], [&dual, v], fill(12)).unwrap();
+    let lazy = Tensor::<R, D>::from_subblock_fn(engine, [v], [v, &dual], fill(13))
         .unwrap()
         .adjoint(engine)
         .unwrap();
-    let lazy_rhs = TensorMap::<R, D>::from_subblock_fn(engine, [&dual, v], [v], fill(14))
+    let lazy_rhs = Tensor::<R, D>::from_subblock_fn(engine, [&dual, v], [v], fill(14))
         .unwrap()
         .adjoint(engine)
         .unwrap();
@@ -200,11 +200,11 @@ where
         + std::fmt::Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let t = TensorMap::<R, f64>::from_subblock_fn(engine, [v, v], [v], fill(21)).unwrap();
+    let t = Tensor::<R, f64>::from_subblock_fn(engine, [v, v], [v], fill(21)).unwrap();
     let s = t.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
     // A mixed compact + dense sum yields dense storage (as `forced_dense` in
     // `typed_facade.rs` pins); the dense route then runs no compact arm.
-    let zeros = TensorMap::<R, f64>::zeros(engine, &s.codomain(), &s.domain()).unwrap();
+    let zeros = Tensor::<R, f64>::zeros(engine, &s.codomain(), &s.domain()).unwrap();
     let dense_s = s.axpby(engine, 1.0, &zeros, 1.0).unwrap();
     assert!(symtn::expert::diagonal_spectrum(engine, &dense_s)
         .unwrap()
@@ -257,7 +257,7 @@ fn non_symmetric_braiding_is_unsupported_for_every_split() {
     let leg =
         GradedSpace::new(table_fibonacci(), [(fib_object(1), 1), (fib_object(2), 1)]).unwrap();
     // Fibonacci F-symbols are complex, so the payload is too.
-    let a = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+    let a = Tensor::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         Complex64::new(1.0, 0.5)
     })
     .unwrap();
@@ -301,10 +301,8 @@ fn checked_generic_split_matches_contract_then_permute() {
         next += 0.25;
         next
     };
-    let a =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg, &leg], [&leg], &mut value).unwrap();
-    let b =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg, &leg], &mut value).unwrap();
+    let a = Tensor::<_, f64>::from_subblock_fn(engine, [&leg, &leg], [&leg], &mut value).unwrap();
+    let b = Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg, &leg], &mut value).unwrap();
     let identity = [0, 1, 2, 3];
     let default = ContractSpec::new(&[2], &[0], &identity[..2], &identity[2..]);
     let contracted = a.contract(engine, &b, default).unwrap();

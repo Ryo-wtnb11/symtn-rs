@@ -17,9 +17,9 @@ use symtn::{Dest, Engine};
 use num_complex::Complex64;
 
 use crate::tables::*;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
-type Table = TensorMap<TableCategoryRule, Complex64>;
+type Table = Tensor<TableCategoryRule, Complex64>;
 
 fn payloads(bytes: usize, f: impl FnOnce()) -> u64 {
     let ((), allocs) = counting_alloc::measure_matching(bytes..=usize::MAX, f);
@@ -41,9 +41,9 @@ fn planar_contract_owns_only_its_output() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let v = GradedSpace::new(table_fibonacci(), [(fib_object(1), 6), (fib_object(2), 8)]).unwrap();
-    let a: Table = TensorMap::rand_with_seed(engine, [&v, &v], [&v, &v], 1).unwrap();
-    let b: Table = TensorMap::rand_with_seed(engine, [&v, &v], [&v, &v], 2).unwrap();
-    let theta: Table = TensorMap::rand_with_seed(engine, [&v, &v, &v], [&v], 3).unwrap();
+    let a: Table = Tensor::rand_with_seed(engine, [&v, &v], [&v, &v], 1).unwrap();
+    let b: Table = Tensor::rand_with_seed(engine, [&v, &v], [&v, &v], 2).unwrap();
+    let theta: Table = Tensor::rand_with_seed(engine, [&v, &v, &v], [&v], 3).unwrap();
     let geometries = [
         // `@planar C[b d; h f] := A[a b; c d] * B[c f; a h]`: both operands
         // transposed, the output in core order.

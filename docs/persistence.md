@@ -1,6 +1,6 @@
 # Persistence format
 
-`GradedSpace::to_bytes` and `TensorMap::to_bytes` (Host `Vec` storage; `f64`,
+`GradedSpace::to_bytes` and `Tensor::to_bytes` (Host `Vec` storage; `f64`,
 `Complex64`, `f32`, `Complex32`) write a snapshot; `from_bytes` reads it back.
 The file names its rule: `from_bytes` takes no rule, the type parameter `R`
 fixes only the rule family, and the parameters (modulus, group, factors) come

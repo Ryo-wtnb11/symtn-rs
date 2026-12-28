@@ -11,8 +11,8 @@ fn compact_diagonal_qr_lq_preserves_compact_factors_without_dense_kernels() {
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &leg, [(charge(-1), vec![-2.0, 0.0, 3.0])]).unwrap();
+    let input: Tensor<_, f64> =
+        Tensor::diagonal(engine, &leg, [(charge(-1), vec![-2.0, 0.0, 3.0])]).unwrap();
     for operation in 0..4 {
         let densified = probe::record();
         let (left, right) = match operation {
@@ -43,7 +43,7 @@ fn compact_diagonal_qr_lq_preserves_compact_factors_without_dense_kernels() {
 fn compact_diagonal_qr_lq_rejects_inconsistent_spectra_and_nonbond_spaces() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [(charge(1), vec![2.0]), (charge(0), vec![-1.0, 0.0])],
@@ -81,8 +81,8 @@ fn compact_diagonal_qr_lq_rejects_inconsistent_spectra_and_nonbond_spaces() {
             message: "qr input components must be finite"
         })
     ));
-    let multileg: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
+    let multileg: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
     let space_mismatch = |result: Result<_, symtn_tensors::OperationError>| {
         matches!(
             result,
@@ -95,7 +95,7 @@ fn compact_diagonal_qr_lq_rejects_inconsistent_spectra_and_nonbond_spaces() {
         spectrum
     )));
     let dual = leg.dual().unwrap();
-    let nonendo: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&dual], 1).unwrap();
+    let nonendo: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg], [&dual], 1).unwrap();
     assert!(space_mismatch(qr_diagonal(
         engine,
         nonendo.logical_space(),
@@ -110,7 +110,7 @@ fn compact_diagonal_polar_skips_input_materialization_svd_and_gemm() {
     let gemm_calls = Arc::clone(&svd_calls);
     let _dense = probe::inject_dense(Box::new(polar_spy(&svd_calls)));
     let leg = GradedSpace::new(U1, [(charge(0), 3)]).unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -171,8 +171,8 @@ fn compact_diagonal_qr_lq_matches_hand_phase_and_absolute_value_all_scalars() {
     let leg = GradedSpace::new(U1, [(charge(0), 4)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $values:expr, $phase:expr, $magnitude:expr, $tol:expr) => {{
-            let input: TensorMap<_, $ty> =
-                TensorMap::diagonal($engine, &leg, [(charge(0), $values)]).unwrap();
+            let input: Tensor<_, $ty> =
+                Tensor::diagonal($engine, &leg, [(charge(0), $values)]).unwrap();
             let saved = input.diagview($engine).unwrap();
             for operation in 0..4 {
                 let (w, p) = match operation {
@@ -283,7 +283,7 @@ fn compact_diagonal_qr_lq_preserves_sectors_and_changed_roles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     macro_rules! check {
         ($engine:ident, $leg:expr, $spectra:expr) => {{
-            let input: TensorMap<_, f64> = TensorMap::diagonal($engine, &$leg, $spectra).unwrap();
+            let input: Tensor<_, f64> = Tensor::diagonal($engine, &$leg, $spectra).unwrap();
             for (rows, cols) in [([0], [1]), ([1], [0])] {
                 let permuted = input.permute($engine, &rows, &cols).unwrap();
                 let dense = permuted.materialize($engine).unwrap();
@@ -308,8 +308,7 @@ fn compact_diagonal_qr_lq_preserves_sectors_and_changed_roles() {
                     assert_typed_map_close($engine, &reconstructed, &dense, 1e-12);
                     let q = if operation < 2 { &a } else { &b };
                     let gram = q.adjoint($engine).unwrap().compose($engine, q).unwrap();
-                    let expected =
-                        TensorMap::isomorphism($engine, &q.domain(), &q.domain()).unwrap();
+                    let expected = Tensor::isomorphism($engine, &q.domain(), &q.domain()).unwrap();
                     let gram_materialize = &gram.materialize($engine).unwrap();
                     let expected_materialize = &expected.materialize($engine).unwrap();
                     assert_typed_map_close($engine, gram_materialize, expected_materialize, 1e-12);
@@ -362,8 +361,8 @@ fn compact_diagonal_qr_lq_scales_complex_subnormals_before_normalizing() {
     macro_rules! check {
         ($engine:ident, $ty:ty, $tiny:expr, $tol:expr) => {{
             let tiny = $tiny;
-            let input: TensorMap<_, $ty> =
-                TensorMap::diagonal($engine, &leg, [(charge(0), vec![<$ty>::new(tiny, tiny)])])
+            let input: Tensor<_, $ty> =
+                Tensor::diagonal($engine, &leg, [(charge(0), vec![<$ty>::new(tiny, tiny)])])
                     .unwrap();
             for operation in 0..4 {
                 let (w, p) = match operation {
@@ -416,9 +415,9 @@ fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
     // `r` (`l`) the magnitude. No materialization and no dense QR.
     let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
     let value = Complex64::new(f64::MAX, f64::MAX);
-    let input: TensorMap<_, Complex64> =
-        TensorMap::diagonal(engine, &leg, [(charge(0), vec![value])]).unwrap();
-    let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1, Complex64>| {
+    let input: Tensor<_, Complex64> =
+        Tensor::diagonal(engine, &leg, [(charge(0), vec![value])]).unwrap();
+    let first = |engine: &mut dyn Engine, tensor: &Tensor<U1, Complex64>| {
         tensor.diagview(engine).unwrap()[0].values[0]
     };
     let densified = probe::record();
@@ -435,7 +434,7 @@ fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
         assert_overflow_phase_magnitude(first(engine, &q), first(engine, &l), 4.0 * f64::EPSILON);
     }
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+    let input: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -444,7 +443,7 @@ fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
         )],
     )
     .unwrap();
-    let widen = |engine: &mut dyn Engine, tensor: &TensorMap<U1, num_complex::Complex32>| {
+    let widen = |engine: &mut dyn Engine, tensor: &Tensor<U1, num_complex::Complex32>| {
         let value = tensor.diagview(engine).unwrap()[0].values[0];
         Complex64::new(f64::from(value.re), f64::from(value.im))
     };
@@ -470,8 +469,8 @@ fn compact_diagonal_polar_matches_hand_phase_and_absolute_value_all_scalars() {
     let leg = GradedSpace::new(U1, [(charge(0), 4)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $values:expr, $phase:expr, $magnitude:expr, $tol:expr) => {{
-            let input: TensorMap<_, $ty> =
-                TensorMap::diagonal($engine, &leg, [(charge(0), $values)]).unwrap();
+            let input: Tensor<_, $ty> =
+                Tensor::diagonal($engine, &leg, [(charge(0), $values)]).unwrap();
             let saved = input.diagview($engine).unwrap();
             for left in [true, false] {
                 let (w, p) = if left {
@@ -591,7 +590,7 @@ fn compact_diagonal_polar_preserves_sectors_and_changed_roles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     macro_rules! check {
         ($engine:ident, $leg:expr, $spectra:expr) => {{
-            let input: TensorMap<_, f64> = TensorMap::diagonal($engine, &$leg, $spectra).unwrap();
+            let input: Tensor<_, f64> = Tensor::diagonal($engine, &$leg, $spectra).unwrap();
             for (rows, cols) in [([0], [1]), ([1], [0])] {
                 let permuted = input.permute($engine, &rows, &cols).unwrap();
                 let dense = permuted.materialize($engine).unwrap();
@@ -673,8 +672,8 @@ fn compact_diagonal_polar_scales_complex_subnormals_before_normalizing() {
     macro_rules! check {
         ($engine:ident, $ty:ty, $tiny:expr, $tol:expr) => {{
             let tiny = $tiny;
-            let input: TensorMap<_, $ty> =
-                TensorMap::diagonal($engine, &leg, [(charge(0), vec![<$ty>::new(tiny, tiny)])])
+            let input: Tensor<_, $ty> =
+                Tensor::diagonal($engine, &leg, [(charge(0), vec![<$ty>::new(tiny, tiny)])])
                     .unwrap();
             for left in [true, false] {
                 let (w, p) = if left {
@@ -703,9 +702,9 @@ fn compact_diagonal_polar_is_direct_when_overflowing() {
     // No materialization and no dense SVD.
     let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
     let value = Complex64::new(f64::MAX, f64::MAX);
-    let input: TensorMap<_, Complex64> =
-        TensorMap::diagonal(engine, &leg, [(charge(0), vec![value])]).unwrap();
-    let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1, Complex64>| {
+    let input: Tensor<_, Complex64> =
+        Tensor::diagonal(engine, &leg, [(charge(0), vec![value])]).unwrap();
+    let first = |engine: &mut dyn Engine, tensor: &Tensor<U1, Complex64>| {
         tensor.diagview(engine).unwrap()[0].values[0]
     };
     let densified = probe::record();

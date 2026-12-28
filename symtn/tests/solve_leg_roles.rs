@@ -4,7 +4,7 @@ use symtn::sector::charge;
 
 use num_complex::Complex64;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[test]
 fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
@@ -18,8 +18,8 @@ fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
         return;
     }
     let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let a: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij| {
+    let a: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij| {
             if ij[0] == ij[1] && ij[2] == ij[3] {
                 2.0
             } else {
@@ -27,8 +27,8 @@ fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
             }
         })
         .unwrap();
-    let b: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij| {
+    let b: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij| {
             (1 + ij[0] + 2 * ij[1] + 3 * ij[2] + 4 * ij[3]) as f64
         })
         .unwrap();
@@ -93,8 +93,8 @@ fn compact_divisor_keeps_the_identity_path() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let divisor: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &leg, [(charge(0), vec![2.0, 4.0])]).unwrap();
+    let divisor: Tensor<_, f64> =
+        Tensor::diagonal(engine, &leg, [(charge(0), vec![2.0, 4.0])]).unwrap();
     let rhs = divisor.scale(engine, 2.0).unwrap();
     let solution = divisor.solve(engine, &[0], &[1], &rhs, &[0], &[1]).unwrap();
     assert!(solution.map_diagonal(engine, |x| x).is_ok());
@@ -111,10 +111,10 @@ fn nonabelian_and_fermionic_dual_roles_match_composition() {
     macro_rules! check {
         ($engine:ident, $left:expr, $right:expr) => {{
             let (left, right) = ($left, $right);
-            let a: TensorMap<_, f64> =
-                TensorMap::isomorphism($engine, [&left, &right], [&left, &right]).unwrap();
-            let b: TensorMap<_, f64> =
-                TensorMap::rand_with_seed($engine, [&left, &right], [&left, &right], 19).unwrap();
+            let a: Tensor<_, f64> =
+                Tensor::isomorphism($engine, [&left, &right], [&left, &right]).unwrap();
+            let b: Tensor<_, f64> =
+                Tensor::rand_with_seed($engine, [&left, &right], [&left, &right], 19).unwrap();
             let rows = &[1, 0];
             let cols = &[3, 2];
             let actual = a.solve($engine, rows, cols, &b, rows, cols).unwrap();

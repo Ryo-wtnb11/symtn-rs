@@ -10,7 +10,7 @@ use std::sync::Arc;
 use symtn::Side;
 
 use symtn::sector::{U1Irrep, ZNIrrep, U1, ZN};
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -40,18 +40,16 @@ fn typed_cat_uses_one_output_allocation_without_scratch() {
     let left = u1_on(&provider, &[(0, 251)]);
     let right = u1_on(&provider, &[(0, 263)]);
     let mut state = 0x5eed_0580u64;
-    let lhs: TensorMap<U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&codomain], [&left], |_, _| {
-            pseudo_random(&mut state)
-        })
-        .unwrap();
+    let lhs: Tensor<U1, f64> = Tensor::from_subblock_fn(engine, [&codomain], [&left], |_, _| {
+        pseudo_random(&mut state)
+    })
+    .unwrap();
     let mut state = 0x5eed_0581u64;
-    let rhs: TensorMap<U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&codomain], [&right], |_, _| {
-            pseudo_random(&mut state)
-        })
-        .unwrap();
-    let warm: TensorMap<U1, f64> = lhs.cat(engine, &rhs, Side::Domain).unwrap();
+    let rhs: Tensor<U1, f64> = Tensor::from_subblock_fn(engine, [&codomain], [&right], |_, _| {
+        pseudo_random(&mut state)
+    })
+    .unwrap();
+    let warm: Tensor<U1, f64> = lhs.cat(engine, &rhs, Side::Domain).unwrap();
     let output_payload = std::mem::size_of_val(warm.dense_data().unwrap());
 
     let (allocated, payload_allocations) = measured_allocations(output_payload, || {
@@ -73,7 +71,7 @@ fn typed_absorb_clones_the_destination_once() {
     // per block — the merge-join writes prefixes in place.
     let provider = Arc::new(U1);
     let mut state = 0x5eed_0582u64;
-    let destination: TensorMap<U1, f64> = TensorMap::from_subblock_fn(
+    let destination: Tensor<U1, f64> = Tensor::from_subblock_fn(
         engine,
         [&u1_on(&provider, &[(0, 251)])],
         [&u1_on(&provider, &[(0, 127)])],
@@ -81,7 +79,7 @@ fn typed_absorb_clones_the_destination_once() {
     )
     .unwrap();
     let mut state = 0x5eed_0583u64;
-    let source: TensorMap<U1, f64> = TensorMap::from_subblock_fn(
+    let source: Tensor<U1, f64> = Tensor::from_subblock_fn(
         engine,
         [&u1_on(&provider, &[(0, 263)])],
         [&u1_on(&provider, &[(0, 101)])],
@@ -113,14 +111,13 @@ fn typed_cat_reads_compact_operands_without_source_sized_buffers() {
     )
     .unwrap();
     let mut state = 0x5eed_0584u64;
-    let tensor: TensorMap<ZN, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| pseudo_random(&mut state))
-            .unwrap();
+    let tensor: Tensor<ZN, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| pseudo_random(&mut state)).unwrap();
     // Warm every layout cache with a throwaway spectrum factor.
-    let warmup: TensorMap<ZN, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
+    let warmup: Tensor<ZN, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
     black_box(warmup.cat(engine, &warmup, Side::Domain).unwrap());
 
-    let s: TensorMap<ZN, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
+    let s: Tensor<ZN, f64> = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
     let dense_payload = DEGENERACY * DEGENERACY * std::mem::size_of::<f64>();
     let output_payload = 2 * dense_payload;
     let expected = output_payload as u64;
@@ -147,7 +144,7 @@ fn typed_braid_and_absorb_allocate_only_one_dense_output_for_compact_input() {
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap();
-    let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
+    let diagonal: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [(ZNIrrep::new(0, 2).unwrap(), vec![2.0; DEGENERACY])],
@@ -182,12 +179,12 @@ fn typed_absorb_smaller_compact_source_avoids_its_dense_buffer() {
     let wide =
         GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 128)]).unwrap();
     let narrow = GradedSpace::new(provider, [(ZNIrrep::new(0, 2).unwrap(), 64)]).unwrap();
-    let receiver: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, index| {
+    let receiver: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&wide], [&wide], |_, index| {
             1.0 + index[0] as f64 + index[1] as f64
         })
         .unwrap();
-    let source: TensorMap<_, f64> = TensorMap::diagonal(
+    let source: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &narrow,
         [(ZNIrrep::new(0, 2).unwrap(), vec![2.0; 64])],
@@ -213,10 +210,10 @@ fn typed_lazy_adjoint_cat_allocates_only_the_output_payload() {
     let common = u1_on(&provider, &[(0, 64)]);
     let left = u1_on(&provider, &[(0, 192)]);
     let right = u1_on(&provider, &[(0, 320)]);
-    let lhs_parent: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&left], [&common], 388_001).unwrap();
-    let rhs_parent: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&right], [&common], 388_002).unwrap();
+    let lhs_parent: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&left], [&common], 388_001).unwrap();
+    let rhs_parent: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&right], [&common], 388_002).unwrap();
 
     let warm_lhs = lhs_parent.adjoint(engine).unwrap();
     let warm_rhs = rhs_parent.adjoint(engine).unwrap();
@@ -260,7 +257,7 @@ fn typed_lazy_adjoint_cat_allocates_only_the_output_payload() {
 /// Warm allocation calls of one compact-diagonal braid on `$leg`.
 macro_rules! warm_compact_braid_calls {
     ($engine:ident, $leg:expr, $spectrum:expr $(,)?) => {{
-        let diagonal: TensorMap<_, f64> = TensorMap::diagonal($engine, $leg, $spectrum).unwrap();
+        let diagonal: Tensor<_, f64> = Tensor::diagonal($engine, $leg, $spectrum).unwrap();
         black_box(diagonal.braid($engine, &[1], &[0], &[0, 1]).unwrap());
         black_box(diagonal.braid($engine, &[1], &[0], &[0, 1]).unwrap());
         let (output, allocs) = counting_alloc::measure(|| {

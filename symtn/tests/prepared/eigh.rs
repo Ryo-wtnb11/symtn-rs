@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use super::{block_matrix, members};
 
@@ -32,7 +32,7 @@ impl SectorMatrix {
 /// Every coupled sector of `tensor` as one matrix, keyed by the sector's
 /// `Debug` label. Row (column) trees are laid out in key order, so two
 /// tensors with the same codomain trees get the same row order.
-pub fn sector_matrices<R>(tensor: &TensorMap<R, f64>) -> BTreeMap<String, SectorMatrix>
+pub fn sector_matrices<R>(tensor: &Tensor<R, f64>) -> BTreeMap<String, SectorMatrix>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -139,7 +139,7 @@ pub fn hermitian_members<R>(
     codomain: &[&GradedSpace<R>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<R, f64>>
+) -> Vec<Tensor<R, f64>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -165,7 +165,7 @@ pub fn single_leg<R>(
     leg: &GradedSpace<R>,
     count: usize,
     entry: impl Fn(usize, usize, usize) -> f64,
-) -> Vec<TensorMap<R, f64>>
+) -> Vec<Tensor<R, f64>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -178,7 +178,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     (0..count)
         .map(|member| {
-            TensorMap::from_subblock_fn(engine, [leg], [leg], |_, index| {
+            Tensor::from_subblock_fn(engine, [leg], [leg], |_, index| {
                 entry(member, index[0], index[1])
             })
             .unwrap()
@@ -216,10 +216,10 @@ pub fn degenerate_entry(member: usize, i: usize, j: usize) -> f64 {
 /// the rest of the spectrum by `gap` (Davis–Kahan).
 pub fn check_member<R>(
     label: &str,
-    source: &TensorMap<R, f64>,
-    d: &TensorMap<R, f64>,
-    v: &TensorMap<R, f64>,
-    reference: (&TensorMap<R, f64>, &TensorMap<R, f64>),
+    source: &Tensor<R, f64>,
+    d: &Tensor<R, f64>,
+    v: &Tensor<R, f64>,
+    reference: (&Tensor<R, f64>, &Tensor<R, f64>),
     eps: f64,
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -341,7 +341,7 @@ pub fn check_member<R>(
 
 /// Whether a sector list contains a `|λ|` tie between distinct values, the
 /// ±λ tie the `±λ` fixtures assert.
-pub fn has_plus_minus_tie<R>(d: &TensorMap<R, f64>) -> bool
+pub fn has_plus_minus_tie<R>(d: &Tensor<R, f64>) -> bool
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -364,7 +364,7 @@ where
 }
 
 /// Whether some sector has an eigenvalue of multiplicity > 1.
-pub fn has_degenerate_group<R>(d: &TensorMap<R, f64>) -> bool
+pub fn has_degenerate_group<R>(d: &Tensor<R, f64>) -> bool
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,

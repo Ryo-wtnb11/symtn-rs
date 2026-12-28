@@ -7,7 +7,7 @@
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::sector::{Product, ProductSector, Trivial, TrivialIrrep, U1Irrep, U1};
-use symtn::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, Tensor};
 
 use crate::legs::u1_leg;
 
@@ -66,14 +66,13 @@ fn dense_round_trip<D: Entry>() {
     let legs = [space(2), space(3), space(4)];
     for split in 0..=3 {
         let (codomain, domain) = legs.split_at(split);
-        let t =
-            TensorMap::from_subblock_fn(engine, codomain, domain, |_, x| a::<D>(x[0], x[1], x[2]))
-                .unwrap();
+        let t = Tensor::from_subblock_fn(engine, codomain, domain, |_, x| a::<D>(x[0], x[1], x[2]))
+            .unwrap();
         let physical = t.to_array(engine).unwrap();
         assert_eq!(physical.shape, [2, 3, 4]);
         let want = dense(&[2, 3, 4], |x| a(x[0], x[1], x[2]));
         assert_eq!(physical.data, want, "split {split}");
-        let back = TensorMap::from_array(engine, codomain, domain, &physical.data).unwrap();
+        let back = Tensor::from_array(engine, codomain, domain, &physical.data).unwrap();
         assert_eq!(back.dense_data().unwrap(), t.dense_data().unwrap());
     }
 }
@@ -92,11 +91,10 @@ fn trivial_times_u1_stores_u1_blocks() {
     let charges = [(0, 2), (1, 3), (-1, 1)];
     let value = |charge: i32, x: &[usize]| f64::from(charge) + (x[0] + 4 * x[1] + 16 * x[2]) as f64;
     let plain = u1_leg(&charges);
-    let u1 =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&plain, &plain], [&plain], |trees, x| {
-            value(trees.coupled().charge(), x)
-        })
-        .unwrap();
+    let u1 = Tensor::<_, f64>::from_subblock_fn(engine, [&plain, &plain], [&plain], |trees, x| {
+        value(trees.coupled().charge(), x)
+    })
+    .unwrap();
     let rule = Product::new(Trivial, U1).unwrap();
     let product = GradedSpace::new(
         rule,
@@ -108,13 +106,11 @@ fn trivial_times_u1_stores_u1_blocks() {
         }),
     )
     .unwrap();
-    let both = TensorMap::<_, f64>::from_subblock_fn(
-        engine,
-        [&product, &product],
-        [&product],
-        |trees, x| value(trees.coupled().right().charge(), x),
-    )
-    .unwrap();
+    let both =
+        Tensor::<_, f64>::from_subblock_fn(engine, [&product, &product], [&product], |trees, x| {
+            value(trees.coupled().right().charge(), x)
+        })
+        .unwrap();
     assert_eq!(both.subblock_count(), u1.subblock_count());
     assert_eq!(both.dense_data().unwrap(), u1.dense_data().unwrap());
     let (u1, both) = (

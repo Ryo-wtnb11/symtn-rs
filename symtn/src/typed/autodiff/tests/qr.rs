@@ -20,8 +20,8 @@ use crate::typed::autodiff::triangular::triangular_solve;
 /// on the gauge.
 fn leading<R, D, S, const LQ: bool>(
     cx: &mut impl ExecContext,
-    [left, right]: &[TensorMap<R, D, S>; 2],
-) -> TensorMap<R, D, S>
+    [left, right]: &[Tensor<R, D, S>; 2],
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -40,7 +40,7 @@ type Fixture<R, D, const LQ: bool> = FactorFixture<R, D, QrOp<LQ>>;
 /// `Re inner(C, Q R)`.
 fn product<R, D, const LQ: bool>(
     fixture: &Fixture<R, D, LQ>,
-) -> impl Fn(&mut AdSession<'_>, &[TensorMap<R, D, Tracked>; 2]) -> AdScalar<D> + '_
+) -> impl Fn(&mut AdSession<'_>, &[Tensor<R, D, Tracked>; 2]) -> AdScalar<D> + '_
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -182,8 +182,8 @@ fn rank_deficient_qr_lq() {
 /// for LQ): a function of `A` alone, read from that factor.
 fn triangular_gram<R, D, S, const LQ: bool>(
     cx: &mut impl ExecContext,
-    [left, right]: &[TensorMap<R, D, S>; 2],
-) -> TensorMap<R, D, S>
+    [left, right]: &[Tensor<R, D, S>; 2],
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -200,8 +200,8 @@ where
 /// for LQ): a function of `A` alone, read from that factor.
 fn span<R, D, S, const LQ: bool>(
     cx: &mut impl ExecContext,
-    [left, right]: &[TensorMap<R, D, S>; 2],
-) -> TensorMap<R, D, S>
+    [left, right]: &[Tensor<R, D, S>; 2],
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -287,7 +287,7 @@ where
         .unwrap()
         .axpby(engine, D::from_real(1.0), &b_delta, D::from_real(1.0))
         .unwrap();
-    let trace = |engine: &mut CpuEngine, x: &TensorMap<R, D>, y: &TensorMap<R, D>| {
+    let trace = |engine: &mut CpuEngine, x: &Tensor<R, D>, y: &Tensor<R, D>| {
         x.compose(engine, y)
             .unwrap()
             .tr(engine)
@@ -563,7 +563,7 @@ fn rank_deficient_forward_cautioned() {
 
 /// Each sector's block of `R` and its rank `p` under [`STRICT`]: one past
 /// the last diagonal entry of modulus at least `rank_atol`.
-fn ranks<R, D: TensorScalar>(r: &TensorMap<R, D>) -> Vec<(symtn_core::CoupledSectorRegion, usize)> {
+fn ranks<R, D: TensorScalar>(r: &Tensor<R, D>) -> Vec<(symtn_core::CoupledSectorRegion, usize)> {
     let data = r.dense_data().unwrap();
     regions(r)
         .iter()
@@ -586,11 +586,11 @@ fn ranks<R, D: TensorScalar>(r: &TensorMap<R, D>) -> Vec<(symtn_core::CoupledSec
 /// triangle of `R`'s first rows, so a rule that read more fails), and a
 /// constant `c` on `A`'s space.
 struct Solve<R: TypedSectorAdmission, D> {
-    inputs: Vec<TensorMap<R, D>>,
-    dirs: Vec<TensorMap<R, D>>,
-    c: TensorMap<R, D>,
+    inputs: Vec<Tensor<R, D>>,
+    dirs: Vec<Tensor<R, D>>,
+    c: Tensor<R, D>,
     /// `Q`, whose space is the addend's.
-    q: TensorMap<R, D>,
+    q: Tensor<R, D>,
     adjoint: bool,
     dim: fn(&R::Sector) -> f64,
 }
@@ -634,8 +634,8 @@ where
     fn tracked(
         &self,
         s: &mut AdSession<'_>,
-        inputs: &[TensorMap<R, D, Tracked>],
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+        inputs: &[Tensor<R, D, Tracked>],
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         triangular_solve(
             &mut s.engines(),
             [&inputs[0], &inputs[1]],
@@ -656,7 +656,7 @@ where
     }
 
     /// The tracked solve's value at `inputs`.
-    fn value(&self, engine: &mut CpuEngine, inputs: &[TensorMap<R, D>]) -> TensorMap<R, D> {
+    fn value(&self, engine: &mut CpuEngine, inputs: &[Tensor<R, D>]) -> Tensor<R, D> {
         let ad = AdRuntime::new().unwrap();
         let s = &mut ad.session(engine).unwrap();
         let inputs = inputs
@@ -673,7 +673,7 @@ where
     /// the op does: for the plain solve `Y₁ R₁₁ = X₁` by forward
     /// substitution over the columns and `Y₂ = X₂ − Y₁ R₁₂`; for the adjoint
     /// one `Y₂ = X₂` and `Y₁ R₁₁ᴴ = X₁ + C₁ − X₂ R₁₂ᴴ` by back substitution.
-    fn oracle(&self, inputs: &[TensorMap<R, D>]) -> TensorMap<R, D> {
+    fn oracle(&self, inputs: &[Tensor<R, D>]) -> Tensor<R, D> {
         let (x, r) = (&inputs[0], &inputs[1]);
         let (x_data, r_data) = (x.dense_data().unwrap(), r.dense_data().unwrap());
         let c_data = inputs.get(2).map(|c| c.dense_data().unwrap());

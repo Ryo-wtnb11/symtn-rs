@@ -1,7 +1,7 @@
 use super::*;
 
 // ---------------------------------------------------------------------------
-// `TensorMap::compose`.
+// `Tensor::compose`.
 // ---------------------------------------------------------------------------
 
 /// A position-weighted fill whose distinct entries expose individual signs.
@@ -27,18 +27,16 @@ fn fermionic_typed_fill(
 /// legs" and "twist all contracted legs" would be the same statement, and the
 /// twist identity below would not be pinned to a leg set at all.
 fn fermionic_compose_pair() -> (
-    TensorMap<symtn::sector::FermionParity, f64>,
-    TensorMap<symtn::sector::FermionParity, f64>,
+    Tensor<symtn::sector::FermionParity, f64>,
+    Tensor<symtn::sector::FermionParity, f64>,
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg_with(&[1, 2]);
     let leg_dual = leg.dual().unwrap();
     let typed_a =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg_dual, &leg], fermionic_typed_fill)
-            .unwrap();
+        Tensor::from_subblock_fn(engine, [&leg], [&leg_dual, &leg], fermionic_typed_fill).unwrap();
     let typed_b =
-        TensorMap::from_subblock_fn(engine, [&leg_dual, &leg], [&leg], fermionic_typed_fill)
-            .unwrap();
+        Tensor::from_subblock_fn(engine, [&leg_dual, &leg], [&leg], fermionic_typed_fill).unwrap();
     (typed_a, typed_b)
 }
 
@@ -68,7 +66,7 @@ fn fermionic_compose_is_contract_against_a_twisted_right_operand() {
     let leg = fermionic_leg_with(&[1, 2]);
     let leg_dual = leg.dual().unwrap();
     let twisted_b =
-        TensorMap::from_subblock_fn(engine, [&leg_dual, &leg], [&leg], |sectors, indices| {
+        Tensor::from_subblock_fn(engine, [&leg_dual, &leg], [&leg], |sectors, indices| {
             // Codomain leg 0 is the dual one; leg 1 is contracted too but is
             // not dual, so theta does not act on it.
             let theta = if sectors.codomain_uncoupled()[0] == symtn::sector::FermionParityIrrep::ODD
@@ -182,8 +180,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     )
     .unwrap();
     let narrow =
-        TensorMap::from_subblock_fn(engine, [&narrow_leg], [&narrow_leg], typed_fill_value)
-            .unwrap();
+        Tensor::from_subblock_fn(engine, [&narrow_leg], [&narrow_leg], typed_fill_value).unwrap();
     assert!(endo
         .compose(engine, &narrow)
         .unwrap_err()
@@ -201,7 +198,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     .and_then(|space| space.dual())
     .unwrap();
     let dual_endo =
-        TensorMap::from_subblock_fn(engine, [&wide_leg], [&wide_leg], typed_fill_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&wide_leg], [&wide_leg], typed_fill_value).unwrap();
     // The error names both operands' axes and external-axis flags: `endo`'s
     // domain axis 1 is `V'` and `dual_endo`'s codomain axis 0 is `V'` too.
     assert!(endo
@@ -227,7 +224,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     )
     .unwrap();
     let even_endo =
-        TensorMap::from_subblock_fn(engine, [&even_only], [&even_only], typed_fill_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&even_only], [&even_only], typed_fill_value).unwrap();
     assert!(endo
         .compose(engine, &even_endo)
         .unwrap_err()
@@ -236,7 +233,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
 }
 
 // ---------------------------------------------------------------------------
-// The identity `TensorMap::isomorphism(V, V)`.
+// The identity `Tensor::isomorphism(V, V)`.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -247,8 +244,8 @@ fn id_composes_as_the_identity_on_both_sides() {
     // `[v, v] <- [v]`, so the two sides exercise different ranks.
     let typed = z2_tensor();
 
-    let left = TensorMap::isomorphism(engine, &typed.codomain(), &typed.codomain()).unwrap();
-    let right = TensorMap::isomorphism(engine, &typed.domain(), &typed.domain()).unwrap();
+    let left = Tensor::isomorphism(engine, &typed.codomain(), &typed.codomain()).unwrap();
+    let right = Tensor::isomorphism(engine, &typed.domain(), &typed.domain()).unwrap();
 
     assert_eq!(
         left.compose(engine, &typed).unwrap().dense_data().unwrap(),
@@ -269,8 +266,8 @@ fn id_composes_as_the_identity_for_a_fermionic_provider() {
     // not ask it.
     let (typed_a, _) = fermionic_compose_pair();
 
-    let left = TensorMap::isomorphism(engine, &typed_a.codomain(), &typed_a.codomain()).unwrap();
-    let right = TensorMap::isomorphism(engine, &typed_a.domain(), &typed_a.domain()).unwrap();
+    let left = Tensor::isomorphism(engine, &typed_a.codomain(), &typed_a.codomain()).unwrap();
+    let right = Tensor::isomorphism(engine, &typed_a.domain(), &typed_a.domain()).unwrap();
 
     assert_eq!(
         left.compose(engine, &typed_a)

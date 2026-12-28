@@ -1,5 +1,5 @@
-//! The one placement entry: [`TensorMap::place`] and
-//! [`StackedTensorMap::place`] move a payload to the storage the given
+//! The one placement entry: [`Tensor::place`] and
+//! [`StackedTensor::place`] move a payload to the storage the given
 //! engine computes with.
 
 use super::storage::sealed;
@@ -9,7 +9,7 @@ use super::*;
 /// ([`Self::Dest`]), and the move there: an upload, a download, or nothing
 /// when the payload is already there.
 ///
-/// The pairs are listed at [`TensorMap::place`].
+/// The pairs are listed at [`Tensor::place`].
 ///
 /// Why one impl per (stored storage, engine) pair rather than a destination
 /// storage associated with the engine alone: the move depends on both ends,
@@ -22,20 +22,20 @@ pub trait PlaceExec<D, E>: TensorStorage<D> + sealed::Sealed + Sized {
     /// The storage the payload lands in.
     type Dest: TensorStorage<D>;
 
-    /// [`TensorMap::place`] for this storage and engine.
+    /// [`Tensor::place`] for this storage and engine.
     fn place_tensor<R>(
         engine: &mut E,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self::Dest>, Error>;
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self::Dest>, Error>;
 
-    /// [`StackedTensorMap::place`] for this storage and engine.
+    /// [`StackedTensor::place`] for this storage and engine.
     fn place_stack<R>(
         engine: &mut E,
-        stack: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D, Self::Dest>, Error>;
+        stack: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D, Self::Dest>, Error>;
 }
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// This tensor on the storage `engine` computes with: a Host tensor for
     /// a [`CpuEngine`], a device tensor of that engine for a `CudaEngine`,
     /// block by block for a `HeteroEngine`:
@@ -75,13 +75,13 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use symtn::sector::U1;
-    /// use symtn::{Engine, TensorMap};
+    /// use symtn::{Engine, Tensor};
     ///
-    /// fn erased(engine: &mut dyn Engine, tensor: &TensorMap<U1, f64>) {
+    /// fn erased(engine: &mut dyn Engine, tensor: &Tensor<U1, f64>) {
     ///     let _ = tensor.place(engine);
     /// }
     /// ```
-    pub fn place<E>(&self, engine: &mut E) -> Result<TensorMap<R, D, S::Dest>, Error>
+    pub fn place<E>(&self, engine: &mut E) -> Result<Tensor<R, D, S::Dest>, Error>
     where
         S: PlaceExec<D, E>,
     {
@@ -89,16 +89,16 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S> {
+impl<R, D, S> StackedTensor<R, D, S> {
     /// This stack on the storage `engine` computes with, with the moves of
-    /// [`TensorMap::place`]: one transfer of the whole stack, or none when
+    /// [`Tensor::place`]: one transfer of the whole stack, or none when
     /// it is already there.
     ///
     /// A stack owns its buffer rather than sharing it, so a stack already in
     /// place is copied once where it is (a Host copy, or one device copy into
     /// the same engine, which must own the stack), and an upload copies the
     /// Host buffer into the transfer.
-    pub fn place<E>(&self, engine: &mut E) -> Result<StackedTensorMap<R, D, S::Dest>, Error>
+    pub fn place<E>(&self, engine: &mut E) -> Result<StackedTensor<R, D, S::Dest>, Error>
     where
         S: PlaceExec<D, E>,
     {
@@ -111,16 +111,16 @@ impl<D: Clone + 'static> PlaceExec<D, CpuEngine> for Vec<D> {
 
     fn place_tensor<R>(
         engine: &mut CpuEngine,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
         Ok(tensor.clone())
     }
 
     fn place_stack<R>(
         engine: &mut CpuEngine,
-        stack: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+        stack: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
         Ok(stack.with_storage(stack.storage.clone(), stack.members))
     }

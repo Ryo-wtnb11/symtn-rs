@@ -12,7 +12,7 @@ use symtn_matrixalgebra::seam::{
     FactorFamily,
 };
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -25,7 +25,7 @@ where
     S: StackExec<D>,
 {
     /// The compact QR `t = q r` of every member: member `i` of `q` and `r` is
-    /// [`TensorMap::qr_compact`] of member `i`, with its spaces and its
+    /// [`Tensor::qr_compact`] of member `i`, with its spaces and its
     /// positive-diagonal gauge.
     ///
     /// `rows` and `cols` are that method's: the operation acts on the matrix
@@ -36,13 +36,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Qr, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, Qr, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)])?;
     /// let members = [1, 2]
-    ///     .map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], seed).unwrap());
-    /// let stack = StackedTensorMap::pack(&members)?;
+    ///     .map(|seed| Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], seed).unwrap());
+    /// let stack = StackedTensor::pack(&members)?;
     ///
     /// let Qr { q, r } = stack.qr_compact(engine, &[0], &[1])?;
     /// for (i, a) in members.iter().enumerate() {
@@ -57,7 +57,7 @@ where
     ///
     /// The members' current split (`0..nout` and `nout..rank`) is read in
     /// place. Any other split first permutes all members in one replay, whose
-    /// structure is cached as for [`TensorMap::permute`], into a payload that
+    /// structure is cached as for [`Tensor::permute`], into a payload that
     /// lives until the call returns; it needs a symmetric braiding, and on
     /// CUDA has a size limit that *Errors* states.
     ///
@@ -90,7 +90,7 @@ where
     /// # CUDA storage
     ///
     /// Each member is the device tensor's factorization, by one body with it:
-    /// see [`TensorMap::qr_compact`]'s *CUDA storage* for the solvers. The
+    /// see [`Tensor::qr_compact`]'s *CUDA storage* for the solvers. The
     /// member count changes neither launches nor transfers of the blocks the
     /// small-block kernel takes, nor of a compact factorization: the
     /// finite-input scan is one device pass and one download for the whole
@@ -114,7 +114,7 @@ where
     }
 
     /// The full QR `t = q r` of every member, with a square `q` in every
-    /// coupled sector of the codomain: [`TensorMap::qr_full`] of each member.
+    /// coupled sector of the codomain: [`Tensor::qr_full`] of each member.
     ///
     /// Leg roles, bits, cost, errors and storages are [`Self::qr_compact`]'s.
     /// A codomain sector the members have no block in gets the identity in
@@ -131,7 +131,7 @@ where
         self.factor(cx, rows, cols, &QrFull)
     }
 
-    /// The compact LQ `t = l q` of every member: [`TensorMap::lq_compact`] of
+    /// The compact LQ `t = l q` of every member: [`Tensor::lq_compact`] of
     /// each member.
     ///
     /// Leg roles, bits, cost, errors and storages are [`Self::qr_compact`]'s.
@@ -148,7 +148,7 @@ where
     }
 
     /// The full LQ `t = l q` of every member, with a square `q` in every
-    /// coupled sector of the domain: [`TensorMap::lq_full`] of each member.
+    /// coupled sector of the domain: [`Tensor::lq_full`] of each member.
     ///
     /// Leg roles, bits, cost, errors and storages are [`Self::qr_compact`]'s.
     /// Each block is the full QR of its transpose, read in place, and both
@@ -168,7 +168,7 @@ where
     }
 
     /// An orthonormal basis `n : codomain <- W` of the left null space of
-    /// every member, `n† t = 0`: [`TensorMap::left_null`] of each member. The
+    /// every member, `n† t = 0`: [`Tensor::left_null`] of each member. The
     /// null dimension follows from the space alone, so the members share `W`.
     ///
     /// Leg roles, bits, cost, errors and storages are [`Self::qr_compact`]'s.
@@ -188,7 +188,7 @@ where
     }
 
     /// An orthonormal basis `n : W <- domain` of the right null space of
-    /// every member, `t n† = 0`: [`TensorMap::right_null`] of each member.
+    /// every member, `t n† = 0`: [`Tensor::right_null`] of each member.
     ///
     /// As [`Self::left_null`], for coupled sectors with more columns than
     /// rows, each solved on its transpose, read in place.

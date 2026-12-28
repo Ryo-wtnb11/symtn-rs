@@ -6,7 +6,7 @@
 use num_complex::Complex64;
 use symtn::error::{BatchError, MemberFault};
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, HermitianTol, StackedTensor, Tensor};
 
 fn leg() -> GradedSpace<U1> {
     GradedSpace::new(U1, [(charge(0), 2)]).unwrap()
@@ -15,10 +15,10 @@ fn leg() -> GradedSpace<U1> {
 /// `[[1, δ], [0, 2]]`: Hermitian to relative tolerance `tol` exactly when
 /// `|δ|/√2 ≤ tol·√(5 + δ²)` (independent hand calculation).
 /// The tests use the small-δ threshold `tol·√10` with a 3% margin.
-fn dense(delta: f64) -> TensorMap<U1, f64> {
+fn dense(delta: f64) -> Tensor<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
         [0, 0] => 1.0,
         [1, 0] => delta,
         [1, 1] => 2.0,
@@ -29,9 +29,9 @@ fn dense(delta: f64) -> TensorMap<U1, f64> {
 
 /// `diag(1 + iδ, 2)`: Hermitian to `tol` when `|δ| ≤ tol·√(5 + δ²)`.
 /// The tests use the small-δ threshold `tol·√5` with a 3% margin.
-fn diagonal(delta: f64) -> TensorMap<U1, Complex64> {
+fn diagonal(delta: f64) -> Tensor<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::diagonal(
+    Tensor::diagonal(
         engine,
         &leg(),
         [(
@@ -42,7 +42,7 @@ fn diagonal(delta: f64) -> TensorMap<U1, Complex64> {
     .unwrap()
 }
 
-fn admits<D>(t: &TensorMap<U1, D>, tol: HermitianTol) -> bool
+fn admits<D>(t: &Tensor<U1, D>, tol: HermitianTol) -> bool
 where
     D: symtn::bounds::FactorizationScalar,
 {
@@ -101,7 +101,7 @@ fn a_stack_takes_the_tolerance_of_each_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tol = 1.0e-3;
     let near = dense(0.5 * tol * 10.0_f64.sqrt());
-    let stack = StackedTensorMap::pack(&[near]).unwrap();
+    let stack = StackedTensor::pack(&[near]).unwrap();
     assert!(stack
         .eigh_full(engine, &[0], &[1], HermitianTol::relative(tol))
         .is_ok());
@@ -130,7 +130,7 @@ fn an_invalid_tolerance_is_rejected_by_every_entry_that_takes_it() {
     };
     let hermitian = dense(0.0);
     let compact = diagonal(0.0);
-    let stack = StackedTensorMap::pack(std::slice::from_ref(&hermitian)).unwrap();
+    let stack = StackedTensor::pack(std::slice::from_ref(&hermitian)).unwrap();
     for invalid in [-1.0e-12, f64::NAN, f64::INFINITY] {
         let tol = HermitianTol::relative(invalid);
         let error = hermitian.eigh_vals(engine, &[0], &[1], tol).unwrap_err();
@@ -156,8 +156,8 @@ fn single_precision_exp_admits_what_its_route_predicate_sends_to_eigh() {
     // Relative residual 7e-6: above eps(f32)^(3/4) = 6.4e-6, below
     // 64·eps(f32) = 7.6e-6.
     let delta = (7.0e-6 * 10.0_f64.sqrt()) as f32;
-    let t: TensorMap<_, f32> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
+    let t: Tensor<_, f32> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
             [0, 0] => 1.0,
             [1, 0] => delta,
             [1, 1] => 2.0,

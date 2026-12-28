@@ -3,11 +3,11 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::bounds::{TensorRule, TensorScalar};
 use symtn::sector::{charge, FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
-use symtn::{ContractSpec, GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{ContractSpec, GradedSpace, Svd, Tensor, Truncation};
 
 use crate::numerics;
 
-fn inspect_generically<R, D>(tensor: &TensorMap<R, D>)
+fn inspect_generically<R, D>(tensor: &Tensor<R, D>)
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -18,13 +18,13 @@ where
     }
 }
 
-fn zeros_generically<'a, R, D>(space: &'a GradedSpace<R>) -> Result<TensorMap<R, D>, symtn::Error>
+fn zeros_generically<'a, R, D>(space: &'a GradedSpace<R>) -> Result<Tensor<R, D>, symtn::Error>
 where
     R: TensorRule<D> + 'a,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::zeros(engine, [space], [space])
+    Tensor::zeros(engine, [space], [space])
 }
 
 #[test]
@@ -32,9 +32,9 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     let engine = &mut symtn_dense::CpuEngine::serial();
 
     let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2)]).unwrap();
-    let u1_tensor = TensorMap::<U1, f64>::zeros(engine, [&u1], [&u1]).unwrap();
+    let u1_tensor = Tensor::<U1, f64>::zeros(engine, [&u1], [&u1]).unwrap();
     inspect_generically(&u1_tensor);
-    let generic_u1: TensorMap<U1, f64> = zeros_generically(&u1).unwrap();
+    let generic_u1: Tensor<U1, f64> = zeros_generically(&u1).unwrap();
     assert_eq!(generic_u1.subblock_count(), u1_tensor.subblock_count());
     let coupled: Vec<_> = (0..u1_tensor.subblock_count())
         .map(|block| *u1_tensor.subblock_fusion_trees(block).unwrap().coupled())
@@ -43,7 +43,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     assert!(coupled.contains(&U1Irrep::new(0).unwrap()));
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
-    let su2_tensor = TensorMap::<Su2Rule, f64>::zeros(engine, [&su2], [&su2]).unwrap();
+    let su2_tensor = Tensor::<Su2Rule, f64>::zeros(engine, [&su2], [&su2]).unwrap();
     assert!(su2_tensor.subblock_count() >= 2);
 
     let product = GradedSpace::new(
@@ -60,7 +60,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
         ],
     )
     .unwrap();
-    let product_tensor = TensorMap::<_, f64>::zeros(engine, [&product], [&product]).unwrap();
+    let product_tensor = Tensor::<_, f64>::zeros(engine, [&product], [&product]).unwrap();
     assert_eq!(product_tensor.subblock_count(), 2);
 }
 
@@ -69,19 +69,14 @@ fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let tensor =
-        TensorMap::<U1, f64>::from_subblock_fn(
-            engine,
-            [&space],
-            [&space],
-            |_, index| match index {
-                [0, 0] => 3.0,
-                [1, 1] => 2.0,
-                _ => 1.0,
-            },
-        )
+        Tensor::<U1, f64>::from_subblock_fn(engine, [&space], [&space], |_, index| match index {
+            [0, 0] => 3.0,
+            [1, 1] => 2.0,
+            _ => 1.0,
+        })
         .unwrap();
 
-    let identity = TensorMap::<U1, f64>::isomorphism(engine, [&space], [&space]).unwrap();
+    let identity = Tensor::<U1, f64>::isomorphism(engine, [&space], [&space]).unwrap();
     // Each entry sums the two-dimensional contracted leg.
     numerics::assert_slices_close(
         "identity contraction",
@@ -108,7 +103,7 @@ fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     assert_eq!(identity.tr(engine).unwrap(), 2.0);
 
     let rank_three =
-        TensorMap::<U1, f64>::from_subblock_fn(engine, [&space, &space], [&space], |_, i| {
+        Tensor::<U1, f64>::from_subblock_fn(engine, [&space, &space], [&space], |_, i| {
             (1 + i[0] + 2 * i[1] + 4 * i[2]) as f64
         })
         .unwrap();

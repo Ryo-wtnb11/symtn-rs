@@ -3,7 +3,7 @@
 //!
 //! These are the structures a provider actually compiles — SU(2) F moves and
 //! their fermionic (fZ2 ⊠ SU(2)) counterparts — reached below the typed
-//! `TensorMap` layer through the tree-pair compile a cache miss runs, so the
+//! `Tensor` layer through the tree-pair compile a cache miss runs, so the
 //! recoupling matrices are genuine 6j/R data with irrational entries and
 //! mixed signs rather than hand-written numbers.
 //!

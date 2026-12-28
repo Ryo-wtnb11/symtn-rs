@@ -348,7 +348,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -375,9 +375,9 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
     fn record_transform(
         _engines: &mut Engines<'_>,
         _: ExecToken,
-        _t: &TensorMap<R, D, Self>,
+        _t: &Tensor<R, D, Self>,
         _operation: &TreeTransformOperation,
-    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
+    ) -> Option<Result<Tensor<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -392,7 +392,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         alpha: D,
     ) -> Result<Self, TransformExecError> {
         let data = t
@@ -492,7 +492,7 @@ pub(in crate::typed) fn transform_source_len<R, D, S: TensorStorage<D>>(
 /// that structure is a single-term square bijection, as the owned compact arm
 /// reads it, and is otherwise densified once for the dense replay.
 pub(in crate::typed) fn with_transform_into_source<R, D, S, C, T>(
-    source: &TensorMap<R, D, S>,
+    source: &Tensor<R, D, S>,
     operation: &TreeTransformOperation,
     alpha: D,
     beta: D,

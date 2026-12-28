@@ -70,15 +70,15 @@ macro_rules! misuse {
         let (v, w) = (&$v, &$w);
         let value: fn(f64) -> $dtype = $value;
         let mut rand = |cod: &GradedSpace<_>, dom: &GradedSpace<_>, seed| {
-            TensorMap::<_, $dtype>::rand_with_seed($engine, [cod], [dom], seed).unwrap()
+            Tensor::<_, $dtype>::rand_with_seed($engine, [cod], [dom], seed).unwrap()
         };
         let vv = rand(v, v, 1);
         let vw = rand(v, w, 2);
         let wv = rand(w, v, 3);
         let y = rand(v, v, 6);
-        let d: TensorMap<_, $dtype> =
-            TensorMap::diagonal($engine, v, spectrum(v, |k| value(1.0 + 0.5 * k as f64))).unwrap();
-        let singular: TensorMap<_, $dtype> = TensorMap::diagonal(
+        let d: Tensor<_, $dtype> =
+            Tensor::diagonal($engine, v, spectrum(v, |k| value(1.0 + 0.5 * k as f64))).unwrap();
+        let singular: Tensor<_, $dtype> = Tensor::diagonal(
             $engine,
             v,
             spectrum(v, |k| {
@@ -86,10 +86,9 @@ macro_rules! misuse {
             }),
         )
         .unwrap();
-        let solve =
-            |$engine: &mut dyn Engine, lhs: &TensorMap<_, $dtype>, rhs: &TensorMap<_, $dtype>| {
-                text(&lhs.solve($engine, &[0], &[1], rhs, &[0], &[1]))
-            };
+        let solve = |$engine: &mut dyn Engine, lhs: &Tensor<_, $dtype>, rhs: &Tensor<_, $dtype>| {
+            text(&lhs.solve($engine, &[0], &[1], rhs, &[0], &[1]))
+        };
         let lazy_wv = wv.adjoint($engine).unwrap();
         let (lazy_exp, lazy_exp_copies) = materializations(|| lazy_wv.exp($engine, &[0], &[1]));
 
@@ -303,8 +302,8 @@ fn misuse_reports_one_first_error_in_both_modes() {
 macro_rules! rule_rows {
     ($engine:ident, $divisor_leg:expr, $rhs_leg:expr, $dtype:ty) => {{
         let (a, b) = (&$divisor_leg, &$rhs_leg);
-        let divisor = TensorMap::<_, $dtype>::rand_with_seed($engine, [a], [a], 1).unwrap();
-        let rhs = TensorMap::<_, $dtype>::rand_with_seed($engine, [b], [b], 2).unwrap();
+        let divisor = Tensor::<_, $dtype>::rand_with_seed($engine, [a], [a], 1).unwrap();
+        let rhs = Tensor::<_, $dtype>::rand_with_seed($engine, [b], [b], 2).unwrap();
         let rhs_lazy = rhs.adjoint($engine).unwrap();
         vec![
             text(&divisor.solve($engine, &[0], &[1], &rhs, &[0], &[1])),
@@ -382,8 +381,8 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
             })
             .collect::<Vec<_>>()
     };
-    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, by_row(&v, 1.0)).unwrap();
-    let canonical = owned(&TensorMap::<_, f64>::zeros(engine, [&v], [&v]).unwrap())
+    let d: Tensor<_, f64> = Tensor::diagonal(engine, &v, by_row(&v, 1.0)).unwrap();
+    let canonical = owned(&Tensor::<_, f64>::zeros(engine, [&v], [&v]).unwrap())
         .space
         .clone();
 
@@ -399,7 +398,7 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
             }
         }
     }
-    let rhs = TensorMap {
+    let rhs = Tensor {
         repr: owned_repr(TypedTensorBody::dense(canonical.clone(), data)),
     };
     let solved = d.solve(engine, &[0], &[1], &rhs, &[0], &[1]).unwrap();
@@ -429,10 +428,10 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
     }
 
     // `D \ D'` with `D` on the bond layout.
-    let d_scaled = TensorMap {
+    let d_scaled = Tensor {
         repr: owned_repr(TypedTensorBody::diagonal(
             canonical.clone(),
-            TensorMap::<_, f64>::diagonal(engine, &v, by_row(&v, 2.0))
+            Tensor::<_, f64>::diagonal(engine, &v, by_row(&v, 2.0))
                 .unwrap()
                 .spectrum()
                 .unwrap()
@@ -471,8 +470,8 @@ fn isomorphism_is_checked_per_coupled_sector() {
         (leg(&[(0, 1), (1, 1)]), leg(&[(0, 1)])),
         (leg(&[(0, 1), (1, 1)]), leg(&[(0, 1), (2, 1)])),
     ] {
-        let t = TensorMap::<_, f64>::rand_with_seed(engine, [&codomain], [&domain], 1).unwrap();
-        let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&codomain], [&codomain], 2).unwrap();
+        let t = Tensor::<_, f64>::rand_with_seed(engine, [&codomain], [&domain], 1).unwrap();
+        let rhs = Tensor::<_, f64>::rand_with_seed(engine, [&codomain], [&codomain], 2).unwrap();
         assert_eq!(text(&t.inv(engine, &[0], &[1])), NOT_ISO_INV);
         assert_eq!(
             text(&t.solve(engine, &[0], &[1], &rhs, &[0], &[1])),

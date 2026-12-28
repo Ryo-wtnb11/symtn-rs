@@ -4,7 +4,7 @@ use super::twist_flip::TwistExec;
 use super::*;
 
 /// The device replay of the one tree-transform body
-/// ([`TensorMap::permute`], [`TensorMap::permute_into`] and their siblings).
+/// ([`Tensor::permute`], [`Tensor::permute_into`] and their siblings).
 ///
 /// The device replay does not use the staging's Host context, and nothing
 /// reached under the device lease leases again
@@ -16,10 +16,10 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::{GenericFusion, Lie};
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 /// use symtn::bounds::CudaPayload;
 ///
-/// fn checked_generic_device_transforms<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Lie<GenericFusion>, D, CudaStorage<D>>) {
+/// fn checked_generic_device_transforms<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &Tensor<Lie<GenericFusion>, D, CudaStorage<D>>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
 ///     let _ = tensor.braid(engine, &[1], &[0], &[0, 1]);
 ///     let _ = tensor.transpose(engine, &[1], &[0]);
@@ -33,9 +33,9 @@ use super::*;
 /// ```compile_fail
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 ///
-/// fn no_generic_cuda_permute(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64, CudaStorage>) {
+/// fn no_generic_cuda_permute(engine: &mut dyn symtn::Engine, tensor: &Tensor<Table, f64, CudaStorage>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
 /// }
 /// ```
@@ -44,10 +44,10 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 /// use symtn::bounds::CudaPayload;
 ///
-/// fn device_permute<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D, CudaStorage<D>>) {
+/// fn device_permute<D: CudaPayload>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D, CudaStorage<D>>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
 ///     let _ = tensor.braid(engine, &[1], &[0], &[0, 1]);
 ///     let _ = tensor.transpose(engine, &[1], &[0]);
@@ -64,7 +64,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -169,10 +169,10 @@ where
 {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         operation: &'static str,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let src = t.direct_cuda_storage(operation)?;
         let space = t.logical_space().clone();
         let required_len = space.space().required_len();
@@ -186,11 +186,11 @@ where
         let mut lease = crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
-        TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;
+        Tensor::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;
         let mut dst = CudaStorage::zeros(cuda, required_len)?;
         cuda_scale_regions_into(cuda, src, &blocks, &mut dst)?;
         drop(lease);
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(space, dst)),
         })
     }

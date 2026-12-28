@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar,
 {
@@ -59,7 +59,7 @@ where
                         .collect(),
                 });
             }
-            return Ok(TensorMap::with_spectrum_on(destination, kept));
+            return Ok(Tensor::with_spectrum_on(destination, kept));
         }
         let (source, source_data) = self.fusion_operand_and_data();
         let data = restrict_payload(
@@ -152,7 +152,7 @@ pub(super) fn embed_payload<R, D: TensorScalar>(
     Ok(output)
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -296,19 +296,19 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
 {
-    /// [`TensorMap::restrict_leg`] of `t`.
+    /// [`Tensor::restrict_leg`] of `t`.
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
-    /// [`TensorMap::embed_leg`] of `t`.
+    /// [`Tensor::embed_leg`] of `t`.
     fn embed_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 }
 
 impl<R, D> RestrictExec<R, D> for Vec<D>
@@ -319,17 +319,17 @@ where
 {
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         t.restrict_leg_impl(engines, legs)
     }
 
     fn embed_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         t.embed_leg_impl(engines, legs)
     }
 }

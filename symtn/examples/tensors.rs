@@ -6,21 +6,21 @@
 //! Run with `cargo run -p symtn --example tensors`.
 
 use symtn::sector::{charge, spin, Lie, Trivial, U1};
-use symtn::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
+use symtn::{Complex64, CpuEngine, Error, GradedSpace, Tensor};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 
-    let zero = TensorMap::<_, f64>::zeros(engine, [&v], [&v])?;
+    let zero = Tensor::<_, f64>::zeros(engine, [&v], [&v])?;
     assert_eq!(zero.norm(engine)?, 0.0);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 7)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 7)?;
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 7)?;
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v], 7)?;
     assert_eq!(a.dense_data()?, b.dense_data()?); // same seed, same values
 
     // `from_subblock_fn` fills each reduced block from its fusion trees and
     // entry indices: here entry (i, j) is 10 i + j. Blocks are column-major.
-    let t = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, ij| {
+    let t = Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;
     assert_eq!(t.dense_data()?, [0.0, 10.0, 1.0, 11.0, 0.0]);
@@ -36,8 +36,8 @@ fn main() -> Result<(), Error> {
 
     // An isometry W <- V into a larger space satisfies W^dagger W = 1.
     let big = v.oplus(&v)?;
-    let w = TensorMap::<_, f64>::isometry(engine, [&big], [&v])?;
-    let id = TensorMap::<_, f64>::isomorphism(engine, [&v], [&v])?;
+    let w = Tensor::<_, f64>::isometry(engine, [&big], [&v])?;
+    let id = Tensor::<_, f64>::isomorphism(engine, [&v], [&v])?;
     let wdw = w.adjoint(engine)?.compose(engine, &w)?;
     assert!(wdw.sub(engine, &id)?.norm(engine)? < 1e-12);
 
@@ -46,13 +46,13 @@ fn main() -> Result<(), Error> {
 
     // No symmetry: the physical array of a ℂ^2 <- ℂ^3 map is its one block.
     let c = |n: usize| GradedSpace::new(Trivial, n);
-    let m = TensorMap::<_, f64>::from_subblock_fn(engine, [&c(2)?], [&c(3)?], |_, ij| {
+    let m = Tensor::<_, f64>::from_subblock_fn(engine, [&c(2)?], [&c(3)?], |_, ij| {
         (10 * ij[0] + ij[1]) as f64
     })?;
     let dense = m.to_array(engine)?;
     assert_eq!(dense.shape, [2, 3]);
     assert_eq!(dense.data, [0.0, 10.0, 1.0, 11.0, 2.0, 12.0]); // column-major
-    let back = TensorMap::from_array(engine, [&c(2)?], [&c(3)?], &dense.data)?;
+    let back = Tensor::from_array(engine, [&c(2)?], [&c(3)?], &dense.data)?;
     assert_eq!(back.dense_data()?, m.dense_data()?);
 
     // SU(2): the Heisenberg coupling S1.S2 = Sz Sz + (S+ S- + S- S+) / 2 of two
@@ -67,7 +67,7 @@ fn main() -> Result<(), Error> {
     ];
     let half = GradedSpace::new(Lie::su2(), [(spin(1) / 2, 1)])?;
     let pair = [&half, &half];
-    let h = TensorMap::<_, f64>::from_array(engine, pair, pair, &matrix)?;
+    let h = Tensor::<_, f64>::from_array(engine, pair, pair, &matrix)?;
     // What is left is one number per total spin S, (S(S+1) - 3/2) / 2:
     // -3/4 on the singlet and 1/4 on the triplet.
     for (total_spin, want) in [(spin(0), -0.75), (spin(1), 0.25)] {

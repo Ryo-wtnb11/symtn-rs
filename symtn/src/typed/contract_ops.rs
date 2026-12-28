@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// The source a contraction or transform stages and plans with: an owned
     /// tensor direct, a lazy adjoint its parent read storage-conjugate.
     pub(super) fn fusion_source(&self) -> symtn_tensors::FusionSource<'_, R> {
@@ -23,7 +23,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar,
 {
@@ -43,7 +43,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorProductDispatch<R, D>,
@@ -69,25 +69,21 @@ where
     /// ```compile_fail
     /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
-    /// use symtn::TensorMap;
-    /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64>) {
+    /// use symtn::Tensor;
+    /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &Tensor<Table, f64>) {
     ///     let _ = tensor.otimes(engine, tensor);
     /// }
     /// ```
     pub fn otimes(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D>,
+        other: &Tensor<R, D>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.otimes_impl(engines, other)
     }
 
-    fn otimes_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        other: &TensorMap<R, D>,
-    ) -> Result<Self, Error> {
+    fn otimes_impl(&self, engines: &mut Engines<'_>, other: &Tensor<R, D>) -> Result<Self, Error> {
         let lhs_body = self.materialized_body_uncached(engines)?;
         let rhs_body = other.materialized_body_uncached(engines)?;
         let (space, data) = <R::Mode as TypedTensorProductDispatch<R, D>>::product(
@@ -97,7 +93,7 @@ where
             &rhs_body.space,
             rhs_body.materialized_dense_data().as_ref(),
         )?;
-        Ok(TensorMap::published(space, data))
+        Ok(Tensor::published(space, data))
     }
 }
 
@@ -112,7 +108,7 @@ where
 ///
 /// The result is defined as the contraction that puts every open leg of the
 /// left operand in the codomain and every open leg of the right one in the
-/// domain, followed by [`TensorMap::permute`] onto `(codomain, domain)`; the
+/// domain, followed by [`Tensor::permute`] onto `(codomain, domain)`; the
 /// operation performs it without that separate permute.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ContractSpec<'a> {
@@ -327,7 +323,7 @@ impl<'a, R> ContractInput<'a, R> {
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -492,15 +488,15 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{ContractSpec, GradedSpace, TensorMap};
+    /// use symtn::{ContractSpec, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
     ///     U1,
     ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 8)?;
-    /// let id = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 8)?;
+    /// let id = Tensor::isomorphism(engine, [&v], [&v])?;
     ///
     /// // Contracting the domain leg with the identity's codomain leg is a
     /// // no-op on the payload; `[0] ← [1]` keeps the open axes in place.
@@ -516,7 +512,7 @@ where
     pub fn contract(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
@@ -526,7 +522,7 @@ where
     fn contract_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
         self.admit_braiding(BraidingOp::Contraction)?;
@@ -556,7 +552,7 @@ where
         let (space, data) = <R::Mode as TypedTensorContractDispatch<R, D>>::contract(
             EXEC, engines, self, other, spec, None,
         )?;
-        Ok(TensorMap::published(space, data))
+        Ok(Tensor::published(space, data))
     }
 
     /// `destination = alpha * self.contract(other, spec) + beta * destination`,
@@ -638,7 +634,7 @@ where
     pub fn contract_into(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         destination: Dest<'_, Self, D>,
     ) -> Result<(), Error> {
@@ -651,11 +647,7 @@ where
     /// destination before staging: one rule for all three tensors (the held
     /// admitted identities, provider-free and the provider's own), then the
     /// destination's kind and that it aliases neither operand.
-    fn admit_destination(
-        &self,
-        other: &TensorMap<R, D, S>,
-        destination: &Self,
-    ) -> Result<(), Error> {
+    fn admit_destination(&self, other: &Tensor<R, D, S>, destination: &Self) -> Result<(), Error> {
         let identity = self.logical_space().space().rule_identity();
         if identity != other.logical_space().space().rule_identity()
             || identity != destination.logical_space().space().rule_identity()
@@ -671,7 +663,7 @@ where
     fn contract_into_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         destination: &mut Self,
         alpha: D,
@@ -708,7 +700,7 @@ where
     /// only) and the planarity of `spec`.
     fn planar_orders(
         &self,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<symtn_tensors::PlanarContractOrders, Error> {
         if S::as_host(EXEC, self).is_none() || S::as_host(EXEC, other).is_none() {
@@ -810,7 +802,7 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::{ContractSpec, GradedSpace, TensorMap};
+    /// use symtn::{ContractSpec, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
@@ -823,9 +815,9 @@ where
     /// let v = GradedSpace::new(Arc::clone(&fib), [(tau, 1)])?;
     /// let b = GradedSpace::new(fib, [(one, 2), (tau, 3)])?;
     /// // Golden-chain two-site H_eff: θ′[l s1 s2; r] := H[s1 s2; t1 t2] θ[l t1 t2; r].
-    /// let h: TensorMap<_, Complex64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v, &v], 1)?;
-    /// let theta: TensorMap<_, Complex64> =
-    ///     TensorMap::rand_with_seed(engine, [&b, &v, &v], [&b], 2)?;
+    /// let h: Tensor<_, Complex64> = Tensor::rand_with_seed(engine, [&v, &v], [&v, &v], 1)?;
+    /// let theta: Tensor<_, Complex64> =
+    ///     Tensor::rand_with_seed(engine, [&b, &v, &v], [&b], 2)?;
     /// // Open legs: s1 = 0, s2 = 1 (of h), l = 2, r = 3 (of θ).
     /// let spec = ContractSpec::new(&[2, 3], &[1, 2], &[2, 0, 1], &[3]);
     /// let out = h.planar_contract(engine, &theta, spec)?;
@@ -841,7 +833,7 @@ where
     pub fn planar_contract(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
@@ -851,7 +843,7 @@ where
     fn planar_contract_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
     ) -> Result<Self, Error> {
         #[cfg(feature = "autodiff")]
@@ -871,7 +863,7 @@ where
             spec,
             Some(&orders),
         )?;
-        Ok(TensorMap::published(space, data))
+        Ok(Tensor::published(space, data))
     }
 
     /// `destination = alpha * self.planar_contract(other, spec) + beta *
@@ -906,7 +898,7 @@ where
     pub fn planar_contract_into(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         destination: Dest<'_, Self, D>,
     ) -> Result<(), Error> {
@@ -919,7 +911,7 @@ where
     fn planar_contract_into_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         destination: &mut Self,
         alpha: D,
@@ -948,7 +940,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
     D: TensorScalar,
@@ -967,16 +959,16 @@ where
     ///
     /// Validation reports component [`Error::RuleMismatch`] first. Both vacuum
     /// embeddings, codec decodes, and source/target fusion-tree bijections are
-    /// prepared before either embedded `TensorMap` or layout is published.
+    /// prepared before either embedded `Tensor` or layout is published.
     /// After that transaction succeeds, the operation builds the two embedded
     /// tensors by copying their dense data (materializing a compact operand
     /// when necessary).
     pub fn deligne_product<R2, C>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R2, D>,
+        other: &Tensor<R2, D>,
         product: Arc<Product<R, R2, C>>,
-    ) -> Result<TensorMap<Product<R, R2, C>, D>, Error>
+    ) -> Result<Tensor<Product<R, R2, C>, D>, Error>
     where
         R: TypedSectorAdmission<
                 Sector = <R as SectorCodec>::Sector,
@@ -1012,9 +1004,9 @@ where
     fn deligne_product_impl<R2, C>(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R2, D>,
+        other: &Tensor<R2, D>,
         product: Arc<Product<R, R2, C>>,
-    ) -> Result<TensorMap<Product<R, R2, C>, D>, Error>
+    ) -> Result<Tensor<Product<R, R2, C>, D>, Error>
     where
         R: TypedSectorAdmission<
                 Sector = <R as SectorCodec>::Sector,
@@ -1073,7 +1065,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -1146,8 +1138,8 @@ where
     /// ```compile_fail
     /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
-    /// use symtn::TensorMap;
-    /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64>) {
+    /// use symtn::Tensor;
+    /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &Tensor<Table, f64>) {
     ///     let _ = tensor.compose(engine, tensor);
     /// }
     /// ```
@@ -1155,7 +1147,7 @@ where
     pub fn compose(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.compose_impl(engines, other)
@@ -1164,7 +1156,7 @@ where
     fn compose_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
     ) -> Result<Self, Error> {
         #[cfg(feature = "autodiff")]
         if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Compose)
@@ -1181,7 +1173,7 @@ where
         }
         let (space, data) =
             <R::Mode as TypedTensorContractDispatch<R, D>>::compose(EXEC, engines, self, other)?;
-        Ok(TensorMap::published(space, data))
+        Ok(Tensor::published(space, data))
     }
 }
 
@@ -1339,8 +1331,8 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
     ) -> Result<Self, TransformExecError>
     where
         D: RecouplingCoefficientAction<C>;
@@ -1352,8 +1344,8 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -1368,10 +1360,10 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
     fn record_contract(
         _engines: &mut Engines<'_>,
         _: ExecToken,
-        _lhs: &TensorMap<R, D, Self>,
-        _rhs: &TensorMap<R, D, Self>,
+        _lhs: &Tensor<R, D, Self>,
+        _rhs: &Tensor<R, D, Self>,
         _contraction: Contraction<'_>,
-    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
+    ) -> Option<Result<Tensor<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorContractDispatch<R, D>,
@@ -1388,11 +1380,11 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
 pub enum Contraction<'a> {
-    /// [`TensorMap::contract`] with this spec.
+    /// [`Tensor::contract`] with this spec.
     Contract(ContractSpec<'a>),
-    /// [`TensorMap::compose`].
+    /// [`Tensor::compose`].
     Compose,
-    /// [`TensorMap::planar_contract`] or [`TensorMap::planar_contract_into`].
+    /// [`Tensor::planar_contract`] or [`Tensor::planar_contract_into`].
     Planar,
 }
 
@@ -1401,8 +1393,8 @@ impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D>,
-        rhs: &TensorMap<R, D>,
+        lhs: &Tensor<R, D>,
+        rhs: &Tensor<R, D>,
     ) -> Result<Self, TransformExecError>
     where
         D: RecouplingCoefficientAction<C>,
@@ -1433,8 +1425,8 @@ impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D>,
-        rhs: &TensorMap<R, D>,
+        lhs: &Tensor<R, D>,
+        rhs: &Tensor<R, D>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -1467,8 +1459,8 @@ fn host_contract_probe<C: symtn_tensors::DenseBlockScalar>(
 fn host_contract<R, D: TensorScalar, C: symtn_tensors::DenseBlockScalar>(
     engines: &mut Engines<'_>,
     replay: ContractReplay<'_, D, C>,
-    lhs: &TensorMap<R, D>,
-    rhs: &TensorMap<R, D>,
+    lhs: &Tensor<R, D>,
+    rhs: &Tensor<R, D>,
     destination: &mut [D],
     alpha: D,
     init: symtn_tensors::ContractDestinationInit<D>,

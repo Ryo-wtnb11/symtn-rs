@@ -1,14 +1,14 @@
-//! `StackedTensorMap` transfers on a real device.
+//! `StackedTensor` transfers on a real device.
 //!
 //! `cuda_transfer_stats` is thread-local. Run with `cargo test -p symtn --no-default-features
-//! --features cuda,cpu-faer --test integration stacked_tensor_map_cuda:: -- --ignored`.
+//! --features cuda,cpu-faer --test integration stacked_tensor_cuda:: -- --ignored`.
 
 #![cfg(feature = "cuda")]
 
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::StackedTensorMap;
+use symtn::StackedTensor;
 
 use crate::stacked_fixtures as fixtures;
 
@@ -22,7 +22,7 @@ macro_rules! device_round_trip {
     ($cuda:ident, $engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
         let label = format!("{} {}", $label, stringify!($d));
         let members = members!($engine, $a, $d, 3);
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         let bytes = (stack.len() * members[0].dense_data().unwrap().len() * std::mem::size_of::<$d>()) as u64;
 
         let before = cuda_transfer_stats();

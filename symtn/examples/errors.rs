@@ -6,14 +6,14 @@
 
 use symtn::error::Alternative;
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Error, GradedSpace, TensorMap, Truncation};
+use symtn::{CpuEngine, Error, GradedSpace, Tensor, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     let w = GradedSpace::new(U1, [(charge(0), 3)])?;
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1)?;
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&w], 2)?;
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 1)?;
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&w], [&w], 2)?;
 
     // Composing V <- V after W <- W: the inner spaces differ.
     let mismatch = a.compose(engine, &b).unwrap_err();

@@ -45,7 +45,7 @@ fn factor_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, u
 #[test]
 fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    fn assert_host_spaces<R>(source: &TensorMap<R, f64>, plan: &CompactFactorPlan)
+    fn assert_host_spaces<R>(source: &Tensor<R, f64>, plan: &CompactFactorPlan)
     where
         R: symtn_core::TypedSectorAdmission<
                 Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -118,7 +118,7 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
     // device tensor that needs no allocation) over a multi-sector bond; its
     // dense Host twin has the same space.
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
-    let dense = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+    let dense = Tensor::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
         if index[0] == index[1] {
             2.0 + index[0] as f64
         } else {
@@ -133,7 +133,7 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
     let TypedData::Diagonal(values) = owned(&spectrum).data.as_ref() else {
         unreachable!("SVD factor is compact")
     };
-    let device: TensorMap<_, f64, CudaStorage> = TensorMap {
+    let device: Tensor<_, f64, CudaStorage> = Tensor {
         repr: owned_repr(TypedTensorBody::new(
             spectrum.logical_space().clone(),
             TypedData::<f64, CudaStorage>::Diagonal(values.clone()),
@@ -154,7 +154,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_device_wo
     let TypedData::Diagonal(spectrum) = owned(&diagonal).data.as_ref() else {
         unreachable!("SVD factor is compact")
     };
-    let device_diagonal: TensorMap<_, f64, CudaStorage> = TensorMap {
+    let device_diagonal: Tensor<_, f64, CudaStorage> = Tensor {
         repr: owned_repr(TypedTensorBody::new(
             diagonal.logical_space().clone(),
             TypedData::<f64, CudaStorage>::Diagonal(spectrum.clone()),
@@ -203,7 +203,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_device_wo
                 .collect(),
         })
         .collect();
-    let complex_diagonal: TensorMap<_, num_complex::Complex64, CudaStorage<_>> = TensorMap {
+    let complex_diagonal: Tensor<_, num_complex::Complex64, CudaStorage<_>> = Tensor {
         repr: owned_repr(TypedTensorBody::diagonal(
             diagonal.logical_space().clone(),
             complex_spectrum.clone(),
@@ -226,11 +226,10 @@ fn typed_cuda_factorizations_reject_lazy_adjoint_before_device_work() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
-            indices.iter().sum::<usize>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
+        indices.iter().sum::<usize>() as f64 + 1.0
+    })
+    .unwrap();
     let lazy = source.place(cuda).unwrap().adjoint(cuda).unwrap();
     assert!(matches!(&lazy.repr, TypedTensorRepr::Adjoint(_)));
     assert!(matches!(
@@ -254,7 +253,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 2), (charge(0), 3)]).unwrap();
-    let source = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
         let (row, col) = (indices[0], indices[1]);
         if row == col {
             row as f64 + 1.0
@@ -315,7 +314,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         [(su2_irrep(0), 2), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let su2_source = TensorMap::from_subblock_fn(cpu, [&su2_leg], [&su2_leg], |_, indices| {
+    let su2_source = Tensor::from_subblock_fn(cpu, [&su2_leg], [&su2_leg], |_, indices| {
         if indices[0] == indices[1] {
             indices[0] as f64 + 1.0
         } else {
@@ -380,7 +379,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         );
     }
 
-    let nonhermitian = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
+    let nonhermitian = Tensor::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 1) => 1.0,
             _ => 0.0,
@@ -411,7 +410,7 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
     // column pairs with its value
     // (`t v = v d`).
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)]).unwrap();
-    let source = TensorMap::<U1, f64>::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 11).unwrap();
+    let source = Tensor::<U1, f64>::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 11).unwrap();
     let adjoint = source.adjoint(cpu).unwrap();
     let source = source.axpby(cpu, 1.0, &adjoint, 1.0).unwrap();
     let device = source.place(cuda).unwrap();
@@ -555,7 +554,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         [(su2_irrep(0), 2), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::from_subblock_fn(cpu, [&leg, &leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(cpu, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -592,7 +591,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
-    let malformed = TensorMap {
+    let malformed = Tensor {
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             malformed_storage,
@@ -609,7 +608,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::upload(&call, source.dense_data().unwrap()).unwrap()
     };
-    let stranded = TensorMap {
+    let stranded = Tensor {
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             stranded_storage,
@@ -633,8 +632,8 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(cpu, [&charge0], [&charge1], |_, _| 1.0).unwrap();
+    let empty: Tensor<_, f64> =
+        Tensor::from_subblock_fn(cpu, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     let recording = probe::record();
     empty
         .place(cuda)
@@ -671,11 +670,8 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             )
             .unwrap()
         };
-        let host = TensorMap::from_subblock_fn(
-            cpu,
-            [&leg([3, 210, 7])],
-            [&leg([5, 210, 2])],
-            |_, index| {
+        let host =
+            Tensor::from_subblock_fn(cpu, [&leg([3, 210, 7])], [&leg([5, 210, 2])], |_, index| {
                 let (i, j) = (index[0], index[1]);
                 let re = if i == j {
                     30.0
@@ -683,9 +679,8 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                     ((7 * i + 13 * j) % 11) as f64 / 11.0 - 0.5
                 };
                 D::from_parts(re, ((5 * i + 3 * j) % 7) as f64 / 7.0 - 0.5)
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         let expected = host
             .qr_compact(cpu, &codomain_axes(&host), &domain_axes(&host))
             .unwrap();
@@ -836,7 +831,7 @@ fn downloaded_values_are_decoded_per_block_and_member() {
 
 /// A Hermitian `n`-block per U(1) charge with entries of `D`: diagonally
 /// dominant, with an imaginary part on complex payloads.
-fn eigh_fixture<D: NonfiniteFixture>(dims: &[usize]) -> TensorMap<U1, D> {
+fn eigh_fixture<D: NonfiniteFixture>(dims: &[usize]) -> Tensor<U1, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = GradedSpace::new(
         U1,
@@ -845,7 +840,7 @@ fn eigh_fixture<D: NonfiniteFixture>(dims: &[usize]) -> TensorMap<U1, D> {
             .map(|(q, &dim)| (charge(q as i64), dim)),
     )
     .unwrap();
-    TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+    Tensor::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
         let (i, j) = (index[0], index[1]);
         let re = if i == j {
             (2 + i) as f64
@@ -961,7 +956,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
 /// A U(1) tensor of one `rows[c] × cols[c]` block per charge `c` with
 /// entries of `D`: diagonally dominant where square, with an imaginary part
 /// on complex payloads.
-fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> TensorMap<U1, D> {
+fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> Tensor<U1, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = |dims: &[usize]| {
         GradedSpace::new(
@@ -972,7 +967,7 @@ fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> TensorMap
         )
         .unwrap()
     };
-    TensorMap::from_subblock_fn(cpu, [&leg(rows)], [&leg(cols)], |_, index| {
+    Tensor::from_subblock_fn(cpu, [&leg(rows)], [&leg(cols)], |_, index| {
         let (i, j) = (index[0], index[1]);
         let re = if i == j {
             30.0
@@ -1040,7 +1035,7 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                 after.h2d_calls - before.h2d_calls,
                 after.d2h_calls - before.d2h_calls,
             ));
-            let to_host = |t: &TensorMap<U1, D, CudaStorage<D>>| {
+            let to_host = |t: &Tensor<U1, D, CudaStorage<D>>| {
                 t.place(&mut crate::typed::CpuEngine::serial()).unwrap()
             };
             let (u, vh) = (to_host(&actual.u), to_host(&actual.vh));
@@ -1173,18 +1168,17 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
         };
         Complex64::new(base, 0.1 * (i as f64 - j as f64))
     };
-    let perturbed =
-        TensorMap::<U1, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
-            let (i, j) = (index[0], index[1]);
-            entry(i, j)
-                + if i < j {
-                    Complex64::new(1e-8, -1e-8)
-                } else {
-                    Complex64::new(0.0, 0.0)
-                }
-        })
-        .unwrap();
-    let mirrored = TensorMap::<U1, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+    let perturbed = Tensor::<U1, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+        let (i, j) = (index[0], index[1]);
+        entry(i, j)
+            + if i < j {
+                Complex64::new(1e-8, -1e-8)
+            } else {
+                Complex64::new(0.0, 0.0)
+            }
+    })
+    .unwrap();
+    let mirrored = Tensor::<U1, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
         entry(index[0], index[1])
     })
     .unwrap();
@@ -1247,13 +1241,13 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
         .unwrap();
     let mut tensor = |dim: usize| {
         let leg = GradedSpace::new(U1, [(charge(0), dim)]).unwrap();
-        TensorMap::<U1, f64>::rand_with_seed(cpu, [&leg], [&leg], 5)
+        Tensor::<U1, f64>::rand_with_seed(cpu, [&leg], [&leg], 5)
             .unwrap()
             .place(cuda)
             .unwrap()
     };
     let (over, fits) = (tensor(side), tensor(4));
-    let qr = |cuda: &mut crate::typed::CudaEngine, t: &TensorMap<U1, f64, CudaStorage>| {
+    let qr = |cuda: &mut crate::typed::CudaEngine, t: &Tensor<U1, f64, CudaStorage>| {
         t.qr_compact(cuda, &codomain_axes(t), &domain_axes(t))
             .unwrap()
             .pair();
@@ -1287,7 +1281,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         [(su2_irrep(0), 2), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::from_subblock_fn(cpu, [&leg, &leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(cpu, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -1319,7 +1313,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
     };
-    let malformed = TensorMap {
+    let malformed = Tensor {
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             malformed_storage,
@@ -1343,7 +1337,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         let call = crate::engine_lease::cuda_call(cuda).unwrap();
         CudaStorage::upload(&call, source.dense_data().unwrap()).unwrap()
     };
-    let stranded = TensorMap {
+    let stranded = Tensor {
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             stranded_storage,
@@ -1359,7 +1353,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
 /// Each nonempty coupled sector of a host tensor as `(sector, rows, cols,
 /// column-major widened values)`.
 fn gauge_sector_matrices<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
 ) -> Vec<(SectorId, usize, usize, Vec<Complex64>)>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
@@ -1386,7 +1380,7 @@ where
 /// `A = U diag(g) Vh` from the Host SVD of `host`, with every sector's
 /// spectrum replaced by `g(i) = 2` for `i < 2` and `1 / (2 + i)` after:
 /// an exactly degenerate top pair in every sector of dimension >= 2.
-fn with_degenerate_spectrum<R, D>(host: &TensorMap<R, D>) -> TensorMap<R, D>
+fn with_degenerate_spectrum<R, D>(host: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1402,7 +1396,7 @@ where
         .svd_compact(cpu, &codomain_axes(host), &domain_axes(host))
         .unwrap();
     let bond = s.domain();
-    let spectrum = TensorMap::<R, D>::from_subblock_fn(cpu, &bond, &bond, |_, index| {
+    let spectrum = Tensor::<R, D>::from_subblock_fn(cpu, &bond, &bond, |_, index| {
         if index[0] != index[1] {
             D::zero()
         } else if index[0] < 2 {
@@ -1447,7 +1441,7 @@ fn assert_first_pivot_real_nonnegative(what: &str, column: &[Complex64], toleran
 /// and non-negative. Returns how many vectors were compared entrywise.
 /// Runs on both device routes (the small-block kernel and per-block
 /// cuSOLVER) and returns the sum of their entrywise comparisons.
-fn assert_device_svd_gauge_matches_host<R, D>(host: &TensorMap<R, D>) -> usize
+fn assert_device_svd_gauge_matches_host<R, D>(host: &Tensor<R, D>) -> usize
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1469,7 +1463,7 @@ where
 }
 
 fn assert_device_svd_gauge_matches_host_on<R, D>(
-    host: &TensorMap<R, D>,
+    host: &Tensor<R, D>,
     route: symtn_dense::cost::CudaSmallFactorCosts,
 ) -> usize
 where
@@ -1507,7 +1501,7 @@ where
             .place(&mut crate::typed::CpuEngine::serial())
             .unwrap(),
     };
-    let matrices = |svd: &Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>| {
+    let matrices = |svd: &Svd<Tensor<R, D>, Tensor<R, RealOf<D>>>| {
         (
             gauge_sector_matrices(&svd.u),
             gauge_sector_matrices(&svd.s),
@@ -1647,9 +1641,8 @@ fn typed_cuda_svd_follows_the_host_gauge_with_and_without_degenerate_spectra() {
             + SectorCodec,
     {
         let cpu = &mut crate::typed::CpuEngine::serial();
-        let real = TensorMap::<R, f64>::rand_with_seed(cpu, [leg, leg], [leg], 21).unwrap();
-        let complex =
-            TensorMap::<R, Complex64>::rand_with_seed(cpu, [leg, leg], [leg], 22).unwrap();
+        let real = Tensor::<R, f64>::rand_with_seed(cpu, [leg, leg], [leg], 21).unwrap();
+        let complex = Tensor::<R, Complex64>::rand_with_seed(cpu, [leg, leg], [leg], 22).unwrap();
         let entrywise = assert_device_svd_gauge_matches_host(&real)
             + assert_device_svd_gauge_matches_host(&complex);
         assert_device_svd_gauge_matches_host(&with_degenerate_spectrum(&real));
@@ -1682,7 +1675,7 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
     ] {
         let cuda = &mut cuda_engine_on(route);
         let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-        let host = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+        let host = Tensor::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
             if index[0] == index[1] {
                 1.0
             } else {
@@ -1743,7 +1736,7 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         let cpu = &mut crate::typed::CpuEngine::serial();
         // The per-block route's gauge launches.
         let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
-        let host = TensorMap::<U1, D>::rand_with_seed(cpu, [leg, leg], [leg], seed).unwrap();
+        let host = Tensor::<U1, D>::rand_with_seed(cpu, [leg, leg], [leg], seed).unwrap();
         let device = host.place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
@@ -1764,7 +1757,7 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
 }
 
 /// `H + Hᴴ` for a seeded random endomorphism `H` on `leg ⊗ leg`.
-fn hermitian_fixture<R, D>(leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, D>
+fn hermitian_fixture<R, D>(leg: &GradedSpace<R>, seed: u64) -> Tensor<R, D>
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1776,7 +1769,7 @@ where
     D: CudaFactorizationPayload,
 {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let h = TensorMap::<R, D>::rand_with_seed(cpu, [leg, leg], [leg, leg], seed).unwrap();
+    let h = Tensor::<R, D>::rand_with_seed(cpu, [leg, leg], [leg, leg], seed).unwrap();
     let adjoint = h.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     h.axpby(cpu, D::from_real(1.0), &adjoint, D::from_real(1.0))
         .unwrap()
@@ -1785,7 +1778,7 @@ where
 /// `V diag(g) Vᴴ` from the Host eigendecomposition of `host`, with every
 /// sector's eigenvalues replaced by `g(i) = 2` for `i < 2` and `1 / (2 + i)`
 /// after: an exactly degenerate pair in every sector of dimension >= 2.
-fn with_degenerate_eigenvalues<R, D>(host: &TensorMap<R, D>) -> TensorMap<R, D>
+fn with_degenerate_eigenvalues<R, D>(host: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1806,7 +1799,7 @@ where
         )
         .unwrap();
     let bond = d.domain();
-    let spectrum = TensorMap::<R, D>::from_subblock_fn(cpu, &bond, &bond, |_, index| {
+    let spectrum = Tensor::<R, D>::from_subblock_fn(cpu, &bond, &bond, |_, index| {
         if index[0] != index[1] {
             D::zero()
         } else if index[0] < 2 {
@@ -1838,7 +1831,7 @@ where
 ///
 /// Runs on both device routes (the small-block kernel and per-block
 /// cuSOLVER) and returns the sum of their entrywise comparisons.
-fn assert_device_eigh_gauge_matches_host<R, D>(host: &TensorMap<R, D>) -> usize
+fn assert_device_eigh_gauge_matches_host<R, D>(host: &Tensor<R, D>) -> usize
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -1860,7 +1853,7 @@ where
 }
 
 fn assert_device_eigh_gauge_matches_host_on<R, D>(
-    host: &TensorMap<R, D>,
+    host: &Tensor<R, D>,
     route: symtn_dense::cost::CudaSmallFactorCosts,
 ) -> usize
 where
@@ -2057,7 +2050,7 @@ fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
 /// buffer by [`fill_diagonal_values`]. Returned as widened bits.
 fn downloaded_svd_diagonal_bits<R, D>(
     engine: &mut dyn Engine,
-    device: &TensorMap<R, D, CudaStorage<D>>,
+    device: &Tensor<R, D, CudaStorage<D>>,
     s_len: usize,
     s_structure: &BlockStructure,
 ) -> Vec<(u64, u64)>
@@ -2105,7 +2098,7 @@ fn widened_bits<D: FactorScalar>(value: D) -> (u64, u64) {
     (value.re.to_bits(), value.im.to_bits())
 }
 
-fn assert_device_svd_diagonal_matches_the_downloaded_one<R, D>(host: &TensorMap<R, D>)
+fn assert_device_svd_diagonal_matches_the_downloaded_one<R, D>(host: &Tensor<R, D>)
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -2205,7 +2198,7 @@ fn assert_device_svd_diagonal_every_dtype<R>(
         "the fixture needs a coupled sector on one side only"
     );
     let mut host = |seed| {
-        TensorMap::<R, f64>::rand_with_seed(
+        Tensor::<R, f64>::rand_with_seed(
             &mut *cpu,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -2215,7 +2208,7 @@ fn assert_device_svd_diagonal_every_dtype<R>(
     };
     assert_device_svd_diagonal_matches_the_downloaded_one(&host(3));
     assert_device_svd_diagonal_matches_the_downloaded_one(
-        &TensorMap::<R, Complex64>::rand_with_seed(
+        &Tensor::<R, Complex64>::rand_with_seed(
             cpu,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -2224,16 +2217,11 @@ fn assert_device_svd_diagonal_every_dtype<R>(
         .unwrap(),
     );
     assert_device_svd_diagonal_matches_the_downloaded_one(
-        &TensorMap::<R, f32>::rand_with_seed(
-            cpu,
-            codomain.iter().copied(),
-            domain.iter().copied(),
-            7,
-        )
-        .unwrap(),
+        &Tensor::<R, f32>::rand_with_seed(cpu, codomain.iter().copied(), domain.iter().copied(), 7)
+            .unwrap(),
     );
     assert_device_svd_diagonal_matches_the_downloaded_one(
-        &TensorMap::<R, num_complex::Complex32>::rand_with_seed(
+        &Tensor::<R, num_complex::Complex32>::rand_with_seed(
             cpu,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -2335,7 +2323,7 @@ fn finite_input_fixture<D: NonfiniteFixture>(
     rows: usize,
     cols: usize,
     entry: Option<(f64, f64)>,
-) -> TensorMap<U1, D> {
+) -> Tensor<U1, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = |dim: usize| {
         GradedSpace::new(
@@ -2345,7 +2333,7 @@ fn finite_input_fixture<D: NonfiniteFixture>(
         .unwrap()
     };
     let last = U1Irrep::new(2).unwrap();
-    TensorMap::from_subblock_fn(cpu, [&leg(rows)], [&leg(cols)], |trees, index| {
+    Tensor::from_subblock_fn(cpu, [&leg(rows)], [&leg(cols)], |trees, index| {
         let (i, j) = (index[0], index[1]);
         if let Some((re, im)) = entry {
             if *trees.coupled() == last && i == rows - 1 && j == cols - 1 {
@@ -2372,7 +2360,7 @@ enum FiniteInputOp {
 /// Runs `op` on the current split; the error is rendered for comparison.
 fn run_finite_input_op<D, S>(
     engine: &mut dyn Engine,
-    tensor: &TensorMap<U1, D, S>,
+    tensor: &Tensor<U1, D, S>,
     op: FiniteInputOp,
 ) -> Result<(), String>
 where

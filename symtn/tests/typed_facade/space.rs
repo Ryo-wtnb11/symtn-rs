@@ -56,15 +56,15 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
     let space =
         GradedSpace::new(table_fibonacci(), [(vacuum_object(), 1), (tau_object(), 1)]).unwrap();
 
-    let zeros: TensorMap<_, Complex64> = TensorMap::zeros(engine, [&space], [&space]).unwrap();
+    let zeros: Tensor<_, Complex64> = Tensor::zeros(engine, [&space], [&space]).unwrap();
     assert!(zeros
         .dense_data()
         .unwrap()
         .iter()
         .all(|&value| value == Complex64::new(0.0, 0.0)));
 
-    let filled: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&space], [&space], |trees, indices| {
+    let filled: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&space], [&space], |trees, indices| {
             Complex64::new(
                 (indices.iter().sum::<usize>() + 1) as f64,
                 if trees.coupled() == &tau_object() {
@@ -81,10 +81,10 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
         .iter()
         .any(|value| value.im != 0.0));
 
-    let random: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space], [&space], 0x9E37_79B9_7F4A_7C15).unwrap();
-    let seeded: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space], [&space], 592_301).unwrap();
+    let random: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&space], [&space], 0x9E37_79B9_7F4A_7C15).unwrap();
+    let seeded: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&space], [&space], 592_301).unwrap();
     assert_eq!(
         random.dense_data().unwrap().len(),
         zeros.dense_data().unwrap().len()
@@ -100,10 +100,10 @@ fn fibonacci_complex_tensor_reaches_all_checked_constructors() {
         .any(|value| value.im != 0.0));
 }
 
-fn fibonacci_tau_braid_fixture() -> TensorMap<TableCategoryRule, Complex64> {
+fn fibonacci_tau_braid_fixture() -> Tensor<TableCategoryRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tau = GradedSpace::new(table_fibonacci(), [(tau_object(), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&tau, &tau, &tau], [&tau], |trees, _| match labels(
+    Tensor::from_subblock_fn(engine, [&tau, &tau, &tau], [&tau], |trees, _| match labels(
         trees.codomain_innerlines(),
     )
     .as_slice()
@@ -115,7 +115,7 @@ fn fibonacci_tau_braid_fixture() -> TensorMap<TableCategoryRule, Complex64> {
     .unwrap()
 }
 
-fn fibonacci_tau_channel(tensor: &TensorMap<TableCategoryRule, Complex64>) -> [Complex64; 2] {
+fn fibonacci_tau_channel(tensor: &Tensor<TableCategoryRule, Complex64>) -> [Complex64; 2] {
     let mut values = [Complex64::new(0.0, 0.0); 2];
     for (trees, block) in tensor.subblocks().unwrap() {
         if trees.coupled() != &tau_object() {
@@ -322,10 +322,10 @@ fn fibonacci_otimes_matches_the_nontrivial_tensorkit_fixture() {
     let gamma = alpha * beta;
     assert_eq!(gamma, Complex64::new(-8.0, 1.0));
 
-    let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&tau], [&tau], |_, _| alpha).unwrap();
-    let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&dual_tau, &tau], [&dual_tau, &tau], |trees, _| {
+    let lhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&tau], [&tau], |_, _| alpha).unwrap();
+    let rhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&dual_tau, &tau], [&dual_tau, &tau], |trees, _| {
             if trees.coupled() == &tau_object() {
                 beta
             } else {
@@ -425,13 +425,13 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
         [(vacuum_object(), 2), (tau_object(), 1)],
     )
     .unwrap();
-    let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&rows], [&shared], |trees, indices| {
+    let lhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&rows], [&shared], |trees, indices| {
             fibonacci_matrix_entry(1.0, trees.coupled(), indices[0], indices[1])
         })
         .unwrap();
-    let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&shared], [&columns], |trees, indices| {
+    let rhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&shared], [&columns], |trees, indices| {
             fibonacci_matrix_entry(5.0, trees.coupled(), indices[0], indices[1])
         })
         .unwrap();
@@ -440,8 +440,8 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     let cold = lhs.compose(engine, &rhs).unwrap();
     let after_cold = crate::typed_facade::completed_transformers();
     let warm = lhs.compose(engine, &rhs).unwrap();
-    let expected: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&rows], [&columns], |trees, indices| {
+    let expected: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&rows], [&columns], |trees, indices| {
             let inner = match fib_label(trees.coupled()) {
                 VACUUM => 2,
                 TAU => 3,
@@ -471,12 +471,12 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     // What: the same genuinely complex blocks are associative, while ordinary
     // contraction refuses even this crossing-free boundary.
     let mut matrix = |seed| {
-        TensorMap::from_subblock_fn(engine, [&shared], [&shared], |trees, indices| {
+        Tensor::from_subblock_fn(engine, [&shared], [&shared], |trees, indices| {
             fibonacci_matrix_entry(seed, trees.coupled(), indices[0], indices[1])
         })
         .unwrap()
     };
-    let (a, b, c): (_, _, TensorMap<_, Complex64>) = (matrix(1.0), matrix(3.0), matrix(8.0));
+    let (a, b, c): (_, _, Tensor<_, Complex64>) = (matrix(1.0), matrix(3.0), matrix(8.0));
 
     let left = a.compose(engine, &b).unwrap().compose(engine, &c).unwrap();
     let b_compose = &b.compose(engine, &c).unwrap();
@@ -862,7 +862,7 @@ fn graded_space_carries_a_simple_fusion_provider_too() {
 }
 
 // ---------------------------------------------------------------------------
-// `TensorMap<R, D>` ownership and `zeros`.
+// `Tensor<R, D>` ownership and `zeros`.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -902,7 +902,7 @@ fn plain_labels_reach_every_label_entry() {
     assert_eq!(selection.positions(charge(-1)).unwrap(), [0, 2]);
     assert_eq!(selection.positions(charge(0)).unwrap(), Vec::<usize>::new());
 
-    let d = TensorMap::<_, f64>::diagonal(
+    let d = Tensor::<_, f64>::diagonal(
         engine,
         &v,
         [

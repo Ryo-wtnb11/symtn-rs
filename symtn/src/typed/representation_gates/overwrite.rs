@@ -4,7 +4,7 @@ use crate::sector::charge;
 use crate::su2::{su2_irrep, su2_rule};
 use symtn_core::{spin, ZNIrrep};
 
-fn poison_destination<R, D>(destination: &mut TensorMap<R, D>)
+fn poison_destination<R, D>(destination: &mut Tensor<R, D>)
 where
     D: TensorScalar,
 {
@@ -21,10 +21,10 @@ where
 
 fn assert_overwrite_matches<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
-    expected: TensorMap<R, D>,
+    source: &Tensor<R, D>,
+    expected: Tensor<R, D>,
     alpha: D,
-    overwrite: impl FnOnce(&mut dyn Engine, &mut TensorMap<R, D>) -> Result<(), Error>,
+    overwrite: impl FnOnce(&mut dyn Engine, &mut Tensor<R, D>) -> Result<(), Error>,
 ) where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -72,8 +72,8 @@ fn assert_overwrite_matches<R, D>(
 fn assert_contract_overwrite_matches<R, D>(
     engine: &mut dyn Engine,
     label: &str,
-    lhs: &TensorMap<R, D>,
-    rhs: &TensorMap<R, D>,
+    lhs: &Tensor<R, D>,
+    rhs: &Tensor<R, D>,
     lhs_axes: &[usize],
     rhs_axes: &[usize],
     output_axes: &[usize],
@@ -145,7 +145,7 @@ fn assert_contract_overwrite_matches<R, D>(
     assert_eq!(destination.dense_data().unwrap().as_ptr(), storage);
 }
 
-fn f64_bits<R>(engine: &mut dyn Engine, tensor: &TensorMap<R, f64>) -> Vec<u64> {
+fn f64_bits<R>(engine: &mut dyn Engine, tensor: &Tensor<R, f64>) -> Vec<u64> {
     tensor
         .materialize(engine)
         .unwrap()
@@ -158,7 +158,7 @@ fn f64_bits<R>(engine: &mut dyn Engine, tensor: &TensorMap<R, f64>) -> Vec<u64> 
 
 fn f64_destination_state<R>(
     engine: &mut dyn Engine,
-    tensor: &TensorMap<R, f64>,
+    tensor: &Tensor<R, f64>,
 ) -> (Vec<u64>, [usize; 4]) {
     (
         f64_bits(engine, tensor),
@@ -171,7 +171,7 @@ fn f64_destination_state<R>(
     )
 }
 
-fn pop_dense_element<R, D>(tensor: &mut TensorMap<R, D>) {
+fn pop_dense_element<R, D>(tensor: &mut Tensor<R, D>) {
     let TypedTensorRepr::Owned(body) = &mut tensor.repr else {
         panic!("malformed-storage fixture must be owned")
     };
@@ -188,14 +188,14 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
     let expected = source.permute(engine, &[1], &[2, 0]).unwrap();
 
     let assert_unchanged =
-        |engine: &mut dyn Engine, destination: &TensorMap<U1, f64>, before: &[u64]| {
+        |engine: &mut dyn Engine, destination: &Tensor<U1, f64>, before: &[u64]| {
             assert_eq!(f64_bits(engine, destination), before);
         };
 
@@ -307,7 +307,7 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
         .fails_in_operation(|e| matches!(e, OperationError::SpaceMismatch { .. })));
     assert_unchanged(engine, &destination, &before);
 
-    let square = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let square = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -348,9 +348,9 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
         [(ZNIrrep::new(0, z3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let z2_source = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 2.0).unwrap();
+    let z2_source = Tensor::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 2.0).unwrap();
     let mut z3_destination =
-        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
+        Tensor::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     let before = f64_bits(engine, &z3_destination);
     assert_eq!(
         z2_source
@@ -373,7 +373,7 @@ fn typed_tree_overwrite_covers_boundary_ranks_and_store_reuse() {
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
 
-    let one_sided = TensorMap::from_subblock_fn(
+    let one_sided = Tensor::from_subblock_fn(
         engine,
         [&leg],
         std::iter::empty::<&GradedSpace<U1>>(),
@@ -385,7 +385,7 @@ fn typed_tree_overwrite_covers_boundary_ranks_and_store_reuse() {
         one_sided.repartition_into(engine, Dest::scaled(destination, 2.0, 0.0))
     });
 
-    let square = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 4.0).unwrap();
+    let square = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 4.0).unwrap();
     let scalar = square.trace_pairs(engine, &[(0, 1)]).unwrap();
     let scalar_destination = scalar.transpose(engine, &[], &[]).unwrap();
     assert_overwrite_matches(
@@ -398,7 +398,7 @@ fn typed_tree_overwrite_covers_boundary_ranks_and_store_reuse() {
         },
     );
 
-    let high_rank = TensorMap::from_subblock_fn(
+    let high_rank = Tensor::from_subblock_fn(
         engine,
         (0..9).map(|_| &leg),
         (0..8).map(|_| &leg),
@@ -419,7 +419,7 @@ fn typed_tree_overwrite_covers_boundary_ranks_and_store_reuse() {
     assert_eq!(f64_bits(engine, &high_rank_destination), before);
 
     crate::cache::clear();
-    let source = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -446,7 +446,7 @@ fn typed_tree_overwrite_is_concurrent_and_deterministic() {
     // What: exact-layout admission and completed replay share the process-wide
     // store without serializing execution or changing results across callers.
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -483,14 +483,14 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
     let engine = &mut symtn_dense::CpuEngine::serial();
 
     let u1_leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)]).unwrap();
-    let u1 = TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, indices| {
+    let u1 = Tensor::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
     assert_contract_overwrite_matches(engine, "u1", &u1, &u1, &[1], &[0], &[0, 1], -1.5, false);
 
     let su2_leg = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
-    let su2 = TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
+    let su2 = Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap()
@@ -509,7 +509,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
     );
 
     let odd = GradedSpace::new(FermionParity, [(FermionParityIrrep::ODD, 2)]).unwrap();
-    let fermionic = TensorMap::from_subblock_fn(engine, [&odd], [&odd], |_, indices| {
+    let fermionic = Tensor::from_subblock_fn(engine, [&odd], [&odd], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -539,11 +539,10 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
         ],
     )
     .unwrap();
-    let product =
-        TensorMap::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
-            indices.iter().sum::<usize>() as f64 + 1.0
-        })
-        .unwrap();
+    let product = Tensor::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
+        indices.iter().sum::<usize>() as f64 + 1.0
+    })
+    .unwrap();
     assert_contract_overwrite_matches(
         engine,
         "product",
@@ -557,7 +556,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
     );
 
     let q = GradedSpace::new(CU1, [(CU1Irrep::new(spin(1) / 2, 2).unwrap(), 1)]).unwrap();
-    let cu1 = TensorMap::from_subblock_fn(engine, [&q, &q, &q], [&q], |_, _| 1.0).unwrap();
+    let cu1 = Tensor::from_subblock_fn(engine, [&q, &q, &q], [&q], |_, _| 1.0).unwrap();
     let cu1_expected = cu1
         .contract(
             engine,
@@ -584,11 +583,11 @@ fn typed_contract_overwrite_accepts_lazy_and_compact_inputs_without_warming_adjo
     let engine = &mut symtn_dense::CpuEngine::serial();
     let densified = probe::record();
     let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 1)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let lhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices[0] + 2 * indices[1] + 1) as f64
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let rhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (2 * indices[0] + indices[1] + 1) as f64
     })
     .unwrap();
@@ -646,11 +645,11 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     let densified = probe::record();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let lhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices[0] + 2 * indices[1] + 1) as f64
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let rhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (2 * indices[0] + indices[1] + 1) as f64
     })
     .unwrap();
@@ -687,7 +686,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         [(charge(7), 1)],
     )
     .unwrap();
-    let bad_rhs = TensorMap::from_subblock_fn(engine, [&bad_leg], [&bad_leg], |_, _| 1.0).unwrap();
+    let bad_rhs = Tensor::from_subblock_fn(engine, [&bad_leg], [&bad_leg], |_, _| 1.0).unwrap();
     let mut rejected = destination(engine);
     let before = f64_destination_state(engine, &rejected);
     assert!(lhs
@@ -849,9 +848,9 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
         [(ZNIrrep::new(0, z3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let z2_lhs = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 1.0).unwrap();
-    let z2_rhs = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 2.0).unwrap();
-    let z3_rhs = TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| 2.0).unwrap();
+    let z2_lhs = Tensor::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 1.0).unwrap();
+    let z2_rhs = Tensor::from_subblock_fn(engine, [&z2_leg], [&z2_leg], |_, _| 2.0).unwrap();
+    let z3_rhs = Tensor::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| 2.0).unwrap();
     let mut rejected = z2_lhs
         .contract(engine, &z2_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
@@ -872,7 +871,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     );
     assert_eq!(f64_destination_state(engine, &rejected), before);
 
-    let z3_lhs = TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| 1.0).unwrap();
+    let z3_lhs = Tensor::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| 1.0).unwrap();
     let mut z3_destination = z3_lhs
         .contract(engine, &z3_rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .unwrap()
@@ -909,12 +908,12 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_the_store() {
     let partly_disjoint =
         GradedSpace::new(Arc::clone(&provider), [(charge(0), 1), (charge(2), 1)]).unwrap();
     let disjoint = GradedSpace::new(provider, [(charge(3), 1)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&left], [&bond], |_, indices| {
+    let lhs = Tensor::from_subblock_fn(engine, [&left], [&bond], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
     for open in [&partly_disjoint, &disjoint] {
-        let rhs = TensorMap::from_subblock_fn(engine, [&bond], [open], |_, indices| {
+        let rhs = Tensor::from_subblock_fn(engine, [&bond], [open], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 2.0
         })
         .unwrap();
@@ -933,7 +932,7 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_the_store() {
 
     let provider = Arc::new(CU1);
     let q = GradedSpace::new(provider, [(CU1Irrep::new(spin(1) / 2, 2).unwrap(), 1)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&q, &q, &q], [&q], |_, _| 1.0).unwrap();
+    let source = Tensor::from_subblock_fn(engine, [&q, &q, &q], [&q], |_, _| 1.0).unwrap();
     let axes = [5, 1, 3, 0, 4, 2];
     let expected = source
         .contract(

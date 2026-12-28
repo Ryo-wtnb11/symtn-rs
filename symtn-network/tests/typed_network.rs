@@ -12,7 +12,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
     MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, TypedSectorAdmission, U1Irrep, U1,
 };
-use symtn::{Complex64, GradedSpace, Svd, TensorMap};
+use symtn::{Complex64, GradedSpace, Svd, Tensor};
 use symtn_network::{
     GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace,
     PlannedNetwork, TemporaryLabel, TensorId,
@@ -21,7 +21,7 @@ use symtn_network::{
 use crate::network_support::pair_network;
 use crate::numerics;
 
-fn plan_accepts_storage<R, D, S>(network: &Network, tensors: &[&TensorMap<R, D, S>])
+fn plan_accepts_storage<R, D, S>(network: &Network, tensors: &[&Tensor<R, D, S>])
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -52,8 +52,8 @@ where
     // direct call; the contracted length is bounded by the leg's weighted
     // dimension.
     let terms = space.dim().unwrap().ceil() as usize;
-    let lhs = TensorMap::<R, D>::rand_with_seed(engine, [space], [space], 1).unwrap();
-    let rhs = TensorMap::<R, D>::rand_with_seed(engine, [space], [space], 2).unwrap();
+    let lhs = Tensor::<R, D>::rand_with_seed(engine, [space], [space], 1).unwrap();
+    let rhs = Tensor::<R, D>::rand_with_seed(engine, [space], [space], 2).unwrap();
     let tensors = [&lhs, &rhs];
     let planned = pair_network()
         .plan(&tensors, &GreedyDenseOptimizer)
@@ -75,7 +75,7 @@ where
     }
 }
 
-fn assert_same<R, D>(engine: &mut dyn Engine, actual: &TensorMap<R, D>, expected: &TensorMap<R, D>)
+fn assert_same<R, D>(engine: &mut dyn Engine, actual: &Tensor<R, D>, expected: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -155,7 +155,7 @@ fn matrix<R, D>(
     domain: &GradedSpace<R>,
     salt: f64,
     sector_tag: &impl Fn(&<R as TypedSectorAdmission>::Sector) -> f64,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -163,17 +163,17 @@ where
         + SectorCodec,
     D: OracleScalar,
 {
-    TensorMap::from_subblock_fn(engine, [codomain], [domain], |trees, ij| {
+    Tensor::from_subblock_fn(engine, [codomain], [domain], |trees, ij| {
         D::sample(salt + sector_tag(trees.coupled()) + 0.1 * ij[0] as f64 + 0.01 * ij[1] as f64)
     })
     .unwrap()
 }
 
 fn assert_chain_oracle<R, D>(
-    actual: &TensorMap<R, D>,
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-    c: &TensorMap<R, D>,
+    actual: &Tensor<R, D>,
+    a: &Tensor<R, D>,
+    b: &Tensor<R, D>,
+    c: &Tensor<R, D>,
 ) where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -242,8 +242,8 @@ fn assert_chain_case<R, D>(
     engine: &mut dyn Engine,
     plan: &PlannedNetwork,
     workspace: &mut NetworkExecutionWorkspace<R, D>,
-    tensors: [&TensorMap<R, D>; 3],
-) -> TensorMap<R, D>
+    tensors: [&Tensor<R, D>; 3],
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -381,7 +381,7 @@ fn run_shape_reuse_sequence<R, D>(
         .is_invalid_argument("space mismatch for contracted label"));
     assert_chain_case(engine, &plan, &mut workspace, valid);
 
-    let wrong_split = TensorMap::from_subblock_fn(engine, [&initial, &initial], [], |trees, ij| {
+    let wrong_split = Tensor::from_subblock_fn(engine, [&initial, &initial], [], |trees, ij| {
         D::sample(91.0 + sector_tag(trees.coupled()) + 0.1 * ij[0] as f64 + 0.01 * ij[1] as f64)
     })
     .unwrap();
@@ -391,7 +391,7 @@ fn run_shape_reuse_sequence<R, D>(
     assert_chain_case(engine, &plan, &mut workspace, valid);
 
     let wrong_rank =
-        TensorMap::from_subblock_fn(engine, [&initial, &initial], [&initial], |trees, ij| {
+        Tensor::from_subblock_fn(engine, [&initial, &initial], [&initial], |trees, ij| {
             D::sample(
                 101.0
                     + sector_tag(trees.coupled())
@@ -520,8 +520,8 @@ fn planning_conjugation_uses_checked_effective_duals_without_reading_storage() {
             + std::fmt::Debug,
     {
         let engine = &mut symtn::CpuEngine::serial();
-        let a = TensorMap::<R, f64>::rand_with_seed(engine, [x0, x1], [y], seed).unwrap();
-        let b = TensorMap::rand_with_seed(engine, [x1], [z0, z1], seed + 1).unwrap();
+        let a = Tensor::<R, f64>::rand_with_seed(engine, [x0, x1], [y], seed).unwrap();
+        let b = Tensor::rand_with_seed(engine, [x1], [z0, z1], seed + 1).unwrap();
         let adjoint = a.adjoint(engine).unwrap();
         assert_eq!(adjoint.codomain(), vec![y.clone()]);
         assert_eq!(adjoint.domain(), vec![x0.clone(), x1.clone()]);
@@ -617,7 +617,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let v = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let tensor = TensorMap::<U1, f64>::rand_with_seed(engine, [&v], [&v], 10).unwrap();
+    let tensor = Tensor::<U1, f64>::rand_with_seed(engine, [&v], [&v], 10).unwrap();
 
     let single = Network::new(
         vec![vec!["i", "j"]],
@@ -654,7 +654,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
     assert!((value - norm * norm).abs() <= 1e-12 * (1.0 + norm * norm));
     let other_provider = Arc::new(U1);
     let other_v = GradedSpace::new(other_provider, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let other = TensorMap::rand_with_seed(engine, [&other_v], [&other_v], 13).unwrap();
+    let other = Tensor::rand_with_seed(engine, [&other_v], [&other_v], 13).unwrap();
     let scalar_from_lhs = scalar_plan
         .execute(engine, &[&tensor, &other], &mut Default::default())
         .unwrap();
@@ -665,8 +665,8 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
     assert!(std::ptr::eq(scalar_from_other_lhs.rule(), other.rule()));
 
     let (a, b, bond, c, d) = (space(2), space(3), space(4), space(5), space(6));
-    let lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&a, &b], [&bond], 11).unwrap();
-    let rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&bond], [&c, &d], 12).unwrap();
+    let lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&a, &b], [&bond], 11).unwrap();
+    let rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&bond], [&c, &d], 12).unwrap();
     let crossed = Network::new(
         vec![vec!["a", "b", "k"], vec!["k", "c", "d"]],
         vec![false, false],
@@ -697,7 +697,7 @@ fn single_scalar_split_and_heterogeneous_final_permutation() {
 fn compact_and_lazy_representation_replay_stays_semantic() {
     let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 3)]).unwrap();
-    let dense = TensorMap::<U1, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
+    let dense = Tensor::<U1, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
     let identity = Network::new(
         vec![vec!["i", "j"]],
         vec![false],
@@ -766,7 +766,7 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
     let v2 = u1_space(&provider2, 2);
     let larger = u1_space(&provider1, 3);
     let make = |engine: &mut dyn Engine, space: &GradedSpace<U1>, seed| {
-        TensorMap::<U1, f64>::rand_with_seed(engine, [space], [space], seed).unwrap()
+        Tensor::<U1, f64>::rand_with_seed(engine, [space], [space], seed).unwrap()
     };
     let (a1, b1) = (make(engine, &v1, 30), make(engine, &v1, 31));
     let (a2, b2) = (make(engine, &v2, 32), make(engine, &v2, 33));
@@ -819,8 +819,8 @@ fn one_plan_replays_concurrently_with_distinct_workspaces() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let v = u1_space(&provider, 3);
-    let lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
-    let rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
+    let lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
+    let rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
     let plan = pair_network()
         .plan(&[&lhs, &rhs], &GreedyDenseOptimizer)
         .unwrap();
@@ -853,8 +853,7 @@ fn fermionic_greedy_chain_keeps_intermediate_on_the_expression_left() {
     .unwrap();
     let tensors = (0..3)
         .map(|offset| {
-            TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 750_350 + offset)
-                .unwrap()
+            Tensor::<_, f64>::rand_with_seed(engine, [&space], [&space], 750_350 + offset).unwrap()
         })
         .collect::<Vec<_>>();
     let refs = [&tensors[0], &tensors[1], &tensors[2]];
@@ -902,10 +901,10 @@ fn fermionic_interleaved_subtrees_keep_expression_order_and_signs() {
     let provider = Arc::new(FermionParity);
     let large = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 3)]).unwrap();
     let small = GradedSpace::new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&large], [&large], 750_400).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&small], [&small], 750_401).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&large], [&large], 750_402).unwrap();
-    let d = TensorMap::<_, f64>::rand_with_seed(engine, [&small], [&small], 750_403).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&large], [&large], 750_400).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&small], [&small], 750_401).unwrap();
+    let c = Tensor::<_, f64>::rand_with_seed(engine, [&large], [&large], 750_402).unwrap();
+    let d = Tensor::<_, f64>::rand_with_seed(engine, [&small], [&small], 750_403).unwrap();
     let refs = [&a, &b, &c, &d];
     let network = Network::new(
         vec![
@@ -961,10 +960,10 @@ fn greedy_order_and_four_site_ring_match_manual_typed_oracles() {
     let space = |degeneracy| u1_space(&provider, degeneracy);
     let (va, vb, vc, vd, ve) = (space(4), space(8), space(4), space(2), space(2));
     let chain = [
-        TensorMap::<U1, f64>::rand_with_seed(engine, [&va], [&vb], 51).unwrap(),
-        TensorMap::rand_with_seed(engine, [&vb], [&vc], 52).unwrap(),
-        TensorMap::rand_with_seed(engine, [&vc], [&vd], 53).unwrap(),
-        TensorMap::rand_with_seed(engine, [&vd], [&ve], 54).unwrap(),
+        Tensor::<U1, f64>::rand_with_seed(engine, [&va], [&vb], 51).unwrap(),
+        Tensor::rand_with_seed(engine, [&vb], [&vc], 52).unwrap(),
+        Tensor::rand_with_seed(engine, [&vc], [&vd], 53).unwrap(),
+        Tensor::rand_with_seed(engine, [&vd], [&ve], 54).unwrap(),
     ];
     let chain_refs = [&chain[0], &chain[1], &chain[2], &chain[3]];
     let chain_network = Network::new(
@@ -1014,7 +1013,7 @@ fn greedy_order_and_four_site_ring_match_manual_typed_oracles() {
 
     let v = space(3);
     let ring = std::array::from_fn::<_, 4, _>(|index| {
-        TensorMap::<U1, f64>::rand_with_seed(engine, [&v], [&v], 60 + index as u64).unwrap()
+        Tensor::<U1, f64>::rand_with_seed(engine, [&v], [&v], 60 + index as u64).unwrap()
     });
     let ring_refs = [&ring[0], &ring[1], &ring[2], &ring[3]];
     let ring_network = Network::new(

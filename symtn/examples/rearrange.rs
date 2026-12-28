@@ -5,9 +5,9 @@
 //! Run with `cargo run -p symtn --example rearrange`.
 
 use symtn::sector::{charge, FermionParity, FermionParityIrrep, U1};
-use symtn::{CpuEngine, Direction, Error, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Direction, Error, GradedSpace, Tensor};
 
-type T = TensorMap<U1, f64>;
+type T = Tensor<U1, f64>;
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
@@ -39,7 +39,7 @@ fn main() -> Result<(), Error> {
 
     // Two odd fermions: exchanging them, or twisting one, gives a minus sign.
     let f = GradedSpace::new(FermionParity, [(FermionParityIrrep::ODD, 1)])?;
-    let pair = TensorMap::<_, f64>::from_subblock_fn(engine, [&f, &f], [], |_, _| 1.0)?;
+    let pair = Tensor::<_, f64>::from_subblock_fn(engine, [&f, &f], [], |_, _| 1.0)?;
     let permuted = pair.permute(engine, &[1, 0], &[])?;
     let braided = pair.braid(engine, &[1, 0], &[], &[0, 1])?;
     let twisted = pair.twist(engine, &[0], Direction::Forward)?;

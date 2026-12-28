@@ -23,7 +23,7 @@
 
 use crate::su2::Su2Rule;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 use crate::common::column_major_strides;
 use crate::contract_cases::{fermion_su2, fermion_u1, fill, su2, u1, u1_su2, Payload};
@@ -36,12 +36,12 @@ where
     D: Payload,
 {
     pub name: &'static str,
-    pub tensor: TensorMap<R, D>,
+    pub tensor: Tensor<R, D>,
     pub pairs: Vec<(usize, usize)>,
     /// The physical-basis diagonal sum applies (U(1)/SU(2), unbent pairs).
     pub dense: bool,
     /// `contract(T, id)` for twist-free providers.
-    pub identity: Option<TensorMap<R, D>>,
+    pub identity: Option<Tensor<R, D>>,
 }
 
 impl<R, D> TraceCase<R, D>
@@ -55,7 +55,7 @@ where
         + SectorCodec,
     D: Payload,
 {
-    pub fn host(&self) -> TensorMap<R, D> {
+    pub fn host(&self) -> Tensor<R, D> {
         let engine = &mut symtn_dense::CpuEngine::serial();
         self.tensor
             .trace_pairs(engine, &self.pairs)
@@ -73,7 +73,7 @@ fn tensor<R, D>(
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     salt: usize,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -85,7 +85,7 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         codomain.iter().copied(),
         domain.iter().copied(),
@@ -97,11 +97,11 @@ where
 /// `T[.., a, .., b, ..]` contracted against `id_V` over `(a, b)` with
 /// `rhs_axes` naming which identity leg meets which traced leg.
 fn identity_oracle<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     space: &GradedSpace<R>,
     lhs_axes: [usize; 2],
     rhs_axes: [usize; 2],
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -113,7 +113,7 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let identity: TensorMap<R, D> = TensorMap::isomorphism(engine, [space], [space]).unwrap();
+    let identity: Tensor<R, D> = Tensor::isomorphism(engine, [space], [space]).unwrap();
     let open = tensor.rank() - 2;
     let axes: Vec<usize> = (0..open).collect();
     // The default split puts every open leg of `T` in the codomain; the
@@ -362,7 +362,7 @@ where
 
 /// The pairs of `tensor.adjoint()` naming the legs `pairs` names on `tensor`.
 pub fn adjoint_pairs<R, D, S>(
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
     pairs: &[(usize, usize)],
 ) -> Vec<(usize, usize)> {
     let (nout, nin) = (tensor.codomain_rank(), tensor.domain_rank());

@@ -53,7 +53,7 @@ use su2::{su2_irrep, su2_rule};
 use symtn::sector::U1;
 use symtn::{
     AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
-    HermitianTol, TensorMap, Truncation,
+    HermitianTol, Tensor, Truncation,
 };
 use symtn_core as sector_types;
 
@@ -62,11 +62,11 @@ use symtn_core as sector_types;
 macro_rules! eigh_grad_row {
     ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ty) => {{
         let engine = &mut *$engine;
-        let x: TensorMap<_, $scalar> = TensorMap::rand_with_seed(engine, [$leg], [$leg], 1)?;
+        let x: Tensor<_, $scalar> = Tensor::rand_with_seed(engine, [$leg], [$leg], 1)?;
         let one = <$scalar>::from(1.0);
         let x_adjoint = x.adjoint(engine)?;
         let a = x.axpby(engine, one, &x_adjoint, one)?;
-        let c: TensorMap<_, $scalar> = TensorMap::rand_with_seed(engine, [$leg], [$leg], 2)?;
+        let c: Tensor<_, $scalar> = Tensor::rand_with_seed(engine, [$leg], [$leg], 2)?;
         let len = a.dense_data()?.len();
         let tol = FactorizationAdTol {
             degeneracy_atol: 1e-10,
@@ -106,12 +106,7 @@ macro_rules! svd_rows {
     ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $loss:expr) => {{
         let engine = &mut *$engine;
         let random = |engine: &mut CpuEngine, seed| {
-            TensorMap::<_, $scalar>::rand_with_seed(
-                engine,
-                $codomain.clone(),
-                $domain.clone(),
-                seed,
-            )
+            Tensor::<_, $scalar>::rand_with_seed(engine, $codomain.clone(), $domain.clone(), seed)
         };
         let (a, c, delta) = (random(engine, 1)?, random(engine, 2)?, random(engine, 3)?);
         let len = a.dense_data()?.len();
@@ -168,12 +163,7 @@ macro_rules! qr_rows {
     ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $lq:expr) => {{
         let engine = &mut *$engine;
         let random = |engine: &mut CpuEngine, seed| {
-            TensorMap::<_, $scalar>::rand_with_seed(
-                engine,
-                $codomain.clone(),
-                $domain.clone(),
-                seed,
-            )
+            Tensor::<_, $scalar>::rand_with_seed(engine, $codomain.clone(), $domain.clone(), seed)
         };
         let (a, c, delta) = (random(engine, 1)?, random(engine, 2)?, random(engine, 3)?);
         let len = a.dense_data()?.len();
@@ -228,12 +218,7 @@ macro_rules! polar_rows {
     ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $right:expr, $trace:expr) => {{
         let engine = &mut *$engine;
         let random = |engine: &mut CpuEngine, seed| {
-            TensorMap::<_, $scalar>::rand_with_seed(
-                engine,
-                $codomain.clone(),
-                $domain.clone(),
-                seed,
-            )
+            Tensor::<_, $scalar>::rand_with_seed(engine, $codomain.clone(), $domain.clone(), seed)
         };
         let (a, c, delta) = (random(engine, 1)?, random(engine, 2)?, random(engine, 3)?);
         let len = a.dense_data()?.len();
@@ -327,7 +312,7 @@ fn main() -> Result<(), Error> {
             U1,
             (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
         )?;
-        let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 1)?;
+        let x: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg, &leg], [&leg], 1)?;
         let len = x.dense_data()?.len();
         time(&format!("{name},untracked"), len, || {
             black_box(x.scale(engine, 1.5).unwrap());

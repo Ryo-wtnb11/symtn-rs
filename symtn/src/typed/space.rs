@@ -422,7 +422,7 @@ where
     /// This is TensorKit's `extended_S` in
     /// `MAK.truncate(::typeof(left_null!), (U, S), strategy)`
     /// (`src/factorizations/truncation.jl`): the diagonal of a full SVD's
-    /// rectangular `s` ([`TensorMap::diagview`]) covers only the leading
+    /// rectangular `s` ([`Tensor::diagview`]) covers only the leading
     /// `min(m_c, n_c)` states of `u`'s bond `W_out`, and the remaining
     /// `m_c - n_c` states, as well as every sector absent from the domain, are
     /// the rectangular zeros. The result is a complete spectrum for
@@ -435,7 +435,7 @@ where
     ///
     /// The rank-revealing null space (TensorKit
     /// `left_null(t; alg = :svd, trunc)`) is this padding composed with a
-    /// keep-below selection, as [`TensorMap::left_null`] shows.
+    /// keep-below selection, as [`Tensor::left_null`] shows.
     ///
     /// # Errors
     ///
@@ -505,18 +505,18 @@ where
     /// order a symtn `*_compact` / `*_full` factorization publishes them, and
     /// the result names the surviving bond states by their stored positions. A truncated factorization is
     /// this decision composed with an untruncated one: apply it with
-    /// [`TensorMap::restrict_leg`]: on the bond leg of each isometric factor,
+    /// [`Tensor::restrict_leg`]: on the bond leg of each isometric factor,
     /// and on both legs of the spectrum factor, which keeps a compact one
     /// compact. The same
     /// recipe truncates the `d` and `v` of `eigh_full` and `eig_full`.
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, Tensor, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v], 6)?;
+    /// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &v], [&v], 6)?;
     ///
     /// let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2])?;
     /// let found = s.domain()[0].find_truncated(&s.diagview(engine)?, &Truncation::rank(2))?;
@@ -848,8 +848,8 @@ impl<R> GradedSpace<R> {
 /// caller never dualises a label itself.
 ///
 /// A selection is validated once, against its parent leg, and then reused:
-/// [`TensorMap::restrict_leg`] requires the tensor's leg to equal
-/// [`Self::parent`], [`TensorMap::embed_leg`] requires it to equal
+/// [`Tensor::restrict_leg`] requires the tensor's leg to equal
+/// [`Self::parent`], [`Tensor::embed_leg`] requires it to equal
 /// [`Self::subspace`].
 ///
 /// # TensorKit correspondence
@@ -1259,7 +1259,7 @@ where
 ///
 /// MatrixAlgebraKit returns the same pair as `ind` from `findtruncated` plus
 /// `truncation_error!`; symtn names the index set a [`LegSelection`] so that
-/// [`TensorMap::restrict_leg`] can apply it to the three factors of one
+/// [`Tensor::restrict_leg`] can apply it to the three factors of one
 /// decomposition.
 pub struct TruncatedSelection<R> {
     /// The kept bond subspace. It is empty exactly when the policy discarded

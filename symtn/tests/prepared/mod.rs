@@ -22,7 +22,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols, Product,
     ProductSector, SectorCodec, U1Irrep, U1,
 };
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::common::{for_each_index, Payload};
 
@@ -62,7 +62,7 @@ pub fn members<R, D>(
     domain: &[&GradedSpace<R>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<R, D>>
+) -> Vec<Tensor<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -77,7 +77,7 @@ where
     (0..count)
         .map(|member| {
             let mut next = 1000 * member + 100 * salt;
-            TensorMap::from_subblock_fn(
+            Tensor::from_subblock_fn(
                 engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
@@ -99,7 +99,7 @@ pub fn filled<R, D>(
     domain: &[&GradedSpace<R>],
     count: usize,
     value: D,
-) -> Vec<TensorMap<R, D>>
+) -> Vec<Tensor<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -113,7 +113,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     (0..count)
         .map(|_| {
-            TensorMap::from_subblock_fn(
+            Tensor::from_subblock_fn(
                 engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
@@ -136,7 +136,7 @@ fn tree_key<S: Debug>(
 /// Block `index` of `tensor` as its `(codomain key, domain key)` and a
 /// column-major `rows x cols` matrix, read through the block's own strides.
 pub fn block_matrix<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     index: usize,
 ) -> (String, String, usize, usize, Vec<D>)
 where
@@ -187,9 +187,9 @@ where
 /// `template` (the destination's structure; its payload is not read).
 /// Also returns how many destination blocks no inner tree reaches.
 pub fn compose_oracle<R, D>(
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-    template: &TensorMap<R, D>,
+    a: &Tensor<R, D>,
+    b: &Tensor<R, D>,
+    template: &Tensor<R, D>,
 ) -> (Vec<D>, usize)
 where
     R: symtn::sector::TypedSectorAdmission<

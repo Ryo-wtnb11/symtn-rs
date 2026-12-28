@@ -17,7 +17,7 @@ use symtn::HermitianTol;
 use num_complex::Complex64;
 use symtn::error::OperationError;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
-use symtn::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap};
+use symtn::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, Tensor};
 
 use crate::report;
 
@@ -306,7 +306,7 @@ macro_rules! check_square {
             p.inv($engine, ir, ic).unwrap(),
             format!("{} inv", $label)
         );
-        let id = TensorMap::isomorphism($engine, &p.codomain(), &p.domain()).unwrap();
+        let id = Tensor::isomorphism($engine, &p.codomain(), &p.domain()).unwrap();
         assert_close!(
             $engine,
             p.compose($engine, &inv).unwrap(),
@@ -324,14 +324,13 @@ macro_rules! check_fixture {
     ($engine:ident, $legs:expr, $d:ty, $seed:expr, $label:expr, $shared:expr) => {{
         let (v, w) = $legs;
         // Rectangular roles cross the codomain/domain boundary and reorder.
-        let t: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, [&v, &w], [&w, &v], $seed).unwrap();
+        let t: Tensor<_, $d> = Tensor::rand_with_seed($engine, [&v, &w], [&w, &v], $seed).unwrap();
         check_rectangular!($engine, t, [2, 0], [3, 1], $label, $shared);
         check_rectangular!($engine, t, [3], [1, 2, 0], $label, $shared);
         check_rectangular!($engine, t, [1, 3, 0], [2], $label, $shared);
         // Square roles: swap the two codomain legs and the two domain legs.
-        let t: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, [&v, &w], [&v, &w], $seed + 1).unwrap();
+        let t: Tensor<_, $d> =
+            Tensor::rand_with_seed($engine, [&v, &w], [&v, &w], $seed + 1).unwrap();
         check_square!($engine, t, [1, 0], [3, 2], $label, $shared);
     }};
 }
@@ -373,7 +372,7 @@ fn lazy_adjoint_leg_roles_equal_the_permute_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = su2_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&w, &v], 7).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &w], [&w, &v], 7).unwrap();
     let adjoint = t.adjoint(engine).unwrap();
     let explicit = adjoint.permute(engine, &[2, 0], &[3, 1]).unwrap();
     let Svd { u, s, vh } = adjoint.svd_compact(engine, &[2, 0], &[3, 1]).unwrap();
@@ -400,7 +399,7 @@ fn space_preserving_roles_cost_the_current_split_plus_one_permute() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = su2_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&w, &w], 9).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &v], [&w, &w], 9).unwrap();
     let (rows, cols) = ([1, 0], [3, 2]);
     let current = ([0, 1], [2, 3]);
     let p = t.permute(engine, &rows, &cols).unwrap();
@@ -448,7 +447,7 @@ fn leg_roles_cost_exactly_the_explicit_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = su2_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&w, &v], 3).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &w], [&w, &v], 3).unwrap();
     let (rows, cols) = ([2, 0], [3, 1]);
     // Warm the transform and dense caches once so every measured call replays.
     let _ = t.svd_compact(engine, &rows, &cols).unwrap();
@@ -498,8 +497,8 @@ fn solve_roles_cost_the_two_explicit_permutations() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = su2_legs();
-    let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v, &w], [&v, &w]).unwrap();
-    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&v, &w], 77).unwrap();
+    let a: Tensor<_, f64> = Tensor::isomorphism(engine, [&v, &w], [&v, &w]).unwrap();
+    let b: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &w], [&v, &w], 77).unwrap();
     let rows = [1, 0];
     let cols = [3, 2];
     let identity_rows = [0, 1];
@@ -564,7 +563,7 @@ fn malformed_roles_are_rejected_before_the_operation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = u1_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &w], [&w, &v], 1).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &w], [&w, &v], 1).unwrap();
     let invalid = |error: Error| {
         assert!(
             matches!(
@@ -612,8 +611,7 @@ fn fermionic_boundary_crossing_square_roles_equal_the_permute_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let (v, w) = fz2_u1_legs();
-    let t: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&v, &w], [&v, &w], 1555).unwrap();
+    let t: Tensor<_, Complex64> = Tensor::rand_with_seed(engine, [&v, &w], [&v, &w], 1555).unwrap();
     let (rows, cols) = ([0, 3], [2, 1]);
     let p = t.permute(engine, &rows, &cols).unwrap();
     assert_eq!(p.codomain(), p.domain(), "the crossing split is square");
@@ -626,7 +624,7 @@ fn fermionic_boundary_crossing_square_roles_equal_the_permute_composition() {
     );
     let inv = t.inv(engine, &rows, &cols).unwrap();
     assert_same!(engine, inv, p.inv(engine, &ir, &ic).unwrap(), "fz2u1 inv");
-    let id = TensorMap::isomorphism(engine, &p.codomain(), &p.domain()).unwrap();
+    let id = Tensor::isomorphism(engine, &p.codomain(), &p.domain()).unwrap();
     assert_close!(
         engine,
         p.compose(engine, &inv).unwrap(),

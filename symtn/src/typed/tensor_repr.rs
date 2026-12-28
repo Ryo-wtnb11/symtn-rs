@@ -20,7 +20,7 @@ pub(super) struct TypedTensorBody<R, D, S = Vec<D>> {
     /// TensorKit 0.17 shares `t.data` only for ordinary `TensorMap` and routes
     /// `DiagonalTensorMap` through the generic similar+block-copy branch
     /// (`src/tensors/indexmanipulations.jl:124-136,158-195`).
-    /// [`TensorMap::shareable_dense_payload`] holds that contract: a dense
+    /// [`Tensor::shareable_dense_payload`] holds that contract: a dense
     /// payload is shared at pointer cost, a compact one is materialized into
     /// a *fresh* dense payload (one copy). And `TypedData::Diagonal` must not be
     /// broadened to non-bond spaces without separately proving every compact
@@ -104,8 +104,8 @@ impl<R, D, S> TypedAdjointView<R, D, S> {
     }
 
     /// The parent payload as an owned tensor, sharing its storage.
-    pub(super) fn parent_tensor(&self) -> TensorMap<R, D, S> {
-        TensorMap {
+    pub(super) fn parent_tensor(&self) -> Tensor<R, D, S> {
+        Tensor {
             repr: TypedTensorRepr::Owned(Arc::clone(&self.parent)),
         }
     }
@@ -138,7 +138,7 @@ pub(super) enum TypedTensorRepr<R, D, S = Vec<D>> {
 /// order, the dual basis vector `e^i` at the position of `e_i`.
 ///
 /// This is TensorKit's `convert(Array, t)` layout, so the side of a leg does
-/// not change its index order; see [`TensorMap::to_array`].
+/// not change its index order; see [`Tensor::to_array`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhysicalDense<D> {
     /// Physical dimension of each axis, in codomain-then-domain order.
@@ -151,21 +151,41 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
     TypedTensorRepr::Owned(Arc::new(body))
 }
 
-/// A block-sparse symmetric tensor map that keeps its provider type.
+/// A symmetric tensor: a map from its domain to its codomain,
+/// `codomain <- domain`, stored as reduced blocks.
+///
+/// A tensor without a domain is the same type built with an empty side.
+/// TensorKit has two names for these, `TensorMap` and `Tensor`.
+///
+/// ```
+/// # use symtn::sector::{charge, U1};
+/// # use symtn::{CpuEngine, Error, GradedSpace, Tensor};
+/// # fn main() -> Result<(), Error> {
+/// # let engine = &mut CpuEngine::serial();
+/// # let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
+/// # let w = v.dual()?;
+/// let map: Tensor<_, f64> = Tensor::zeros(engine, [&v], [&w])?; // v <- w
+/// let vector: Tensor<_, f64> = Tensor::zeros(engine, [&v, &w], [])?; // v ⊗ w <- ()
+/// # assert_eq!((map.domain_rank(), vector.domain_rank()), (1, 0));
+/// # Ok(())
+/// # }
+/// ```
+///
+/// `R` is the provider, whose type the tensor keeps.
 ///
 /// `D` is the payload dtype ([`f64`] or [`num_complex::Complex64`]) and is
 /// independent of the provider's real categorical coefficient scalar — the
 /// same separation TensorKit makes between a tensor's `T` and its sector type.
 ///
 /// `S` is the owned payload storage and defaults to [`Vec<D>`] on the Host.
-/// [`TensorMap::placement`] reports where it lies; no operation dispatches on
+/// [`Tensor::placement`] reports where it lies; no operation dispatches on
 /// that value.
 ///
 /// Host readback exists only when the storage implements
 /// [`HostReadableStorage`]:
 ///
 /// ```compile_fail
-/// use symtn::{Placement, TensorMap};
+/// use symtn::{Placement, Tensor};
 /// use symtn::expert::TensorStorage;
 ///
 /// struct DeviceStorage(usize);
@@ -174,7 +194,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///     fn placement(&self) -> Placement { Placement::Cuda(0) }
 /// }
 ///
-/// fn cannot_read<R>(tensor: &TensorMap<R, f64, DeviceStorage>) {
+/// fn cannot_read<R>(tensor: &Tensor<R, f64, DeviceStorage>) {
 ///     let _ = tensor.dense_data();
 /// }
 /// ```
@@ -183,7 +203,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// itself to implement [`Clone`]:
 ///
 /// ```
-/// use symtn::{Placement, TensorMap};
+/// use symtn::{Placement, Tensor};
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1;
 ///
@@ -193,8 +213,8 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///     fn placement(&self) -> Placement { Placement::Cuda(0) }
 /// }
 ///
-/// fn clone_handle(tensor: &TensorMap<U1, f64, OpaqueStorage>) {
-///     let _: TensorMap<U1, f64, OpaqueStorage> = tensor.clone();
+/// fn clone_handle(tensor: &Tensor<U1, f64, OpaqueStorage>) {
+///     let _: Tensor<U1, f64, OpaqueStorage> = tensor.clone();
 /// }
 /// ```
 ///
@@ -205,51 +225,51 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///
 /// Host storage has every operation. The main ones:
 ///
-/// - construction: [`TensorMap::zeros`], [`TensorMap::from_subblock_fn`],
-///   [`TensorMap::rand_with_seed`], [`TensorMap::isomorphism`],
-///   [`TensorMap::isometry`];
-/// - inspection: [`TensorMap::codomain`], [`TensorMap::domain`],
-///   [`TensorMap::rank`], [`TensorMap::codomain_rank`],
-///   [`TensorMap::domain_rank`], [`TensorMap::leg_dims`],
-///   [`TensorMap::block`], [`TensorMap::blocks`], [`TensorMap::subblock`],
-///   [`TensorMap::subblock_count`], [`TensorMap::subblock_fusion_trees`],
-///   [`TensorMap::dense_data`], [`TensorMap::scalar`];
-/// - index manipulation: [`TensorMap::permute`], [`TensorMap::braid`],
-///   [`TensorMap::transpose`], [`TensorMap::repartition`],
-///   [`TensorMap::twist`], [`TensorMap::flip`], [`TensorMap::insert_unit`],
-///   [`TensorMap::remove_unit`];
-/// - contraction: [`TensorMap::contract`], [`TensorMap::compose`],
-///   [`TensorMap::otimes`], [`TensorMap::tr`], [`TensorMap::trace_pairs`];
-/// - linear algebra: [`TensorMap::axpby`], [`TensorMap::scale`],
-///   [`TensorMap::norm`], [`TensorMap::inner`], [`TensorMap::adjoint`];
-/// - factorizations: [`TensorMap::svd_compact`], [`TensorMap::svd_full`],
-///   [`TensorMap::svd_vals`], [`TensorMap::svd_trunc`],
-///   [`TensorMap::qr_compact`], [`TensorMap::qr_full`],
-///   [`TensorMap::lq_compact`], [`TensorMap::lq_full`],
-///   [`TensorMap::left_polar`], [`TensorMap::right_polar`],
-///   [`TensorMap::left_null`], [`TensorMap::right_null`],
-///   [`TensorMap::eigh_full`], [`TensorMap::eigh_vals`],
-///   [`TensorMap::eig_full`], [`TensorMap::eig_vals`];
-/// - truncation of any factorization: [`TensorMap::diagview`],
+/// - construction: [`Tensor::zeros`], [`Tensor::from_subblock_fn`],
+///   [`Tensor::rand_with_seed`], [`Tensor::isomorphism`],
+///   [`Tensor::isometry`];
+/// - inspection: [`Tensor::codomain`], [`Tensor::domain`],
+///   [`Tensor::rank`], [`Tensor::codomain_rank`],
+///   [`Tensor::domain_rank`], [`Tensor::leg_dims`],
+///   [`Tensor::block`], [`Tensor::blocks`], [`Tensor::subblock`],
+///   [`Tensor::subblock_count`], [`Tensor::subblock_fusion_trees`],
+///   [`Tensor::dense_data`], [`Tensor::scalar`];
+/// - index manipulation: [`Tensor::permute`], [`Tensor::braid`],
+///   [`Tensor::transpose`], [`Tensor::repartition`],
+///   [`Tensor::twist`], [`Tensor::flip`], [`Tensor::insert_unit`],
+///   [`Tensor::remove_unit`];
+/// - contraction: [`Tensor::contract`], [`Tensor::compose`],
+///   [`Tensor::otimes`], [`Tensor::tr`], [`Tensor::trace_pairs`];
+/// - linear algebra: [`Tensor::axpby`], [`Tensor::scale`],
+///   [`Tensor::norm`], [`Tensor::inner`], [`Tensor::adjoint`];
+/// - factorizations: [`Tensor::svd_compact`], [`Tensor::svd_full`],
+///   [`Tensor::svd_vals`], [`Tensor::svd_trunc`],
+///   [`Tensor::qr_compact`], [`Tensor::qr_full`],
+///   [`Tensor::lq_compact`], [`Tensor::lq_full`],
+///   [`Tensor::left_polar`], [`Tensor::right_polar`],
+///   [`Tensor::left_null`], [`Tensor::right_null`],
+///   [`Tensor::eigh_full`], [`Tensor::eigh_vals`],
+///   [`Tensor::eig_full`], [`Tensor::eig_vals`];
+/// - truncation of any factorization: [`Tensor::diagview`],
 ///   [`GradedSpace::find_truncated`], [`GradedSpace::truncspace`], and
-///   [`TensorMap::restrict_leg`] with a [`LegSelection`] of kept degeneracy
+///   [`Tensor::restrict_leg`] with a [`LegSelection`] of kept degeneracy
 ///   positions per sector, contiguous or not;
-/// - matrix functions: [`TensorMap::exp`], [`TensorMap::inv`],
-///   [`TensorMap::pinv`], [`TensorMap::solve`], and the elementwise [`TensorMap::map_diagonal`] on
+/// - matrix functions: [`Tensor::exp`], [`Tensor::inv`],
+///   [`Tensor::pinv`], [`Tensor::solve`], and the elementwise [`Tensor::map_diagonal`] on
 ///   compact diagonals;
-/// - concatenation: [`TensorMap::cat`], [`TensorMap::absorb`];
-/// - scalar conversion, never implicit: [`TensorMap::convert`] (exact
-///   widenings and the two lossy narrowings), [`TensorMap::zeros_like`],
-///   [`TensorMap::real`], [`TensorMap::imag`].
+/// - concatenation: [`Tensor::cat`], [`Tensor::absorb`];
+/// - scalar conversion, never implicit: [`Tensor::convert`] (exact
+///   widenings and the two lossy narrowings), [`Tensor::zeros_like`],
+///   [`Tensor::real`], [`Tensor::imag`].
 ///
-/// [`TensorMap::subblock`] is the engine-level view: the
+/// [`Tensor::subblock`] is the engine-level view: the
 /// [`BlockRef`] it returns carries the raw [`BlockKey`].
-/// [`TensorMap::subblock_fusion_trees`] reads the same block with the rule's
+/// [`Tensor::subblock_fusion_trees`] reads the same block with the rule's
 /// own labels.
 ///
 /// **Device execution** is a storage type, not a runtime switch:
-/// `TensorMap<R, D, CudaStorage<D>>` (feature `cuda`, created by an explicit
-/// [`TensorMap::place`] on a `CudaEngine` and left by `place` on a
+/// `Tensor<R, D, CudaStorage<D>>` (feature `cuda`, created by an explicit
+/// [`Tensor::place`] on a `CudaEngine` and left by `place` on a
 /// [`CpuEngine`]) shares the Host operation bodies and
 /// supplies only its own kernels. The device
 /// surface is narrower than Host: an operation whose kernel is not implemented
@@ -266,14 +286,14 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// A compact factor holds `Σ_c k_c` values rather than the `Σ_c k_c²`
 /// block-diagonal buffer it would fill, which is what TensorKit's
 /// `DiagonalTensorMap` is. It is a storage property and not a type: no signature
-/// mentions it, [`TensorMap::dense_data`] refuses it (call
-/// [`TensorMap::materialize`] for the dense buffer), and the operations that can exploit
-/// it — [`TensorMap::compose`], admitted bond-scaling [`TensorMap::contract`],
-/// [`TensorMap::cat`], [`TensorMap::absorb`], [`TensorMap::scale`],
-/// [`TensorMap::axpby`], [`TensorMap::adjoint`],
-/// [`TensorMap::trace_pairs`] on its full-pair arm, and the reductions — do so
-/// silently. Rank-(1,1) [`TensorMap::permute`] and [`TensorMap::transpose`]
-/// swaps keep the compact result; an admitted [`TensorMap::braid`] reads the
+/// mentions it, [`Tensor::dense_data`] refuses it (call
+/// [`Tensor::materialize`] for the dense buffer), and the operations that can exploit
+/// it — [`Tensor::compose`], admitted bond-scaling [`Tensor::contract`],
+/// [`Tensor::cat`], [`Tensor::absorb`], [`Tensor::scale`],
+/// [`Tensor::axpby`], [`Tensor::adjoint`],
+/// [`Tensor::trace_pairs`] on its full-pair arm, and the reductions — do so
+/// silently. Rank-(1,1) [`Tensor::permute`] and [`Tensor::transpose`]
+/// swaps keep the compact result; an admitted [`Tensor::braid`] reads the
 /// compact source directly and publishes a dense result. The transform
 /// `*_into` entries write a compact source's transformed diagonal into their
 /// destination under the same single-term bijection proof. Other transform and
@@ -281,7 +301,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///
 /// # Persistence
 ///
-/// [`GradedSpace::to_bytes`] and [`TensorMap::to_bytes`] write a versioned
+/// [`GradedSpace::to_bytes`] and [`Tensor::to_bytes`] write a versioned
 /// snapshot of a Host `Vec` space or tensor over a built-in rule (the
 /// [`PersistedRule`](crate::sector::PersistedRule) implementors); `from_bytes` rebuilds the rule from the
 /// file and validates every label, layout and resource count against
@@ -294,29 +314,29 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///
 /// - The rest of the matrix-function family (trigonometric and hyperbolic
 ///   members, `log`, `sylvester`, a general `sqrt`). Right solves and integer
-///   powers are compositions of [`TensorMap::adjoint`], [`TensorMap::solve`],
-///   [`TensorMap::inv`] and [`TensorMap::compose`] (the zeroth power is
-///   [`TensorMap::isomorphism`] of the domain onto itself), and elementwise
-///   maps of a compact spectrum go through [`TensorMap::map_diagonal`]; the
-///   power [`TensorMap::diagonal_pow`] is the one that Host and `Tracked`
+///   powers are compositions of [`Tensor::adjoint`], [`Tensor::solve`],
+///   [`Tensor::inv`] and [`Tensor::compose`] (the zeroth power is
+///   [`Tensor::isomorphism`] of the domain onto itself), and elementwise
+///   maps of a compact spectrum go through [`Tensor::map_diagonal`]; the
+///   power [`Tensor::diagonal_pow`] is the one that Host and `Tracked`
 ///   storage share.
 ///   General endomorphism `sqrt` additionally needs a Schur seam that does not
 ///   exist below this facade.
 /// - Operator overloads (`impl Add`, `impl Mul`): they cannot return `Result`,
 ///   and panicking operators would contradict the passthrough-error contract.
 /// - `conj`, which stays design-gated on its open correctness question for
-///   non-self-dual sectors. [`TensorMap::adjoint`] is the TensorKit-style lazy
+///   non-self-dual sectors. [`Tensor::adjoint`] is the TensorKit-style lazy
 ///   parent view for dense storage. A compact diagonal, in either admission
 ///   mode, keeps its direct `O(Σ_c k_c)` conjugation path.
 /// - Some outer multiplicity factorizations. Checked `Generic` providers
 ///   have provider-neutral SVD/QR/LQ, shape-based null spaces, and the admitted
 ///   matrix-function subset; each operation documents its own lazy-adjoint and
 ///   compact-storage boundary.
-pub struct TensorMap<R, D, S = Vec<D>> {
+pub struct Tensor<R, D, S = Vec<D>> {
     pub(super) repr: TypedTensorRepr<R, D, S>,
 }
 
-impl<R, D, S> AsRef<Self> for TensorMap<R, D, S> {
+impl<R, D, S> AsRef<Self> for Tensor<R, D, S> {
     fn as_ref(&self) -> &Self {
         self
     }
@@ -334,15 +354,15 @@ impl<R, D, S> AsRef<Self> for TensorMap<R, D, S> {
 /// a device storage parks its resident device buffer. Parking is a *provider*
 /// ownership operation only — it never moves or frees the payload.
 #[doc(hidden)]
-pub struct ProviderDetachedTensorMap<D, S = Vec<D>> {
+pub struct ProviderDetachedTensor<D, S = Vec<D>> {
     layout: ValidatedDynamicFusionLayout,
     data: Arc<TypedData<D, S>>,
 }
 
-impl<D, S> core::fmt::Debug for ProviderDetachedTensorMap<D, S> {
+impl<D, S> core::fmt::Debug for ProviderDetachedTensor<D, S> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
-            .debug_struct("ProviderDetachedTensorMap")
+            .debug_struct("ProviderDetachedTensor")
             .finish_non_exhaustive()
     }
 }
@@ -435,7 +455,7 @@ pub enum NetworkReuseClass {
 
 // Why hand-written: the derive would demand `R: Clone`, `D: Clone`, and
 // `S: Clone`; none is needed because the representation sits behind `Arc`.
-impl<R, D, S> Clone for TensorMap<R, D, S> {
+impl<R, D, S> Clone for Tensor<R, D, S> {
     fn clone(&self) -> Self {
         Self {
             repr: match &self.repr {
@@ -446,15 +466,15 @@ impl<R, D, S> Clone for TensorMap<R, D, S> {
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// Removes provider ownership from an ordinary dense destination while
     /// preserving its validated layout and payload allocation.
     ///
     /// This is storage-generic: a device destination parks its resident buffer
     /// exactly as a Host destination parks its `Vec`, because detaching only
     /// drops the provider handle.
-    pub(crate) fn detach_provider(self) -> Option<ProviderDetachedTensorMap<D, S>> {
-        let TensorMap { repr } = self;
+    pub(crate) fn detach_provider(self) -> Option<ProviderDetachedTensor<D, S>> {
+        let Tensor { repr } = self;
         let TypedTensorRepr::Owned(body) = repr else {
             return None;
         };
@@ -463,14 +483,14 @@ impl<R, D, S> TensorMap<R, D, S> {
         {
             return None;
         }
-        Some(ProviderDetachedTensorMap {
+        Some(ProviderDetachedTensor {
             layout: body.space.validated_layout(),
             data: body.data,
         })
     }
 }
 
-impl<D, S> ProviderDetachedTensorMap<D, S> {
+impl<D, S> ProviderDetachedTensor<D, S> {
     /// Dense allocation bytes and conservative dependent-layout bytes retained
     /// by this parked destination.
     ///
@@ -498,7 +518,7 @@ impl<D, S> ProviderDetachedTensorMap<D, S> {
     /// Validates layout rebinding against the current authority without
     /// consuming this parked destination.
     #[doc(hidden)]
-    pub fn can_attach<R>(&self, authority: &TensorMap<R, D, S>) -> Result<(), Error> {
+    pub fn can_attach<R>(&self, authority: &Tensor<R, D, S>) -> Result<(), Error> {
         authority.logical_space().rebind_validated(&self.layout)?;
         Ok(())
     }
@@ -506,18 +526,15 @@ impl<D, S> ProviderDetachedTensorMap<D, S> {
     /// Rebinds this provider-neutral destination to the current authority's
     /// exact provider allocation after [`Self::can_attach`] succeeds.
     #[doc(hidden)]
-    pub fn attach_provider<R>(
-        self,
-        authority: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error> {
+    pub fn attach_provider<R>(self, authority: &Tensor<R, D, S>) -> Result<Tensor<R, D, S>, Error> {
         let space = authority.logical_space().rebind_validated(&self.layout)?;
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::with_shared_payload(space, self.data)),
         })
     }
 }
 
-impl<R, D, S> core::fmt::Debug for TensorMap<R, D, S>
+impl<R, D, S> core::fmt::Debug for Tensor<R, D, S>
 where
     R: TypedSectorAdmission + core::fmt::Debug,
     S: TensorStorage<D>,
@@ -525,7 +542,7 @@ where
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let stored = &self.storage_body().data;
         formatter
-            .debug_struct("TensorMap")
+            .debug_struct("Tensor")
             .field("codomain", &self.codomain())
             .field("domain", &self.domain())
             // Storage-shaped, deliberately: a compact spectrum payload reports
@@ -544,7 +561,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// Identity and retained bytes of the dense payload allocation owned by
     /// this tensor. Network metering uses the identity to avoid charging Arc
     /// aliases twice.
@@ -730,7 +747,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// An operation's fresh dense result on `space`.
     pub(super) fn published(space: BoundDynamicFusionMapSpace<R>, data: S) -> Self {
         Self {
@@ -739,7 +756,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-impl<R, D> TensorMap<R, D> {
+impl<R, D> Tensor<R, D> {
     pub(super) fn with_data(&self, data: Vec<D>) -> Self {
         Self {
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), data)),
@@ -749,7 +766,7 @@ impl<R, D> TensorMap<R, D> {
 
 // Generic over storage: the one `adjoint` body applies the compact rule
 // on every storage.
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     pub(super) fn with_spectrum(
         &self,
         spectrum: Vec<symtn_matrixalgebra::SectorSpectrum<D>>,
@@ -809,7 +826,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -841,24 +858,20 @@ where
     pub fn absorb(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        source: &TensorMap<R, D>,
+        source: &Tensor<R, D>,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.absorb_impl(engines, source)
     }
 
-    fn absorb_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        source: &TensorMap<R, D>,
-    ) -> Result<Self, Error> {
+    fn absorb_impl(&self, engines: &mut Engines<'_>, source: &Tensor<R, D>) -> Result<Self, Error> {
         let destination_space = self.logical_space().space();
         let source_space = source.logical_space().space();
         if destination_space.nout() != source_space.nout()
             || destination_space.nin() != source_space.nin()
         {
             return Err(Error::InvalidArgument(format!(
-                "TensorMap::absorb requires equal codomain/domain ranks, got {}|{} and {}|{}",
+                "Tensor::absorb requires equal codomain/domain ranks, got {}|{} and {}|{}",
                 destination_space.nout(),
                 destination_space.nin(),
                 source_space.nout(),
@@ -885,8 +898,7 @@ where
         {
             if destination_leg.is_dual() != source_leg.is_dual() {
                 return Err(Error::InvalidArgument(
-                    "TensorMap::absorb requires corresponding legs to have equal duality"
-                        .to_string(),
+                    "Tensor::absorb requires corresponding legs to have equal duality".to_string(),
                 ));
             }
         }
@@ -931,7 +943,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
@@ -980,7 +992,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     S: TensorStorage<D>,
 {
@@ -1006,7 +1018,7 @@ where
 // lossy narrowings. There are deliberately no `From` impls.
 //
 // Every storage converts through `ConvertExec`; this is the Host body.
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar + FactorScalar,
 {
@@ -1028,11 +1040,11 @@ where
         &self,
         engines: &mut Engines<'_>,
         convert: impl Fn(D) -> E,
-    ) -> Result<TensorMap<R, E>, Error> {
+    ) -> Result<Tensor<R, E>, Error> {
         let body = self
             .materialized_body_uncached(engines)?
             .convert_payload(convert);
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: TypedTensorRepr::Owned(body),
         })
     }
@@ -1052,7 +1064,7 @@ impl<R, D: Copy> TypedTensorBody<R, D> {
     }
 }
 
-/// An elementwise payload dtype conversion accepted by [`TensorMap::convert`].
+/// An elementwise payload dtype conversion accepted by [`Tensor::convert`].
 ///
 /// Implemented for exactly these pairs:
 ///
@@ -1112,7 +1124,7 @@ payload_conversion! {
     Complex64 => Complex32, |value| Complex32::new(value.re as f32, value.im as f32);
 }
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// Converts the payload dtype elementwise (TensorKit
     /// `convert(TensorMap{T}, t)` and `complex(t)`). The accepted pairs, and
     /// which of them are lossy, are listed on [`PayloadConversion`].
@@ -1142,14 +1154,14 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// ```
     /// use num_complex::Complex64;
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
     ///     U1,
     ///     [(charge(0), 1), (charge(1), 2)],
     /// )?;
-    /// let single: TensorMap<_, f32> = TensorMap::rand_with_seed(engine, [&v], [&v], 7)?;
+    /// let single: Tensor<_, f32> = Tensor::rand_with_seed(engine, [&v], [&v], 7)?;
     /// let double = single.convert::<f64>(engine)?;
     /// assert_eq!(double.convert::<f32>(engine)?.dense_data()?, single.dense_data()?);
     ///
@@ -1165,9 +1177,9 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use symtn::sector::U1;
-    /// use symtn::TensorMap;
+    /// use symtn::Tensor;
     ///
-    /// fn mixed(engine: &mut dyn symtn::Engine, a: &TensorMap<U1, f32>, b: &TensorMap<U1, f64>) {
+    /// fn mixed(engine: &mut dyn symtn::Engine, a: &Tensor<U1, f32>, b: &Tensor<U1, f64>) {
     ///     let _ = a.axpby(engine, 1.0, b, 1.0);
     /// }
     /// ```
@@ -1176,9 +1188,9 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use symtn::sector::U1;
-    /// use symtn::TensorMap;
+    /// use symtn::Tensor;
     ///
-    /// fn into(a: TensorMap<U1, f32>) -> TensorMap<U1, f64> {
+    /// fn into(a: Tensor<U1, f32>) -> Tensor<U1, f64> {
     ///     a.into()
     /// }
     /// ```
@@ -1188,9 +1200,9 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// ```compile_fail
     /// use num_complex::Complex64;
     /// use symtn::sector::U1;
-    /// use symtn::TensorMap;
+    /// use symtn::Tensor;
     ///
-    /// fn real(engine: &mut dyn symtn::Engine, a: &TensorMap<U1, Complex64>) -> TensorMap<U1, f64> {
+    /// fn real(engine: &mut dyn symtn::Engine, a: &Tensor<U1, Complex64>) -> Tensor<U1, f64> {
     ///     a.convert::<f64>(engine)
     /// }
     /// ```
@@ -1198,7 +1210,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     pub fn convert<To>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<TensorMap<R, To, <S as ConvertExec<R, D, To>>::Output>, Error>
+    ) -> Result<Tensor<R, To, <S as ConvertExec<R, D, To>>::Output>, Error>
     where
         D: PayloadConversion<To>,
         S: ConvertExec<R, D, To>,
@@ -1207,7 +1219,7 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-/// The [`TensorMap::convert`] kernel for one storage: the same pairs and
+/// The [`Tensor::convert`] kernel for one storage: the same pairs and
 /// elements on every storage, into the same storage holding `To`.
 #[doc(hidden)]
 pub trait ConvertExec<R, D, To>: TypedStorage<R, D> {
@@ -1218,8 +1230,8 @@ pub trait ConvertExec<R, D, To>: TypedStorage<R, D> {
     fn convert(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, To, Self::Output>, Error>;
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, To, Self::Output>, Error>;
 }
 
 impl<R, D, To: 'static> ConvertExec<R, D, To> for Vec<D>
@@ -1231,8 +1243,8 @@ where
     fn convert(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, To>, Error> {
+        t: &Tensor<R, D>,
+    ) -> Result<Tensor<R, To>, Error> {
         t.convert_payload(engines, |value| value.convert_value(EXEC))
     }
 }

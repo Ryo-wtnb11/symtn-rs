@@ -1,7 +1,7 @@
 use super::*;
 
 /// The one bound generic code over a fusion rule names: for
-/// `R: TensorRule<D>`, every Host [`TensorMap`]`<R, D>` and [`GradedSpace`]`<R>`
+/// `R: TensorRule<D>`, every Host [`Tensor`]`<R, D>` and [`GradedSpace`]`<R>`
 /// operation that dispatches on the rule's admission mode (construction,
 /// contraction, trace, twist, flip, products, unit legs and truncation) is
 /// available, with errors of type [`Error`].
@@ -16,8 +16,8 @@ use super::*;
 /// it cannot be implemented by hand and adds no operation of its own.
 /// Operations that need a capability beyond the mode keep their own bounds:
 /// factorizations need `D: FactorizationScalar`,
-/// [`TensorMap::convert`] needs `D: PayloadConversion<To>`, and
-/// [`TensorMap::to_array`] needs a multiplicity-free rule with a
+/// [`Tensor::convert`] needs `D: PayloadConversion<To>`, and
+/// [`Tensor::to_array`] needs a multiplicity-free rule with a
 /// [`PhysicalFusionBasis`].
 ///
 /// The payload must hold the rule's coefficients: a rule with `f64` symbols
@@ -32,13 +32,13 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::{charge, GenericFusion, Lie, U1};
-/// use symtn::{Error, ExecContext, GradedSpace, TensorMap};
+/// use symtn::{Error, ExecContext, GradedSpace, Tensor};
 /// use symtn::bounds::{FactorizationScalar, TensorRule};
 ///
 /// /// `‖t − U·S·V‖` for the compact SVD of `t` split after its first leg.
 /// fn svd_residual<R, D>(
 ///     cx: &mut (impl ExecContext + ?Sized),
-///     t: &TensorMap<R, D>,
+///     t: &Tensor<R, D>,
 /// ) -> Result<f64, Error>
 /// where
 ///     R: TensorRule<D>,
@@ -55,7 +55,7 @@ use super::*;
 ///
 /// let engine = &mut symtn::CpuEngine::serial();
 /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-/// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+/// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
 /// assert!(svd_residual(engine, &t)? < 1e-12);
 ///
 /// // A checked Generic rule satisfies the same bound.
@@ -194,9 +194,9 @@ where
 /// use symtn::sector::{
 ///     CheckedGenericRigidSymbols, GenericFusion, TypedSectorAdmission,
 /// };
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 ///
-/// fn checked_transpose<R>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<R, f64>)
+/// fn checked_transpose<R>(engine: &mut dyn symtn::Engine, tensor: &Tensor<R, f64>)
 /// where
 ///     R: TypedSectorAdmission<
 ///             Error = <R as symtn::sector::CheckedGenericFusion>::Error,
@@ -220,7 +220,7 @@ where
     fn transform_bond_spectrum(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
         require_representable: bool,
@@ -233,9 +233,9 @@ where
     fn try_lazy_adjoint_transform<S: TransformExec<R, D>>(
         _: ExecToken,
         _engines: &mut Engines<'_>,
-        _tensor: &TensorMap<R, D, S>,
+        _tensor: &Tensor<R, D, S>,
         _operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, D, S>>, Error> {
+    ) -> Result<Option<Tensor<R, D, S>>, Error> {
         Ok(None)
     }
 
@@ -245,7 +245,7 @@ where
     fn transform<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D, S>,
+        tensor: &Tensor<R, D, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
@@ -254,7 +254,7 @@ where
     fn transform_members<S: TransformExec<R, D> + StackExec<D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, S>,
+        stack: &StackedTensor<R, D, S>,
         operation: &TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
@@ -297,8 +297,8 @@ where
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
-        destination: &mut TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
@@ -341,7 +341,7 @@ where
 {
     fn transform_bond_spectrum(
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, Self>,
+        tensor: &Tensor<R, Self>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<Self>],
         operation: &TreeTransformOperation,
         require_representable: bool,
@@ -349,19 +349,19 @@ where
 
     fn try_lazy_adjoint<S: TransformExec<R, Self>>(
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, Self, S>,
+        tensor: &Tensor<R, Self, S>,
         operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, Self, S>>, Error>;
+    ) -> Result<Option<Tensor<R, Self, S>>, Error>;
 
     fn transform<S: TransformExec<R, Self>>(
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, Self, S>,
+        tensor: &Tensor<R, Self, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     fn transform_members<S: TransformExec<R, Self> + StackExec<Self>>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, Self, S>,
+        stack: &StackedTensor<R, Self, S>,
         operation: &TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
@@ -384,8 +384,8 @@ where
     #[allow(clippy::too_many_arguments)]
     fn transform_into<S: TransformExec<R, Self>>(
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, Self, S>,
-        destination: &mut TensorMap<R, Self, S>,
+        source: &Tensor<R, Self, S>,
+        destination: &mut Tensor<R, Self, S>,
         alpha: Self,
         beta: Self,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
@@ -398,8 +398,8 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
 {
     fn contract<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, Self, S>,
-        rhs: &TensorMap<R, Self, S>,
+        lhs: &Tensor<R, Self, S>,
+        rhs: &Tensor<R, Self, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
@@ -407,19 +407,19 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
     #[allow(clippy::too_many_arguments)]
     fn contract_into<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, Self, S>,
-        rhs: &TensorMap<R, Self, S>,
+        lhs: &Tensor<R, Self, S>,
+        rhs: &Tensor<R, Self, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-        destination: &mut TensorMap<R, Self, S>,
+        destination: &mut Tensor<R, Self, S>,
         alpha: Self,
         beta: Self,
     ) -> Result<(), Error>;
 
     fn compose<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, Self, S>,
-        rhs: &TensorMap<R, Self, S>,
+        lhs: &Tensor<R, Self, S>,
+        rhs: &Tensor<R, Self, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[cfg(feature = "autodiff")]
@@ -543,7 +543,7 @@ where
 ///
 /// Why a transform supertrait: the shared bodies call the mode-free compact
 /// arms, whose reordered `t · D` / `D · t` result is laid out by one
-/// [`TensorMap::permute`]-style tree transform. Why twist and adjoint
+/// [`Tensor::permute`]-style tree transform. Why twist and adjoint
 /// supertraits: a contraction's pullback (TensorKit's `tensorcontract!`
 /// rule) contracts the cotangent against the twisted adjoint of an operand,
 /// and both already belong to every contracting mode.
@@ -558,12 +558,12 @@ where
     /// payload, into a fresh destination payload of their storage: the
     /// staging, the storage's planner capabilities, its kernel, the commit.
     /// With `planar`, the planar contraction over those admitted orders
-    /// ([`TensorMap::planar_contract`]) instead of the ordinary one.
+    /// ([`Tensor::planar_contract`]) instead of the ordinary one.
     fn contract<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
@@ -580,11 +580,11 @@ where
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error>;
@@ -594,8 +594,8 @@ where
     fn compose<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     /// What a recorded contraction keeps for its executor: the checked
@@ -653,7 +653,7 @@ where
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
@@ -668,10 +668,10 @@ where
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error>;
@@ -784,16 +784,16 @@ where
     fn insert_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         insertion: UnitLegInsertion,
-    ) -> Result<TensorMap<R, D>, Error>;
+    ) -> Result<Tensor<R, D>, Error>;
 
     fn remove_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         axis: usize,
-    ) -> Result<TensorMap<R, D>, Error>;
+    ) -> Result<Tensor<R, D>, Error>;
 }
 
 impl<R, D> TypedTensorUnitDispatch<R, D> for MultiplicityFreeFusion
@@ -808,18 +808,18 @@ where
     fn insert_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         insertion: UnitLegInsertion,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         tensor.insert_unit_multiplicity_free(engines, insertion)
     }
 
     fn remove_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         axis: usize,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         tensor.remove_unit_multiplicity_free(engines, axis)
     }
 }
@@ -833,18 +833,18 @@ where
     fn insert_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         insertion: UnitLegInsertion,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         generic_insert_unit(engines, tensor, insertion)
     }
 
     fn remove_unit(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         axis: usize,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         generic_remove_unit(engines, tensor, axis)
     }
 }

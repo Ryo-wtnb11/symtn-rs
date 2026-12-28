@@ -306,7 +306,7 @@ where
     fn transform_bond_spectrum(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
         require_representable: bool,
@@ -317,16 +317,16 @@ where
     fn try_lazy_adjoint_transform<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D, S>,
+        tensor: &Tensor<R, D, S>,
         operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, D, S>>, Error> {
+    ) -> Result<Option<Tensor<R, D, S>>, Error> {
         D::try_lazy_adjoint(engines, tensor, operation)
     }
 
     fn transform<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D, S>,
+        tensor: &Tensor<R, D, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         D::transform(engines, tensor, operation)
@@ -335,7 +335,7 @@ where
     fn transform_members<S: TransformExec<R, D> + StackExec<D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, S>,
+        stack: &StackedTensor<R, D, S>,
         operation: &TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         D::transform_members(engines, stack, operation)
@@ -366,8 +366,8 @@ where
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
-        destination: &mut TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
@@ -394,7 +394,7 @@ where
     fn transform_bond_spectrum(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
         require_representable: bool,
@@ -435,16 +435,16 @@ where
     fn try_lazy_adjoint_transform<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D, S>,
+        tensor: &Tensor<R, D, S>,
         operation: &TreeTransformOperation,
-    ) -> Result<Option<TensorMap<R, D, S>>, Error> {
+    ) -> Result<Option<Tensor<R, D, S>>, Error> {
         lazy_adjoint_of_transformed_parent(engines, tensor, operation)
     }
 
     fn transform<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        tensor: &TensorMap<R, D, S>,
+        tensor: &Tensor<R, D, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         // Why owned: the facade routes every lazy adjoint through
@@ -464,7 +464,7 @@ where
     fn transform_members<S: TransformExec<R, D> + StackExec<D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, S>,
+        stack: &StackedTensor<R, D, S>,
         operation: &TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         tree_transform_checked_generic::<R, D, S, _>(
@@ -519,8 +519,8 @@ where
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
-        destination: &mut TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
@@ -846,8 +846,8 @@ where
     fn contract<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
@@ -857,11 +857,11 @@ where
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -871,8 +871,8 @@ where
     fn compose<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         D::compose(engines, lhs, rhs)
     }
@@ -913,8 +913,8 @@ where
     fn contract<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
@@ -926,11 +926,11 @@ where
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -953,8 +953,8 @@ where
     fn compose<S: ContractExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, D, S>,
-        rhs: &TensorMap<R, D, S>,
+        lhs: &Tensor<R, D, S>,
+        rhs: &Tensor<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         checked_generic_contract_owned(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
@@ -1094,8 +1094,8 @@ where
 /// The checked Generic owned contraction or composition of two tensors.
 fn checked_generic_contract_owned<'a, R, D, S>(
     engines: &mut Engines<'_>,
-    lhs: &'a TensorMap<R, D, S>,
-    rhs: &'a TensorMap<R, D, S>,
+    lhs: &'a Tensor<R, D, S>,
+    rhs: &'a Tensor<R, D, S>,
     request: symtn_tensors::ContractRequest<'a>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
 where

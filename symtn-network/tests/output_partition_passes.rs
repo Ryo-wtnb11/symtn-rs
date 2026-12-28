@@ -9,7 +9,7 @@
 //! warm call allocates the result alone.
 
 use symtn::sector::{charge, U1};
-use symtn::{ContractSpec, Engine, GradedSpace, TensorMap};
+use symtn::{ContractSpec, Engine, GradedSpace, Tensor};
 
 use crate::network_support;
 use network_support::{net, op};
@@ -27,7 +27,7 @@ fn output_sized_allocs<T>(f: impl FnOnce() -> T) -> usize {
     allocs.matched_calls as usize
 }
 
-type Map = TensorMap<U1, f64>;
+type Map = Tensor<U1, f64>;
 
 /// `a: p ⊗ q ← c`, `b: c ← r` (cold plan cache and pool).
 /// Distinct prime degeneracies keep the output payload size unique.

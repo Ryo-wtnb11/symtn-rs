@@ -12,7 +12,7 @@ use crate::common::su_irrep;
 use report::cause;
 use symtn::error::OperationError;
 use symtn::sector::{GenericFusion, Lie};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[test]
 fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
@@ -28,7 +28,7 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
         [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 1)],
     )
     .unwrap();
-    let rejects = |result: Result<TensorMap<Lie<GenericFusion>, f64>, _>, what: &str| {
+    let rejects = |result: Result<Tensor<Lie<GenericFusion>, f64>, _>, what: &str| {
         let error = result.expect_err(what);
         assert!(
             matches!(
@@ -41,16 +41,16 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
     };
 
     // Different sector sets with the same first sector.
-    let mismatched = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&w], 1).unwrap();
+    let mismatched = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&w], 1).unwrap();
     rejects(mismatched.trace_pairs(engine, &[(0, 1)]), "V <- W");
     // Two codomain copies of one leg: equal, not dual.
-    let doubled = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 2).unwrap();
+    let doubled = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 2).unwrap();
     rejects(
         doubled.trace_pairs(engine, &[(0, 1)]),
         "codomain V with codomain V",
     );
 
     // Control: the dual pair is traced.
-    let square = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 3).unwrap();
+    let square = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 3).unwrap();
     assert!(square.trace_pairs(engine, &[(0, 1)]).is_ok());
 }

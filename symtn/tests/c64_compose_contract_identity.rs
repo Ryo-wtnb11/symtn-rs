@@ -11,13 +11,13 @@ use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, SectorCodec,
     TypedSectorAdmission, U1,
 };
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 fn i() -> Complex64 {
     Complex64::new(0.0, 1.0)
 }
 
-fn complexify<R>(re: &TensorMap<R, f64>, im: &TensorMap<R, f64>) -> TensorMap<R, Complex64>
+fn complexify<R>(re: &Tensor<R, f64>, im: &Tensor<R, f64>) -> Tensor<R, Complex64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -56,14 +56,10 @@ where
         + SectorCodec,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let a =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 11).unwrap();
-    let b =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 12).unwrap();
-    let c =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 13).unwrap();
-    let d =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 14).unwrap();
+    let a = Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 11).unwrap();
+    let b = Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 12).unwrap();
+    let c = Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 13).unwrap();
+    let d = Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 14).unwrap();
 
     let x = complexify(&a, &b);
     let y = complexify(&c, &d);

@@ -9,7 +9,7 @@ use num_complex::Complex64;
 use symtn_core::U1;
 
 use super::probe::{self, Event};
-use super::{GradedSpace, Side, TensorMap};
+use super::{GradedSpace, Side, Tensor};
 use crate::{error::Alternative, Error};
 
 /// Runs `f` and returns its value with the number of entries into adjoint
@@ -59,12 +59,12 @@ fn cat_reads_compact_operand_without_densifying() {
             )
         })
         .collect::<Vec<_>>();
-    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &bond, spectra).unwrap();
-    let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&bond], [&bond], 7).unwrap();
-    let y: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&bond], [&bond], 8).unwrap();
+    let d: Tensor<_, f64> = Tensor::diagonal(engine, &bond, spectra).unwrap();
+    let x: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&bond], [&bond], 7).unwrap();
+    let y: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&bond], [&bond], 8).unwrap();
     let lazy = y.adjoint(engine).unwrap();
     let eager = lazy.materialize(engine).unwrap();
-    let bits = |t: &TensorMap<_, f64>| {
+    let bits = |t: &Tensor<_, f64>| {
         t.dense_data()
             .unwrap()
             .iter()
@@ -112,7 +112,7 @@ fn cat_reads_compact_operand_without_densifying() {
 fn dense_data_borrows_dense_storage_and_never_materializes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = su2(&[(0, 2), (1, 1)]);
-    let t: TensorMap<_, Complex64> = TensorMap::rand_with_seed(engine, [&v], [&v], 3).unwrap();
+    let t: Tensor<_, Complex64> = Tensor::rand_with_seed(engine, [&v], [&v], 3).unwrap();
     let (dense, entries) = adjoint_entries(|| t.dense_data().unwrap());
     assert_eq!(entries, 0);
     assert_eq!(dense.as_ptr(), t.dense_data().unwrap().as_ptr());
@@ -133,7 +133,7 @@ fn dense_data_borrows_dense_storage_and_never_materializes() {
         .into_iter()
         .map(|sector| (sector, vec![1.5; bond.degeneracy(sector).unwrap()]))
         .collect::<Vec<_>>();
-    let d: TensorMap<_, f64> = TensorMap::diagonal(engine, &bond, spectra).unwrap();
+    let d: Tensor<_, f64> = Tensor::diagonal(engine, &bond, spectra).unwrap();
     let densified = probe::record();
     assert!(is_unsupported(&d.dense_data().unwrap_err(), "dense_data"));
     assert!(is_unsupported(

@@ -27,9 +27,9 @@ use crate::tables::{table_fibonacci, table_ising, table_object};
 use num_complex::Complex64;
 use symtn::bounds::TensorRule;
 use symtn::error::{BraidingOp, OperationError};
-use symtn::{Dest, Error, GradedSpace, TensorMap};
+use symtn::{Dest, Error, GradedSpace, Tensor};
 
-type Tensor = TensorMap<AlternatingRule, Complex64>;
+type AlternatingTensor = Tensor<AlternatingRule, Complex64>;
 
 fn hashed(x: Charge, w: Charge, index: [usize; 4]) -> Complex64 {
     let key = format!("{x:?}{w:?}{index:?}");
@@ -60,13 +60,13 @@ fn check(adjoint: bool) {
             let closing = x_leg.dual().unwrap();
             for bent in [false, true] {
                 // `index` of `hashed` is `[i, m, n, i']`.
-                let t: Tensor = if bent {
-                    TensorMap::from_subblock_fn(engine, [&x_leg, &w, &closing], [&w], |t, k| {
+                let t: AlternatingTensor = if bent {
+                    Tensor::from_subblock_fn(engine, [&x_leg, &w, &closing], [&w], |t, k| {
                         let u = t.codomain_uncoupled();
                         hashed(u[0], u[1], [k[0], k[1], k[3], k[2]])
                     })
                 } else {
-                    TensorMap::from_subblock_fn(engine, [&x_leg, &w], [&w, &x_leg], |t, k| {
+                    Tensor::from_subblock_fn(engine, [&x_leg, &w], [&w, &x_leg], |t, k| {
                         let u = t.codomain_uncoupled();
                         // Blocks off the traced diagonal must not contribute.
                         if t.domain_uncoupled() == [u[1], u[0]] {
@@ -120,8 +120,8 @@ fn check(adjoint: bool) {
                     );
                     let owned = source.trace_pairs(engine, &[pair]).unwrap();
                     let fill = Complex64::new(3.0, 1.0);
-                    let mut into: Tensor =
-                        TensorMap::from_subblock_fn(engine, [&w], [&w], |_, _| fill).unwrap();
+                    let mut into: AlternatingTensor =
+                        Tensor::from_subblock_fn(engine, [&w], [&w], |_, _| fill).unwrap();
                     source
                         .trace_pairs_into(engine, &[pair], Dest::scaled(&mut into, alpha, beta))
                         .unwrap();
@@ -165,8 +165,7 @@ fn lazy_adjoint_trace_weighs_by_its_own_braid() {
 fn anyonic_trace_refused() {
     fn refused<R: TensorRule<Complex64>>(v: &GradedSpace<R>) {
         let engine = &mut symtn::CpuEngine::serial();
-        let t: TensorMap<R, Complex64> =
-            TensorMap::rand_with_seed(engine, [v, v], [v, v], 7).unwrap();
+        let t: Tensor<R, Complex64> = Tensor::rand_with_seed(engine, [v, v], [v, v], 7).unwrap();
         for source in [t.adjoint(engine).unwrap(), t] {
             let error = source.trace_pairs(engine, &[(0, 2)]).err().unwrap();
             assert!(

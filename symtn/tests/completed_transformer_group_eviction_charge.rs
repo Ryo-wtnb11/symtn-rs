@@ -6,7 +6,7 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 use symtn::cache::StructureCacheKind;
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::common::structure_cache_info as info;
 use crate::counting_alloc;
@@ -39,7 +39,7 @@ fn completed_transformer_charge_covers_what_it_frees_after_group_eviction() {
         su2([5, 4, 2, 2]),
         su2([3, 5, 2, 1]),
     );
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&l, &u, &phys], [&r, &d], 3).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&l, &u, &phys], [&r, &d], 3).unwrap();
     drop(a.permute(engine, &[0, 2, 3], &[1, 4]).unwrap());
     drop(a);
     assert!(info(groups).entries() > 0);

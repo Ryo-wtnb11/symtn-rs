@@ -22,14 +22,14 @@ use report::Report;
 use num_complex::{Complex32, Complex64};
 use numerics::Numeric;
 use symtn::sector::U1;
-use symtn::{Eigh, GradedSpace, HermitianTol, LeftPolar, Qr, TensorMap};
+use symtn::{Eigh, GradedSpace, HermitianTol, LeftPolar, Qr, Tensor};
 
 /// Every coupled block of the projection `p` of the single-leg
 /// endomorphism `x` (block entry `(i, j)` is `value([i, j])`) equals
 /// `(x + sign · x†) / 2` entrywise: `(value(i, j) + sign · conj(value(j, i))) / 2`.
 fn assert_projection<R, D>(
     what: &str,
-    p: &TensorMap<R, D>,
+    p: &Tensor<R, D>,
     value: impl Fn(&[usize]) -> D,
     sign: f64,
     tol: f64,
@@ -78,12 +78,11 @@ macro_rules! check_family {
     ($engine:ident, $leg:expr, $d:ty, $tol:expr, $value:expr) => {{
         let leg = $leg;
         let value = $value;
-        let x: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, ij: &[usize]| value(ij))
-                .unwrap();
+        let x: Tensor<_, $d> =
+            Tensor::from_subblock_fn($engine, [&leg], [&leg], |_, ij: &[usize]| value(ij)).unwrap();
         let h = project_hermitian!($engine, x).unwrap();
         let a = project_antihermitian!($engine, x).unwrap();
-        let identity = TensorMap::isomorphism($engine, [&leg], [&leg]).unwrap();
+        let identity = Tensor::isomorphism($engine, [&leg], [&leg]).unwrap();
         let positive = x
             .adjoint($engine)
             .unwrap()
@@ -102,8 +101,8 @@ macro_rules! check_family {
         // A polar factor, not a QR `q`: a 2x2 Householder `q` is a symmetric
         // reflector, which would also be Hermitian.
         let LeftPolar { w: unitary, .. } = x.left_polar($engine, &[0], &[1]).unwrap();
-        let tall: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&leg, &leg], [&leg], |_, ij: &[usize]| value(ij))
+        let tall: Tensor<_, $d> =
+            Tensor::from_subblock_fn($engine, [&leg, &leg], [&leg], |_, ij: &[usize]| value(ij))
                 .unwrap();
         let Qr { q: isometry, .. } = tall.qr_compact($engine, &[0, 1], &[2]).unwrap();
         let Eigh {
@@ -204,7 +203,7 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
     let materialized_adjoint =
-        |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>| {
+        |engine: &mut dyn symtn::Engine, t: &Tensor<Lie<GenericFusion>, f64>| {
             let logical = t
                 .adjoint(engine)
                 .unwrap()
@@ -214,18 +213,18 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
                 .unwrap()
                 .to_vec();
             let position = Cell::new(0usize);
-            TensorMap::from_subblock_fn(engine, t.domain().iter(), t.codomain().iter(), |_, _| {
+            Tensor::from_subblock_fn(engine, t.domain().iter(), t.codomain().iter(), |_, _| {
                 let index = position.get();
                 position.set(index + 1);
                 logical[index]
             })
             .unwrap()
         };
-    let identity_like = |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>| {
-        TensorMap::isomorphism(engine, t.codomain().iter(), t.domain().iter()).unwrap()
+    let identity_like = |engine: &mut dyn symtn::Engine, t: &Tensor<Lie<GenericFusion>, f64>| {
+        Tensor::isomorphism(engine, t.codomain().iter(), t.domain().iter()).unwrap()
     };
     let is_identity =
-        |engine: &mut dyn symtn::Engine, gram: TensorMap<Lie<GenericFusion>, f64>, tol: f64| {
+        |engine: &mut dyn symtn::Engine, gram: Tensor<Lie<GenericFusion>, f64>, tol: f64| {
             let identity = identity_like(engine, &gram);
             gram.axpby(engine, 1.0, &identity, -1.0)
                 .unwrap()
@@ -235,20 +234,20 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
         };
     // `t† ∘ t == id`, and for unitarity also `t ∘ t† == id`.
     let is_isometric =
-        |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>, tol: f64| {
+        |engine: &mut dyn symtn::Engine, t: &Tensor<Lie<GenericFusion>, f64>, tol: f64| {
             let gram = materialized_adjoint(engine, t).compose(engine, t).unwrap();
             is_identity(engine, gram, tol)
         };
     let is_unitary =
-        |engine: &mut dyn symtn::Engine, t: &TensorMap<Lie<GenericFusion>, f64>, tol: f64| {
+        |engine: &mut dyn symtn::Engine, t: &Tensor<Lie<GenericFusion>, f64>, tol: f64| {
             is_isometric(engine, t, tol) && {
                 let materialized_adjoint_out = materialized_adjoint(engine, t);
                 let gram = t.compose(engine, &materialized_adjoint_out).unwrap();
                 is_identity(engine, gram, tol)
             }
         };
-    let x: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij: &[usize]| {
+    let x: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, ij: &[usize]| {
             fill(ij)
         })
         .unwrap();
@@ -262,9 +261,8 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
         .unwrap();
     let negative = positive.scale(engine, -1.0).unwrap();
     let Qr { q: unitary, .. } = x.qr_compact(engine, &[0, 1], &[2, 3]).unwrap();
-    let tall: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, ij: &[usize]| fill(ij))
-            .unwrap();
+    let tall: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, ij: &[usize]| fill(ij)).unwrap();
     let Qr { q: isometry, .. } = tall.qr_compact(engine, &[0, 1], &[2]).unwrap();
     assert!(project_hermitian!(engine, isometry)
         .err()

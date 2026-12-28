@@ -119,15 +119,15 @@ where
     R::Mode: FusionMode<R>,
     D: FactorScalar,
 {
-    /// [`TensorMap::pinv`].
+    /// [`Tensor::pinv`].
     fn pinv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         rcond: f64,
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
     /// The payload `plan` describes, from the factors of the SVD.
     fn pinv_products(
@@ -148,11 +148,11 @@ where
     fn pinv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
         rcond: f64,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_pinv(engines, rcond)
         })
@@ -202,7 +202,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -215,7 +215,7 @@ where
     S: PinvExec<R, D>,
 {
     /// The pseudo-inverse `t⁺ = vh† s⁺ u†` of every member:
-    /// [`TensorMap::pinv`] of member `i`, on its space. The cutoff is that
+    /// [`Tensor::pinv`] of member `i`, on its space. The cutoff is that
     /// method's, `rcond` times the largest singular value of the member over
     /// all its coupled sectors, so no member's cutoff depends on another.
     ///
@@ -224,16 +224,16 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let mut member = |values: [f64; 2]| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { values[at[0]] } else { 0.0 }
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[member([8.0, 0.5])?, member([1.0, 0.5])?])?;
+    /// let stack = StackedTensor::pack(&[member([8.0, 0.5])?, member([1.0, 0.5])?])?;
     ///
     /// // `0.5` is below a tenth of `8`, but not below a tenth of `1`.
     /// let inverse = stack.pinv(engine, &[0], &[1], 0.1)?;
@@ -253,13 +253,13 @@ where
     /// # Errors
     ///
     /// The call fails as a whole with [`BatchError::Operation`], for the
-    /// reasons of [`TensorMap::pinv`] and, on CUDA, for a stack too large for
+    /// reasons of [`Tensor::pinv`] and, on CUDA, for a stack too large for
     /// the permute of its leg roles, as [`Self::qr_compact`]'s *Errors* state.
     ///
     /// # CUDA storage
     ///
     /// Each member is the device tensor's pseudo-inverse, by one body with it:
-    /// see [`TensorMap::pinv`]. Its SVD is routed as [`Self::svd_compact`]'s; on
+    /// see [`Tensor::pinv`]. Its SVD is routed as [`Self::svd_compact`]'s; on
     /// given routes the member count changes no launch, transfer or solver call.
     pub fn pinv(
         &self,

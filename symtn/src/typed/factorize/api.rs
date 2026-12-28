@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -51,12 +51,12 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
-    /// let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+    /// let a: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
+    /// let b: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(a.solve(engine, &[0], &[1], &b, &[0], &[1])?.dense_data()?, b.dense_data()?);
     /// # Ok::<(), symtn::Error>(())
     /// ```
@@ -93,7 +93,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -179,7 +179,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -229,11 +229,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Qr, TensorMap};
+    /// use symtn::{GradedSpace, Qr, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 3)?;
+    /// let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 3)?;
     /// let Qr { q, r } = a.qr_compact(engine, &[0], &[1])?;
     /// let rebuilt = q.compose(engine, &r)?;
     /// assert!(rebuilt.sub(engine, &a)?.norm(engine)? < 1e-12);
@@ -326,11 +326,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Svd, TensorMap};
+    /// use symtn::{GradedSpace, Svd, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
+    /// let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let Svd { u, s, vh } = a.svd_compact(engine, &[0], &[1])?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// assert!(rebuilt.sub(engine, &a)?.norm(engine)? < 1e-12);
@@ -466,11 +466,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, Tensor, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 3)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
+    /// let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
     /// let residual = a.sub(engine, &approximation)?.norm(engine)?;
@@ -583,11 +583,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Eigh, GradedSpace, HermitianTol, TensorMap};
+    /// use symtn::{Eigh, GradedSpace, HermitianTol, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
+    /// let a: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let Eigh { d, v: eigenvectors } = a.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     /// let inverse = eigenvectors.adjoint(engine)?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
@@ -695,7 +695,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -729,7 +729,7 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::{Complex64, GradedSpace, Svd, TensorMap};
+    /// use symtn::{Complex64, GradedSpace, Svd, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
@@ -744,8 +744,8 @@ where
     ///     rule,
     ///     [(one, 1), (tau, 2)],
     /// )?;
-    /// let t: TensorMap<_, Complex64> =
-    ///     TensorMap::rand_with_seed(engine, [&v, &v], [&v], 7)?;
+    /// let t: Tensor<_, Complex64> =
+    ///     Tensor::rand_with_seed(engine, [&v, &v], [&v], 7)?;
     /// let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2])?;
     /// // `s` is real; the product with `u` needs it in the payload dtype.
     /// let s = s.convert::<Complex64>(engine)?;
@@ -774,13 +774,13 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>, S::Spectrum>>, Error> {
+    ) -> Result<Svd<Self, Tensor<R, RealOf<D>, S::Spectrum>>, Error> {
         let engines = &mut cx.engines();
         S::factor(engines, self, rows, cols)
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
@@ -812,11 +812,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Lq, TensorMap};
+    /// use symtn::{GradedSpace, Lq, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 5)?;
+    /// let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 5)?;
     /// let Lq { l, q } = a.lq_compact(engine, &[0], &[1])?;
     /// assert!(l.compose(engine, &q)?.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
@@ -850,7 +850,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -875,7 +875,7 @@ where
     /// built by [`Self::diagonal`]. A dense tensor is rejected even when its
     /// blocks happen to be diagonal; this method never scans or builds a
     /// dense buffer. A diagonal that is stored densely is made compact explicitly with
-    /// `TensorMap::diagonal(engine, bond, t.diagview()?)`.
+    /// `Tensor::diagonal(engine, bond, t.diagview()?)`.
     ///
     /// # Errors
     ///
@@ -889,14 +889,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let values = (charge(0), vec![4.0, 9.0]);
-    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, [values])?;
+    /// let s: Tensor<_, f64> = Tensor::diagonal(engine, &v, [values])?;
     /// assert_eq!(s.map_diagonal(engine, f64::sqrt)?.diagview(engine)?[0].values, [2.0, 3.0]);
-    /// let dense: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let dense: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
     /// assert!(dense.map_diagonal(engine, f64::sqrt).is_err());
     /// # Ok::<(), symtn::Error>(())
     /// ```
@@ -918,7 +918,7 @@ where
         let Some(spectrum) = self.spectrum() else {
             return Err(Error::InvalidArgument(
                 "map_diagonal requires a compact diagonal tensor (a compact factor or a \
-                 TensorMap::diagonal), but this tensor has dense storage"
+                 Tensor::diagonal), but this tensor has dense storage"
                     .to_string(),
             ));
         };
@@ -961,12 +961,12 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let values = (charge(0), vec![4.0, 0.0]);
-    /// let s: TensorMap<_, f64> = TensorMap::diagonal(engine, &v, [values])?;
+    /// let s: Tensor<_, f64> = Tensor::diagonal(engine, &v, [values])?;
     /// assert_eq!(s.diagonal_pow(engine, 0.5)?.diagview(engine)?[0].values, [2.0, 0.0]);
     /// assert_eq!(s.diagonal_pow(engine, -1.0)?.diagview(engine)?[0].values, [0.25, f64::INFINITY]);
     /// # Ok::<(), symtn::Error>(())
@@ -986,7 +986,7 @@ where
         let Some(spectrum) = self.spectrum() else {
             return Err(Error::InvalidArgument(
                 "diagonal_pow requires a compact diagonal tensor (a compact factor or a \
-                 TensorMap::diagonal), but this tensor has dense storage"
+                 Tensor::diagonal), but this tensor has dense storage"
                     .to_string(),
             ));
         };
@@ -1006,7 +1006,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -1056,7 +1056,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
@@ -1101,7 +1101,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -1148,7 +1148,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -1170,7 +1170,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -1217,7 +1217,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -1240,7 +1240,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -1321,11 +1321,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Eig, GradedSpace, TensorMap};
+    /// use symtn::{Eig, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
+    /// let a: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let Eig { d, v: eigenvectors } = a.eig_full(engine, &[0], &[1])?;
     /// let inverse = eigenvectors.inv(engine, &[0], &[1])?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
@@ -1367,12 +1367,12 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig, S::Factor>>, Error> {
+    ) -> Result<Eig<Tensor<R, <D as FactorScalar>::Eig, S::Factor>>, Error> {
         S::eig_full(EXEC, &mut cx.engines(), self, rows, cols)
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -1402,12 +1402,12 @@ where
         engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, Error> {
+    ) -> Result<Eig<Tensor<R, <D as FactorScalar>::Eig>>, Error> {
         self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_eig_full(engines))
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
@@ -1444,11 +1444,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
+    /// let zero: Tensor<_, f64> = Tensor::zeros(engine, [&v], [&v])?;
     /// let n = zero.left_null(engine, &[0], &[1])?;
     /// assert!(n.adjoint(engine)?.compose(engine, &zero)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
@@ -1476,14 +1476,14 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, Tensor, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let rule = Arc::new(U1);
     /// let tall = GradedSpace::new(Arc::clone(&rule), [(charge(0), 3)])?;
     /// let short = GradedSpace::new(rule, [(charge(0), 2)])?;
     /// // Rank one: the shape gives one null direction, the rank two.
-    /// let a: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    /// let a: Tensor<_, f64> = Tensor::from_subblock_fn(
     ///     engine, [&tall], [&short], |_, i| ((i[0] + 1) * (i[1] + 1)) as f64,
     /// )?;
     /// assert_eq!(a.left_null(engine, &[0], &[1])?.domain()[0].degeneracy(charge(0))?, 1);
@@ -1548,13 +1548,13 @@ where
     /// ```
     /// use std::sync::Arc;
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, Svd, Tensor, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let rule = Arc::new(U1);
     /// let short = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
     /// let wide = GradedSpace::new(rule, [(charge(0), 3)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    /// let a: Tensor<_, f64> = Tensor::from_subblock_fn(
     ///     engine, [&short], [&wide], |_, i| ((i[0] + 1) * (i[1] + 1)) as f64,
     /// )?;
     /// assert_eq!(a.right_null(engine, &[0], &[1])?.codomain()[0].degeneracy(charge(0))?, 1);
@@ -1593,7 +1593,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
@@ -1629,11 +1629,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, LeftPolar, TensorMap};
+    /// use symtn::{GradedSpace, LeftPolar, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
+    /// let a: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let LeftPolar { w, p } = a.left_polar(engine, &[0], &[1])?;
     /// assert!(w.compose(engine, &p)?.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
@@ -1712,7 +1712,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -1781,7 +1781,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -1864,11 +1864,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
-    /// let zero: TensorMap<_, f64> = TensorMap::zeros(engine, [&v], [&v])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let zero: Tensor<_, f64> = Tensor::zeros(engine, [&v], [&v])?;
+    /// let id: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
     /// assert!(zero.exp(engine, &[0], &[1])?.dense_data()?.iter().zip(id.dense_data()?).all(|(a, b)| (a - b).abs() < 1e-15));
     /// # Ok::<(), symtn::Error>(())
     /// ```

@@ -25,8 +25,8 @@ pub(in crate::typed) fn stacked_len<D>(len: usize, members: usize) -> Result<usi
     Ok(total)
 }
 
-/// The braiding admission of [`TensorMap::contract`].
-fn admit_contraction<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> Result<(), Error>
+/// The braiding admission of [`Tensor::contract`].
+fn admit_contraction<R, D, S>(stack: &StackedTensor<R, D, S>) -> Result<(), Error>
 where
     R: MultiplicityFreeRigidSymbols,
 {
@@ -38,8 +38,8 @@ where
 
 /// The member count of two operand stacks, which must agree.
 pub(super) fn common_members<R, D, S>(
-    lhs: &StackedTensorMap<R, D, S>,
-    rhs: &StackedTensorMap<R, D, S>,
+    lhs: &StackedTensor<R, D, S>,
+    rhs: &StackedTensor<R, D, S>,
 ) -> Result<usize, Error> {
     if lhs.members != rhs.members {
         return Err(Error::InvalidArgument(
@@ -50,7 +50,7 @@ pub(super) fn common_members<R, D, S>(
 }
 
 /// One member of `stack` as a contraction operand.
-fn one_member<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> ContractInput<'_, R> {
+fn one_member<R, D, S>(stack: &StackedTensor<R, D, S>) -> ContractInput<'_, R> {
     ContractInput::Source(
         symtn_tensors::FusionSource::Direct(&stack.space),
         stack.member_len,
@@ -62,8 +62,8 @@ fn one_member<R, D, S>(stack: &StackedTensorMap<R, D, S>) -> ContractInput<'_, R
 /// runs `kernel` on the route. Returns the output space.
 fn contract_stacks<R, D, S, T>(
     engines: &mut Engines<'_>,
-    lhs: &StackedTensorMap<R, D, S>,
-    rhs: &StackedTensorMap<R, D, S>,
+    lhs: &StackedTensor<R, D, S>,
+    rhs: &StackedTensor<R, D, S>,
     spec: Option<ContractSpec<'_>>,
     target: Option<&BoundDynamicFusionMapSpace<R>>,
     kernel: impl FnOnce(&mut Engines<'_>, ContractReplay<'_, D, f64>) -> Result<T, TransformExecError>,
@@ -190,7 +190,7 @@ fn replay_members<D: TensorScalar>(
 }
 
 #[allow(private_bounds)]
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -203,7 +203,7 @@ where
     S: StackContractExec<R, D>,
 {
     /// Contracts every member of `self` with the same member of `other`:
-    /// member `i` of the result is [`TensorMap::contract`] of the two members
+    /// member `i` of the result is [`Tensor::contract`] of the two members
     /// `i` with `spec`, to rounding. Axes, output order and twists are that
     /// method's.
     ///
@@ -214,7 +214,7 @@ where
     ///
     /// # Cost
     ///
-    /// The route is the one `TensorMap::contract` resolves, from the same
+    /// The route is the one `Tensor::contract` resolves, from the same
     /// structure cache ([`crate::cache`]), once per call whatever the member
     /// count. The GEMMs of all members are submitted together. One output
     /// buffer is allocated. The scratch (transformed operands and the core
@@ -237,7 +237,7 @@ where
     ///
     /// # Errors
     ///
-    /// Those of [`TensorMap::contract`], and [`Error::InvalidArgument`] for
+    /// Those of [`Tensor::contract`], and [`Error::InvalidArgument`] for
     /// stacks of different member counts, checked after the braiding.
     ///
     /// On CUDA, an operand or output transform can refuse a stack whose
@@ -249,13 +249,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{ContractSpec, Dest, GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{ContractSpec, Dest, GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
-    /// let a = [1, 2].map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], seed));
+    /// let a = [1, 2].map(|seed| Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], seed));
     /// let [a0, a1] = a;
-    /// let a = StackedTensorMap::pack(&[a0?, a1?])?;
+    /// let a = StackedTensor::pack(&[a0?, a1?])?;
     ///
     /// let swap = ContractSpec::new(&[1], &[0], &[1], &[0]);
     /// let mut out = a.contract(engine, &a, swap)?;
@@ -279,13 +279,13 @@ where
     }
 
     /// Composes every member of `self` with the same member of `other`:
-    /// member `i` of the result is [`TensorMap::compose`] of the two members
+    /// member `i` of the result is [`Tensor::compose`] of the two members
     /// `i`, to rounding. No twist is applied, and every composition is
     /// admitted, whatever the braiding. Cost as for [`Self::contract`].
     ///
     /// # Errors
     ///
-    /// Those of [`TensorMap::compose`], and [`Error::InvalidArgument`] for
+    /// Those of [`Tensor::compose`], and [`Error::InvalidArgument`] for
     /// stacks of different member counts.
     pub fn compose(
         &self,
@@ -310,7 +310,7 @@ where
     }
 
     /// `destination = alpha * self.contract(other, spec) + beta * destination`
-    /// for every member ([`Dest`]), as [`TensorMap::contract_into`]:
+    /// for every member ([`Dest`]), as [`Tensor::contract_into`]:
     /// `destination` has the space of that result and the operands' member
     /// count, `beta == 0` never reads it, and a block no GEMM reaches becomes
     /// `beta * destination`. It admits the contractions of [`Self::contract`].
@@ -322,7 +322,7 @@ where
     ///
     /// # Errors
     ///
-    /// Those of [`TensorMap::contract_into`] that a stack can raise:
+    /// Those of [`Tensor::contract_into`] that a stack can raise:
     /// `UnsupportedContractionBraiding`, [`Error::RuleMismatch`], the
     /// contraction's own errors, and `SpaceMismatch` for a destination of
     /// another space. [`Error::InvalidArgument`] for operands or a
@@ -351,7 +351,7 @@ where
                 "destination member count differs from operands".into(),
             ));
         }
-        let StackedTensorMap { space, storage, .. } = destination;
+        let StackedTensor { space, storage, .. } = destination;
         contract_stacks(
             &mut cx.engines(),
             self,
@@ -393,8 +393,8 @@ mod members;
 #[cfg(test)]
 fn route<R, D>(
     engine: &mut dyn symtn_dense::Engine,
-    lhs: &TensorMap<R, D>,
-    rhs: &TensorMap<R, D>,
+    lhs: &Tensor<R, D>,
+    rhs: &Tensor<R, D>,
     spec: Option<ContractSpec<'_>>,
 ) -> (
     symtn_tensors::StorageContractResolution<f64>,
@@ -410,7 +410,7 @@ where
         + SectorCodec,
     D: TensorScalar,
 {
-    let [lhs, rhs] = [lhs, rhs].map(|tensor| StackedTensorMap::pack(&[tensor]).unwrap());
+    let [lhs, rhs] = [lhs, rhs].map(|tensor| StackedTensor::pack(&[tensor]).unwrap());
     let (space, resolution) = contract_stacks(
         &mut engine.engines(),
         &lhs,

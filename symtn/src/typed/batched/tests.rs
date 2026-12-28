@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use symtn_core::{Placement, RuleIdentity, U1};
 
-use super::super::{GradedSpace, TensorMap};
+use super::super::{GradedSpace, Tensor};
 use super::StructureSignature;
 #[cfg(feature = "cgc-gen")]
 use crate::typed::representation_gates::su_irrep;
@@ -24,7 +24,7 @@ fn placement_alone_separates_signatures() {
     // two device ordinals) gives unequal signatures; equal placement
     // gives equal signatures and equal hashes.
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap();
-    let host = TensorMap::<_, f64>::zeros(engine, [&leg, &leg], [&leg]).unwrap();
+    let host = Tensor::<_, f64>::zeros(engine, [&leg, &leg], [&leg]).unwrap();
     let placed = |placement| StructureSignature::of_space(host.logical_space(), placement);
     let host_signature = host.structure_signature();
     let cuda0 = placed(Placement::Cuda(0));
@@ -49,7 +49,7 @@ fn first_mismatch_names_each_field_alone() {
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let wide = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 1)]).unwrap();
     let mut signature = |leg: &GradedSpace<U1>| {
-        TensorMap::<_, f64>::zeros(engine, [leg, leg], [leg])
+        Tensor::<_, f64>::zeros(engine, [leg, leg], [leg])
             .unwrap()
             .structure_signature()
     };
@@ -91,7 +91,7 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     let (first_su3, second_su3, su4_rule) = (rule(3), rule(3), rule(4));
     let mut signature = |rule: &Arc<Lie<GenericFusion>>, trivial: symtn_core::LieIrrep| {
         let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
-        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
+        Tensor::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
             .structure_signature()
     };

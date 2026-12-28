@@ -14,7 +14,7 @@ use symtn::Engine;
 
 use num_complex::Complex64;
 use symtn::sector::U1;
-use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, Tensor};
 
 use crate::tables::*;
 
@@ -61,7 +61,7 @@ fn check_closed_forms(
     .unwrap();
     let mut filled =
         |tag: &'static str, codomain: Vec<&GradedSpace<TableCategoryRule>>, domain: Vec<_>| {
-            TensorMap::<_, Complex64>::from_subblock_fn(engine, codomain, domain, |trees, index| {
+            Tensor::<_, Complex64>::from_subblock_fn(engine, codomain, domain, |trees, index| {
                 entry(&rule, tag, trees, index)
             })
             .unwrap()
@@ -97,7 +97,7 @@ fn check_closed_forms(
         }
     }
     assert!(traced > 0, "{category}: some trace entry");
-    let unit_entry = |m: &TensorMap<TableCategoryRule, Complex64>| {
+    let unit_entry = |m: &Tensor<TableCategoryRule, Complex64>| {
         let mut blocks = m.subblocks().unwrap();
         assert_eq!(blocks.len(), 1, "only the unit sector couples to 1");
         *blocks.next().unwrap().1.get(&[0]).unwrap()
@@ -254,8 +254,8 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     use symtn::{Duality, LegSelection, Side};
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
     let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
-    let t: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, index| {
+    let t: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, index| {
             entry(v.rule(), "t", trees, index)
         })
         .unwrap();
@@ -298,10 +298,10 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     }
     assert!(seen > 0);
 
-    let identity: TensorMap<_, Complex64> = TensorMap::isomorphism(engine, [&v], [&v]).unwrap();
+    let identity: Tensor<_, Complex64> = Tensor::isomorphism(engine, [&v], [&v]).unwrap();
     assert!(symtn::expert::is_diagonal(engine, &identity, 0.0).unwrap());
-    let full: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&v], [&v], |trees, index| {
+    let full: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&v], [&v], |trees, index| {
             entry(v.rule(), "d", trees, index)
         })
         .unwrap();
@@ -314,7 +314,7 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
 
     let (unit, psi, sigma) = (ising_object(1), ising_object(2), ising_object(3));
     let v = GradedSpace::new(table_ising(), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
-    let compact: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let compact: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &v,
         [
@@ -332,11 +332,10 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
         "the diagonal is stored compact"
     );
     let dense = compact.materialize(engine).unwrap();
-    let x: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&v], [&v], |trees, index| {
-            entry(v.rule(), "x", trees, index)
-        })
-        .unwrap();
+    let x: Tensor<_, Complex64> = Tensor::from_subblock_fn(engine, [&v], [&v], |trees, index| {
+        entry(v.rule(), "x", trees, index)
+    })
+    .unwrap();
 
     assert_close("tr", compact.tr(engine).unwrap(), dense.tr(engine).unwrap());
     let real = |value: f64| Complex64::new(value, 0.0);
@@ -353,7 +352,7 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
         dense.inner(engine, &x).unwrap(),
     );
     let flat =
-        |engine: &mut dyn Engine, t: TensorMap<TableCategoryRule, Complex64>| -> Vec<Complex64> {
+        |engine: &mut dyn Engine, t: Tensor<TableCategoryRule, Complex64>| -> Vec<Complex64> {
             t.materialize(engine)
                 .unwrap()
                 .dense_data()

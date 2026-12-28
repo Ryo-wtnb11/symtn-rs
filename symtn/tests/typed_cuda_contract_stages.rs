@@ -14,7 +14,7 @@
 //! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
 //! (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
 //! move_launches)` are held to the documented costs of `contract` and
-//! `contract_into` of a `TensorMap` and of a `StackedTensorMap`, not to counts
+//! `contract_into` of a `Tensor` and of a `StackedTensor`, not to counts
 //! recorded at a base revision.
 //!
 //! `cargo test -p symtn --no-default-features --features cuda,cpu-faer
@@ -32,7 +32,7 @@ use contract_cases::{
     poisoned_destination, u1_inactive_cases, u1_non_self_dual, u1_reordered, Case, FermionU1,
 };
 use num_complex::Complex64;
-use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, StackedTensor, Tensor};
 
 /// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
 /// (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
@@ -87,10 +87,10 @@ fn assert_bit_equal<D: DevicePayload>(what: &str, got: &[D], want: &[D]) {
 fn filled_destination<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::Engine,
     case: &Case<R, D>,
-) -> TensorMap<R, D> {
+) -> Tensor<R, D> {
     let host = case.host(engine);
     let (codomain, domain) = (host.codomain(), host.domain());
-    TensorMap::from_subblock_fn(engine, codomain.iter(), domain.iter(), fill(97)).unwrap()
+    Tensor::from_subblock_fn(engine, codomain.iter(), domain.iter(), fill(97)).unwrap()
 }
 
 /// Eager device `contract` and an alpha/beta grid of `contract_into`, each
@@ -309,14 +309,14 @@ fn members<R: DeviceRule, D: DevicePayload>(
             let stale: Vec<_> = (0..count)
                 .map(|i| case.rescaled(engine, call + 8, i))
                 .collect();
-            let stack = |cases: &[Case<R, D>], pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
-                StackedTensorMap::pack(&cases.iter().map(pick).collect::<Vec<_>>()).unwrap()
+            let stack = |cases: &[Case<R, D>], pick: fn(&Case<R, D>) -> &Tensor<R, D>| {
+                StackedTensor::pack(&cases.iter().map(pick).collect::<Vec<_>>()).unwrap()
             };
             let (host_lhs, host_rhs) = (stack(&cases, |m| &m.lhs), stack(&cases, |m| &m.rhs));
             let (lhs, rhs) = (host_lhs.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
             let stale_lhs = stack(&stale, |m| &m.lhs).place(cuda).unwrap();
             let stale_rhs = stack(&stale, |m| &m.rhs).place(cuda).unwrap();
-            let longer = StackedTensorMap::pack(&vec![&case.rhs; count + 1])
+            let longer = StackedTensor::pack(&vec![&case.rhs; count + 1])
                 .unwrap()
                 .place(cuda)
                 .unwrap();
@@ -327,7 +327,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .iter()
                 .map(|case| poisoned_destination(engine, case))
                 .collect();
-            let mut dst = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
+            let mut dst = StackedTensor::pack(&poison.iter().collect::<Vec<_>>())
                 .unwrap()
                 .place(cuda)
                 .unwrap();
@@ -419,7 +419,7 @@ fn signed_cases<D: DevicePayload>(engine: &mut dyn symtn::Engine) -> [Case<Fermi
                codomain: &GradedSpace<FermionU1>,
                domain: &GradedSpace<FermionU1>,
                salt| {
-        TensorMap::<_, D>::from_subblock_fn(engine, [codomain], [domain], fill(salt)).unwrap()
+        Tensor::<_, D>::from_subblock_fn(engine, [codomain], [domain], fill(salt)).unwrap()
     };
     let (a, b) = (map(engine, &v, &dual, 211), map(engine, &dual, &v, 212));
     let case = |name, swapped: bool, output: [usize; 2]| Case {

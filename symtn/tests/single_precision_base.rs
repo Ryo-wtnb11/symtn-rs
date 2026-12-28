@@ -14,7 +14,7 @@ use crate::single_precision_oracle;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{charge, U1Irrep, U1};
-use symtn::{ContractSpec, Direction, LegSelection, Side, TensorMap};
+use symtn::{ContractSpec, Direction, LegSelection, Side, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -287,10 +287,10 @@ let a_adjoint = &a.adjoint(engine).unwrap();
                 // its off-diagonal zeros.
                 // Compact diagonal storage: an operand that never
                 // materializes its off-diagonal zeros.
-                let compact: TensorMap<U1, $narrow> =
-                    TensorMap::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
-                let wide_compact: TensorMap<U1, $wide> =
-                    TensorMap::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
+                let compact: Tensor<U1, $narrow> =
+                    Tensor::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
+                let wide_compact: Tensor<U1, $wide> =
+                    Tensor::diagonal(engine, &leg, diagonal_spectra(9_402)).unwrap();
 
                 for (got, expected) in compact
                     .diagview(engine)

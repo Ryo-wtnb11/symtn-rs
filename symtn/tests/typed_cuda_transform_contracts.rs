@@ -24,15 +24,15 @@ use symtn::{Dest, Direction};
 use symtn::error::PayloadRepresentation;
 use symtn::expert::CudaTransferStats;
 use symtn::sector::U1;
-use symtn::{Error, GradedSpace, TensorMap};
+use symtn::{Error, GradedSpace, Tensor};
 
 use crate::fixtures::cache_exclusive;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
 
-fn fixture(engine: &mut dyn symtn::Engine) -> TensorMap<U1, f64> {
+fn fixture(engine: &mut dyn symtn::Engine) -> Tensor<U1, f64> {
     let v = u1_leg_2_1_2();
-    TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], |_, indices| {
         indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>()
     })
     .unwrap()
@@ -80,9 +80,8 @@ fn device_transform_short_circuits_do_no_device_work() {
     // A rank-0 tensor has no legs to build from, so it comes from a full Host
     // trace (this file does not test device `trace`) and is then uploaded.
     let v = u1_leg_2_1_2();
-    let endomorphism: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v], [&v], |_, indices| indices[0] as f64 + 1.0)
-            .unwrap();
+    let endomorphism: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v], [&v], |_, indices| indices[0] as f64 + 1.0).unwrap();
     let rank_zero = endomorphism.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(rank_zero.rank(), 0);
     let device_zero = rank_zero.place(cuda).unwrap();
@@ -168,7 +167,7 @@ fn device_transform_rejections_happen_before_any_device_work() {
 
 /// A device payload as raw bits, so a NaN-poisoned destination compares equal
 /// to itself.
-fn payload_bits<R>(tensor: &TensorMap<R, f64, symtn::CudaStorage>) -> Vec<u64>
+fn payload_bits<R>(tensor: &Tensor<R, f64, symtn::CudaStorage>) -> Vec<u64>
 where
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
@@ -314,12 +313,12 @@ fn device_into_rejections_happen_before_any_device_work() {
     )
     .unwrap();
     let zn_fill = |_: &_, indices: &[usize]| indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>();
-    let z2_host = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
+    let z2_host = Tensor::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
     let z2_source = z2_host.place(cuda).unwrap();
 
     // 1. Rule mismatch wins over a lazy-adjoint source.
     let mut host_z3 =
-        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
+        Tensor::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     let mut z3_destination = host_z3.place(cuda).unwrap();
     let lazy_source = source.adjoint(cuda).unwrap();
     let host_lazy_source = host.adjoint(engine).unwrap();
@@ -389,7 +388,7 @@ fn device_into_rejections_happen_before_any_device_work() {
         }
     );
 
-    // 4. Alias through a clone: `TensorMap` clones share the payload `Arc`, so
+    // 4. Alias through a clone: `Tensor` clones share the payload `Arc`, so
     //    source and destination can be the same device allocation. The alias
     //    check precedes the operation build, so malformed axes do not mask it.
     let mut alias = source.clone();
@@ -492,7 +491,7 @@ fn device_into_rejections_happen_before_any_device_work() {
 
     let v = u1_leg_2_1_2();
     let mut host_rank_three =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
     let mut rank_three = host_rank_three.place(cuda).unwrap();
     {
         let witness = rank_three.clone();
@@ -514,9 +513,7 @@ fn device_into_rejections_happen_before_any_device_work() {
 // ---------------------------------------------------------------------------
 
 /// fZ2 with both parities on every leg, so a twist really scales blocks.
-fn fermionic_fixture(
-    engine: &mut dyn symtn::Engine,
-) -> TensorMap<symtn::sector::FermionParity, f64> {
+fn fermionic_fixture(engine: &mut dyn symtn::Engine) -> Tensor<symtn::sector::FermionParity, f64> {
     let leg = GradedSpace::new(
         symtn::sector::FermionParity,
         [
@@ -525,7 +522,7 @@ fn fermionic_fixture(
         ],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, indices| {
         indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>()
     })
     .unwrap()

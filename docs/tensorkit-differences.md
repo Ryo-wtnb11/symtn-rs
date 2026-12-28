@@ -22,8 +22,12 @@ this page records intentional differences.
 
 ## Public API shape
 
+- **One type, `Tensor`.** A `Tensor` is a map from its domain to its codomain,
+  `codomain <- domain`. A tensor without a domain is the same type built with
+  an empty side: `Tensor::zeros(engine, [&v, &w], [])?`. TensorKit has two
+  names for these, `TensorMap` and `Tensor`.
 - **Runtime rank.** Rank, sectors and dimensions are values of
-  `TensorMap<R, D, S>`, not rank type parameters. This accommodates dynamic
+  `Tensor<R, D, S>`, not rank type parameters. This accommodates dynamic
   tensor networks without a second static-rank pipeline.
 - **Composable operations.** Truncation is factorization, spectrum selection
   (`find_truncated`), then `restrict_leg`. `svd_trunc` is the SVD's

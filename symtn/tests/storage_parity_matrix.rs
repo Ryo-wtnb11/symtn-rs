@@ -48,7 +48,7 @@ use symtn::{Dest, Engine};
 use num_complex::Complex64;
 use symtn::error::{OperationError, PayloadRepresentation};
 use symtn::sector::{FermionParity, FermionParityIrrep, U1Irrep};
-use symtn::{ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
+use symtn::{ContractSpec, Direction, Eigh, Error, GradedSpace, HermitianTol, Qr, Svd, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -121,7 +121,7 @@ macro_rules! storage_rows {
         let conv = $conv;
         let build_with = |$engine: &mut dyn Engine, seed: f64, entry: fn(f64, usize, usize, usize) -> Complex64| {
             let mut entries = Vec::new();
-            let t = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg], [&leg], |trees, ix| {
+            let t = Tensor::<_, $D>::from_subblock_fn($engine, [&leg], [&leg], |trees, ix| {
                 let c = coupled(trees.coupled());
                 let x = conv(entry(seed, c, ix[0], ix[1]));
                 entries.push((dim(c), x));
@@ -170,7 +170,7 @@ macro_rules! storage_rows {
                 (sector, values)
             })
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         for p in POWERS {
             let expected = norm_oracle(&diag_entries, p);
             assert!(close(compact.norm_with($engine, p).unwrap(), expected), "compact norm({p})");
@@ -182,7 +182,7 @@ macro_rules! storage_rows {
 
         // Admission: invalid `p` and a foreign space.
         assert!(matches!(a.norm_with($engine, 0.0), Err(Error::InvalidArgument(_))));
-        let wider = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg, &leg], [&leg], |_, _| {
+        let wider = Tensor::<_, $D>::from_subblock_fn($engine, [&leg, &leg], [&leg], |_, _| {
             conv(Complex64::new(1.0, 0.0))
         })
         .unwrap();
@@ -201,12 +201,12 @@ macro_rules! storage_rows {
         );
         let (wa, wb) = (Complex64::from(alpha), Complex64::from(beta));
         let zero = Complex64::new(0.0, 0.0);
-        let check = |$engine: &mut dyn Engine, what: &str, t: &TensorMap<_, $D>, e: &[(f64, Complex64)]| {
+        let check = |$engine: &mut dyn Engine, what: &str, t: &Tensor<_, $D>, e: &[(f64, Complex64)]| {
             let functional = Complex64::from(c.inner($engine, t).unwrap());
             assert!(close_c(functional, inner_oracle(&c_entries, e)), "{what}");
             assert!(close(t.norm($engine).unwrap(), norm_oracle(e, 2.0)), "{what} norm");
         };
-        let check_lazy = |$engine: &mut dyn Engine, what: &str, t: &TensorMap<_, $D>, e: &[(f64, Complex64)]| {
+        let check_lazy = |$engine: &mut dyn Engine, what: &str, t: &Tensor<_, $D>, e: &[(f64, Complex64)]| {
             let functional = Complex64::from(lazy_c.inner($engine, t).unwrap());
             assert!(close_c(functional, inner_oracle(&c_entries, e).conj()), "{what}");
             assert!(close(t.norm($engine).unwrap(), norm_oracle(e, 2.0)), "{what} norm");
@@ -267,12 +267,12 @@ macro_rules! storage_rows {
         // and `r` carry its dim-weighted Frobenius norm (the outer factors are
         // isometries).
         let norm_a = norm_oracle(&a_entries, 2.0);
-        let svd_rebuild = |$engine: &mut dyn Engine, Svd { u, s, vh }: Svd<TensorMap<_, $D>, TensorMap<_, f64>>| {
+        let svd_rebuild = |$engine: &mut dyn Engine, Svd { u, s, vh }: Svd<Tensor<_, $D>, Tensor<_, f64>>| {
             let s = s.convert::<$D>($engine).unwrap();
             assert!(close(s.norm($engine).unwrap(), u.compose($engine, &s).unwrap().norm($engine).unwrap()));
             u.compose($engine, &s).unwrap().compose($engine, &vh).unwrap()
         };
-        let qr_rebuild = |$engine: &mut dyn Engine, Qr { q, r }: Qr<TensorMap<_, $D>>| {
+        let qr_rebuild = |$engine: &mut dyn Engine, Qr { q, r }: Qr<Tensor<_, $D>>| {
             assert!(close(r.norm($engine).unwrap(), q.compose($engine, &r).unwrap().norm($engine).unwrap()));
             q.compose($engine, &r).unwrap()
         };
@@ -318,7 +318,7 @@ macro_rules! storage_rows {
         let (h, h_entries) = build_with($engine, 0.9, hermitian_entry);
         let lazy_h = h.adjoint($engine).unwrap();
         let norm_h = norm_oracle(&h_entries, 2.0);
-        let eigh_rebuild = |$engine: &mut dyn Engine, Eigh { d, v }: Eigh<TensorMap<_, $D>, TensorMap<_, f64>>| {
+        let eigh_rebuild = |$engine: &mut dyn Engine, Eigh { d, v }: Eigh<Tensor<_, $D>, Tensor<_, f64>>| {
             assert!(close(d.norm($engine).unwrap(), norm_h));
             let d = d.convert::<$D>($engine).unwrap();
             let v_adjoint = v.adjoint($engine).unwrap();
@@ -345,7 +345,7 @@ macro_rules! storage_rows {
                 (sector, values)
             })
             .collect();
-        let real_compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let real_compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let Eigh { d, v } = real_compact.eigh_full($engine, &[0], &[1], tol).unwrap();
         let norm_real = norm_oracle(&real_diag, 2.0);
         assert!(close(d.norm($engine).unwrap(), norm_real));
@@ -430,10 +430,10 @@ fn cuda_rows_match_host() {
     fn device_rows<R, D>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        a: &TensorMap<R, D>,
-        b: &TensorMap<R, D>,
-        lazy_a: &TensorMap<R, D>,
-        h: &TensorMap<R, D>,
+        a: &Tensor<R, D>,
+        b: &Tensor<R, D>,
+        lazy_a: &Tensor<R, D>,
+        h: &Tensor<R, D>,
         alpha: D,
         beta: D,
     ) where
@@ -502,8 +502,8 @@ fn cuda_rows_match_host() {
         // Elementwise: the device result equals the Host result.
         let same = |engine: &mut dyn symtn::Engine,
                     what: &str,
-                    device: TensorMap<R, D, CudaStorage<D>>,
-                    host: TensorMap<R, D>| {
+                    device: Tensor<R, D, CudaStorage<D>>,
+                    host: Tensor<R, D>| {
             let device = device
                 .place(&mut symtn::CpuEngine::serial())
                 .unwrap()
@@ -725,7 +725,7 @@ where
     let dual = leg.dual().unwrap();
     // Per written entry: |x|² and the oddness of each leg's uncoupled sector.
     let mut entries: Vec<(f64, [bool; 3])> = Vec::new();
-    let a = TensorMap::<_, D>::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, ix| {
+    let a = Tensor::<_, D>::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, ix| {
         let odd = |s: &FermionParityIrrep| *s == FermionParityIrrep::ODD;
         let (co, dom) = (trees.codomain_uncoupled(), trees.domain_uncoupled());
         let x = conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]));
@@ -793,7 +793,7 @@ where
             (sector, values)
         })
         .collect();
-    let compact = TensorMap::<_, D>::diagonal(engine, &leg, spectra).unwrap();
+    let compact = Tensor::<_, D>::diagonal(engine, &leg, spectra).unwrap();
     for (legs, odd) in [(&[0usize][..], true), (&[1], true), (&[0, 1], false)] {
         let expected: f64 = weights
             .iter()
@@ -843,7 +843,7 @@ fn twist_cuda_rows_match_host() {
     {
         let leg = fz2_leg();
         let dual = leg.dual().unwrap();
-        let a = TensorMap::<_, D>::from_subblock_fn(engine, [&leg, &dual], [&leg], |_, ix| {
+        let a = Tensor::<_, D>::from_subblock_fn(engine, [&leg, &dual], [&leg], |_, ix| {
             conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]))
         })
         .unwrap();
@@ -895,17 +895,13 @@ macro_rules! materialize_rows {
         let conv = $conv;
         let mut build = |seed: f64| {
             let mut entries = Vec::new();
-            let t = TensorMap::<_, $D>::from_subblock_fn(
-                $engine,
-                [&leg, &dual],
-                [&leg],
-                |trees, ix| {
+            let t =
+                Tensor::<_, $D>::from_subblock_fn($engine, [&leg, &dual], [&leg], |trees, ix| {
                     let x: $D = conv(entry(seed, ix[0] + 2 * ix[1], ix[1], ix[2]));
                     entries.push((dim(trees), Complex64::from(x)));
                     x
-                },
-            )
-            .unwrap();
+                })
+                .unwrap();
             (t, entries)
         };
         let (a, a_entries) = build(0.9);
@@ -970,7 +966,7 @@ macro_rules! materialize_rows {
                 )
             })
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let adjoint = compact.adjoint($engine).unwrap();
         assert!(
             adjoint.dense_data().is_err(),
@@ -1043,7 +1039,7 @@ macro_rules! transform_rows {
         let conv = $conv;
         let build = |engine: &mut dyn Engine, seed: f64| {
             let mut entries = Vec::new();
-            let t = TensorMap::<_, $D>::from_subblock_fn(engine,
+            let t = Tensor::<_, $D>::from_subblock_fn(engine,
                 [&leg, &dual],
                 [&leg],
                 |trees, ix| {
@@ -1063,7 +1059,7 @@ macro_rules! transform_rows {
         let ab = inner_oracle(&a_entries, &b_entries);
         let aa = inner_oracle(&a_entries, &a_entries);
 
-        let motions: [(&str, fn(&mut dyn Engine, &TensorMap<_, $D>) -> TensorMap<_, $D>, fn(&mut dyn Engine, &TensorMap<_, $D>) -> TensorMap<_, $D>); 4] = [
+        let motions: [(&str, fn(&mut dyn Engine, &Tensor<_, $D>) -> Tensor<_, $D>, fn(&mut dyn Engine, &Tensor<_, $D>) -> Tensor<_, $D>); 4] = [
             (
                 "permute",
                 |engine, t| t.permute(engine, PERMUTE.0, PERMUTE.1).unwrap(),
@@ -1111,7 +1107,7 @@ macro_rules! transform_rows {
         }
 
         // `_into`: dst = alpha T a + beta T b, from an owned and from a lazy source.
-        let into = |engine: &mut dyn Engine, source: &TensorMap<_, $D>, name: &str, destination: &mut TensorMap<_, $D>| match name {
+        let into = |engine: &mut dyn Engine, source: &Tensor<_, $D>, name: &str, destination: &mut Tensor<_, $D>| match name {
             "permute" => source.permute_into(engine, PERMUTE.0, PERMUTE.1, Dest::scaled(destination, alpha, beta)),
             "braid" => source.braid_into(engine, PERMUTE.0, PERMUTE.1, &[0, 1, 2], Dest::scaled(destination, alpha, beta)),
             "transpose" => {
@@ -1146,7 +1142,7 @@ macro_rules! transform_rows {
                     .map(|i| conv(entry(0.3, s, i, i)))
                     .collect()))
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let swapped = compact.permute($engine, &[1], &[0]).unwrap();
         assert!(swapped.dense_data().is_err(), "compact swap stays compact");
         let norm = compact.norm($engine).unwrap();
@@ -1246,8 +1242,8 @@ fn transform_cuda_rows_match_host() {
     fn device_rows<R, D>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        a: &TensorMap<R, D>,
-        b: &TensorMap<R, D>,
+        a: &Tensor<R, D>,
+        b: &Tensor<R, D>,
         alpha: D,
         beta: D,
     ) where
@@ -1466,8 +1462,8 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
     fn same<R, D>(
         engine: &mut dyn symtn::Engine,
         what: &str,
-        device: TensorMap<R, D, CudaStorage<D>>,
-        host: TensorMap<R, D>,
+        device: Tensor<R, D, CudaStorage<D>>,
+        host: Tensor<R, D>,
     ) where
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -1496,8 +1492,8 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
     fn rows<R, D>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        a: &TensorMap<R, D>,
-        b: &TensorMap<R, D>,
+        a: &Tensor<R, D>,
+        b: &Tensor<R, D>,
         coefficients: &[(D, D)],
         nan: D,
     ) where
@@ -1573,11 +1569,11 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
     macro_rules! both_dtypes {
         ($codomain:expr, $domain:expr) => {{
             let real: Vec<(f64, f64)> = vec![(0.7, -1.1), (0.0, -1.1), (0.7, 0.0), (1.0, 1.0)];
-            let a: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, $codomain, $domain, |t, ix| fill(t, ix).re)
+            let a: Tensor<_, f64> =
+                Tensor::from_subblock_fn(engine, $codomain, $domain, |t, ix| fill(t, ix).re)
                     .unwrap();
-            let b: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn(engine, $codomain, $domain, |t, ix| fill_b(t, ix).re)
+            let b: Tensor<_, f64> =
+                Tensor::from_subblock_fn(engine, $codomain, $domain, |t, ix| fill_b(t, ix).re)
                     .unwrap();
             rows(engine, cuda, &a, &b, &real, f64::NAN);
             let complex: Vec<(Complex64, Complex64)> = vec![
@@ -1586,10 +1582,10 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
                 (Complex64::new(0.7, -0.3), Complex64::new(0.0, 0.0)),
                 (Complex64::new(1.0, 0.0), Complex64::new(1.0, 0.0)),
             ];
-            let a: TensorMap<_, Complex64> =
-                TensorMap::from_subblock_fn(engine, $codomain, $domain, fill).unwrap();
-            let b: TensorMap<_, Complex64> =
-                TensorMap::from_subblock_fn(engine, $codomain, $domain, fill_b).unwrap();
+            let a: Tensor<_, Complex64> =
+                Tensor::from_subblock_fn(engine, $codomain, $domain, fill).unwrap();
+            let b: Tensor<_, Complex64> =
+                Tensor::from_subblock_fn(engine, $codomain, $domain, fill_b).unwrap();
             rows(
                 engine,
                 cuda,
@@ -1628,7 +1624,7 @@ macro_rules! contract_rows {
         let conv = $conv;
         let mut build = |seed: f64| {
             let mut entries = Vec::new();
-            let t = TensorMap::<_, $D>::from_subblock_fn($engine,
+            let t = Tensor::<_, $D>::from_subblock_fn($engine,
                 [&leg, &dual],
                 [&leg],
                 |trees, ix| {
@@ -1647,7 +1643,7 @@ macro_rules! contract_rows {
         let (alpha_c, beta_c) = (Complex64::from(alpha), Complex64::from(beta));
         let ab = inner_oracle(&a_entries, &b_entries);
         let aa = inner_oracle(&a_entries, &a_entries);
-        let agree = |$engine: &mut dyn Engine, x: &TensorMap<_, $D>, y: &TensorMap<_, $D>| {
+        let agree = |$engine: &mut dyn Engine, x: &Tensor<_, $D>, y: &Tensor<_, $D>| {
             x.axpby($engine, one, y, minus_one).unwrap().norm($engine).unwrap()
                 <= 1e-12 * (1.0 + y.norm($engine).unwrap())
         };
@@ -1684,7 +1680,7 @@ macro_rules! contract_rows {
                     .map(|i| conv(entry(0.3, s, i, i)))
                     .collect()))
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
         let scaled = b.contract($engine, &dense, SCALE).unwrap();
         let b_contract = b.contract($engine, &compact, SCALE).unwrap();
@@ -1798,8 +1794,8 @@ fn contract_cuda_rows_match_host() {
     fn device_rows<R, D>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        a: &TensorMap<R, D>,
-        b: &TensorMap<R, D>,
+        a: &Tensor<R, D>,
+        b: &Tensor<R, D>,
         alpha: D,
         beta: D,
     ) where
@@ -1814,8 +1810,8 @@ fn contract_cuda_rows_match_host() {
         D: symtn::bounds::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |engine: &mut dyn symtn::Engine,
-                     device: &TensorMap<R, D, symtn::CudaStorage<D>>,
-                     host: &TensorMap<R, D>,
+                     device: &Tensor<R, D, symtn::CudaStorage<D>>,
+                     host: &Tensor<R, D>,
                      what: &str| {
             let (device, host) = (
                 device
@@ -1986,7 +1982,7 @@ macro_rules! trace_rows {
         let conv = $conv;
         let mut build = |seed: f64| {
             let (mut partial, mut full) = (Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0));
-            let t = TensorMap::<_, $D>::from_subblock_fn($engine,
+            let t = Tensor::<_, $D>::from_subblock_fn($engine,
                 [&leg, &leg],
                 [&leg, &leg],
                 |trees, ix| {
@@ -2012,11 +2008,11 @@ macro_rules! trace_rows {
         let (one, minus_one) = (conv(Complex64::new(1.0, 0.0)), conv(Complex64::new(-1.0, 0.0)));
         let (alpha, beta) = (conv(Complex64::new(2.0, 0.5)), conv(Complex64::new(-0.5, 0.25)));
         let (alpha_c, beta_c) = (Complex64::from(alpha), Complex64::from(beta));
-        let agree = |$engine: &mut dyn Engine, x: &TensorMap<_, $D>, y: &TensorMap<_, $D>| {
+        let agree = |$engine: &mut dyn Engine, x: &Tensor<_, $D>, y: &Tensor<_, $D>| {
             x.axpby($engine, one, y, minus_one).unwrap().norm($engine).unwrap()
                 <= 1e-12 * (1.0 + y.norm($engine).unwrap())
         };
-        let tr = |$engine: &mut dyn Engine, t: &TensorMap<_, $D>| -> Complex64 { t.tr($engine).unwrap().into() };
+        let tr = |$engine: &mut dyn Engine, t: &Tensor<_, $D>| -> Complex64 { t.tr($engine).unwrap().into() };
 
         for (name, x, (expected_partial, expected_full)) in [
             ("owned", a.clone(), (a_partial, a_full)),
@@ -2045,7 +2041,7 @@ macro_rules! trace_rows {
                     .map(|i| conv(entry(0.3, s, i, i)))
                     .collect()))
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         let dense = compact.materialize($engine).unwrap();
         let value: Complex64 = dense.trace_pairs($engine, &[(0, 1)]).unwrap().scalar($engine).unwrap().into();
         let compact_value: Complex64 =
@@ -2182,8 +2178,8 @@ fn trace_cuda_rows_match_host() {
     fn device_rows<R, D>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        a: &TensorMap<R, D>,
-        b: &TensorMap<R, D>,
+        a: &Tensor<R, D>,
+        b: &Tensor<R, D>,
         alpha: D,
         beta: D,
     ) where
@@ -2198,8 +2194,8 @@ fn trace_cuda_rows_match_host() {
         D: symtn::bounds::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |engine: &mut dyn symtn::Engine,
-                     device: &TensorMap<R, D, symtn::CudaStorage<D>>,
-                     host: &TensorMap<R, D>,
+                     device: &Tensor<R, D, symtn::CudaStorage<D>>,
+                     host: &Tensor<R, D>,
                      what: &str| {
             let (device, host) = (
                 device
@@ -2371,7 +2367,7 @@ mod admission_modes {
     use symtn::Engine;
 
     use symtn::sector::Lie;
-    use symtn::{Complex64, GradedSpace, TensorMap};
+    use symtn::{Complex64, GradedSpace, Tensor};
 
     use crate::numerics;
 
@@ -2482,12 +2478,12 @@ mod admission_modes {
                     })
                     .collect::<Vec<_>>()
             };
-            let compact_a = TensorMap::<_, $D>::diagonal($engine, &leg, spectrum(a)).unwrap();
-            let compact_b = TensorMap::<_, $D>::diagonal($engine, &leg, spectrum(b)).unwrap();
+            let compact_a = Tensor::<_, $D>::diagonal($engine, &leg, spectrum(a)).unwrap();
+            let compact_b = Tensor::<_, $D>::diagonal($engine, &leg, spectrum(b)).unwrap();
             let dense = |$engine: &mut dyn Engine,
                          fill: &dyn Fn(usize, usize, usize) -> Complex64|
-             -> TensorMap<_, $D> {
-                TensorMap::from_subblock_fn($engine, [&leg], [&leg], |trees, indices| {
+             -> Tensor<_, $D> {
+                Tensor::from_subblock_fn($engine, [&leg], [&leg], |trees, indices| {
                     conv(fill(twice_of(trees.coupled()), indices[0], indices[1]))
                 })
                 .unwrap()
@@ -2671,8 +2667,8 @@ mod admission_modes {
         macro_rules! check {
             ($engine:ident, $what:expr, $rule:expr, $sectors:expr) => {{
                 let leg = GradedSpace::new($rule, $sectors).unwrap();
-                let t: TensorMap<_, Complex64> =
-                    TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, indices| {
+                let t: Tensor<_, Complex64> =
+                    Tensor::from_subblock_fn($engine, [&leg], [&leg], |_, indices| {
                         Complex64::new(
                             1.0 + 0.5 * indices[0] as f64 - 0.3 * indices[1] as f64,
                             0.25 * (indices[0] * indices[1]) as f64 - 0.1,

@@ -9,11 +9,10 @@ fn sun_checked_generic_compact_qr_preserves_provider_and_reconstructs() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
-            trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
+    })
+    .unwrap();
 
     let Qr { q, r } = source.qr_compact(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(q.rule(), provider.as_ref()));
@@ -51,11 +50,10 @@ fn sun_checked_generic_compact_lq_preserves_provider_and_reconstructs() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
-            trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
+    })
+    .unwrap();
 
     let Lq { l, q } = source.lq_compact(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(l.rule(), provider.as_ref()));
@@ -93,11 +91,10 @@ fn sun_checked_generic_full_qr_preserves_provider_and_reconstructs() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
-            trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
+    })
+    .unwrap();
 
     let Qr { q, r } = source.qr_full(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(q.rule(), provider.as_ref()));
@@ -133,8 +130,8 @@ fn checked_generic_compact_qr_failure_is_typed_and_nonpublishing() {
     let _cache = cache_exclusive();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(120));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     // The construction published the layouts this operation walks; a
     // provider whose answers change is not one identity, so the cached
@@ -158,8 +155,8 @@ fn checked_generic_compact_lq_failure_is_typed_and_nonpublishing() {
     let _cache = cache_exclusive();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(121));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     // The construction published the layouts this operation walks; a
     // provider whose answers change is not one identity, so the cached
@@ -182,8 +179,8 @@ fn checked_generic_full_qr_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.qr_full(engine, &[0, 1], &[2]).unwrap_err();
@@ -202,8 +199,8 @@ fn checked_generic_full_lq_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
     let error = source.lq_full(engine, &[0, 1], &[2]).unwrap_err();

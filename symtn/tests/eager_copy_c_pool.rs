@@ -10,7 +10,7 @@ use symtn::sector::charge;
 use symtn::Dest;
 
 use symtn::sector::U1;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -22,7 +22,7 @@ fn sized_allocs<T>(bytes: usize, f: impl FnOnce() -> T) -> usize {
     allocs.matched_calls as usize
 }
 
-type Map = TensorMap<U1, f64>;
+type Map = Tensor<U1, f64>;
 
 /// `a: p ⊗ q ← c`, `b: c ← r`, distinct prime degeneracies so the output
 /// payload size is unique among the call's allocations.

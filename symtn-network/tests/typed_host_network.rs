@@ -11,7 +11,7 @@ use symtn::sector::{
     charge, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
     MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, TypedSectorAdmission, U1Irrep, U1,
 };
-use symtn::{Complex64, Error, GradedSpace, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, Tensor};
 use symtn_network::plan_cache;
 
 use crate::network_support;
@@ -33,7 +33,7 @@ fn assert_close(lhs: &[f64], rhs: &[f64], tol: f64) {
     }
 }
 
-fn assert_pair<R, D>(engine: &mut dyn Engine, a: &TensorMap<R, D>, b: &TensorMap<R, D>)
+fn assert_pair<R, D>(engine: &mut dyn Engine, a: &Tensor<R, D>, b: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -75,8 +75,8 @@ where
         + Send,
     D: TensorScalar + Send + Sync + numerics::Numeric + 'static,
 {
-    let lhs = TensorMap::<R, D>::rand_with_seed(engine, [space], [space], seed).unwrap();
-    let rhs = TensorMap::<R, D>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
+    let lhs = Tensor::<R, D>::rand_with_seed(engine, [space], [space], seed).unwrap();
+    let rhs = Tensor::<R, D>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
     assert_pair(engine, &lhs, &rhs);
 }
 
@@ -169,9 +169,9 @@ where
         + Send,
 {
     let lhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 101).unwrap();
+        Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 101).unwrap();
     let rhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 102).unwrap();
+        Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 102).unwrap();
     let actual = net(
         &[op(&["i", "j"], &["k", "l"]), op(&["k", "l"], &["m", "n"])],
         &["i", "j"],
@@ -215,9 +215,9 @@ where
         + Send,
 {
     let lhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 111).unwrap();
+        Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 111).unwrap();
     let rhs =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 112).unwrap();
+        Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 112).unwrap();
     let actual = net(
         &[op(&["i", "j"], &["k", "l"]), op(&["k", "l"], &["m", "n"])],
         &["j", "i"],
@@ -258,7 +258,7 @@ where
         + SectorCodec
         + Send,
 {
-    let tensor = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], 121).unwrap();
+    let tensor = Tensor::<R, f64>::rand_with_seed(engine, [space], [space], 121).unwrap();
     let actual = net(&[op(&["i"], &["j"])], &["j"], &["i"])
         .contract(engine, &[&tensor])
         .unwrap();
@@ -290,7 +290,7 @@ where
         + Send,
 {
     let tensor =
-        TensorMap::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 131).unwrap();
+        Tensor::<R, f64>::rand_with_seed(engine, [space, space], [space, space], 131).unwrap();
     let actual = net(
         &[
             conj(op(&["i", "j"], &["k", "l"])),
@@ -326,8 +326,8 @@ where
         + SectorCodec
         + Send,
 {
-    let psi = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space, space], 141).unwrap();
-    let h = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], 142).unwrap();
+    let psi = Tensor::<R, f64>::rand_with_seed(engine, [space], [space, space], 141).unwrap();
+    let h = Tensor::<R, f64>::rand_with_seed(engine, [space], [space], 142).unwrap();
     let actual = net(
         &[
             conj(op(&["p"], &["l", "r"])),
@@ -371,8 +371,8 @@ fn wrong_input_codomain_split_is_rejected() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::CpuEngine::serial();
     let space = u1_leg_2_3_2();
-    let lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 161).unwrap();
-    let rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 162).unwrap();
+    let lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&space], [&space], 161).unwrap();
+    let rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&space], [&space], 162).unwrap();
     let result = net(&[op(&["i", "j"], &[]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&lhs, &rhs]);
     assert!(
@@ -392,10 +392,8 @@ fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     .unwrap();
     let rhs_space =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 4), (charge(1), 2)]).unwrap();
-    let lhs =
-        TensorMap::<U1, f64>::rand_with_seed(engine, [&lhs_space], [&lhs_space], 163).unwrap();
-    let rhs =
-        TensorMap::<U1, f64>::rand_with_seed(engine, [&rhs_space], [&rhs_space], 164).unwrap();
+    let lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&lhs_space], [&lhs_space], 163).unwrap();
+    let rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&rhs_space], [&rhs_space], 164).unwrap();
     let message = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap_err()
@@ -420,8 +418,8 @@ fn assert_host_network_contraction_rejects_non_symmetric<const ANYONIC: bool>(
         [(braiding_probe::ProbeSector, 2)],
     )
     .unwrap();
-    let lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_000).unwrap();
-    let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_001).unwrap();
+    let lhs = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_000).unwrap();
+    let rhs = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_001).unwrap();
     let error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap_err();
@@ -463,7 +461,7 @@ fn network_contract_agrees_across_engine_widths() {
     // each pairwise step has several unequal blocks for the scheduler to split.
     let leg = u1_leg_2_3_2();
     let make = |seed| {
-        TensorMap::<_, f64>::rand_with_seed(&mut symtn::CpuEngine::serial(), [&leg], [&leg], seed)
+        Tensor::<_, f64>::rand_with_seed(&mut symtn::CpuEngine::serial(), [&leg], [&leg], seed)
             .unwrap()
     };
     let (a, b, c) = (make(750_200), make(750_201), make(750_202));

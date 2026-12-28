@@ -79,7 +79,7 @@ use symtn::{Dest, Engine};
 
 use crate::tables::*;
 use symtn::sector::{charge, FermionParity, FermionParityIrrep, U1Irrep, U1};
-use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -124,7 +124,7 @@ fn close(got: Complex64, want: Complex64) -> bool {
 }
 
 /// The dense image of `t`, materializing a lazy adjoint or compact diagonal.
-fn dense<R, D: Lane + symtn::bounds::TensorScalar>(t: &TensorMap<R, D>) -> Vec<Complex64> {
+fn dense<R, D: Lane + symtn::bounds::TensorScalar>(t: &Tensor<R, D>) -> Vec<Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     t.materialize(engine)
         .unwrap()
@@ -246,7 +246,7 @@ macro_rules! contract_cell {
 /// include complex-symbol rules, never name it).
 macro_rules! seeded_destination {
     ($engine:ident, dense, $eager:expr, $seed:expr) => {
-        TensorMap::from_subblock_fn($engine, &$eager.codomain(), &$eager.domain(), $seed).unwrap()
+        Tensor::from_subblock_fn($engine, &$eager.codomain(), &$eager.domain(), $seed).unwrap()
     };
     ($engine:ident, traced, $eager:expr, $seed:expr) => {
         if $eager.rank() == 0 {
@@ -280,8 +280,7 @@ macro_rules! beta_cells {
                     <$d>::lift(value(&format!("dst{}", key(trees)), index))
                 }
             };
-            let mut destination: TensorMap<_, $d> =
-                seeded_destination!($engine, $kind, eager, seed);
+            let mut destination: Tensor<_, $d> = seeded_destination!($engine, $kind, eager, seed);
             let before = dense(&destination);
             let payload = destination.dense_data().unwrap().as_ptr();
             let provider = destination.rule() as *const _;
@@ -408,7 +407,7 @@ macro_rules! bond {
                 )
             })
             .collect::<Vec<_>>();
-        TensorMap::<_, $d>::diagonal($engine, &$leg, spectra).unwrap()
+        Tensor::<_, $d>::diagonal($engine, &$leg, spectra).unwrap()
     }};
 }
 
@@ -482,8 +481,8 @@ macro_rules! source {
     ($engine:ident, $v:expr, $w:expr, $key:expr) => {{
         let key = $key;
         let w = $w.dual().unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn($engine, [&$v, &w], [&$v, &w], |trees, index| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn($engine, [&$v, &w], [&$v, &w], |trees, index| {
                 value(&key(trees), index)
             })
             .unwrap();
@@ -641,8 +640,8 @@ fn multiplicity_free_complex_symbol_transform_into_is_alpha_eager_plus_beta_dest
     let leg =
         GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
     let key = debug_key::<TableObject>;
-    let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
+    let source: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {
             Complex64::new(
                 value(&key(trees), index),
                 value(&format!("im{}", key(trees)), index),
@@ -1336,13 +1335,13 @@ macro_rules! contract_lanes {
     ($engine:ident, $v:expr, $w:expr, $key:expr) => {{
         let key = $key;
         let w = $w.dual().unwrap();
-        let rhs: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn($engine, [&$v, &w], [&$v], |trees, index| {
+        let rhs: Tensor<_, f64> =
+            Tensor::from_subblock_fn($engine, [&$v, &w], [&$v], |trees, index| {
                 value(&format!("rhs{}", key(trees)), index)
             })
             .unwrap();
-        let rhs_parent: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn($engine, [&$v], [&$v, &w], |trees, index| {
+        let rhs_parent: Tensor<_, f64> =
+            Tensor::from_subblock_fn($engine, [&$v], [&$v, &w], |trees, index| {
                 value(&format!("parent{}", key(trees)), index)
             })
             .unwrap();
@@ -1354,7 +1353,7 @@ macro_rules! contract_lanes {
             .unwrap();
         let f64_rows = contract_cells!($engine, lhs, lazy_lhs, rhs, rhs_parent, key, f64);
         // `1 + 2i` makes a lost or doubled conjugation visible.
-        let c64 = |$engine: &mut dyn Engine, t: &TensorMap<_, f64>| {
+        let c64 = |$engine: &mut dyn Engine, t: &Tensor<_, f64>| {
             t.convert::<Complex64>($engine)
                 .unwrap()
                 .scale($engine, Complex64::new(1.0, 2.0))
@@ -1398,16 +1397,16 @@ macro_rules! compact_contract_cells {
         let d1 = bond!($engine, $b, $sectors, $name, $d, lift);
         let d2 = bond!($engine, $b, $sectors, $name, $d, |x: f64| lift(0.5 - x));
         // `t · D`: `[v, w'] ← [b]`, owned and as the adjoint of `[b] ← [v, w']`.
-        let t: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&$v, &w], [&$b], fill("t")).unwrap();
-        let lazy_t = TensorMap::<_, $d>::from_subblock_fn($engine, [&$b], [&$v, &w], fill("lt"))
+        let t: Tensor<_, $d> =
+            Tensor::from_subblock_fn($engine, [&$v, &w], [&$b], fill("t")).unwrap();
+        let lazy_t = Tensor::<_, $d>::from_subblock_fn($engine, [&$b], [&$v, &w], fill("lt"))
             .unwrap()
             .adjoint($engine)
             .unwrap();
         // `D · t`: `[b, v] ← [w']`, owned and as the adjoint of `[w'] ← [b, v]`.
-        let u: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&$b, &$v], [&w], fill("u")).unwrap();
-        let lazy_u = TensorMap::<_, $d>::from_subblock_fn($engine, [&w], [&$b, &$v], fill("lu"))
+        let u: Tensor<_, $d> =
+            Tensor::from_subblock_fn($engine, [&$b, &$v], [&w], fill("u")).unwrap();
+        let lazy_u = Tensor::<_, $d>::from_subblock_fn($engine, [&w], [&$b, &$v], fill("lu"))
             .unwrap()
             .adjoint($engine)
             .unwrap();
@@ -1484,8 +1483,8 @@ macro_rules! compact_contract_cells {
         }
         // Both legs of `D` against `[v, b] ← [b]`: two contracted axes, so
         // the arm declines and `D` is densified (TensorKit copies it too).
-        let x: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&$v, &$b], [&$b], fill("x")).unwrap();
+        let x: Tensor<_, $d> =
+            Tensor::from_subblock_fn($engine, [&$v, &$b], [&$b], fill("x")).unwrap();
         let spec = ContractSpec::new(&[2, 1], &[0, 1], &[0], &[]);
         contract_cell!(
             $engine,
@@ -1675,20 +1674,20 @@ macro_rules! compact_contract_allocations {
                     .collect::<Vec<f64>>(),
             )]
         };
-        let d1 = TensorMap::<_, f64>::diagonal($engine, &$b, spectrum(1.0)).unwrap();
-        let d2 = TensorMap::<_, f64>::diagonal($engine, &$b, spectrum(-0.5)).unwrap();
+        let d1 = Tensor::<_, f64>::diagonal($engine, &$b, spectrum(1.0)).unwrap();
+        let d2 = Tensor::<_, f64>::diagonal($engine, &$b, spectrum(-0.5)).unwrap();
         let fill = |_: &BlockFusionTrees<_>, index: &[usize]| value("t", index);
-        let t = TensorMap::<_, f64>::from_subblock_fn($engine, [&$v], [&$b], fill).unwrap();
-        let lazy_t = TensorMap::<_, f64>::from_subblock_fn($engine, [&$b], [&$v], fill)
+        let t = Tensor::<_, f64>::from_subblock_fn($engine, [&$v], [&$b], fill).unwrap();
+        let lazy_t = Tensor::<_, f64>::from_subblock_fn($engine, [&$b], [&$v], fill)
             .unwrap()
             .adjoint($engine)
             .unwrap();
-        let u = TensorMap::<_, f64>::from_subblock_fn($engine, [&$b], [&$v], fill).unwrap();
-        let lazy_u = TensorMap::<_, f64>::from_subblock_fn($engine, [&$v], [&$b], fill)
+        let u = Tensor::<_, f64>::from_subblock_fn($engine, [&$b], [&$v], fill).unwrap();
+        let lazy_u = Tensor::<_, f64>::from_subblock_fn($engine, [&$v], [&$b], fill)
             .unwrap()
             .adjoint($engine)
             .unwrap();
-        let x = TensorMap::<_, f64>::from_subblock_fn($engine, [&$v, &$b], [&$b], fill).unwrap();
+        let x = Tensor::<_, f64>::from_subblock_fn($engine, [&$v, &$b], [&$b], fill).unwrap();
         let p_bytes = k * k * std::mem::size_of::<f64>();
         let n_c_bytes = 4 * k * std::mem::size_of::<f64>();
         let own: (&[usize], &[usize]) = (&[0], &[1]);
@@ -2228,13 +2227,13 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
     macro_rules! operands {
         ($engine:ident, $rule:expr) => {{
             let (v, w) = legs!($rule);
-            let lhs: TensorMap<_, Complex64> =
-                TensorMap::from_subblock_fn($engine, [&v, &w], [&v, &w], |trees, index| {
+            let lhs: Tensor<_, Complex64> =
+                Tensor::from_subblock_fn($engine, [&v, &w], [&v, &w], |trees, index| {
                     complex_value(&debug_key(trees), index)
                 })
                 .unwrap();
-            let rhs: TensorMap<_, Complex64> =
-                TensorMap::from_subblock_fn($engine, [&v, &w], [&v], |trees, index| {
+            let rhs: Tensor<_, Complex64> =
+                Tensor::from_subblock_fn($engine, [&v, &w], [&v], |trees, index| {
                     complex_value(&format!("rhs{}", debug_key(trees)), index)
                 })
                 .unwrap();
@@ -2297,12 +2296,12 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
             complex_value(&format!("{prefix}{}", debug_key(trees)), index)
         }
     };
-    let t: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&v, &w], [&v], fill("t")).unwrap();
-    let u: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&w], fill("u")).unwrap();
-    let x: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], fill("x")).unwrap();
+    let t: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&v, &w], [&v], fill("t")).unwrap();
+    let u: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&w], fill("u")).unwrap();
+    let x: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v], fill("x")).unwrap();
     for (pattern, codomain, domain) in [
         ("own order", &[0usize, 1][..], &[2usize][..]),
         ("reordered", &[2, 0][..], &[1][..]),
@@ -2397,14 +2396,14 @@ fn alternating_z3_squared_contraction_carries_the_braiding_phase() {
             complex_value(&format!("A{v:?}{w:?}{x:?}"), index)
         };
         let b_value = |x: (u8, u8), index: &[usize]| complex_value(&format!("B{x:?}"), index);
-        let a: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&v, &w], [&x], |trees, index| {
+        let a: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&v, &w], [&x], |trees, index| {
                 let (cod, dom) = (trees.codomain_uncoupled(), trees.domain_uncoupled());
                 a_value(cod[0], cod[1], dom[0], index)
             })
             .unwrap();
-        let b: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&x], [&x], |trees, index| {
+        let b: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&x], [&x], |trees, index| {
                 b_value(trees.domain_uncoupled()[0], index)
             })
             .unwrap();
@@ -2478,15 +2477,15 @@ fn anyonic_complex_symbol_contract_into_is_refused_like_eager() {
     let leg =
         GradedSpace::new(table_fibonacci(), [(fib_object(1), 2), (fib_object(2), 3)]).unwrap();
     let key = debug_key::<TableObject>;
-    let a: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+    let a: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             complex_value(&key(trees), index)
         })
         .unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     let eager = a.contract(engine, &a, spec).unwrap_err();
-    let mut destination: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+    let mut destination: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             complex_value(&format!("dst{}", key(trees)), index)
         })
         .unwrap();
@@ -2516,7 +2515,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     let twin = source!(engine, v, w, key);
     assert!(!std::ptr::eq(source.rule(), twin.rule()));
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
-    let check = |what: &str, destination: &TensorMap<U1, f64>, eager: Vec<Complex64>| {
+    let check = |what: &str, destination: &Tensor<U1, f64>, eager: Vec<Complex64>| {
         let got = dense(destination);
         assert_eq!(got.len(), eager.len(), "{what}");
         for (i, (&got, &e)) in got.iter().zip(&eager).enumerate() {

@@ -1,4 +1,4 @@
-//! One whole-TensorMap tree transform (`permute_into`, overwrite) under the
+//! One tree transform of a whole tensor (`permute_into`, overwrite) under the
 //! shared protocol, on the heff output transform and a structure sweep.
 //!
 //! Fixture `heff-*`: the heff output transform of the step `(GL θ)·(M M)` of
@@ -49,7 +49,7 @@ use std::time::Duration;
 use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
 use su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::{Product, ProductSector, U1Irrep, U1};
-use symtn::{CpuEngine, Dest, GradedSpace, Pool, TensorMap};
+use symtn::{CpuEngine, Dest, GradedSpace, Pool, Tensor};
 
 type U1Su2 = Product<U1, Su2Rule>;
 
@@ -155,8 +155,7 @@ fn u1su2_spaces(d: usize) -> [GradedSpace<U1Su2>; 3] {
 macro_rules! fixture {
     ($cpu:expr, $c:expr, $to_c0:expr, $tc:expr) => {{
         let [codomain, domain] = $c;
-        let c =
-            TensorMap::<_, f64>::rand_with_seed($cpu, codomain.iter(), domain.iter(), 17).unwrap();
+        let c = Tensor::<_, f64>::rand_with_seed($cpu, codomain.iter(), domain.iter(), 17).unwrap();
         let (cod0, dom0): (&[usize], &[usize]) = $to_c0;
         let c0 = c.permute($cpu, cod0, dom0).unwrap();
         let tc: (Vec<usize>, Vec<usize>) = $tc;
@@ -232,13 +231,13 @@ macro_rules! run {
 fn tc_arm<R>(
     cpu: &mut CpuEngine,
     config: &Config,
-    c0: &TensorMap<R, f64>,
-    dst: &mut TensorMap<R, f64>,
+    c0: &Tensor<R, f64>,
+    dst: &mut Tensor<R, f64>,
     cod: &[usize],
     dom: &[usize],
     src_elems: usize,
 ) where
-    TensorMap<R, f64>: Permutable,
+    Tensor<R, f64>: Permutable,
 {
     let mut cells: Vec<Call<'_, CpuEngine>> = vec![Box::new(|cpu, out| {
         out.push(timed(
@@ -278,7 +277,7 @@ trait Permutable {
 
 macro_rules! impl_permutable {
     ($($rule:ty),*) => {$(
-        impl Permutable for TensorMap<$rule, f64> {
+        impl Permutable for Tensor<$rule, f64> {
             fn permute_overwrite(&self, cpu: &mut CpuEngine, cod: &[usize], dom: &[usize], dst: &mut Self) {
                 self.permute_into(cpu, cod, dom, Dest::overwrite(dst)).unwrap();
             }

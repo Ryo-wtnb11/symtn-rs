@@ -18,7 +18,7 @@ use std::time::Duration;
 use rayon::prelude::*;
 use symtn_tensors::{TreeTransformOperation, TreeTransformStructure};
 
-use crate::typed::{GradedSpace, TensorMap};
+use crate::typed::{GradedSpace, Tensor};
 use crate::{CpuEngine, Engine, Pool};
 
 const TASKS: usize = 32;
@@ -38,7 +38,7 @@ fn watchdog(body: impl FnOnce() + Send + 'static) {
 
 /// An SU(2) `V^2 <- V^2` tensor (non-Unique fusion, so the build runs
 /// recoupling regions) and its permute.
-fn fixture() -> TensorMap<Su2Rule, f64> {
+fn fixture() -> Tensor<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(
         su2_rule(),
@@ -50,7 +50,7 @@ fn fixture() -> TensorMap<Su2Rule, f64> {
         ],
     )
     .unwrap();
-    TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 20_143).unwrap()
+    Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 20_143).unwrap()
 }
 
 fn operation() -> TreeTransformOperation {
@@ -60,10 +60,7 @@ fn operation() -> TreeTransformOperation {
 /// Stages the fixture's eager transform in one execution context and returns
 /// its completed transformer (planning only: the dense backend is not entered
 /// on a pool worker).
-fn resolve(
-    engine: &mut dyn Engine,
-    source: &TensorMap<Su2Rule, f64>,
-) -> TreeTransformStructure<f64> {
+fn resolve(engine: &mut dyn Engine, source: &Tensor<Su2Rule, f64>) -> TreeTransformStructure<f64> {
     let source = source.test_bound_space();
     let mut lease = crate::engine_lease::ContextLease::new();
     lease
@@ -95,7 +92,7 @@ fn group_info() -> crate::cache::StructureCacheInfo {
 
 /// The fixture's source fusion-tree groups: one composed-coefficient key
 /// each.
-fn source_groups(source: &TensorMap<Su2Rule, f64>) -> u64 {
+fn source_groups(source: &Tensor<Su2Rule, f64>) -> u64 {
     source
         .test_bound_space()
         .space()
@@ -126,7 +123,7 @@ fn assert_converged(
 
 /// Resolves the fixture's transformer from `TASKS` threads at once, each on
 /// its own two-thread engine over the shared tensor and caches.
-fn resolve_on_threads(source: &TensorMap<Su2Rule, f64>) -> Vec<TreeTransformStructure<f64>> {
+fn resolve_on_threads(source: &Tensor<Su2Rule, f64>) -> Vec<TreeTransformStructure<f64>> {
     std::thread::scope(|scope| {
         let tasks: Vec<_> = (0..TASKS)
             .map(|_| {

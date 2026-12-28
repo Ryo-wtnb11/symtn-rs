@@ -36,7 +36,7 @@ use symtn::HermitianTol;
 use symtn_core as sector_types;
 
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{Complex64, ContractSpec, GradedSpace, LegSelection, TensorMap};
+use symtn::{Complex64, ContractSpec, GradedSpace, LegSelection, Tensor};
 
 #[path = "../../tests/support/counting_alloc.rs"]
 mod counting_alloc;
@@ -206,26 +206,26 @@ macro_rules! ledger {
             let leg = GradedSpace::new($provider, sectors.iter().map(|s| (s.clone(), case.deg)))?;
             let codomain = vec![&leg; case.nc];
             let domain = vec![&leg; case.nd];
-            let a = TensorMap::<_, $dtype>::rand_with_seed(
+            let a = Tensor::<_, $dtype>::rand_with_seed(
                 $engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 1,
             )?;
-            let a2 = TensorMap::<_, $dtype>::rand_with_seed(
+            let a2 = Tensor::<_, $dtype>::rand_with_seed(
                 $engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 2,
             )?;
-            let square = TensorMap::<_, $dtype>::rand_with_seed(
+            let square = Tensor::<_, $dtype>::rand_with_seed(
                 $engine,
                 domain.iter().copied(),
                 domain.iter().copied(),
                 3,
             )?;
-            let matrix = TensorMap::<_, $dtype>::rand_with_seed($engine, [&leg], [&leg], 4)?;
-            let on_adjoint = TensorMap::<_, $dtype>::rand_with_seed(
+            let matrix = Tensor::<_, $dtype>::rand_with_seed($engine, [&leg], [&leg], 4)?;
+            let on_adjoint = Tensor::<_, $dtype>::rand_with_seed(
                 $engine,
                 domain.iter().copied(),
                 codomain.iter().copied(),

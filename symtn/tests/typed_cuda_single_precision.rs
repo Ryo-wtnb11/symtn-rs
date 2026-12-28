@@ -41,7 +41,7 @@ use num_complex::{Complex32, Complex64};
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, Tensor};
 
 use crate::common;
 
@@ -147,7 +147,7 @@ fn fz2_su2_leg() -> GradedSpace<FermionSu2> {
 fn assert_round_trip_is_bit_exact<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    host: &TensorMap<R, D>,
+    host: &Tensor<R, D>,
 ) where
     R: DeviceRule,
     D: DevicePayload,
@@ -205,8 +205,7 @@ fn device_transfer_round_trips_bit_exactly_at_every_payload() {
         leg: &GradedSpace<R>,
     ) {
         let host =
-            TensorMap::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
-                .unwrap();
+            Tensor::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5)).unwrap();
         assert_round_trip_is_bit_exact(engine, cuda, &host);
     }
 
@@ -235,8 +234,8 @@ fn assert_arithmetic_matches_host<R, D>(
     R: DeviceRule,
     D: DevicePayload,
 {
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
+    let a = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+    let b = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
     let alpha = D::entry(2.0, -3.0);
     let beta = D::entry(-0.5, 1.25);
     let terms = a.materialize(engine).unwrap().dense_data().unwrap().len();
@@ -402,12 +401,12 @@ fn assert_reductions_match_host<R, D>(
     R: DeviceRule,
     D: DevicePayload + numerics::Numeric,
 {
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
+    let a = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+    let b = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
     let terms = a.dense_data().unwrap().len();
     // An upper bound on `sum |conj(a_i) * b_i|`, which is what the device
     // reduction's error bound is relative to.
-    let peak = |tensor: &TensorMap<R, D>| {
+    let peak = |tensor: &Tensor<R, D>| {
         tensor
             .dense_data()
             .unwrap()
@@ -482,20 +481,20 @@ fn constant_magnitude<R, D>(
     engine: &mut dyn symtn::Engine,
     leg: &GradedSpace<R>,
     magnitude: fn(usize) -> f64,
-) -> (TensorMap<R, D>, f64)
+) -> (Tensor<R, D>, f64)
 where
     R: DeviceRule,
     D: DevicePayload,
 {
     let unit = D::entry(1.0, 1.0).magnitude();
-    let n = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(1.0, 1.0))
+    let n = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(1.0, 1.0))
         .unwrap()
         .dense_data()
         .unwrap()
         .len();
     let part = magnitude(n) / unit;
     let tensor =
-        TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(part, part))
+        Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(part, part))
             .unwrap();
     let stored = tensor.dense_data().unwrap()[0].magnitude();
     (tensor, stored)
@@ -657,9 +656,8 @@ fn assert_overflowing_products<R, D>(
     D: DevicePayload + numerics::Numeric,
 {
     let x = 2.0_f64.powi(64);
-    let a =
-        TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(x, x)).unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, indices| {
+    let a = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, _| D::entry(x, x)).unwrap();
+    let b = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], |_, indices| {
         let sign = if (indices[0] + indices[1]) % 2 == 0 {
             1.0
         } else {
@@ -742,7 +740,7 @@ fn single_precision_reduction_costs_as_double() {
         leg: &GradedSpace<U1>,
     ) -> [Stats; 3] {
         let tensor = |engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine, seed| {
-            TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(seed))
+            Tensor::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(seed))
                 .unwrap()
                 .place(cuda)
                 .unwrap()
@@ -820,8 +818,7 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
         D: DevicePayload,
     {
         let host =
-            TensorMap::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
-                .unwrap();
+            Tensor::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5)).unwrap();
         let device = host.place(cuda).unwrap();
         let host_permuted = host.permute(engine, &[1, 2], &[0]).unwrap();
         let poisoned = host_permuted
@@ -886,8 +883,8 @@ fn assert_contract_and_compose_match_host<R, D>(
     R: DeviceRule,
     D: DevicePayload,
 {
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
+    let a = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+    let b = Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
     let tolerance = combined(a.dense_data().unwrap().len(), 64.0);
 
     let device_a = a.place(cuda).unwrap();
@@ -1028,16 +1025,14 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
         rhs_codomain: &GradedSpace<FermionParity>,
         rhs_domain: &GradedSpace<FermionParity>,
     ) {
-        let lhs =
-            TensorMap::<_, D>::from_subblock_fn(engine, [lhs_codomain], [lhs_domain], |_, _| {
-                D::entry(2.0, 0.0)
-            })
-            .unwrap();
-        let rhs =
-            TensorMap::<_, D>::from_subblock_fn(engine, [rhs_codomain], [rhs_domain], |_, _| {
-                D::entry(3.0, 0.0)
-            })
-            .unwrap();
+        let lhs = Tensor::<_, D>::from_subblock_fn(engine, [lhs_codomain], [lhs_domain], |_, _| {
+            D::entry(2.0, 0.0)
+        })
+        .unwrap();
+        let rhs = Tensor::<_, D>::from_subblock_fn(engine, [rhs_codomain], [rhs_domain], |_, _| {
+            D::entry(3.0, 0.0)
+        })
+        .unwrap();
         let device_lhs = lhs.place(cuda).unwrap();
         let device_rhs = rhs.place(cuda).unwrap();
 
@@ -1093,7 +1088,7 @@ fn assert_transforms_match_host<R, D>(
     D: DevicePayload,
 {
     let host =
-        TensorMap::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5)).unwrap();
+        Tensor::<R, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5)).unwrap();
     let device = host.place(cuda).unwrap();
     // A recoupling combines at most the tree cardinality of one block; three
     // legs over these fixtures keeps that small, so `16` is generous.
@@ -1314,9 +1309,8 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
         cuda: &mut symtn::CudaEngine,
         leg: &GradedSpace<U1>,
     ) {
-        let host =
-            TensorMap::<U1, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
-                .unwrap();
+        let host = Tensor::<U1, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
+            .unwrap();
         let device = host.place(cuda).unwrap();
         let mut destination = host
             .permute(engine, &[1, 2], &[0])
@@ -1399,10 +1393,9 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
         cuda: &mut symtn::CudaEngine,
         leg: &GradedSpace<U1>,
     ) -> (u64, u64, u64, u64, u64, u64) {
-        let a =
-            TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
-        let b = TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25))
-            .unwrap();
+        let a = Tensor::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+        let b =
+            Tensor::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25)).unwrap();
         let before = cuda_transfer_stats();
         let device_a = a.place(cuda).unwrap();
         let device_b = b.place(cuda).unwrap();

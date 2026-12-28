@@ -18,18 +18,18 @@
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::U1;
-use symtn::{BlockShape, CpuEngine, Dest, Device, Error, GradedSpace, Mixed, TensorMap};
+use symtn::{BlockShape, CpuEngine, Dest, Device, Error, GradedSpace, Mixed, Tensor};
 
 use crate::fixtures::{alternating as odd_on_device, block_bytes, device_parts, hetero, G, H};
 use crate::legs::u1_leg;
 use crate::numerics::assert_slices_close;
 
-type Host = TensorMap<U1, f64>;
-type Split = TensorMap<U1, f64, Mixed<f64>>;
+type Host = Tensor<U1, f64>;
+type Split = Tensor<U1, f64, Mixed<f64>>;
 
 fn fixture(cpu: &mut CpuEngine, seed: u64) -> Host {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
-    TensorMap::rand_with_seed(cpu, [&leg], [&leg], seed).unwrap()
+    Tensor::rand_with_seed(cpu, [&leg], [&leg], seed).unwrap()
 }
 
 /// Even blocks on device 0, odd blocks on the Host.
@@ -150,8 +150,8 @@ fn split_single_precision_inner() {
     let rule = std::sync::Arc::new(su2_rule());
     let leg = |n| GradedSpace::new(rule.clone(), [(su2_irrep(0), n), (su2_irrep(1), 1)]).unwrap();
     let (row, column) = (leg(2), leg(1));
-    let mut vector = |value: &dyn Fn(bool, usize) -> f32| -> TensorMap<_, f32> {
-        TensorMap::from_subblock_fn(cpu, [&row], [&column], |trees, index| {
+    let mut vector = |value: &dyn Fn(bool, usize) -> f32| -> Tensor<_, f32> {
+        Tensor::from_subblock_fn(cpu, [&row], [&column], |trees, index| {
             value(*trees.coupled() == su2_irrep(0), index[0])
         })
         .unwrap()
@@ -163,7 +163,7 @@ fn split_single_precision_inner() {
         (false, _) => -8_388_608.0,
     });
     for placement in [even_on_device, odd_on_device] {
-        let mut place = |t: &TensorMap<_, f32>| {
+        let mut place = |t: &Tensor<_, f32>| {
             t.place(&mut hx.by(placement as fn(BlockShape) -> Device))
                 .unwrap()
         };
@@ -193,8 +193,8 @@ fn split_single_precision_norm() {
 
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
     for value in [1e20f32, 1e-25] {
-        let constant: TensorMap<U1, f32> =
-            TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, _| value).unwrap();
+        let constant: Tensor<U1, f32> =
+            Tensor::from_subblock_fn(cpu, [&leg], [&leg], |_, _| value).unwrap();
         let n = constant.dense_data().unwrap().len();
         let norm = constant
             .place(&mut hx.by(odd_on_device))

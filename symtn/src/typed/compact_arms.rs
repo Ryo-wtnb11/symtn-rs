@@ -7,7 +7,7 @@
 
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -157,7 +157,7 @@ where
                 // Scaling and permutation deliberately run on `other`; only
                 // after both succeed do we rebind their validated owned-dense
                 // result to the public contract's exact left authority.
-                let TensorMap { repr, .. } = completed;
+                let Tensor { repr, .. } = completed;
                 let TypedTensorRepr::Owned(body) = repr else {
                     return Ok(None);
                 };
@@ -468,7 +468,7 @@ enum DiagonalContractPattern<'t, R, D> {
     /// `rebind` when `scaled` is the right operand, whose eager result is
     /// rebound to the left authority.
     Scaled {
-        scaled: &'t TensorMap<R, D>,
+        scaled: &'t Tensor<R, D>,
         axis: usize,
         spectrum: &'t [symtn_matrixalgebra::SectorSpectrum<D>],
         rebind: bool,
@@ -508,11 +508,11 @@ fn output_layout(
 /// payload stays compact. `theta` is the mode's staged `twist_values`; the
 /// caller has already returned a shared clone when every value is one.
 pub(super) fn twist_spectrum<R, D, C>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     legs: &[usize],
     inverse: bool,
     theta: impl Fn(SectorId) -> C,
-) -> Option<TensorMap<R, D>>
+) -> Option<Tensor<R, D>>
 where
     D: TensorScalar,
     C: TwistCoefficient<D>,
@@ -535,7 +535,7 @@ where
             }
         })
         .collect();
-    Some(TensorMap::with_spectrum_on(
+    Some(Tensor::with_spectrum_on(
         tensor.logical_space().clone(),
         scaled,
     ))
@@ -560,9 +560,9 @@ where
 /// route.
 pub(super) fn transform_rank_one_diagonal<R, D>(
     engines: &mut Engines<'_>,
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     operation: &TreeTransformOperation,
-) -> Result<Option<TensorMap<R, D>>, Error>
+) -> Result<Option<Tensor<R, D>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -588,7 +588,7 @@ where
     )?;
     let data = match (output, braid) {
         (BondOutput::Spectrum(spectrum), false) => {
-            return Ok(Some(TensorMap::with_spectrum_on(destination, spectrum)));
+            return Ok(Some(Tensor::with_spectrum_on(destination, spectrum)));
         }
         // Why unreachable: rank-one trees compile to one `Single` term per
         // block, and a swap does not ask for representability.
@@ -602,7 +602,7 @@ where
         }
         (BondOutput::Dense(data), true) => data,
     };
-    Ok(Some(TensorMap::published(destination, data)))
+    Ok(Some(Tensor::published(destination, data)))
 }
 
 /// The full trace of a rank-(1,1) compact diagonal over its only pair, read

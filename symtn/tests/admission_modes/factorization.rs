@@ -26,7 +26,7 @@ macro_rules! assert_isometry {
             .unwrap()
             .compose($engine, w)
             .unwrap();
-        let identity = TensorMap::isomorphism($engine, &w.domain(), &w.domain()).unwrap();
+        let identity = Tensor::isomorphism($engine, &w.domain(), &w.domain()).unwrap();
         dense_close(
             $what,
             gram.dense_data().unwrap(),
@@ -41,7 +41,7 @@ macro_rules! assert_coisometry {
         let w = $w;
         let wh = w.adjoint($engine).unwrap().materialize($engine).unwrap();
         let gram = w.compose($engine, &wh).unwrap();
-        let identity = TensorMap::isomorphism($engine, &w.codomain(), &w.codomain()).unwrap();
+        let identity = Tensor::isomorphism($engine, &w.codomain(), &w.codomain()).unwrap();
         dense_close(
             $what,
             gram.dense_data().unwrap(),
@@ -154,23 +154,23 @@ in_both_modes! {
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
-        let tall: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+        let tall: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
-        let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
+        let wide: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
-        let complex_tall: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+        let complex_tall: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 Complex64::new(scattered(&mut salt), scattered(&mut salt))
             })
             .unwrap();
-        let complex_wide: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
+        let complex_wide: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
                 Complex64::new(scattered(&mut salt), scattered(&mut salt))
             })
             .unwrap();
@@ -192,8 +192,8 @@ in_both_modes! {
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
@@ -256,8 +256,8 @@ in_both_modes! {
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 3), (M::charged(), 2)])
             .unwrap();
         let (unit_values, charged_values) = ([-2.0, 5.0, -1.0], [3.0, -4.0]);
-        let dense: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
+        let dense: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if ij[0] != ij[1] {
                     0.0
                 } else if trees.coupled() == &M::unit() {
@@ -267,7 +267,7 @@ in_both_modes! {
                 }
             })
             .unwrap();
-        let compact: TensorMap<_, f64> = TensorMap::diagonal(
+        let compact: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &bond,
             [
@@ -308,13 +308,13 @@ in_both_modes! {
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 1)])
             .unwrap();
         let mut salt = 0;
-        let tall: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+        let tall: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
-        let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
+        let wide: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg, &leg], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
@@ -362,7 +362,7 @@ in_both_modes! {
 /// `diag(-3, 2, 1)`, in either dtype.
 macro_rules! hermitian_fixture {
     ($engine:ident, $bond:expr, $mode:ty, $dtype:ty) => {
-        TensorMap::<_, $dtype>::from_subblock_fn($engine, [$bond], [$bond], |trees, ij| {
+        Tensor::<_, $dtype>::from_subblock_fn($engine, [$bond], [$bond], |trees, ij| {
             let value = if trees.coupled() == &<$mode>::unit() {
                 [[2.0, 1.0], [1.0, 2.0]][ij[0]][ij[1]]
             } else if ij[0] == ij[1] {
@@ -389,7 +389,7 @@ in_both_modes! {
             .unwrap();
         let real = hermitian_fixture!(engine, &bond, M, f64);
         let complex = hermitian_fixture!(engine, &bond, M, Complex64);
-        let compact: TensorMap<_, f64> = TensorMap::diagonal(
+        let compact: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &bond,
             [
@@ -471,14 +471,14 @@ in_both_modes! {
             | OperationError::SpaceMismatch { message } => message,
             other => panic!("{other:?}"),
         };
-        let nonendomorphism: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
+        let nonendomorphism: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 1.0).unwrap();
         let error = operation_err(nonendomorphism.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT));
         assert!(matches!(error, OperationError::SpaceMismatch { .. }), "{error:?}");
         assert!(reason(error).contains("endomorphism"));
 
-        let nonhermitian: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, ij| {
+        let nonhermitian: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&wide], [&wide], |_, ij| {
                 [[0.0, 1.0], [0.0, 0.0]][ij[0]][ij[1]]
             })
             .unwrap();
@@ -503,8 +503,8 @@ in_both_modes! {
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 2), (M::charged(), 3)])
             .unwrap();
-        let real: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
+        let real: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     [[2.0, 1.0], [0.0, 3.0]][ij[0]][ij[1]]
                 } else if ij[0] == ij[1] {
@@ -590,7 +590,7 @@ in_both_modes! {
         );
         let ((q, h), (cq, ch)) = (real, complex);
         let build = |engine: &mut symtn_dense::CpuEngine, m: [[f64; 2]; 2]| {
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
+            Tensor::<_, f64>::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 m[ij[0]][ij[1]]
             })
             .unwrap()
@@ -607,7 +607,7 @@ in_both_modes! {
         dense_close("right P", p.dense_data().unwrap(), h_tensor.dense_data().unwrap());
 
         let build = |engine: &mut symtn_dense::CpuEngine, m: [[Complex64; 2]; 2]| {
-            TensorMap::<_, Complex64>::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
+            Tensor::<_, Complex64>::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 m[ij[0]][ij[1]]
             })
             .unwrap()
@@ -637,13 +637,13 @@ in_both_modes! {
             .unwrap();
         let dual = leg.dual().unwrap();
         let mut salt = 0;
-        let tall: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &dual], [&dual], |_, _| {
+        let tall: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&leg, &dual], [&dual], |_, _| {
                 Complex64::new(scattered(&mut salt), scattered(&mut salt))
             })
             .unwrap();
-        let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&dual], [&leg, &dual], |_, _| {
+        let wide: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&dual], [&leg, &dual], |_, _| {
                 scattered(&mut salt)
             })
             .unwrap();
@@ -694,15 +694,15 @@ in_both_modes! {
         );
 
         let domain_only = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1)]).unwrap();
-        let side_only: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&domain_only], |_, _| 0.0)
+        let side_only: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&domain_only], |_, _| 0.0)
                 .unwrap();
         assert!(side_only.left_polar(engine, &[0], &[1]).is_ok());
         assert!(message(operation_err(side_only.right_polar(engine, &[0], &[1])))
             .contains("right_polar requires columns >= rows"));
         let empty = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 0)]).unwrap();
-        let empty_map: TensorMap<_, f64> =
-            TensorMap::zeros(engine, [&empty], [&empty]).unwrap();
+        let empty_map: Tensor<_, f64> =
+            Tensor::zeros(engine, [&empty], [&empty]).unwrap();
         assert!(empty_map.left_polar(engine, &[0], &[1]).unwrap().w.dense_data().unwrap().is_empty());
         assert!(empty_map.right_polar(engine, &[0], &[1]).unwrap().p.dense_data().unwrap().is_empty());
     }

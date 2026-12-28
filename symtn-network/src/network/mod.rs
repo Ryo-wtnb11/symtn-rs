@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use symtn::__network::{
     self, ContractExec, NetworkDegeneracyRestriction, NetworkPayloadStorage, NetworkReuseClass,
-    ProviderDetachedTensorMap, TransformExec, TypedAdjointSpace, TypedSpaceModeDispatch,
+    ProviderDetachedTensor, TransformExec, TypedAdjointSpace, TypedSpaceModeDispatch,
     TypedTensorContractDispatch, TypedTensorModeDispatch, TypedTensorRootDispatch,
     TypedTensorTransformDispatch,
 };
@@ -29,7 +29,7 @@ use symtn::sector::{
 };
 #[cfg(feature = "autodiff")]
 use symtn::Tracked;
-use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
+use symtn::{ContractSpec, Error, GradedSpace, Tensor};
 #[cfg(feature = "cuda")]
 use symtn::{CudaStorage, Mixed};
 
@@ -100,7 +100,7 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 ///
 /// ```
 /// use symtn::sector::{charge, U1};
-/// use symtn::{CpuEngine, GradedSpace, TensorMap};
+/// use symtn::{CpuEngine, GradedSpace, Tensor};
 /// use symtn_network::Network;
 ///
 /// # fn main() -> Result<(), symtn::Error> {
@@ -108,8 +108,8 @@ pub use execute::{NetworkExecutionWorkspace, PlannedNetwork};
 /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 /// // a[i, k; i, l] traced over its first codomain and domain legs, then
 /// // contracted with b[l; m] over `l`.
-/// let a = TensorMap::<_, f64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v], 1)?;
-/// let b = TensorMap::<_, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
+/// let a = Tensor::<_, f64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v], 1)?;
+/// let b = Tensor::<_, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
 /// let traced = a.trace_pairs(&mut engine, &[(0, 2)])?; // legs [k; l]
 /// let network = Network::new([["k", "l"], ["l", "m"]], [false, false], [1, 1], ["k", "m"], Some(1))?;
 /// let result = network.contract(&mut engine, &[&traced, &b])?;

@@ -18,7 +18,7 @@ where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
-    fn norm2(&self, t: &TensorMap<R, D>) -> f64 {
+    fn norm2(&self, t: &Tensor<R, D>) -> f64 {
         tk_inner(t, t, &self.dim).re
     }
 
@@ -227,9 +227,9 @@ where
 /// spaces `(V, V*, V*)`.
 fn contract_with_adjoint<R, D>(
     engine: &mut CpuEngine,
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-) -> TensorMap<R, D>
+    a: &Tensor<R, D>,
+    b: &Tensor<R, D>,
+) -> Tensor<R, D>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -384,7 +384,7 @@ fn ising_specific_heat() {
     let even = crate::sector::ZNIrrep::new(0, 2).unwrap();
     let leg = z2_leg(1, 1);
     let mut diagonal = |even_value: f64, odd_value: f64| {
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
             if *trees.coupled() == even {
                 even_value
             } else {

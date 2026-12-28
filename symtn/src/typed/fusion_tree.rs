@@ -77,7 +77,7 @@ impl<S> BlockFusionTrees<S> {
 }
 
 /// One coupled-sector matrix of a tensor map, borrowed without a copy:
-/// TensorKit's `block(t, c)`. See [`TensorMap::block`].
+/// TensorKit's `block(t, c)`. See [`Tensor::block`].
 ///
 /// Rows are the codomain fusion trees of the sector and columns the domain
 /// trees. Each tree owns a contiguous range of rows (columns) whose length is
@@ -351,7 +351,7 @@ pub(super) struct PreparedProductOperand<'a, S, P, D>
 where
     P: SectorCodec,
 {
-    source: &'a TensorMap<S, D>,
+    source: &'a Tensor<S, D>,
     codomain: Vec<GradedSpace<P>>,
     domain: Vec<GradedSpace<P>>,
     #[expect(
@@ -362,7 +362,7 @@ where
 }
 
 pub(super) fn prepare_product_operand<S, P, D>(
-    source: &TensorMap<S, D>,
+    source: &Tensor<S, D>,
     provider: Arc<P>,
     embed: impl Fn(<S as SectorCodec>::Sector) -> <P as SectorCodec>::Sector,
     project: impl Fn(&<P as SectorCodec>::Sector) -> <S as SectorCodec>::Sector,
@@ -474,7 +474,7 @@ where
         + CanonicalUnitFusionRule,
     D: TensorScalar,
 {
-    pub(super) fn commit(self, engines: &mut Engines<'_>) -> Result<TensorMap<P, D>, Error> {
+    pub(super) fn commit(self, engines: &mut Engines<'_>) -> Result<Tensor<P, D>, Error> {
         let source = self.source;
         let body = source.materialized_body_uncached(engines)?;
         let data_payload = body.materialized_dense_data();
@@ -483,7 +483,7 @@ where
         let codomain = self.codomain;
         let domain = self.domain;
         let mut missing_block = false;
-        let built = TensorMap::from_subblock_fn(
+        let built = Tensor::from_subblock_fn(
             &mut *engines,
             codomain.iter(),
             domain.iter(),
@@ -520,16 +520,16 @@ where
 /// the typed counterpart of [`symtn_matrixalgebra::SectorSpectrum`], whose
 /// `sector` is a raw [`crate::sector::SectorId`].
 ///
-/// Why decode rather than extend the raw-id exception that [`TensorMap::subblock`]
+/// Why decode rather than extend the raw-id exception that [`Tensor::subblock`]
 /// carries: that exception is scoped to engine layout views, and a spectrum is
-/// caller-facing physics — [`TensorMap::svd_vals`]'s entire return would
+/// caller-facing physics — [`Tensor::svd_vals`]'s entire return would
 /// otherwise be raw ids.
 ///
 /// `values` is descending by magnitude, as the seam guarantees.
 ///
 /// `V` is the value type: the payload's real dtype for singular values and
-/// Hermitian eigenvalues, `Complex64` for [`TensorMap::eig_vals`], and the
-/// payload dtype for [`TensorMap::diagview`]. It defaults to [`f64`], the
+/// Hermitian eigenvalues, `Complex64` for [`Tensor::eig_vals`], and the
+/// payload dtype for [`Tensor::diagview`]. It defaults to [`f64`], the
 /// real spectra of a double-precision payload.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SectorSpectrum<S, V = f64> {
@@ -537,7 +537,7 @@ pub struct SectorSpectrum<S, V = f64> {
     pub sector: S,
     /// That sector's values. Public diagonal construction preserves this order;
     /// factorization outputs separately use descending magnitude order.
-    /// [`StackedTensorMap::diagview`] puts every member's values here, one
+    /// [`StackedTensor::diagview`] puts every member's values here, one
     /// member after the other.
     pub values: Vec<V>,
 }
@@ -560,8 +560,8 @@ pub(super) enum TypedData<D, S = Vec<D>> {
 /// Applies a scalar function to every stored value of a compact spectrum,
 /// leaving the sector keys and the per-sector lengths untouched.
 ///
-/// This is the whole of the O(rank) arm shared by [`TensorMap::exp`],
-/// [`TensorMap::inv`] and [`TensorMap::map_diagonal`] (the pseudo-inverse's
+/// This is the whole of the O(rank) arm shared by [`Tensor::exp`],
+/// [`Tensor::inv`] and [`Tensor::map_diagonal`] (the pseudo-inverse's
 /// is the `op::Pinv` diagonal arm of matrix-algebra `matrix_function`, which
 /// owns its cutoff): a spectral function acts on eigenvalues, so it never moves weight between sectors and
 /// never changes a bond dimension, which is exactly why the result can stay on
@@ -667,7 +667,7 @@ pub(super) fn diagonal_factor_on<R, E, V>(
     authority: &BoundDynamicFusionMapSpace<R>,
     spectrum: &mut [symtn_matrixalgebra::SectorSpectrum<V>],
     to_scalar: impl Fn(V) -> E,
-) -> Result<TensorMap<R, E>, Error>
+) -> Result<Tensor<R, E>, Error>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     V: Copy,
@@ -682,7 +682,7 @@ pub(super) fn diagonal_factor_on_bound<R, E, V>(
     space: BoundDynamicFusionMapSpace<R>,
     spectrum: &mut [symtn_matrixalgebra::SectorSpectrum<V>],
     to_scalar: impl Fn(V) -> E,
-) -> TensorMap<R, E>
+) -> Tensor<R, E>
 where
     V: Copy,
 {
@@ -694,7 +694,7 @@ where
             values: entry.values.iter().map(|&value| to_scalar(value)).collect(),
         })
         .collect();
-    TensorMap {
+    Tensor {
         repr: owned_repr(TypedTensorBody::diagonal(space, data)),
     }
 }
@@ -738,9 +738,9 @@ pub(super) fn full_svd_spectrum_matches_bonds<V>(
 /// Wraps one factor the matrix-algebra seam produced into a typed tensor map.
 /// `BoundDynFactor::into_parts` hands back exactly the pair
 /// [`TypedTensorBody`] stores, so the seam's own certification suffices.
-pub(super) fn wrap_factor<R, E>(factor: BoundDynFactor<R, E>) -> TensorMap<R, E> {
+pub(super) fn wrap_factor<R, E>(factor: BoundDynFactor<R, E>) -> Tensor<R, E> {
     let (space, data) = factor.into_parts();
-    TensorMap {
+    Tensor {
         repr: owned_repr(TypedTensorBody::dense(space, data)),
     }
 }
@@ -888,12 +888,12 @@ where
 /// Only decoding untrusted input can make this answer `false`. At the
 /// compact-*destination* call sites it cannot fail — every
 /// [`TypedData::Diagonal`] payload this module can produce sits on a space
-/// admitted by [`TensorMap::diagonal`] or built by `diagonal_factor_on`
+/// admitted by [`Tensor::diagonal`] or built by `diagonal_factor_on`
 /// through [`symtn_matrixalgebra::seam::spectrum_bond`], which is a
 /// bond space by construction. Diagonal QR/LQ preserve that exact input space,
 /// and the operations that preserve the payload
-/// ([`TensorMap::scale`], [`TensorMap::axpby`], [`TensorMap::adjoint`],
-/// [`TensorMap::map_diagonal`], the `D * D` arm) all keep that space. It stays
+/// ([`Tensor::scale`], [`Tensor::axpby`], [`Tensor::adjoint`],
+/// [`Tensor::map_diagonal`], the `D * D` arm) all keep that space. It stays
 /// at those sites because the next constructor of a compact payload — a
 /// diagonal-aware `contract`, say — would be the first one able to aim at a
 /// destination that is not a bond space, and should find the check already in

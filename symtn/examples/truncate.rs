@@ -6,13 +6,13 @@
 //! Run with `cargo run -p symtn --example truncate`.
 
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Error, GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{CpuEngine, Error, GradedSpace, Svd, Tensor, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     let spectrum = [(charge(0), vec![3.0, 1.0]), (charge(1), vec![0.5])];
-    let a = TensorMap::<_, f64>::diagonal(engine, &v, spectrum)?.materialize(engine)?;
+    let a = Tensor::<_, f64>::diagonal(engine, &v, spectrum)?.materialize(engine)?;
 
     // Keep the two largest values: a is close to u s vh, and `info.error` is
     // the norm of the difference, here the discarded value 0.5.

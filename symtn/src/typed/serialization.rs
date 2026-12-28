@@ -12,9 +12,8 @@ use symtn_core::{PersistedRule, PersistedRuleError};
 
 use super::{
     decode_block_fusion_trees, is_diagonal_bond_space, owned_repr, BlockFusionTrees, Error,
-    FusionProductSpace, FusionTreeHomSpace, GradedSpace, TensorMap, TensorScalar,
-    TypedAdjointSpace, TypedData, TypedTensorBody, TypedTensorModeDispatch, TypedTensorRepr,
-    TypedTensorRootDispatch,
+    FusionProductSpace, FusionTreeHomSpace, GradedSpace, Tensor, TensorScalar, TypedAdjointSpace,
+    TypedData, TypedTensorBody, TypedTensorModeDispatch, TypedTensorRepr, TypedTensorRootDispatch,
 };
 
 const MAGIC: &[u8; 8] = b"SYMTNTS\0";
@@ -1014,7 +1013,7 @@ where
 }
 
 fn encode_tensor<R, D, C>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     codec: &C,
 ) -> Result<Vec<u8>, EncodeError<C::Error, R::Error>>
 where
@@ -1480,7 +1479,7 @@ fn build_dense<R, D, C>(
     record: SpaceRecord<R::Sector>,
     blocks: Vec<BlockRecord<R::Sector, D>>,
     limits: DecodeLimits,
-) -> Result<TensorMap<R, D>, DecodeError<C, Error>>
+) -> Result<Tensor<R, D>, DecodeError<C, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1526,7 +1525,7 @@ where
             "dense payload contains an unadmitted block".to_string(),
         ));
     }
-    Ok(TensorMap {
+    Ok(Tensor {
         repr: owned_repr(TypedTensorBody::dense(space, data)),
     })
 }
@@ -1536,7 +1535,7 @@ fn build_diagonal<R, D, C>(
     record: SpaceRecord<R::Sector>,
     entries: Vec<(R::Sector, Vec<D>)>,
     limits: DecodeLimits,
-) -> Result<TensorMap<R, D>, DecodeError<C, Error>>
+) -> Result<Tensor<R, D>, DecodeError<C, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -1623,15 +1622,15 @@ where
             ));
         }
     }
-    Ok(TensorMap {
+    Ok(Tensor {
         repr: owned_repr(TypedTensorBody::diagonal(space, spectrum)),
     })
 }
 
 fn build_adjoint<R, D, C>(
     engines: &mut Engines<'_>,
-    parent: TensorMap<R, D>,
-) -> Result<TensorMap<R, D>, DecodeError<C, Error>>
+    parent: Tensor<R, D>,
+) -> Result<Tensor<R, D>, DecodeError<C, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
@@ -1651,7 +1650,7 @@ fn decode_tensor<R, D, C>(
     bytes: &[u8],
     limits: DecodeLimits,
     codec: &C,
-) -> Result<TensorMap<R, D>, DecodeError<C::Error, Error>>
+) -> Result<Tensor<R, D>, DecodeError<C::Error, Error>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R> + TypedAdjointSpace<R>,
@@ -1740,7 +1739,7 @@ where
     /// ```rust
     /// use std::{io, sync::Arc};
     /// use symtn::sector::{charge, U1, U1Irrep};
-    /// use symtn::{DecodeLimits, GradedSpace, TensorMap};
+    /// use symtn::{DecodeLimits, GradedSpace, Tensor};
     /// use symtn::bounds::TypedPersistenceCodec;
     ///
     /// struct U1Codec(Arc<U1>);
@@ -1799,14 +1798,14 @@ where
     /// assert_eq!(restored_space.sectors()?, space.sectors()?);
     /// assert!(std::ptr::eq(restored_space.rule(), provider.as_ref()));
     ///
-    /// let tensor = TensorMap::<U1, f64>::from_subblock_fn(
+    /// let tensor = Tensor::<U1, f64>::from_subblock_fn(
     ///     engine,
     ///     [&space],
     ///     [&space],
     ///     |_, indices| indices.iter().sum::<usize>() as f64,
     /// )?;
     /// let tensor_bytes = tensor.to_bytes_with(&codec)?;
-    /// let restored_tensor = TensorMap::<U1, f64>::from_bytes_with(
+    /// let restored_tensor = Tensor::<U1, f64>::from_bytes_with(
     ///     engine,
     ///     &tensor_bytes,
     ///     DecodeLimits::default(),
@@ -1911,7 +1910,7 @@ where
 
 macro_rules! tensor_persistence_impl {
     ($scalar:ty) => {
-        impl<R> TensorMap<R, $scalar>
+        impl<R> Tensor<R, $scalar>
         where
             R: TypedSectorAdmission,
         {
@@ -1934,7 +1933,7 @@ macro_rules! tensor_persistence_impl {
             }
         }
 
-        impl<R> TensorMap<R, $scalar>
+        impl<R> Tensor<R, $scalar>
         where
             R: TypedSectorAdmission,
             R::Mode: TypedTensorRootDispatch<R> + TypedAdjointSpace<R>,
@@ -1972,7 +1971,7 @@ macro_rules! tensor_persistence_impl {
             }
         }
 
-        impl<R> TensorMap<R, $scalar>
+        impl<R> Tensor<R, $scalar>
         where
             R: PersistedRule,
         {
@@ -1985,7 +1984,7 @@ macro_rules! tensor_persistence_impl {
             }
         }
 
-        impl<R> TensorMap<R, $scalar>
+        impl<R> Tensor<R, $scalar>
         where
             R: PersistedRule,
             R::Mode: TypedTensorRootDispatch<R> + TypedAdjointSpace<R>,
@@ -2003,12 +2002,12 @@ macro_rules! tensor_persistence_impl {
             ///
             /// ```rust
             /// use symtn::sector::{charge, U1};
-            /// use symtn::{DecodeLimits, GradedSpace, TensorMap};
+            /// use symtn::{DecodeLimits, GradedSpace, Tensor};
             ///
             /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
             /// let engine = &mut symtn::CpuEngine::serial();
             /// let space = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
-            /// let tensor = TensorMap::<U1, f64>::from_subblock_fn(
+            /// let tensor = Tensor::<U1, f64>::from_subblock_fn(
             ///     engine,
             ///     [&space],
             ///     [&space],
@@ -2016,7 +2015,7 @@ macro_rules! tensor_persistence_impl {
             /// )?;
             ///
             /// let bytes = tensor.to_bytes()?;
-            /// let restored = TensorMap::<U1, f64>::from_bytes(
+            /// let restored = Tensor::<U1, f64>::from_bytes(
             ///     engine,
             ///     &bytes,
             ///     DecodeLimits::default(),

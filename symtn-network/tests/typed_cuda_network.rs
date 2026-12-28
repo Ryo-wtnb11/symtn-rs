@@ -10,7 +10,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
     MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, TypedSectorAdmission, U1Irrep, U1,
 };
-use symtn::{Complex32, Complex64, ContractSpec, CudaStorage, Engine, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, ContractSpec, CudaStorage, Engine, GradedSpace, Tensor};
 use symtn_network::{
     plan_cache, ContractionPlan, ContractionStep, GreedyDenseOptimizer, Network,
     NetworkExecutionWorkspace, NetworkIR, NetworkOperand, TemporaryLabel, TensorId,
@@ -43,14 +43,14 @@ fn cuda_pair<R>(
         + Sync
         + std::fmt::Debug,
 {
-    let lhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
-    let rhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
+    let lhs = Tensor::<R, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
+    let rhs = Tensor::<R, f64>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
     let host_plan = pair_network()
         .plan(&[&lhs, &rhs], &GreedyDenseOptimizer)
         .unwrap();
     let lhs_cuda = lhs.place(cuda).unwrap();
     let rhs_cuda = rhs.place(cuda).unwrap();
-    let cuda_refs: [&TensorMap<R, f64, CudaStorage>; 2] = [&lhs_cuda, &rhs_cuda];
+    let cuda_refs: [&Tensor<R, f64, CudaStorage>; 2] = [&lhs_cuda, &rhs_cuda];
     let cuda_plan = pair_network()
         .plan(&cuda_refs, &GreedyDenseOptimizer)
         .unwrap();
@@ -160,8 +160,8 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_091).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_092).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_091).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&space], [&space], 748_092).unwrap();
     let a_cuda = a.place(cuda).unwrap();
     let b_cuda = b.place(cuda).unwrap();
 
@@ -219,7 +219,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
 
     let tensors = (0..3)
         .map(|index| {
-            TensorMap::<U1, f64>::rand_with_seed(engine, [&u1], [&u1], 748_140 + index)
+            Tensor::<U1, f64>::rand_with_seed(engine, [&u1], [&u1], 748_140 + index)
                 .unwrap()
                 .place(cuda)
                 .unwrap()
@@ -426,7 +426,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
             .unwrap()
     );
 
-    let ket = TensorMap::<U1, f64>::rand_with_seed(
+    let ket = Tensor::<U1, f64>::rand_with_seed(
         engine,
         std::iter::empty::<&GradedSpace<U1>>(),
         [&u1],
@@ -435,7 +435,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     .unwrap()
     .place(cuda)
     .unwrap();
-    let bra = TensorMap::<U1, f64>::rand_with_seed(
+    let bra = Tensor::<U1, f64>::rand_with_seed(
         engine,
         [&u1],
         std::iter::empty::<&GradedSpace<U1>>(),
@@ -510,9 +510,9 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         let ramp = indices.iter().map(|&index| index as f64).sum::<f64>();
         Complex64::new(ramp + seed, -(ramp + seed + 0.75))
     };
-    let host: Vec<TensorMap<U1, Complex64>> = (0..3)
+    let host: Vec<Tensor<U1, Complex64>> = (0..3)
         .map(|index| {
-            TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+            Tensor::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
                 complex_entry(indices, 1.0 + index as f64)
             })
             .unwrap()
@@ -523,7 +523,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         .map(|tensor| tensor.place(cuda).unwrap())
         .collect();
 
-    let refs: [&TensorMap<U1, Complex64, CudaStorage<Complex64>>; 2] = [&device[0], &device[1]];
+    let refs: [&Tensor<U1, Complex64, CudaStorage<Complex64>>; 2] = [&device[0], &device[1]];
     let planned = pair_network().plan(&refs, &GreedyDenseOptimizer).unwrap();
     let executed = planned
         .execute(cuda, &refs, &mut NetworkExecutionWorkspace::default())
@@ -635,8 +635,8 @@ fn u1_pair(
     cuda: &mut symtn::CudaEngine,
     space: &GradedSpace<U1>,
     seed: u64,
-) -> (TensorMap<U1, f64>, TensorMap<U1, f64, CudaStorage>) {
-    let host = TensorMap::<U1, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
+) -> (Tensor<U1, f64>, Tensor<U1, f64, CudaStorage>) {
+    let host = Tensor::<U1, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
     let device = host.place(cuda).unwrap();
     (host, device)
 }
@@ -832,7 +832,7 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
     );
 }
 
-type ChainPair<R> = (Vec<TensorMap<R, f64>>, Vec<TensorMap<R, f64, CudaStorage>>);
+type ChainPair<R> = (Vec<Tensor<R, f64>>, Vec<Tensor<R, f64, CudaStorage>>);
 
 /// A three-tensor canonical chain, which is the smallest schedule with a
 /// reusable destination: step 0 overwrites the retained intermediate, step 1
@@ -853,7 +853,7 @@ where
 {
     let host: Vec<_> = (0..3)
         .map(|index| {
-            TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed + index).unwrap()
+            Tensor::<R, f64>::rand_with_seed(engine, [space], [space], seed + index).unwrap()
         })
         .collect();
     let device = host.iter().map(|t| t.place(cuda).unwrap()).collect();
@@ -957,8 +957,7 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     // is a tolerance comparison against the Host oracle.
     let device: Vec<_> = (0..3)
         .map(|index| {
-            TensorMap::<U1, Complex64>::rand_with_seed(engine, [&u1], [&u1], 761_140 + index)
-                .unwrap()
+            Tensor::<U1, Complex64>::rand_with_seed(engine, [&u1], [&u1], 761_140 + index).unwrap()
         })
         .collect();
     let on_cuda: Vec<_> = device.iter().map(|t| t.place(cuda).unwrap()).collect();
@@ -1127,7 +1126,7 @@ fn store_limit_sheds_device_workspace() {
 /// contracts have single-precision twins that run the same schedule. The
 /// oracle is the host chain *at the same dtype*; the tolerance is the payload's
 /// own, not `f64`'s.
-type TypedChainPair<R, D> = (Vec<TensorMap<R, D>>, Vec<TensorMap<R, D, CudaStorage<D>>>);
+type TypedChainPair<R, D> = (Vec<Tensor<R, D>>, Vec<Tensor<R, D, CudaStorage<D>>>);
 
 fn cuda_chain_tensors_at<R, D>(
     engine: &mut dyn Engine,
@@ -1146,7 +1145,7 @@ where
 {
     let host: Vec<_> = (0..3)
         .map(|index| {
-            TensorMap::<R, D>::rand_with_seed(engine, [space], [space], seed + index).unwrap()
+            Tensor::<R, D>::rand_with_seed(engine, [space], [space], seed + index).unwrap()
         })
         .collect();
     let device = host.iter().map(|t| t.place(cuda).unwrap()).collect();
@@ -1421,7 +1420,7 @@ fn general_operands<R, D>(
     engine: &mut dyn Engine,
     [v, w, p]: [&GradedSpace<R>; 3],
     seed: u64,
-) -> Operands<TensorMap<R, D>>
+) -> Operands<Tensor<R, D>>
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -1430,7 +1429,7 @@ where
     D: symtn::bounds::CudaPayload,
 {
     let mut rand = |codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>], salt: u64| {
-        TensorMap::<R, D>::rand_with_seed(
+        Tensor::<R, D>::rand_with_seed(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -1460,13 +1459,13 @@ where
 fn general_networks<R, D>(
     engine: &mut dyn Engine,
     cuda: &mut dyn Engine,
-    host: &Operands<TensorMap<R, D>>,
-    device: &Operands<TensorMap<R, D, CudaStorage<D>>>,
+    host: &Operands<Tensor<R, D>>,
+    device: &Operands<Tensor<R, D, CudaStorage<D>>>,
 ) -> Vec<(
     &'static str,
-    TensorMap<R, D>,
-    TensorMap<R, D, CudaStorage<D>>,
-    TensorMap<R, D, CudaStorage<D>>,
+    Tensor<R, D>,
+    Tensor<R, D, CudaStorage<D>>,
+    Tensor<R, D, CudaStorage<D>>,
 )>
 where
     R: TypedSectorAdmission<
@@ -1734,9 +1733,9 @@ fn assert_dense_oracle<R>(
     // Host, device cold and device warm results of one expression, each to be
     // checked against the einsum independently.
     type Runs<R> = (
-        TensorMap<R, f64>,
-        TensorMap<R, f64, CudaStorage>,
-        TensorMap<R, f64, CudaStorage>,
+        Tensor<R, f64>,
+        Tensor<R, f64, CudaStorage>,
+        Tensor<R, f64, CudaStorage>,
     );
     let results = |(host, cold, warm): Runs<R>| {
         [
@@ -1745,7 +1744,7 @@ fn assert_dense_oracle<R>(
             warm.place(&mut symtn::CpuEngine::serial()).unwrap(),
         ]
     };
-    let dense = |engine: &mut dyn Engine, tensor: &TensorMap<R, f64>| {
+    let dense = |engine: &mut dyn Engine, tensor: &Tensor<R, f64>| {
         widened(tensor.to_array(engine).unwrap())
     };
     let (a, b, c, e) = (
@@ -1759,7 +1758,7 @@ fn assert_dense_oracle<R>(
     type DenseOperands<'a> = Vec<(&'a symtn::PhysicalDense<Complex64>, &'a [&'a str])>;
     type DenseCase<'a, R> = (
         &'a str,
-        [TensorMap<R, f64>; 3],
+        [Tensor<R, f64>; 3],
         DenseOperands<'a>,
         &'a [&'a str],
     );
@@ -2166,7 +2165,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
         };
         type Run<'a, R, D> = (
             &'a str,
-            &'a dyn Fn(&mut dyn Engine) -> TensorMap<R, D, CudaStorage<D>>,
+            &'a dyn Fn(&mut dyn Engine) -> Tensor<R, D, CudaStorage<D>>,
         );
         let runs: [Run<'_, R, D>; 2] = [("four-tensor chain", &chain), ("dual legs", &dual)];
         for (name, run) in runs {
@@ -2259,11 +2258,11 @@ fn rejected_cuda_networks_leave_every_device_state_unchanged() {
     let cuda = &mut cuda_engine();
     let space = u1_leg(&[(0, 2), (1, 1)]);
     let wrong = u1_leg(&[(0, 3)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 796_000)
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&space], [&space], 796_000)
         .unwrap()
         .place(cuda)
         .unwrap();
-    let mismatched = TensorMap::<_, f64>::rand_with_seed(engine, [&wrong], [&space], 796_001)
+    let mismatched = Tensor::<_, f64>::rand_with_seed(engine, [&wrong], [&space], 796_001)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -2296,8 +2295,8 @@ fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() 
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut cuda_engine();
     let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
-    let host_lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_100).unwrap();
-    let host_rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_101).unwrap();
+    let host_lhs = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_100).unwrap();
+    let host_rhs = Tensor::<_, f64>::rand_with_seed(engine, [&leg], [&leg], 1_372_101).unwrap();
     let (lhs, rhs) = (host_lhs.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
     let host_error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(engine, &[&host_lhs, &host_rhs])
@@ -2345,7 +2344,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     let space = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap();
     let host = (0..3)
         .map(|seed| {
-            TensorMap::<_, f64>::rand_with_seed(engine, [&space], [&space], 60 + seed).unwrap()
+            Tensor::<_, f64>::rand_with_seed(engine, [&space], [&space], 60 + seed).unwrap()
         })
         .collect::<Vec<_>>();
     let host_refs = host.iter().collect::<Vec<_>>();
@@ -2420,11 +2419,11 @@ mod checked_generic {
     use symtn::bounds::{CudaPayload, TensorScalar};
     use symtn::expert::cuda_transfer_stats;
     use symtn::sector::{GenericFusion, Lie};
-    use symtn::{Complex64, ContractSpec, CudaStorage, Engine, TensorMap};
+    use symtn::{Complex64, ContractSpec, CudaStorage, Engine, Tensor};
     use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
-    type Host<D> = TensorMap<Lie<GenericFusion>, D>;
-    type Device<D> = TensorMap<Lie<GenericFusion>, D, CudaStorage<D>>;
+    type Host<D> = Tensor<Lie<GenericFusion>, D>;
+    type Device<D> = Tensor<Lie<GenericFusion>, D, CudaStorage<D>>;
 
     trait Payload: TensorScalar + CudaPayload + Numeric + Send + Sync + 'static {}
     impl<D: TensorScalar + CudaPayload + Numeric + Send + Sync + 'static> Payload for D {}
@@ -2567,9 +2566,9 @@ fn hetero_chain() -> Network {
     )
 }
 
-fn hetero_operands(engine: &mut dyn Engine) -> [TensorMap<U1, f64>; 3] {
+fn hetero_operands(engine: &mut dyn Engine) -> [Tensor<U1, f64>; 3] {
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 1)]).unwrap();
-    [11, 12, 13].map(|seed| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
+    [11, 12, 13].map(|seed| Tensor::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
 }
 
 fn hetero_engine(cuda: Vec<symtn::CudaEngine>) -> symtn::HeteroEngine {
@@ -2586,7 +2585,7 @@ fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
     let actual = hetero_chain().contract(&mut hx, &[&x, &y, &z]).unwrap();
     assert_eq!(actual.codomain(), expected.codomain());
     assert_eq!(actual.domain(), expected.domain());
-    let bits = |t: &TensorMap<U1, f64>| {
+    let bits = |t: &Tensor<U1, f64>| {
         t.dense_data()
             .unwrap()
             .iter()

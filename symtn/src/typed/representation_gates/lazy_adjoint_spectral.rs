@@ -12,7 +12,7 @@ fn solve_spy(counts: &Arc<SpyCounts>, failure: Option<&'static str>) -> SpyExecu
     }
 }
 
-fn assert_eigh_uses_a_cold_logical_copy(engine: &mut dyn Engine, source: &TensorMap<U1, f64>) {
+fn assert_eigh_uses_a_cold_logical_copy(engine: &mut dyn Engine, source: &Tensor<U1, f64>) {
     let eager = eager_adjoint_oracle(source);
     let expected_vals = eager
         .eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -105,7 +105,7 @@ fn eigh_dense_lazy_near_hermitian_uses_logical_triangle_and_stays_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) | (1, 1) => 1.0,
             (0, 1) => 4.0e-15,
@@ -134,7 +134,7 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let hermitian = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let hermitian = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => num_complex::Complex64::new(2.0, 0.0),
             (1, 1) => num_complex::Complex64::new(3.0, 0.0),
@@ -178,7 +178,7 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
         unreachable!()
     };
 
-    let nonhermitian = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let nonhermitian = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => 1.0,
             (1, 1) => 2.0,
@@ -218,7 +218,7 @@ fn eigh_dense_lazy_complex_orientation_and_failures_match_logical_oracles() {
     };
 }
 
-fn assert_eig_uses_a_cold_logical_copy(engine: &mut dyn Engine, source: &TensorMap<U1, f64>) {
+fn assert_eig_uses_a_cold_logical_copy(engine: &mut dyn Engine, source: &Tensor<U1, f64>) {
     let eager = eager_adjoint_oracle(source);
     let expected_vals = eager.eig_vals(engine, &[0], &[1]).unwrap();
     let expected_full = eager.eig_full(engine, &[0], &[1]).unwrap();
@@ -303,7 +303,7 @@ fn eig_dense_lazy_nonnormal_is_logical_owned_repeatable_and_cold() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => 1.0_f64,
             (1, 1) => 2.0,
@@ -335,14 +335,14 @@ fn eig_dense_lazy_real_order_signed_zero_and_defective_cases_match_logical_oracl
     let provider = Arc::new(U1);
     let scalar_leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1)]).unwrap();
     let negative =
-        TensorMap::from_subblock_fn(engine, [&scalar_leg], [&scalar_leg], |_, _| -2.0).unwrap();
+        Tensor::from_subblock_fn(engine, [&scalar_leg], [&scalar_leg], |_, _| -2.0).unwrap();
     let lazy = negative.adjoint(engine).unwrap();
     let value = lazy.eig_vals(engine, &[0], &[1]).unwrap()[0].values[0];
     assert_eq!(value, num_complex::Complex64::new(-2.0, 0.0));
     assert_eq!(value.im.to_bits(), 0.0f64.to_bits());
 
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let rotation = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let rotation = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 1) => -1.0,
             (1, 0) => 1.0,
@@ -359,7 +359,7 @@ fn eig_dense_lazy_real_order_signed_zero_and_defective_cases_match_logical_oracl
     assert_eq!(expected[0].values[1].im, 1.0);
 
     for epsilon in [0.0, 1.0e-12] {
-        let jordan = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        let jordan = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {
                 (0, 0) | (1, 1) => 1.0,
                 (0, 1) => 1.0,
@@ -398,7 +398,7 @@ fn eig_dense_lazy_failures_match_logical_oracle_and_stay_cold() {
     let provider = Arc::new(U1);
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let right = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&left], [&right], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&left], [&right], |_, indices| {
         (indices[0] + indices[1]) as f64
     })
     .unwrap();
@@ -432,7 +432,7 @@ fn exp_of_a_near_hermitian_adjoint_uses_the_logical_orientation_and_stays_cold()
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
     let delta = 4.0e-15;
-    let parent = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let parent = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => num_complex::Complex64::new(0.25, 0.0),
             (1, 1) => num_complex::Complex64::new(-0.5, 0.0),
@@ -467,7 +467,7 @@ fn exp_of_a_near_hermitian_adjoint_uses_the_logical_orientation_and_stays_cold()
     };
 }
 
-fn assert_exp_uses_a_cold_logical_copy<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_exp_uses_a_cold_logical_copy<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -532,7 +532,7 @@ fn exp_uses_owned_provider_native_outputs_without_warming_lazy_receivers() {
     let provider = Arc::new(U1);
     let leg =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
-    let u1 = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let u1 = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         if indices[0] == indices[1] {
             0.25 + indices[0] as f64 / 10.0
         } else {
@@ -545,7 +545,7 @@ fn exp_uses_owned_provider_native_outputs_without_warming_lazy_receivers() {
 
     let provider = Arc::new(su2_rule());
     let half = GradedSpace::new(provider, [(su2_irrep(1), 1)]).unwrap();
-    let su2 = TensorMap::from_subblock_fn(
+    let su2 = Tensor::from_subblock_fn(
         engine,
         [&half, &half, &half],
         [&half, &half, &half],
@@ -561,7 +561,7 @@ fn exp_failure_leaves_the_lazy_receiver_and_parent_untouched() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         if indices == [0, 1] {
             num_complex::Complex64::new(f64::NAN, 0.0)
         } else {
@@ -594,7 +594,7 @@ fn exp_failure_leaves_the_lazy_receiver_and_parent_untouched() {
     };
 }
 
-fn assert_inverse_redirect<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_inverse_redirect<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -625,10 +625,10 @@ where
         let codomain = eager.codomain();
         let domain = eager.domain();
         let eager_compose = &eager.compose(engine, &actual).unwrap();
-        let operand = &TensorMap::isomorphism(engine, codomain.iter(), codomain.iter()).unwrap();
+        let operand = &Tensor::isomorphism(engine, codomain.iter(), codomain.iter()).unwrap();
         assert_typed_map_close(engine, eager_compose, operand, 1e-9);
         let actual_compose = &actual.compose(engine, &eager).unwrap();
-        let operand = &TensorMap::isomorphism(engine, domain.iter(), domain.iter()).unwrap();
+        let operand = &Tensor::isomorphism(engine, domain.iter(), domain.iter()).unwrap();
         assert_typed_map_close(engine, actual_compose, operand, 1e-9);
         assert!(actual.owned_body().is_some());
         assert!(Arc::ptr_eq(
@@ -670,7 +670,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     let provider = Arc::new(U1);
     let leg =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
-    let u1 = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let u1 = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         let re = if indices[0] == indices[1] {
             20.0 + indices[0] as f64
         } else {
@@ -680,7 +680,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     })
     .unwrap();
     let identity =
-        TensorMap::<_, num_complex::Complex64>::isomorphism(engine, [&leg], [&leg]).unwrap();
+        Tensor::<_, num_complex::Complex64>::isomorphism(engine, [&leg], [&leg]).unwrap();
     let u1 = u1
         .axpby(
             engine,
@@ -694,7 +694,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     let provider = Arc::new(U1);
     let wide = GradedSpace::new(Arc::clone(&provider), [(charge(0), 4)]).unwrap();
     let narrow = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let unequal = TensorMap::from_subblock_fn(engine, [&wide], [&narrow, &narrow], |_, indices| {
+    let unequal = Tensor::from_subblock_fn(engine, [&wide], [&narrow, &narrow], |_, indices| {
         let column = 2 * indices[1] + indices[2];
         if indices[0] == column {
             10.0 + indices[0] as f64
@@ -708,7 +708,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
 
     let provider = Arc::new(su2_rule());
     let half = GradedSpace::new(provider, [(su2_irrep(1), 1)]).unwrap();
-    let su2 = TensorMap::from_subblock_fn(
+    let su2 = Tensor::from_subblock_fn(
         engine,
         [&half, &half, &half],
         [&half, &half, &half],
@@ -722,7 +722,7 @@ fn inverse_redirect_is_owned_provider_native_repeatable_and_cold() {
     )
     .unwrap();
     let identity =
-        TensorMap::<_, f64>::isomorphism(engine, [&half, &half, &half], [&half, &half, &half])
+        Tensor::<_, f64>::isomorphism(engine, [&half, &half, &half], [&half, &half, &half])
             .unwrap();
     let su2 = su2.axpby(engine, 1.0, &identity, 100.0).unwrap();
     assert!(su2.logical_space().space().structure().block_count() > 1);
@@ -736,7 +736,7 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
     // receiver.
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         if indices[0] == indices[1] {
             4.0 + indices[0] as f64
         } else {
@@ -764,7 +764,7 @@ fn inverse_redirect_failure_leaves_the_receiver_cold() {
     // fails, pinning atomicity after partial backend progress.
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 2)]).unwrap();
-    let late = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
+    let late = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, indices| {
         if trees.codomain_uncoupled[0] == U1Irrep::new(0).unwrap() && indices[0] == indices[1] {
             2.0
         } else {
@@ -797,7 +797,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
     let rhs_codomain =
         GradedSpace::new(Arc::clone(&rhs_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let rhs_domain = GradedSpace::new(rhs_provider, [(charge(0), 3), (charge(1), 2)]).unwrap();
-    let divisor = TensorMap::from_subblock_fn(engine, [&lhs_leg], [&lhs_leg], |_, indices| {
+    let divisor = Tensor::from_subblock_fn(engine, [&lhs_leg], [&lhs_leg], |_, indices| {
         if indices[0] == indices[1] {
             4.0 + indices[0] as f64
         } else {
@@ -805,7 +805,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
         }
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&rhs_codomain], [&rhs_domain], |_, indices| {
+    let rhs = Tensor::from_subblock_fn(engine, [&rhs_codomain], [&rhs_domain], |_, indices| {
         (indices[0] + 2 * indices[1] + 1) as f64
     })
     .unwrap();
@@ -842,7 +842,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
     assert_typed_map_close(engine, lazy_solve, &expected, 1e-11);
 
     let square_rhs =
-        TensorMap::from_subblock_fn(engine, [&rhs_codomain], [&rhs_codomain], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&rhs_codomain], [&rhs_codomain], |_, indices| {
             (2 * indices[0] + indices[1] + 1) as f64
         })
         .unwrap();
@@ -863,7 +863,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
     assert_typed_map_close(engine, divisor_solve, &expected, 1e-11);
 
     let bad_leg = GradedSpace::new(Arc::clone(&lhs_provider), [(charge(7), 1)]).unwrap();
-    let bad = TensorMap::from_subblock_fn(engine, [&bad_leg], [&bad_leg], |_, _| 1.0)
+    let bad = Tensor::from_subblock_fn(engine, [&bad_leg], [&bad_leg], |_, _| 1.0)
         .unwrap()
         .adjoint(engine)
         .unwrap();
@@ -879,7 +879,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
         Err(Error::Operation(_))
     ));
 
-    let compact_rhs = TensorMap::diagonal(
+    let compact_rhs = Tensor::diagonal(
         engine,
         &lhs_leg,
         [(charge(0), vec![2.0, 3.0]), (charge(1), vec![5.0])],
@@ -892,7 +892,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 1);
     let densified = probe::record();
 
-    let compact_divisor = TensorMap::diagonal(
+    let compact_divisor = Tensor::diagonal(
         engine,
         &lhs_leg,
         [(charge(0), vec![2.0, 4.0]), (charge(1), vec![8.0])],
@@ -919,7 +919,7 @@ fn solve_is_transactional_provider_native_and_cache_cold() {
     ));
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
-    let singular = TensorMap::diagonal(
+    let singular = Tensor::diagonal(
         engine,
         &lhs_leg,
         [(charge(0), vec![2.0, 0.0]), (charge(1), vec![8.0])],
@@ -946,8 +946,8 @@ where
     let _dense = probe::inject_dense(Box::new(solve_spy(&calls, None)));
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
-    let divisor: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
+    let divisor: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
             let row = ij[0] + 2 * ij[1];
             let col = ij[2] + 2 * ij[3];
             D::from_real(if row == col {
@@ -957,8 +957,8 @@ where
             })
         })
         .unwrap();
-    let rhs: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
+    let rhs: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
             D::from_real(
                 (1 + ij.iter().sum::<usize>() + 3 * trees.domain_vertices()[0].get()) as f64,
             )
@@ -1045,8 +1045,8 @@ fn checked_generic_left_solve_preserves_injected_backend_provenance() {
     )));
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| f64::from(ij[0] == ij[1]))
+    let lhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| f64::from(ij[0] == ij[1]))
             .unwrap();
     let rhs = lhs.scale(engine, 2.0).unwrap();
     let before_lhs = lhs.dense_data().unwrap().to_vec();
@@ -1065,7 +1065,7 @@ fn checked_generic_left_solve_preserves_injected_backend_provenance() {
 
 fn assert_pinv_redirect<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
     rcond: f64,
     exact_original: bool,
 ) where
@@ -1157,7 +1157,7 @@ fn pinv_redirect_preserves_semantics_ownership_and_cold_concurrency() {
     // the parent-factor seam and return detached provider-native outputs.
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 3)]).unwrap();
-    let full = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let full = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         let re = if indices[0] == indices[1] {
             30.0 + indices[0] as f64
         } else {
@@ -1185,7 +1185,7 @@ fn pinv_redirect_late_svd_failure_keeps_parent_and_receiver_cold() {
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&Arc::default())));
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap();

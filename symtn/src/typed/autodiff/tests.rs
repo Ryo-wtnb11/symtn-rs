@@ -44,11 +44,7 @@ fn richardson_scaled(mut f: impl FnMut(f64) -> Complex64) -> (Complex64, f64) {
 }
 
 /// `Σ_c dim(c) · Σ_ij conj(a_c[i,j]) b_c[i,j]`, TensorKit's `inner`.
-fn tk_inner<R, D>(
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-    dim: &dyn Fn(&R::Sector) -> f64,
-) -> Complex64
+fn tk_inner<R, D>(a: &Tensor<R, D>, b: &Tensor<R, D>, dim: &dyn Fn(&R::Sector) -> f64) -> Complex64
 where
     R: TypedSectorAdmission,
     R::Mode:
@@ -73,9 +69,9 @@ where
 /// and the dimension of each sector. `phases` are the perturbation
 /// directions: `1`, and `i` for a complex payload.
 struct Case<R: TypedSectorAdmission, D> {
-    x: TensorMap<R, D>,
-    cotangent: TensorMap<R, D>,
-    delta: TensorMap<R, D>,
+    x: Tensor<R, D>,
+    cotangent: Tensor<R, D>,
+    delta: Tensor<R, D>,
     alpha: D,
     phases: Vec<D>,
     dim: fn(&R::Sector) -> f64,
@@ -145,7 +141,7 @@ where
     D: TensorScalar + Numeric + FactorScalar<Real: TensorScalar>,
 {
     /// `x + step · phase · delta`.
-    fn moved(&self, engine: &mut CpuEngine, step: f64, phase: D) -> TensorMap<R, D> {
+    fn moved(&self, engine: &mut CpuEngine, step: f64, phase: D) -> Tensor<R, D> {
         self.x
             .axpby(
                 engine,
@@ -161,7 +157,7 @@ where
         &self,
         engine: &mut CpuEngine,
         phase: D,
-        f: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> Complex64,
+        f: impl Fn(&mut CpuEngine, &Tensor<R, D>) -> Complex64,
     ) -> Complex64 {
         richardson(|step| {
             let x = self.moved(engine, step, phase);
@@ -176,9 +172,9 @@ where
     fn check_map(
         &self,
         engine: &mut CpuEngine,
-        cotangent: &TensorMap<R, D>,
-        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> TensorMap<R, D, Tracked>,
-        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+        cotangent: &Tensor<R, D>,
+        tracked: impl Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> Tensor<R, D, Tracked>,
+        reference: impl Fn(&mut CpuEngine, &Tensor<R, D>) -> Tensor<R, D>,
     ) {
         let ad = AdRuntime::new().unwrap();
         let s = &mut ad.session(engine).unwrap();
@@ -215,8 +211,8 @@ where
     fn check_scalar<L: TensorScalar>(
         &self,
         engine: &mut CpuEngine,
-        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<L>,
-        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> Complex64,
+        tracked: impl Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> AdScalar<L>,
+        reference: impl Fn(&mut CpuEngine, &Tensor<R, D>) -> Complex64,
     ) {
         let seed = Complex64::new(0.4, -1.1);
         let ad = AdRuntime::new().unwrap();
@@ -589,8 +585,7 @@ fn su3_leg(sectors: &[([i64; 2], usize)]) -> GradedSpace<Su3Rule> {
 use crate::su3::su3_dim;
 
 /// A scalar loss of a tracked input.
-type LossOfA<'a, R, D, L> =
-    &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar<L>;
+type LossOfA<'a, R, D, L> = &'a dyn Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> AdScalar<L>;
 
 // Fibonacci's F-symbols are complex, so its payloads are complex only.
 const REAL_ALPHA: f64 = 1.7;
@@ -917,7 +912,7 @@ fn norm_gradient_at_zero() {
 /// The tracked gradient of `norm(x)` against TensorKit's
 /// `x / hypot(norm(x), eps)`, `eps` the payload's machine epsilon; returns
 /// the gradient.
-fn check_norm_gradient<R, D>(engine: &mut CpuEngine, x: &TensorMap<R, D>) -> TensorMap<R, D>
+fn check_norm_gradient<R, D>(engine: &mut CpuEngine, x: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode:
@@ -1110,7 +1105,7 @@ fn scalar_arithmetic_derivatives() {
 /// gradient is TensorKit's `-4x / (inner(x, x) + 0.5)²`, written out here.
 fn check_single_precision_arithmetic<R, D>(
     engine: &mut CpuEngine,
-    x: &TensorMap<R, D>,
+    x: &Tensor<R, D>,
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TypedSectorAdmission,
@@ -1179,9 +1174,9 @@ where
     fn check_transform(
         &self,
         engine: &mut CpuEngine,
-        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> TensorMap<R, D, Tracked>,
-        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
-        pullback: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+        tracked: impl Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> Tensor<R, D, Tracked>,
+        reference: impl Fn(&mut CpuEngine, &Tensor<R, D>) -> Tensor<R, D>,
+        pullback: impl Fn(&mut CpuEngine, &Tensor<R, D>) -> Tensor<R, D>,
     ) {
         let y = reference(engine, &self.cotangent);
         self.check_map(engine, &y, &tracked, &reference);
@@ -1501,7 +1496,7 @@ where
     D: TensorScalar,
 {
     let rand = |engine: &mut CpuEngine, seed| {
-        TensorMap::<R, D>::rand_with_seed(
+        Tensor::<R, D>::rand_with_seed(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -1629,10 +1624,10 @@ fn spec_one_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
 /// `ΔA = contract(ΔC, twist(B, legs)†, spec)`.
 fn pullback_a<R, D>(
     engine: &mut CpuEngine,
-    y: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
+    y: &Tensor<R, D>,
+    b: &Tensor<R, D>,
     (spec, legs): &(ContractSpec<'_>, &[usize]),
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -1646,10 +1641,10 @@ where
 /// `ΔB = contract(twist(A, legs)†, ΔC, spec)`.
 fn pullback_b<R, D>(
     engine: &mut CpuEngine,
-    y: &TensorMap<R, D>,
-    a: &TensorMap<R, D>,
+    y: &Tensor<R, D>,
+    a: &Tensor<R, D>,
     (spec, legs): &(ContractSpec<'_>, &[usize]),
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -2010,8 +2005,8 @@ fn warm_contracted_space_resolves_no_lane() {
     let rule = Arc::new(U1);
     let open = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let bond = GradedSpace::new(rule, [(charge(0), 4)]).unwrap();
-    let a = TensorMap::<_, f64>::zeros(engine, [&open, &open], [&bond]).unwrap();
-    let b = TensorMap::<_, f64>::zeros(engine, [&bond], [&open]).unwrap();
+    let a = Tensor::<_, f64>::zeros(engine, [&open, &open], [&bond]).unwrap();
+    let b = Tensor::<_, f64>::zeros(engine, [&bond], [&open]).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 2], &[1]);
     let mut space = || {
         <MultiplicityFreeFusion as TypedTensorContractDispatch<_, f64>>::contracted_space(
@@ -2145,10 +2140,10 @@ where
 /// `ΔA = contract(ΔC, twist(isomorphism(W ← W), twist), pdA)` over no pair.
 fn trace_pullback<R, D>(
     engine: &mut CpuEngine,
-    a: &TensorMap<R, D>,
-    delta: &TensorMap<R, D>,
+    a: &Tensor<R, D>,
+    delta: &Tensor<R, D>,
     spec: &TraceSpec,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -2165,7 +2160,7 @@ where
     for (leg, &(_, dual)) in w.iter().zip(spec.identity) {
         assert_eq!(leg.is_dual(), dual, "the hand-derived isdual of W");
     }
-    let e = TensorMap::<R, D>::isomorphism(engine, &w, &w).unwrap();
+    let e = Tensor::<R, D>::isomorphism(engine, &w, &w).unwrap();
     let e = e.twist(engine, spec.twist, Direction::Forward).unwrap();
     delta
         .contract(
@@ -2308,8 +2303,8 @@ where
         TypedTensorConstructionDispatch<crate::sector::U1, From>,
 {
     let leg = u1_leg_2_3_2();
-    let x: TensorMap<crate::sector::U1, From> =
-        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], seed).unwrap();
+    let x: Tensor<crate::sector::U1, From> =
+        Tensor::rand_with_seed(engine, [&leg, &leg], [&leg], seed).unwrap();
     let want = x.convert::<To>(engine).unwrap();
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();

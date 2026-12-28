@@ -1,6 +1,6 @@
-//! `StackedTensorMap::restrict_leg` on Host.
+//! `StackedTensor::restrict_leg` on Host.
 //!
-//! The oracle is eager `TensorMap::restrict_leg` applied to each member: the
+//! The oracle is eager `Tensor::restrict_leg` applied to each member: the
 //! stacked result must equal it bit for bit, with the same space, and reject
 //! the same inputs with the same errors. A multi-axis set is additionally
 //! checked against sequential one-axis restrictions of each member.
@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
-use symtn::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, LegSelection, StackedTensor, Tensor};
 
 use crate::stacked_fixtures as fixtures;
 
@@ -29,7 +29,7 @@ macro_rules! restrict_members {
     ($engine:ident, @dtype $label:expr, $a:expr, $dual:expr, $d:ty) => {{
         for count in [1usize, 3] {
             let members = mixed_members!($engine, $a, $dual, $d, count);
-            let stack = StackedTensorMap::pack(&members).unwrap();
+            let stack = StackedTensor::pack(&members).unwrap();
             for (axis, parent) in [$a, $dual, $a, $dual].into_iter().enumerate() {
                 for (choice, selection) in selections(parent).iter().enumerate() {
                     let label = format!(
@@ -94,7 +94,7 @@ macro_rules! multi_axis_members {
     }};
     ($engine:ident, @dtype $label:expr, $a:expr, $dual:expr, $d:ty) => {{
         let members = mixed_members!($engine, $a, $dual, $d, 3);
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         let (on_a, on_dual) = (selections($a), selections($dual));
         for (choice, set) in multi_axis_sets(&on_a, &on_dual).iter().enumerate() {
             let label = format!("{} {} set {choice}", $label, stringify!($d));
@@ -144,7 +144,7 @@ macro_rules! malformed {
         let dual = a.dual().unwrap();
         let other = leg(1);
         let members = mixed_members!($engine, &a, &dual, f64, 2);
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         let on_a = &selections(&a)[0];
         let on_dual = &selections(&dual)[0];
         let on_other = &selections(&other)[0];
@@ -202,8 +202,8 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     let su3 = leg(3, su_irrep(&[0, 0]));
     let su4 = leg(4, su_irrep(&[0, 0, 0]));
     let member =
-        TensorMap::<_, f64>::rand_with_seed(engine, [&su3], [&su3], 0x9E37_79B9_7F4A_7C15).unwrap();
-    let stack = StackedTensorMap::pack(&[&member, &member]).unwrap();
+        Tensor::<_, f64>::rand_with_seed(engine, [&su3], [&su3], 0x9E37_79B9_7F4A_7C15).unwrap();
+    let stack = StackedTensor::pack(&[&member, &member]).unwrap();
     let foreign = LegSelection::new(&su4, [(su_irrep(&[0i64, 0, 0]), 0..1)]).unwrap();
     let expected = member.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
     let actual = stack.restrict_leg(engine, &[(0, &foreign)]).unwrap_err();
@@ -220,8 +220,8 @@ fn restrict_leg_of_a_blockless_structure_is_empty() {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
-    let stack = StackedTensorMap::pack(&[&empty, &empty, &empty]).unwrap();
+    let empty = Tensor::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
+    let stack = StackedTensor::pack(&[&empty, &empty, &empty]).unwrap();
     let selection = LegSelection::new(&charged, [(q(1), 1..2)]).unwrap();
     let restricted = stack.restrict_leg(engine, &[(0, &selection)]).unwrap();
     let expected = empty.restrict_leg(engine, &[(0, &selection)]).unwrap();

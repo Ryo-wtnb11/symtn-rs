@@ -8,10 +8,10 @@ use crate::typed::batched::{stacked_len, StackContractExec};
 ///
 /// ```compile_fail,E0599
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
-/// use symtn::{Complex64, CudaStorage, Engine, TensorMap};
+/// use symtn::{Complex64, CudaStorage, Engine, Tensor};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
 ///
-/// fn no_table_device_trace(engine: &mut dyn Engine, t: &TensorMap<Table, Complex64, CudaStorage<Complex64>>) {
+/// fn no_table_device_trace(engine: &mut dyn Engine, t: &Tensor<Table, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = t.trace_pairs(engine, &[(0, 1)]);
 /// }
 /// ```
@@ -28,7 +28,7 @@ where
         structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         _dst_nout: usize,
         compact: Option<D>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -62,7 +62,7 @@ where
         engines: &mut Engines<'_>,
         structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         compact: Option<D>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -91,7 +91,7 @@ where
 /// The dense device payload a trace reads. Device tensors hold no compact
 /// data, so the compact arm never answers on the device.
 fn cuda_trace_source<R, D: CudaPayload>(
-    source: &TensorMap<R, D, CudaStorage<D>>,
+    source: &Tensor<R, D, CudaStorage<D>>,
     compact: Option<D>,
 ) -> Result<&CudaStorage<D>, Error> {
     match compact {
@@ -114,8 +114,8 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
     ) -> Result<Self, TransformExecError>
     where
         D: RecouplingCoefficientAction<C>,
@@ -156,8 +156,8 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -196,7 +196,7 @@ where
 /// lazy adjoint's parent's. Device tensors hold no compact data — `place`
 /// densifies and every device kernel outputs dense.
 fn cuda_contract_operand<R, D: CudaPayload>(
-    t: &TensorMap<R, D, CudaStorage<D>>,
+    t: &Tensor<R, D, CudaStorage<D>>,
 ) -> Result<&CudaStorage<D>, Error> {
     match t.storage_body().data.as_ref() {
         TypedData::Dense(storage) => Ok(storage),

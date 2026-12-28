@@ -151,7 +151,7 @@ where
         structure: &TensorTraceFusionStructure<C>,
         dst_nout: usize,
         compact: Option<D>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -184,7 +184,7 @@ where
         engines: &mut Engines<'_>,
         structure: &TensorTraceFusionStructure<C>,
         compact: Option<D>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,

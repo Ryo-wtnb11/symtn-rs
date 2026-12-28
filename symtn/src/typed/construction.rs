@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorConstructionDispatch<R, D>,
@@ -92,7 +92,7 @@ where
     ///     TableCategory,
     /// };
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     /// # let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let rule: Table =
@@ -103,8 +103,8 @@ where
     ///     [(tau_label, 1)],
     /// ).unwrap();
     /// // A complex categorical coefficient cannot act on a real payload.
-    /// let _: TensorMap<Table, f64> =
-    ///     TensorMap::zeros(engine, [&tau], [&tau]).unwrap();
+    /// let _: Tensor<Table, f64> =
+    ///     Tensor::zeros(engine, [&tau], [&tau]).unwrap();
     /// ```
     pub fn zeros<'a, Codomain, Domain>(
         cx: &mut (impl ExecContext + ?Sized),
@@ -260,7 +260,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission
         + MultiplicityFreeRigidSymbols
@@ -308,7 +308,7 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+    /// use symtn::{CpuEngine, Error, GradedSpace, Tensor};
     ///
     /// let engine = &mut CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)])?;
@@ -316,7 +316,7 @@ where
     /// // i1 + 2 i2 + 4 j1 + 8 j2.
     /// let mut hop = [0.0; 16];
     /// hop[1 + 8] = 1.0;
-    /// let t = TensorMap::from_array(engine, [&v, &v], [&v, &v], &hop)?;
+    /// let t = Tensor::from_array(engine, [&v, &v], [&v, &v], &hop)?;
     /// for (trees, block) in t.subblocks()? {
     ///     let (i1, j1) = (trees.codomain_uncoupled()[0], trees.domain_uncoupled()[0]);
     ///     let moved = i1.charge() == 1 && j1.charge() == 0;
@@ -325,7 +325,7 @@ where
     ///
     /// // S+ alone changes the charge.
     /// let raise = [0.0, 1.0, 0.0, 0.0];
-    /// let error = TensorMap::from_array(engine, [&v], [&v], &raise).unwrap_err();
+    /// let error = Tensor::from_array(engine, [&v], [&v], &raise).unwrap_err();
     /// assert_eq!(error, Error::NotSymmetric { residual: 1.0 });
     /// # Ok::<(), Error>(())
     /// ```
@@ -381,7 +381,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorConstructionDispatch<R, D>,
@@ -569,7 +569,7 @@ where
 }
 
 #[allow(private_bounds)]
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,

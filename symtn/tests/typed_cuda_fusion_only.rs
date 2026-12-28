@@ -36,7 +36,7 @@ use symtn::sector::{
     BraidingStyleKind, CategoryRule, EnumeratedCodec, GenericFusion, TableCategory, TableError,
     TableObject,
 };
-use symtn::{ContractSpec, Engine, Error, GradedSpace, TensorMap};
+use symtn::{ContractSpec, Engine, Error, GradedSpace, Tensor};
 
 /// Fibonacci's fusion category with real symbols and no braiding.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -160,7 +160,7 @@ impl FusionCategory for RealFibonacci {
 }
 
 type Fib = CategoryRule<RealFibonacci, EnumeratedCodec<GenericFusion>>;
-type Host<D> = TensorMap<Fib, D>;
+type Host<D> = Tensor<Fib, D>;
 
 trait Payload: TensorScalar + CudaPayload + Numeric {}
 impl<D: TensorScalar + CudaPayload + Numeric> Payload for D {}

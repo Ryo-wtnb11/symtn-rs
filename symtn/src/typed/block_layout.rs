@@ -3,7 +3,7 @@ use super::*;
 /// One side of a tensor map `codomain <- domain`.
 ///
 /// Used where an operation acts on exactly one side, such as
-/// [`TensorMap::cat`] and [`TensorMap::insert_unit`].
+/// [`Tensor::cat`] and [`Tensor::insert_unit`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Side {
     /// The codomain (output) legs.
@@ -14,7 +14,7 @@ pub enum Side {
 
 /// Which of a pair of mutually inverse maps to apply.
 ///
-/// Used by [`TensorMap::twist`] and [`TensorMap::flip`], whose inverse
+/// Used by [`Tensor::twist`] and [`Tensor::flip`], whose inverse
 /// TensorKit spells with the `inv` keyword.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Direction {
@@ -31,7 +31,7 @@ impl Direction {
 }
 
 /// Duality flag of a leg created by an operation, such as the unit leg of
-/// [`TensorMap::insert_unit`] (TensorKit's `dual` keyword).
+/// [`Tensor::insert_unit`] (TensorKit's `dual` keyword).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Duality {
     /// A leg on the space itself.

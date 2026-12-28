@@ -1,4 +1,4 @@
-//! Implementation of the tensor facade: [`TensorMap`], [`GradedSpace`], their
+//! Implementation of the tensor facade: [`Tensor`], [`GradedSpace`], their
 //! operations and the traits those dispatch on. Users reach the public items
 //! through the crate root, [`crate::bounds`] and [`crate::error`].
 //!
@@ -23,7 +23,7 @@
 //!   admission and layout. The mode impls live
 //!   in `mode_dispatch.rs`. Code generic over the rule names
 //!   [`TensorRule`], which implies all of them.
-//! - **Storage**, from the third parameter of [`TensorMap`]: `S` is `Vec<D>`
+//! - **Storage**, from the third parameter of [`Tensor`]: `S` is `Vec<D>`
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `TraceExec`,
@@ -57,7 +57,7 @@
 //!
 //! **CUDA bounds** are stated per impl, not once: each rule-generic `CudaStorage`
 //! impl of a family trait (and each inherent CUDA
-//! `impl TensorMap<R, D, CudaStorage<D>>`) restates
+//! `impl Tensor<R, D, CudaStorage<D>>`) restates
 //! `R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec`
 //! and bounds `D` by the payload trait of its family
 //! (`CudaPayload`, `CudaFactorizationPayload`). A rule or payload outside those
@@ -132,8 +132,8 @@ use crate::tensor_product::{
 mod batched;
 use batched::StackExec;
 pub use batched::{
-    BatchError, MemberFault, PayloadRepresentation, SignatureField, StackTruncation,
-    StackedTensorMap, StructureSignature,
+    BatchError, MemberFault, PayloadRepresentation, SignatureField, StackTruncation, StackedTensor,
+    StructureSignature,
 };
 
 #[cfg(test)]
@@ -233,7 +233,7 @@ pub use tensor_repr::ConvertExec;
 use tensor_repr::{
     materialize_unsupported, owned_repr, TypedAdjointView, TypedTensorBody, TypedTensorRepr,
 };
-pub use tensor_repr::{PayloadConversion, PhysicalDense, TensorMap};
+pub use tensor_repr::{PayloadConversion, PhysicalDense, Tensor};
 mod cat;
 mod compact_arms;
 mod construction;

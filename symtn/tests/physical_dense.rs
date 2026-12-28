@@ -1,15 +1,15 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::error::OperationError;
 use symtn::sector::{charge, U1Irrep, U1};
-use symtn::{BlockFusionTrees, Complex64, CpuEngine, Error, GradedSpace, PhysicalDense, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, CpuEngine, Error, GradedSpace, PhysicalDense, Tensor};
 
 fn su2_multitree<D: symtn::bounds::TensorScalar>(
     value: impl Fn(&[symtn_core::LieIrrep]) -> D,
-) -> TensorMap<Su2Rule, D> {
+) -> Tensor<Su2Rule, D> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let half = su2_irrep(1);
     let leg = GradedSpace::new(su2_rule(), [(half.clone(), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |trees, _| {
+    Tensor::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |trees, _| {
         value(trees.codomain_innerlines())
     })
     .unwrap()
@@ -44,7 +44,7 @@ fn array_roundtrips_real_and_complex_su2_multitree_data() {
     assert_eq!(physical.shape, [2, 2, 2, 2]);
     assert_eq!(real.dense_data().unwrap(), real_reduced);
     assert_real_close(
-        TensorMap::from_array(engine, &real.codomain(), &real.domain(), &physical.data)
+        Tensor::from_array(engine, &real.codomain(), &real.domain(), &physical.data)
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -61,7 +61,7 @@ fn array_roundtrips_real_and_complex_su2_multitree_data() {
     let complex_reduced = complex.dense_data().unwrap().to_vec();
     let physical = complex.to_array(engine).unwrap();
     assert_eq!(physical.shape, [2, 2, 2, 2]);
-    let projected = TensorMap::from_array(
+    let projected = Tensor::from_array(
         engine,
         &complex.codomain(),
         &complex.domain(),
@@ -78,7 +78,7 @@ fn mismatched_length_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let t = two_by_two(&v, [1.0, 0.0, 0.0, 2.0]).unwrap();
-    let error = TensorMap::from_array(engine, [&v], [&v], t.dense_data().unwrap()).unwrap_err();
+    let error = Tensor::from_array(engine, [&v], [&v], t.dense_data().unwrap()).unwrap_err();
     let Error::Operation(error) = error else {
         panic!("{error:?}")
     };
@@ -92,14 +92,14 @@ fn mismatched_length_rejected() {
 }
 
 /// The 2 x 2 array `[[a, c], [b, d]]` on `leg <- leg`.
-fn two_by_two<R, D>(leg: &GradedSpace<R>, abcd: [D; 4]) -> Result<TensorMap<R, D>, Error>
+fn two_by_two<R, D>(leg: &GradedSpace<R>, abcd: [D; 4]) -> Result<Tensor<R, D>, Error>
 where
     D: symtn::bounds::TensorScalar + symtn::bounds::RecouplingCoefficientAction<f64>,
     R: symtn::bounds::TensorRule<D>
         + symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn_core::PhysicalFusionBasis<Scalar = f64>,
 {
-    TensorMap::from_array(&mut CpuEngine::serial(), [leg], [leg], &abcd)
+    Tensor::from_array(&mut CpuEngine::serial(), [leg], [leg], &abcd)
 }
 
 /// U(1) cannot hold the two entries that change the charge, `3` and `4`:
@@ -219,8 +219,8 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spin_one = su2_irrep(2);
     let su2_leg = GradedSpace::new(su2_rule(), [(spin_one, 1)]).unwrap();
-    let singlet: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2_leg, &su2_leg], [], |_, _| 1.0).unwrap();
+    let singlet: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2_leg, &su2_leg], [], |_, _| 1.0).unwrap();
     let su2_physical = singlet.to_array(engine).unwrap();
     assert_eq!(su2_physical.shape, [3, 3]);
 
@@ -229,7 +229,7 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
     let target_to_source = [1, 0, 2];
     let u1_physical = permute_each_axis(&su2_physical, &target_to_source);
     let u1_leg = GradedSpace::new(U1, [(charge(0), 1), (charge(-2), 1), (charge(2), 1)]).unwrap();
-    let projected = TensorMap::from_array(engine, [&u1_leg, &u1_leg], [], &u1_physical).unwrap();
+    let projected = Tensor::from_array(engine, [&u1_leg, &u1_leg], [], &u1_physical).unwrap();
 
     let inv_sqrt_3 = 1.0 / 3.0_f64.sqrt();
     let mut labelled = projected
@@ -434,7 +434,7 @@ macro_rules! checked_array {
         }
 
         let reduced = tensor.dense_data().unwrap().to_vec();
-        let projected = TensorMap::from_array(
+        let projected = Tensor::from_array(
             $engine,
             &tensor.codomain(),
             &tensor.domain(),
@@ -489,14 +489,14 @@ fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let dual = v.dual().unwrap();
     let label = |q: &U1Irrep| f64::from(q.charge());
     let real =
-        TensorMap::<U1, f64>::from_subblock_fn(engine, [&v, &dual], [&dual, &v], |trees, index| {
+        Tensor::<U1, f64>::from_subblock_fn(engine, [&v, &dual], [&dual, &v], |trees, index| {
             fixture_value(trees, index, label, |re, _| re)
         })
         .unwrap();
     let (shape, actual) = checked_array!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [4, 4, 4, 4]);
     assert_complex_close(&actual, &u1_expected(false));
-    let complex = TensorMap::<U1, Complex64>::from_subblock_fn(
+    let complex = Tensor::<U1, Complex64>::from_subblock_fn(
         engine,
         [&v, &dual],
         [&dual, &v],
@@ -556,14 +556,14 @@ fn su2_dense_matches_clebsch_gordan_expansion_without_dual_legs() {
     let label =
         |j: &symtn_core::LieIrrep| usize::try_from(j.dynkin().next().unwrap()).unwrap() as f64;
     let real =
-        TensorMap::<Su2Rule, f64>::from_subblock_fn(engine, [&w, &w, &w], [&w], |trees, index| {
+        Tensor::<Su2Rule, f64>::from_subblock_fn(engine, [&w, &w, &w], [&w], |trees, index| {
             fixture_value(trees, index, label, |re, _| re)
         })
         .unwrap();
     let (shape, actual) = checked_array!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [8, 8, 8, 8]);
     assert_complex_close(&actual, &su2_non_dual_expected(false));
-    let complex = TensorMap::<Su2Rule, Complex64>::from_subblock_fn(
+    let complex = Tensor::<Su2Rule, Complex64>::from_subblock_fn(
         engine,
         [&w, &w, &w],
         [&w],
@@ -605,7 +605,7 @@ fn su2_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let dual = w.dual().unwrap();
     let label =
         |j: &symtn_core::LieIrrep| usize::try_from(j.dynkin().next().unwrap()).unwrap() as f64;
-    let real = TensorMap::<Su2Rule, f64>::from_subblock_fn(
+    let real = Tensor::<Su2Rule, f64>::from_subblock_fn(
         engine,
         [&w, &dual, &w],
         [&dual],
@@ -615,7 +615,7 @@ fn su2_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let (shape, actual) = checked_array!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [7, 7, 7, 7]);
     assert_su2_dual_samples(&actual, false);
-    let complex = TensorMap::<Su2Rule, Complex64>::from_subblock_fn(
+    let complex = Tensor::<Su2Rule, Complex64>::from_subblock_fn(
         engine,
         [&w, &dual, &w],
         [&dual],

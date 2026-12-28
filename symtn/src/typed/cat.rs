@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar,
 {
@@ -33,7 +33,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -75,7 +75,7 @@ where
     pub fn cat(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D>,
+        other: &Tensor<R, D>,
         side: Side,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
@@ -85,7 +85,7 @@ where
     fn cat_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D>,
+        other: &Tensor<R, D>,
         side: Side,
     ) -> Result<Self, Error> {
         let lhs_space = self.logical_space().space();

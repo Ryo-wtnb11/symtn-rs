@@ -37,10 +37,10 @@ where
 {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         operation: &'static str,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let x = owned(t, operation)?;
         admit_operands(engines, operation, &[x])?;
         let space = t.logical_space().space();

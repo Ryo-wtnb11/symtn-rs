@@ -27,7 +27,7 @@ pub use symtn_dense::CudaRealScalar;
 #[cfg(feature = "cuda")]
 pub use symtn_dense::CudaScalar;
 /// The dense-scalar supertrait of the payload traits; its `Eig` is the
-/// payload of [`TensorMap::eig_full`](crate::TensorMap::eig_full).
+/// payload of [`Tensor::eig_full`](crate::Tensor::eig_full).
 ///
 pub use symtn_matrixalgebra::FactorScalar;
 /// The spectrum-magnitude bound of

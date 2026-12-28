@@ -9,7 +9,7 @@ use num_complex::Complex64;
 
 use super::*;
 use crate::tables::*;
-use crate::typed::{GradedSpace, TensorMap};
+use crate::typed::{GradedSpace, Tensor};
 use symtn_core::{
     BraidingStyleKind, CheckedFusionAlgebra, FusionAlgebraError, FusionProductSpace, FusionRule,
     FusionStyleKind, FusionTreeHomSpace, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
@@ -33,8 +33,8 @@ fn network_destination_dual_stays_inside_complete_publication_epoch() {
         [(symtn_core::U1Irrep::new(1).unwrap(), 2)],
     )
     .unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
     symtn_core::clear_structure_caches();
     provider.reset_on_dual.store(true, Ordering::SeqCst);
     let stale = source
@@ -486,7 +486,7 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
     let cache_before = crate::test_cache::completed();
     let callbacks = AtomicUsize::new(0);
 
-    let late = TensorMap::<CountingFibonacci, Complex64>::from_subblock_fn(
+    let late = Tensor::<CountingFibonacci, Complex64>::from_subblock_fn(
         engine,
         [&tau, &tau, &tau],
         [&tau],
@@ -507,7 +507,7 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
     assert_eq!(callbacks.load(Ordering::Relaxed), 0);
     assert_eq!(crate::test_cache::completed(), cache_before);
 
-    let early = TensorMap::<CountingFibonacci, Complex64>::from_subblock_fn(
+    let early = Tensor::<CountingFibonacci, Complex64>::from_subblock_fn(
         engine,
         std::iter::empty(),
         std::iter::empty(),
@@ -525,7 +525,7 @@ fn fibonacci_checked_construction_failures_publish_nothing() {
     assert_eq!(crate::test_cache::completed(), cache_before);
 
     assert!(matches!(
-        TensorMap::<CountingFibonacci, Complex64>::rand_with_seed(
+        Tensor::<CountingFibonacci, Complex64>::rand_with_seed(
             engine,
             [&tau, &tau, &tau],
             [&tau],
@@ -552,10 +552,10 @@ fn completed_transformer_is_shared_and_rebuilt_after_clear() {
         [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap();
-    let source_a: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 475_002).unwrap();
-    let source_b: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 475_002).unwrap();
+    let source_a: Tensor<Su2Rule, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 475_002).unwrap();
+    let source_b: Tensor<Su2Rule, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 475_002).unwrap();
     crate::cache::clear();
     let expected_a = source_a.permute(engine, &[1], &[2, 0]).unwrap();
     let after_a = crate::test_cache::completed();
@@ -639,14 +639,13 @@ fn unique_planning_scratch_is_charged_and_released() {
     let fixture = |q: i64| {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let leg = GradedSpace::new(U1, [(charge(q), 1), (charge(-q), 1)]).unwrap();
-        let a: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [&leg, &leg, &leg], [&leg, &leg, &leg], 1).unwrap();
-        let b: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 2).unwrap();
+        let a: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [&leg, &leg, &leg], [&leg, &leg, &leg], 1).unwrap();
+        let b: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg], [&leg], 2).unwrap();
         (a, b)
     };
     let spec = crate::ContractSpec::new(&[0], &[1], &[0, 1, 2], &[3, 4, 5]);
-    let run = |engine: &mut symtn_dense::CpuEngine,
-               (a, b): &(TensorMap<_, f64>, TensorMap<_, f64>)| {
+    let run = |engine: &mut symtn_dense::CpuEngine, (a, b): &(Tensor<_, f64>, Tensor<_, f64>)| {
         drop(a.contract(engine, b, spec).unwrap());
     };
     let operands = fixture(7_311);
@@ -686,8 +685,8 @@ fn repeated_permute_reuses_movement_decisions() {
     }
     let space = GradedSpace::new(su2_rule(), (0..=4).map(|spin| (su2_irrep(spin), 2))).unwrap();
     let mut engine = symtn_operations::host_pool::eager_test_engine(2);
-    let source: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(&mut engine, [&space, &space], [&space, &space], 173).unwrap();
+    let source: Tensor<Su2Rule, f64> =
+        Tensor::rand_with_seed(&mut engine, [&space, &space], [&space, &space], 173).unwrap();
     // A third structure settles the calibration, so the two observed ones
     // stay cold until their first permute.
     let settle = |engine: &mut dyn symtn_dense::Engine| {
@@ -725,14 +724,14 @@ fn movement_decisions_evict_the_least_recently_used_structure() {
         return;
     }
     let setup = &mut symtn_dense::CpuEngine::serial();
-    let sources: Vec<TensorMap<symtn_core::U1, f64>> = (1..=17)
+    let sources: Vec<Tensor<symtn_core::U1, f64>> = (1..=17)
         .map(|charge| {
             let space = GradedSpace::new(
                 symtn_core::U1,
                 [-charge, 0, charge].map(|charge| (symtn_core::U1Irrep::new(charge).unwrap(), 2)),
             )
             .unwrap();
-            TensorMap::rand_with_seed(setup, [&space, &space], [&space, &space], 173).unwrap()
+            Tensor::rand_with_seed(setup, [&space, &space], [&space, &space], 173).unwrap()
         })
         .collect();
     let mut engine = symtn_operations::host_pool::eager_test_engine(2);
