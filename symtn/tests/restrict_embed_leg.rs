@@ -2,8 +2,8 @@
 //!
 //! Two oracles, both independent of the restriction kernel under test:
 //!
-//! * a **dense gather**: `to_physical_dense` of the result must equal a
-//!   per-sector gather of `to_physical_dense` of the source, with the dense
+//! * a **dense gather**: `to_array` of the result must equal a
+//!   per-sector gather of `to_array` of the source, with the dense
 //!   offsets of the restricted leg recomputed (the physical order is
 //!   TensorKit's sector order, then degeneracy, then carrier index);
 //! * an **inclusion isometry**: `ι_σ` hand-filled with `from_subblock_fn`, padded
@@ -261,14 +261,14 @@ fn restrict_matches_the_dense_gather_on_a_dual_u1_codomain_leg() {
         |_| 1,
         &[],
     );
-    let dense = source.to_physical_dense(engine).unwrap();
+    let dense = source.to_array(engine).unwrap();
     let maps = vec![
         axis_gather(&layout, &ranges),
         identity_gather(&other_layout),
         identity_gather(&other_layout),
     ];
     let (shape, expected) = gather(&dense.shape, &dense.data, &maps);
-    let actual = restricted.to_physical_dense(engine).unwrap();
+    let actual = restricted.to_array(engine).unwrap();
     assert_eq!(actual.shape, shape);
     numerics::assert_slices_close("physical entries", &actual.data, &expected, TERMS);
 }
@@ -305,14 +305,14 @@ fn restrict_keeps_su2_multiplets_intact_for_a_middle_sector_with_offset() {
         |sector| usize::try_from(sector.dynkin().next().unwrap()).unwrap() + 1,
         &[],
     );
-    let dense = source.to_physical_dense(engine).unwrap();
+    let dense = source.to_array(engine).unwrap();
     let maps = vec![
         axis_gather(&layout, &ranges),
         identity_gather(&other_layout),
         identity_gather(&other_layout),
     ];
     let (shape, expected) = gather(&dense.shape, &dense.data, &maps);
-    let actual = restricted.to_physical_dense(engine).unwrap();
+    let actual = restricted.to_array(engine).unwrap();
     assert_eq!(actual.shape, shape);
     numerics::assert_slices_close("physical entries", &actual.data, &expected, TERMS);
 }
@@ -479,10 +479,10 @@ fn restrict_reads_a_complex_lazy_adjoint_domain_leg_with_a_multi_sector_selectio
         |_| 1,
         &[],
     );
-    let dense = lazy.to_physical_dense(engine).unwrap();
+    let dense = lazy.to_array(engine).unwrap();
     let maps = vec![identity_gather(&row_layout), axis_gather(&layout, &ranges)];
     let (shape, gathered) = gather(&dense.shape, &dense.data, &maps);
-    let actual = restricted.to_physical_dense(engine).unwrap();
+    let actual = restricted.to_array(engine).unwrap();
     assert_eq!(actual.shape, shape);
     numerics::assert_slices_close("physical entries", &actual.data, &gathered, TERMS);
 }
@@ -594,14 +594,14 @@ fn embed_after_restrict_is_the_orthogonal_projector() {
         |_| 1,
         &[],
     );
-    let dense = source.to_physical_dense(engine).unwrap();
+    let dense = source.to_array(engine).unwrap();
     let maps = vec![
         axis_gather(&layout, &ranges),
         identity_gather(&other_layout),
         identity_gather(&other_layout),
     ];
     let expected = masked(&dense.shape, &dense.data, &maps);
-    let actual = projected.to_physical_dense(engine).unwrap();
+    let actual = projected.to_array(engine).unwrap();
     assert_eq!(actual.shape, dense.shape);
     numerics::assert_slices_close("physical entries", &actual.data, &expected, TERMS);
 
@@ -849,8 +849,8 @@ fn embed_scatters_a_complex_lazy_adjoint_dual_domain_leg_per_sector() {
         axis_gather(&layout, &ranges),
         identity_gather(&spectator_layout),
     ];
-    let source = lazy.to_physical_dense(engine).unwrap();
-    let actual = embedded.to_physical_dense(engine).unwrap();
+    let source = lazy.to_array(engine).unwrap();
+    let actual = embedded.to_array(engine).unwrap();
     let expected = scattered(&actual.shape, &source.data, &maps, Complex64::new(0.0, 0.0));
     numerics::assert_slices_close("physical entries", &actual.data, &expected, TERMS);
 
@@ -992,7 +992,7 @@ fn a_rank_five_restriction_still_gathers_one_axis_only() {
         |_| 1,
         &[],
     );
-    let dense = source.to_physical_dense(engine).unwrap();
+    let dense = source.to_array(engine).unwrap();
     let maps = vec![
         identity_gather(&small_layout),
         axis_gather(&layout, &ranges),
@@ -1001,7 +1001,7 @@ fn a_rank_five_restriction_still_gathers_one_axis_only() {
         identity_gather(&small_layout),
     ];
     let (shape, expected) = gather(&dense.shape, &dense.data, &maps);
-    let actual = restricted.to_physical_dense(engine).unwrap();
+    let actual = restricted.to_array(engine).unwrap();
     assert_eq!(actual.shape, shape);
     numerics::assert_slices_close("physical entries", &actual.data, &expected, TERMS);
 }
@@ -1760,7 +1760,7 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
     let zero = Complex64::new(0.0, 0.0);
     let check = |engine: &mut dyn Engine, tensor: &TensorMap<_, Complex64>, axis: usize| {
         let restricted = tensor.restrict_leg(engine, &[(axis, &selection)]).unwrap();
-        let dense = tensor.to_physical_dense(engine).unwrap();
+        let dense = tensor.to_array(engine).unwrap();
         let maps: Vec<Vec<usize>> = (0..dense.shape.len())
             .map(|candidate| {
                 if candidate == axis {
@@ -1771,13 +1771,13 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
             })
             .collect();
         let (shape, expected) = gather(&dense.shape, &dense.data, &maps);
-        let actual = restricted.to_physical_dense(engine).unwrap();
+        let actual = restricted.to_array(engine).unwrap();
         assert_eq!(actual.shape, shape);
         numerics::assert_slices_close("restricted entries", &actual.data, &expected, TERMS);
 
         let embedded = restricted.embed_leg(engine, &[(axis, &selection)]).unwrap();
         let expected = scattered(&dense.shape, &actual.data, &maps, zero);
-        let actual = embedded.to_physical_dense(engine).unwrap();
+        let actual = embedded.to_array(engine).unwrap();
         assert_eq!(actual.shape, dense.shape);
         numerics::assert_slices_close("embedded entries", &actual.data, &expected, TERMS);
     };

@@ -1,7 +1,7 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
-use symtn::error::{OperationError, PhysicalDenseError};
+use symtn::error::OperationError;
 use symtn::sector::{charge, U1Irrep, U1};
-use symtn::{BlockFusionTrees, Complex64, GradedSpace, PhysicalDense, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, CpuEngine, Error, GradedSpace, PhysicalDense, TensorMap};
 
 fn su2_multitree<D: symtn::bounds::TensorScalar>(
     value: impl Fn(&[symtn_core::LieIrrep]) -> D,
@@ -30,7 +30,7 @@ fn assert_real_close(actual: &[f64], expected: &[f64]) {
 }
 
 #[test]
-fn physical_dense_roundtrips_real_and_complex_su2_multitree_data() {
+fn array_roundtrips_real_and_complex_su2_multitree_data() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let real = su2_multitree(|inner| {
         if usize::try_from(inner[0].dynkin().next().unwrap()).unwrap() == 0 {
@@ -40,11 +40,11 @@ fn physical_dense_roundtrips_real_and_complex_su2_multitree_data() {
         }
     });
     let real_reduced = real.dense_data().unwrap().to_vec();
-    let physical = real.to_physical_dense(engine).unwrap();
+    let physical = real.to_array(engine).unwrap();
     assert_eq!(physical.shape, [2, 2, 2, 2]);
     assert_eq!(real.dense_data().unwrap(), real_reduced);
     assert_real_close(
-        real.project_physical_dense(engine, &physical)
+        TensorMap::from_array(engine, &real.codomain(), &real.domain(), &physical.data)
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -59,44 +59,99 @@ fn physical_dense_roundtrips_real_and_complex_su2_multitree_data() {
         }
     });
     let complex_reduced = complex.dense_data().unwrap().to_vec();
-    let physical = complex.to_physical_dense(engine).unwrap();
+    let physical = complex.to_array(engine).unwrap();
     assert_eq!(physical.shape, [2, 2, 2, 2]);
-    let projected = complex.project_physical_dense(engine, &physical).unwrap();
+    let projected = TensorMap::from_array(
+        engine,
+        &complex.codomain(),
+        &complex.domain(),
+        &physical.data,
+    )
+    .unwrap();
     assert_complex_close(projected.dense_data().unwrap(), &complex_reduced);
     assert_eq!(complex.dense_data().unwrap(), complex_reduced);
 }
 
+/// The reduced data of a symmetric tensor is not its array.
 #[test]
-fn projection_validates_shape_and_length_without_changing_target() {
+fn mismatched_length_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let target = su2_multitree(|_| 9.0);
-    let before = target.dense_data().unwrap().to_vec();
-
-    let bad_shape = PhysicalDense {
-        shape: vec![2, 2],
-        data: vec![0.0; 4],
+    let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    let t = two_by_two(&v, [1.0, 0.0, 0.0, 2.0]).unwrap();
+    let error = TensorMap::from_array(engine, [&v], [&v], t.dense_data().unwrap()).unwrap_err();
+    let Error::Operation(error) = error else {
+        panic!("{error:?}")
     };
-    let error = target
-        .project_physical_dense(engine, &bad_shape)
-        .unwrap_err();
     assert!(matches!(
-        error,
-        PhysicalDenseError::Operation(OperationError::ShapeMismatch { .. })
+        *error,
+        OperationError::ElementCountMismatch {
+            expected: 4,
+            actual: 2
+        }
     ));
-    assert_eq!(target.dense_data().unwrap(), before);
+}
 
-    let bad_length = PhysicalDense {
-        shape: vec![2, 2, 2, 2],
-        data: vec![0.0; 15],
+/// The 2 x 2 array `[[a, c], [b, d]]` on `leg <- leg`.
+fn two_by_two<R, D>(leg: &GradedSpace<R>, abcd: [D; 4]) -> Result<TensorMap<R, D>, Error>
+where
+    D: symtn::bounds::TensorScalar + symtn::bounds::RecouplingCoefficientAction<f64>,
+    R: symtn::bounds::TensorRule<D>
+        + symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>
+        + symtn_core::PhysicalFusionBasis<Scalar = f64>,
+{
+    TensorMap::from_array(&mut CpuEngine::serial(), [leg], [leg], &abcd)
+}
+
+/// U(1) cannot hold the two entries that change the charge, `3` and `4`:
+/// norm 5. SU(2) keeps only the multiple `(3 + 1) / 2` of the identity on spin
+/// 1/2, so `diag(3, 1)` loses `diag(1, -1)`: norm `sqrt(2)`.
+#[test]
+fn asymmetric_array_rejected() {
+    let residual = |result: Result<(), Error>| match result {
+        Err(Error::NotSymmetric { residual }) => residual,
+        other => panic!("{other:?}"),
     };
-    let error = target
-        .project_physical_dense(engine, &bad_length)
-        .unwrap_err();
-    assert!(matches!(
-        error,
-        PhysicalDenseError::Operation(OperationError::ElementCountMismatch { .. })
-    ));
-    assert_eq!(target.dense_data().unwrap(), before);
+    let u1 = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    let lost = residual(two_by_two(&u1, [1.0, 3.0, 4.0, 2.0]).map(drop));
+    assert!((lost - 5.0).abs() < 1e-12);
+    let half = GradedSpace::new(su2_rule(), [(su2_irrep(1), 1)]).unwrap();
+    let lost = residual(two_by_two(&half, [3.0, 0.0, 0.0, 1.0]).map(drop));
+    assert!((lost - 2.0_f64.sqrt()).abs() < 1e-12);
+}
+
+/// The bound is `sqrt(eps)`: `1.49e-8` for `f64`, `3.45e-4` for `f32`.
+#[test]
+fn rounding_error_accepted() {
+    let u1 = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    let t = two_by_two(&u1, [1.0, 1.4e-8, 0.0, 2.0]).unwrap();
+    assert_eq!(t.dense_data().unwrap(), [1.0, 2.0]);
+    assert!(two_by_two(&u1, [1.0, 1.6e-8, 0.0, 2.0]).is_err());
+    assert!(two_by_two(&u1, [1.0_f32, 3e-4, 0.0, 2.0]).is_ok());
+    assert!(two_by_two(&u1, [1.0_f32, 4e-4, 0.0, 2.0]).is_err());
+}
+
+#[test]
+fn nonfinite_array_rejected() {
+    let u1 = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    for bad in [f64::NAN, f64::INFINITY] {
+        for data in [[bad, 0.0, 0.0, 1.0], [1.0, bad, 0.0, 1.0]] {
+            let result = two_by_two(&u1, data);
+            assert!(
+                matches!(result, Err(Error::NotSymmetric { .. })),
+                "{data:?}"
+            );
+        }
+    }
+}
+
+/// A single charge forbids no entry, so there is nothing to check.
+#[test]
+fn any_array_accepted_where_all_fit() {
+    let leg = GradedSpace::new(U1, [(charge(1), 2)]).unwrap();
+    let t = two_by_two(&leg, [f64::NAN, 1.0, 2.0, 3.0]).unwrap();
+    let data = t.dense_data().unwrap();
+    assert!(data[0].is_nan());
+    assert_eq!(data[1..], [1.0, 2.0, 3.0]);
 }
 
 #[test]
@@ -124,10 +179,7 @@ fn physical_entries_match_tensorkit_su2_values() {
         inv_sqrt_6,
         0.0,
     ];
-    assert_real_close(
-        &real.to_physical_dense(engine).unwrap().data,
-        &expected_real,
-    );
+    assert_real_close(&real.to_array(engine).unwrap().data, &expected_real);
 
     let scale = Complex64::new(1.0, 2.0);
     let complex = su2_multitree(|inner| {
@@ -147,10 +199,7 @@ fn physical_entries_match_tensorkit_su2_values() {
     ] {
         expected_complex[index] = scale * coefficient;
     }
-    assert_complex_close(
-        &complex.to_physical_dense(engine).unwrap().data,
-        &expected_complex,
-    );
+    assert_complex_close(&complex.to_array(engine).unwrap().data, &expected_complex);
 }
 
 fn permute_each_axis<D: Copy>(physical: &PhysicalDense<D>, target_to_source: &[usize]) -> Vec<D> {
@@ -172,19 +221,15 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
     let su2_leg = GradedSpace::new(su2_rule(), [(spin_one, 1)]).unwrap();
     let singlet: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&su2_leg, &su2_leg], [], |_, _| 1.0).unwrap();
-    let su2_physical = singlet.to_physical_dense(engine).unwrap();
+    let su2_physical = singlet.to_array(engine).unwrap();
     assert_eq!(su2_physical.shape, [3, 3]);
 
     // SU(2) uses doubled magnetic labels (2, 0, -2), whereas this U(1)
     // leg's TensorKit order is (0, 2, -2). Keep the basis change explicit.
     let target_to_source = [1, 0, 2];
-    let u1_physical = PhysicalDense {
-        shape: vec![3, 3],
-        data: permute_each_axis(&su2_physical, &target_to_source),
-    };
+    let u1_physical = permute_each_axis(&su2_physical, &target_to_source);
     let u1_leg = GradedSpace::new(U1, [(charge(0), 1), (charge(-2), 1), (charge(2), 1)]).unwrap();
-    let target: TensorMap<_, f64> = TensorMap::zeros(engine, [&u1_leg, &u1_leg], []).unwrap();
-    let projected = target.project_physical_dense(engine, &u1_physical).unwrap();
+    let projected = TensorMap::from_array(engine, [&u1_leg, &u1_leg], [], &u1_physical).unwrap();
 
     let inv_sqrt_3 = 1.0 / 3.0_f64.sqrt();
     let mut labelled = projected
@@ -212,10 +257,7 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
         assert_eq!(labels, expected_labels);
         assert!((actual - expected_value).abs() < 2.0e-12);
     }
-    assert_real_close(
-        &projected.to_physical_dense(engine).unwrap().data,
-        &u1_physical.data,
-    );
+    assert_real_close(&projected.to_array(engine).unwrap().data, &u1_physical);
 }
 
 /// Arbitrary label-dependent fill of one reduced element, so that every
@@ -362,12 +404,12 @@ const PERMUTATIONS: [(&[usize], &[usize]); 6] = [
 ];
 
 /// Expands `$tensor`, checks that its permutations are plain axis
-/// permutations of the dense array and that projection inverts the
+/// permutations of the dense array and that `from_array` inverts the
 /// expansion, and returns `(shape, data)` as complex values.
-macro_rules! checked_physical_dense {
+macro_rules! checked_array {
     ($engine:ident, $tensor:expr, $to_complex:expr) => {{
         let (tensor, to_complex) = (&$tensor, $to_complex);
-        let physical = tensor.to_physical_dense($engine).unwrap();
+        let physical = tensor.to_array($engine).unwrap();
 
         // TensorKit's order makes bending or braiding a leg a plain axis
         // permutation of the dense array for these bosonic providers
@@ -375,7 +417,7 @@ macro_rules! checked_physical_dense {
         for (codomain, domain) in PERMUTATIONS {
             let axes = [codomain, domain].concat();
             let permuted = tensor.permute($engine, codomain, domain).unwrap();
-            let actual = permuted.to_physical_dense($engine).unwrap();
+            let actual = permuted.to_array($engine).unwrap();
             let expected = permute_dense(&physical, &axes);
             assert_eq!(actual.shape, expected.shape, "{axes:?}");
             let actual = actual
@@ -392,7 +434,13 @@ macro_rules! checked_physical_dense {
         }
 
         let reduced = tensor.dense_data().unwrap().to_vec();
-        let projected = tensor.project_physical_dense($engine, &physical).unwrap();
+        let projected = TensorMap::from_array(
+            $engine,
+            &tensor.codomain(),
+            &tensor.domain(),
+            &physical.data,
+        )
+        .unwrap();
         let projected = projected
             .dense_data()
             .unwrap()
@@ -445,7 +493,7 @@ fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
             fixture_value(trees, index, label, |re, _| re)
         })
         .unwrap();
-    let (shape, actual) = checked_physical_dense!(engine, real, |x| Complex64::new(x, 0.0));
+    let (shape, actual) = checked_array!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [4, 4, 4, 4]);
     assert_complex_close(&actual, &u1_expected(false));
     let complex = TensorMap::<U1, Complex64>::from_subblock_fn(
@@ -455,7 +503,7 @@ fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
         |trees, index| fixture_value(trees, index, label, Complex64::new),
     )
     .unwrap();
-    let (shape, actual) = checked_physical_dense!(engine, complex, |x| x);
+    let (shape, actual) = checked_array!(engine, complex, |x| x);
     assert_eq!(shape, [4, 4, 4, 4]);
     assert_complex_close(&actual, &u1_expected(true));
 }
@@ -512,7 +560,7 @@ fn su2_dense_matches_clebsch_gordan_expansion_without_dual_legs() {
             fixture_value(trees, index, label, |re, _| re)
         })
         .unwrap();
-    let (shape, actual) = checked_physical_dense!(engine, real, |x| Complex64::new(x, 0.0));
+    let (shape, actual) = checked_array!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [8, 8, 8, 8]);
     assert_complex_close(&actual, &su2_non_dual_expected(false));
     let complex = TensorMap::<Su2Rule, Complex64>::from_subblock_fn(
@@ -522,7 +570,7 @@ fn su2_dense_matches_clebsch_gordan_expansion_without_dual_legs() {
         |trees, index| fixture_value(trees, index, label, Complex64::new),
     )
     .unwrap();
-    let (shape, actual) = checked_physical_dense!(engine, complex, |x| x);
+    let (shape, actual) = checked_array!(engine, complex, |x| x);
     assert_eq!(shape, [8, 8, 8, 8]);
     assert_complex_close(&actual, &su2_non_dual_expected(true));
 }
@@ -564,7 +612,7 @@ fn su2_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
         |trees, index| fixture_value(trees, index, label, |re, _| re),
     )
     .unwrap();
-    let (shape, actual) = checked_physical_dense!(engine, real, |x| Complex64::new(x, 0.0));
+    let (shape, actual) = checked_array!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [7, 7, 7, 7]);
     assert_su2_dual_samples(&actual, false);
     let complex = TensorMap::<Su2Rule, Complex64>::from_subblock_fn(
@@ -574,7 +622,7 @@ fn su2_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
         |trees, index| fixture_value(trees, index, label, Complex64::new),
     )
     .unwrap();
-    let (shape, actual) = checked_physical_dense!(engine, complex, |x| x);
+    let (shape, actual) = checked_array!(engine, complex, |x| x);
     assert_eq!(shape, [7, 7, 7, 7]);
     assert_su2_dual_samples(&actual, true);
 }

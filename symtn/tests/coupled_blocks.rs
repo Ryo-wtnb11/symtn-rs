@@ -465,7 +465,7 @@ where
 macro_rules! physical_case {
     ($engine:ident, $what:expr, $t:expr, $dim:expr) => {{
         let t = $t;
-        let physical = t.to_physical_dense($engine).unwrap();
+        let physical = t.to_array($engine).unwrap();
         let rows: usize = physical.shape[..t.codomain_rank()].iter().product();
         let cols: usize = physical.shape[t.codomain_rank()..].iter().product();
         let m = Mat {

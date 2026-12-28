@@ -172,14 +172,14 @@ fn su2_multitree_real_and_complex_reduced_roundtrip() {
     let (shape, physical) = expand_physical_host(source).unwrap();
     assert_eq!(shape, [2, 2, 2, 2]);
     assert_close(
-        &project_physical_host(&space, &shape, &physical).unwrap(),
+        &project_physical_host(&space, &physical).unwrap().0,
         &reduced,
     );
 
     let reduced = vec![Complex64::new(1.25, -0.5), Complex64::new(-0.75, 0.25)];
     let source = BoundDynamicTensorRef::try_new(&space, &reduced).unwrap();
-    let (shape, physical) = expand_physical_host(source).unwrap();
-    let projected = project_physical_host(&space, &shape, &physical).unwrap();
+    let (_, physical) = expand_physical_host(source).unwrap();
+    let projected = project_physical_host(&space, &physical).unwrap().0;
     for (&actual, &expected) in projected.iter().zip(&reduced) {
         assert!((actual - expected).norm() < 2.0e-12);
     }
@@ -317,16 +317,12 @@ fn su2_dual_map_is_tensorkit_antisymmetric_z_dagger() {
     // descending (+1/2,-1/2) basis this is [[0,1],[-1,0]]. The flat
     // physical tensor is column-major with codomain carrier first.
     assert_close(&physical, &[0.0, -1.0, 1.0, 0.0]);
-    assert_close(
-        &project_physical_host(&space, &[2, 2], &physical).unwrap(),
-        &[1.0],
-    );
+    assert_close(&project_physical_host(&space, &physical).unwrap().0, &[1.0]);
 }
 
 #[test]
 fn su2_projection_is_orthogonal_and_uses_categorical_dimension() {
     let space = su2_multitree_space();
-    let shape = vec![2, 2, 2, 2];
     let x = (0..16)
         .map(|index| (index as f64 - 7.0) / 9.0)
         .collect::<Vec<_>>();
@@ -334,13 +330,13 @@ fn su2_projection_is_orthogonal_and_uses_categorical_dimension() {
         .map(|index| (5.0 - index as f64) / 11.0)
         .collect::<Vec<_>>();
 
-    let px_reduced = project_physical_host(&space, &shape, &x).unwrap();
-    let py_reduced = project_physical_host(&space, &shape, &y).unwrap();
+    let px_reduced = project_physical_host(&space, &x).unwrap().0;
+    let py_reduced = project_physical_host(&space, &y).unwrap().0;
     let (_, px) =
         expand_physical_host(BoundDynamicTensorRef::try_new(&space, &px_reduced).unwrap()).unwrap();
     let (_, py) =
         expand_physical_host(BoundDynamicTensorRef::try_new(&space, &py_reduced).unwrap()).unwrap();
-    let ppx = project_physical_host(&space, &shape, &px).unwrap();
+    let ppx = project_physical_host(&space, &px).unwrap().0;
     assert_close(&ppx, &px_reduced);
 
     let x_py = x.iter().zip(&py).map(|(&a, &b)| a * b).sum::<f64>();
@@ -377,10 +373,7 @@ fn u1_non_self_dual_z_matches_tensorkit_formula() {
     // every factor is exactly one, including the non-self-dual q=+1 leg.
     assert_eq!(shape, [1, 1]);
     assert_eq!(physical, reduced);
-    assert_eq!(
-        project_physical_host(&space, &shape, &physical).unwrap(),
-        reduced
-    );
+    assert_eq!(project_physical_host(&space, &physical).unwrap().0, reduced);
 }
 
 #[test]
@@ -397,7 +390,7 @@ fn rank_zero_and_disjoint_dense_data_are_handled() {
     assert!(shape.is_empty());
     assert_eq!(physical, reduced);
     assert_eq!(
-        project_physical_host(&scalar_space, &shape, &physical).unwrap(),
+        project_physical_host(&scalar_space, &physical).unwrap().0,
         reduced
     );
 
@@ -412,22 +405,17 @@ fn rank_zero_and_disjoint_dense_data_are_handled() {
     )
     .unwrap();
     assert_eq!(disjoint.space().required_len(), 0);
-    assert!(project_physical_host(&disjoint, &[1, 1], &[7.0])
-        .unwrap()
-        .is_empty());
+    assert_eq!(
+        project_physical_host(&disjoint, &[7.0]).unwrap(),
+        (vec![], Some(vec![0.0]))
+    );
 }
 
 #[test]
-fn physical_shape_and_length_fail_before_output_publication() {
+fn physical_length_fails_before_output_publication() {
     let space = su2_multitree_space();
     assert!(matches!(
-        project_physical_host(&space, &[16], &[0.0; 16]),
-        Err(PhysicalConversionError::Operation(
-            OperationError::ShapeMismatch { .. }
-        ))
-    ));
-    assert!(matches!(
-        project_physical_host(&space, &[2, 2, 2, 2], &[0.0; 15]),
+        project_physical_host(&space, &[0.0; 15]),
         Err(PhysicalConversionError::Operation(
             OperationError::ElementCountMismatch { .. }
         ))
@@ -451,7 +439,7 @@ fn provider_failure_remains_typed_during_transactional_staging() {
     )
     .unwrap();
     assert!(matches!(
-        project_physical_host(&space, &[], &[1.0]),
+        project_physical_host(&space, &[1.0]),
         Err(PhysicalConversionError::Provider(ProbePhysicalError))
     ));
 }

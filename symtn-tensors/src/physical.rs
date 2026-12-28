@@ -60,6 +60,11 @@ impl<E> From<OperationError> for PhysicalConversionError<E> {
 #[doc(hidden)]
 pub type PhysicalHostBuffer<D> = (Vec<usize>, Vec<D>);
 
+/// Reduced data and, where data can be lost, its expansion; see
+/// [`project_physical_host`].
+#[doc(hidden)]
+pub type PhysicalProjection<D> = (Vec<D>, Option<Vec<D>>);
+
 /// Immutable provider-bound plan for repeated physical-basis expansion.
 ///
 /// Provider answers and layout arithmetic are staged once at construction;
@@ -929,13 +934,15 @@ where
     Ok((stage.shape.clone(), output))
 }
 
-/// Projects owned/borrowed column-major Host data into one exact dynamic layout.
+/// Projects column-major Host data orthogonally onto one exact dynamic layout.
+///
+/// Returns the reduced data and its expansion, the part of `data` that fits
+/// the symmetry. The expansion is `None` where every array fits.
 #[doc(hidden)]
 pub fn project_physical_host<R, D, C>(
     destination: &BoundDynamicFusionMapSpace<R>,
-    shape: &[usize],
     data: &[D],
-) -> Result<Vec<D>, PhysicalConversionError<R::Error>>
+) -> Result<PhysicalProjection<D>, PhysicalConversionError<R::Error>>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = C> + PhysicalFusionBasis<Scalar = C>,
     C: CategoricalScalar,
@@ -943,13 +950,6 @@ where
 {
     // Stage every provider answer and checked offset before allocating reduced output.
     let stage = stage_physical(destination)?;
-    if shape != stage.shape {
-        return Err(OperationError::ShapeMismatch {
-            dst: stage.shape,
-            src: shape.to_vec(),
-        }
-        .into());
-    }
     if data.len() != stage.dense_len {
         return Err(OperationError::ElementCountMismatch {
             expected: stage.dense_len,
@@ -979,7 +979,18 @@ where
                 value.scale_by_coefficient(block.normalization.clone());
         });
     }
-    Ok(output)
+    // Every array fits when the symmetric tensors span the whole physical
+    // space. Tree pairs are linearly independent, so that needs as many
+    // independent reduced elements as physical entries. Why not `required_len`
+    // alone: it is the storage extent and counts gaps too; with the tiling
+    // proof each offset holds exactly one block element.
+    let tiled = destination.space().structure().storage_tiling_proven();
+    if tiled && stage.required_len == stage.dense_len {
+        return Ok((output, None));
+    }
+    let source = BoundDynamicTensorRef::try_new(destination, &output)?;
+    let (_, fitting) = expand_physical_stage(&stage, source)?;
+    Ok((output, Some(fitting)))
 }
 
 #[cfg(test)]

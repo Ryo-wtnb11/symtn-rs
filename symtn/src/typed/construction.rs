@@ -262,6 +262,126 @@ where
 
 impl<R, D> TensorMap<R, D>
 where
+    R: TypedSectorAdmission
+        + MultiplicityFreeRigidSymbols
+        + PhysicalFusionBasis<Scalar = <R as MultiplicityFreeFusionSymbols>::Scalar>,
+    R::Mode: TypedTensorConstructionDispatch<R, D>,
+    D: TensorScalar
+        + symtn_tensors::RecouplingCoefficientAction<<R as MultiplicityFreeFusionSymbols>::Scalar>,
+{
+    /// Tensor map from its full array in the physical basis, the inverse of
+    /// [`Self::to_array`] (TensorKit `TensorMap(array, W <- V)`).
+    ///
+    /// `data` holds every entry of the array, including the zeros the symmetry
+    /// forces, not the reduced data that [`Self::dense_data`] returns. To give
+    /// only the values the symmetry allows, use [`Self::from_subblock_fn`].
+    ///
+    /// The array has one axis per leg, codomain first, ordered as
+    /// [`PhysicalDense`] describes. It is column-major, the first leg fastest,
+    /// so a matrix typed row by row is read as its transpose. Only the length
+    /// can be checked against the legs: an array with another axis order goes
+    /// in unnoticed when it happens to fit the symmetry.
+    ///
+    /// The array must fit the symmetry: it is projected onto the symmetric
+    /// tensors, and the Frobenius norm of the part that is lost may be at most
+    /// `sqrt(eps)` of the real scalar type, an absolute bound of `1.5e-8` for
+    /// `f64` and `3.5e-4` for `f32`, as in TensorKit.
+    ///
+    /// Where every array fits, as for [`crate::sector::Trivial`], nothing is
+    /// checked and any value is kept.
+    ///
+    /// # Cost
+    ///
+    /// One projection. The check adds one expansion, the time of
+    /// [`Self::to_array`], and one temporary array of the size of
+    /// `data`.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::NotSymmetric`] with the norm of the lost part, when it is
+    ///   above the bound. A NaN or infinite entry is refused too; TensorKit
+    ///   also refuses NaN but accepts an infinity that the projection
+    ///   reproduces, for example on the diagonal of a U(1) matrix.
+    /// - [`Error::Operation`] when the length of `data` is not the product of
+    ///   the leg dimensions, before any other work on the entries.
+    /// - As [`Self::zeros`] for the legs.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+    ///
+    /// let engine = &mut CpuEngine::serial();
+    /// let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)])?;
+    /// // S1+ S2- takes |0 1> to |1 0>. Entry <i1 i2| t |j1 j2> is at
+    /// // i1 + 2 i2 + 4 j1 + 8 j2.
+    /// let mut hop = [0.0; 16];
+    /// hop[1 + 8] = 1.0;
+    /// let t = TensorMap::from_array(engine, [&v, &v], [&v, &v], &hop)?;
+    /// for (trees, block) in t.subblocks()? {
+    ///     let (i1, j1) = (trees.codomain_uncoupled()[0], trees.domain_uncoupled()[0]);
+    ///     let moved = i1.charge() == 1 && j1.charge() == 0;
+    ///     assert_eq!(block.get(&[0; 4]), Some(&if moved { 1.0 } else { 0.0 }));
+    /// }
+    ///
+    /// // S+ alone changes the charge.
+    /// let raise = [0.0, 1.0, 0.0, 0.0];
+    /// let error = TensorMap::from_array(engine, [&v], [&v], &raise).unwrap_err();
+    /// assert_eq!(error, Error::NotSymmetric { residual: 1.0 });
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn from_array<'a, Codomain, Domain>(
+        cx: &mut (impl ExecContext + ?Sized),
+        codomain: Codomain,
+        domain: Domain,
+        data: &[D],
+    ) -> Result<Self, Error>
+    where
+        Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
+        Domain: IntoIterator<Item = &'a GradedSpace<R>>,
+        R: 'a,
+    {
+        let engines = &mut cx.engines();
+        Self::from_array_impl(engines, codomain, domain, data)
+    }
+
+    fn from_array_impl<'a, Codomain, Domain>(
+        engines: &mut Engines<'_>,
+        codomain: Codomain,
+        domain: Domain,
+        data: &[D],
+    ) -> Result<Self, Error>
+    where
+        Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
+        Domain: IntoIterator<Item = &'a GradedSpace<R>>,
+        R: 'a,
+    {
+        admit_host_engine(engines)?;
+        let codomain: Vec<_> = codomain.into_iter().collect();
+        let domain: Vec<_> = domain.into_iter().collect();
+        let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
+        let provider = Arc::clone(Self::authority(&legs)?);
+        let space = Self::build_space(provider, &codomain, &domain)?;
+        let (reduced, fitting) = project_physical_host(&space, data)?;
+        if let Some(fitting) = fitting {
+            let residual = data
+                .iter()
+                .zip(fitting)
+                .map(|(&entry, kept)| (entry.widen_complex() - kept.widen_complex()).norm())
+                .fold(0.0, f64::hypot);
+            // Why not `residual > bound`: a NaN must not pass.
+            let fits = residual <= D::epsilon().sqrt();
+            if !fits {
+                return Err(Error::NotSymmetric { residual });
+            }
+        }
+        Ok(Self {
+            repr: owned_repr(TypedTensorBody::dense(space, reduced)),
+        })
+    }
+}
+
+impl<R, D> TensorMap<R, D>
+where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,

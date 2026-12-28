@@ -381,7 +381,7 @@ where
     D: Payload,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let t = case.tensor.to_physical_dense(engine).unwrap();
+    let t = case.tensor.to_array(engine).unwrap();
     let strides = column_major_strides(&t.shape);
     let traced: Vec<usize> = case.pairs.iter().flat_map(|&(a, b)| [a, b]).collect();
     let open: Vec<usize> = (0..t.shape.len())

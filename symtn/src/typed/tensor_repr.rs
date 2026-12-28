@@ -138,7 +138,7 @@ pub(super) enum TypedTensorRepr<R, D, S = Vec<D>> {
 /// order, the dual basis vector `e^i` at the position of `e_i`.
 ///
 /// This is TensorKit's `convert(Array, t)` layout, so the side of a leg does
-/// not change its index order; see [`TensorMap::to_physical_dense`].
+/// not change its index order; see [`TensorMap::to_array`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhysicalDense<D> {
     /// Physical dimension of each axis, in codomain-then-domain order.

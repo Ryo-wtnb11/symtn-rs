@@ -339,7 +339,7 @@ where
         );
         if case.dense {
             let (shape, expected) = dense_oracle(engine, &case);
-            let actual = host.to_physical_dense(engine).unwrap();
+            let actual = host.to_array(engine).unwrap();
             assert_eq!(actual.shape, shape, "{what}");
             numerics::assert_nonzero_slices_close(&what, &actual.data, &expected, case.terms());
         }
@@ -589,7 +589,7 @@ where
         );
         if case.dense {
             let (shape, expected) = dense_oracle(engine, &case);
-            let actual = host.to_physical_dense(engine).unwrap();
+            let actual = host.to_array(engine).unwrap();
             assert_eq!(actual.shape, shape, "{what}");
             numerics::assert_nonzero_slices_close(&what, &actual.data, &expected, case.terms());
         }

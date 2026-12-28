@@ -17,7 +17,7 @@ use super::*;
 /// Operations that need a capability beyond the mode keep their own bounds:
 /// factorizations need `D: FactorizationScalar`,
 /// [`TensorMap::convert`] needs `D: PayloadConversion<To>`, and
-/// [`TensorMap::to_physical_dense`] needs a multiplicity-free rule with a
+/// [`TensorMap::to_array`] needs a multiplicity-free rule with a
 /// [`PhysicalFusionBasis`].
 ///
 /// The payload must hold the rule's coefficients: a rule with `f64` symbols

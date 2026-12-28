@@ -69,17 +69,17 @@ fn dense_round_trip<D: Entry>() {
         let t =
             TensorMap::from_subblock_fn(engine, codomain, domain, |_, x| a::<D>(x[0], x[1], x[2]))
                 .unwrap();
-        let physical = t.to_physical_dense(engine).unwrap();
+        let physical = t.to_array(engine).unwrap();
         assert_eq!(physical.shape, [2, 3, 4]);
         let want = dense(&[2, 3, 4], |x| a(x[0], x[1], x[2]));
         assert_eq!(physical.data, want, "split {split}");
-        let back = t.project_physical_dense(engine, &physical).unwrap();
+        let back = TensorMap::from_array(engine, codomain, domain, &physical.data).unwrap();
         assert_eq!(back.dense_data().unwrap(), t.dense_data().unwrap());
     }
 }
 
 #[test]
-fn physical_dense_is_the_array() {
+fn array_is_the_one_block() {
     dense_round_trip::<f64>();
     dense_round_trip::<Complex64>();
 }

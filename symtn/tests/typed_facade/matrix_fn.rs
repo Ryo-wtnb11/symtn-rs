@@ -164,7 +164,7 @@ fn map_diagonal_on_su2_repeats_each_value_over_its_carrier_dimension() {
         bits_f64(expected.materialize(engine).unwrap().dense_data().unwrap())
     );
 
-    let physical = root.to_physical_dense(engine).unwrap();
+    let physical = root.to_array(engine).unwrap();
     assert_eq!(physical.shape, vec![10, 10]);
     let mut diagonal = Vec::new();
     for row in 0..10 {

@@ -185,9 +185,8 @@ mod u1 {
         );
         let axes: [&[usize]; 4] = [&[2, 0], &[0, 2], &[1], &[0]];
         let spec = ContractSpec::new(axes[0], axes[1], axes[2], axes[3]);
-        let dense = |engine: &mut dyn Engine, t: &TensorMap<U1, Complex64>| {
-            t.to_physical_dense(engine).unwrap()
-        };
+        let dense =
+            |engine: &mut dyn Engine, t: &TensorMap<U1, Complex64>| t.to_array(engine).unwrap();
         let (p_adj, r_adj) = (p.adjoint(engine).unwrap(), r.adjoint(engine).unwrap());
         let cases = [
             (
@@ -216,7 +215,7 @@ mod u1 {
             let actual = a
                 .contract(engine, b, spec)
                 .unwrap()
-                .to_physical_dense(engine)
+                .to_array(engine)
                 .unwrap();
             let expected = contract_dense(&a_dense, &b_dense, axes);
             assert_eq!(actual.shape, [6, 6], "{what}: shape (dim V = 2 + 1 + 3)");

@@ -227,7 +227,7 @@ where
     /// borrowed from dense Host storage without copying.
     ///
     /// These are fusion-tree-indexed reduced block entries, not entries in the
-    /// physical carrier basis. Use [`Self::to_physical_dense`] when the
+    /// physical carrier basis. Use [`Self::to_array`] when the
     /// provider implements [`PhysicalFusionBasis`] and physical entries are
     /// required.
     ///

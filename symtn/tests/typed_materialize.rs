@@ -189,8 +189,8 @@ macro_rules! physical_case {
             symtn::__network::network_reuse_class(&lazy, false) == NetworkReuseClass::LazyAdjoint
         );
         let owned = lazy.materialize($engine).unwrap();
-        let parent = tensor.to_physical_dense($engine).unwrap();
-        let adjoint = owned.to_physical_dense($engine).unwrap();
+        let parent = tensor.to_array($engine).unwrap();
+        let adjoint = owned.to_array($engine).unwrap();
         let unconjugated = assert_physical_dagger::<$dtype>(
             what,
             &parent.shape,
@@ -465,7 +465,7 @@ macro_rules! diagonal_case {
             symtn::__network::network_reuse_class(&diagonal, false) == NetworkReuseClass::Compact
         );
         let dense = diagonal.materialize($engine).unwrap();
-        let physical = dense.to_physical_dense($engine).unwrap();
+        let physical = dense.to_array($engine).unwrap();
         let (n, expected) = expected_diagonal::<$dtype>(&$expected);
         assert_eq!(physical.shape, vec![n, n], "{what}: shape");
         for (i, (&actual, &want)) in physical.data.iter().zip(&expected).enumerate() {

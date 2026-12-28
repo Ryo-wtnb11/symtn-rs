@@ -47,9 +47,9 @@ macro_rules! dense_permute_oracle {
         let source = <$backend>::upload($device, &tensor);
         let moved = source.permute($device, &[1, 0], &[3, 2]).unwrap();
         let moved = <$backend>::download($device, &moved);
-        let physical = tensor.to_physical_dense($engine).unwrap();
+        let physical = tensor.to_array($engine).unwrap();
         let (shape, data) = permute_dense(&physical.shape, &physical.data, &[1, 0, 3, 2]);
-        let actual = moved.to_physical_dense($engine).unwrap();
+        let actual = moved.to_array($engine).unwrap();
         assert_eq!(actual.shape, shape, "{} shape", $what);
         let scale = data
             .iter()

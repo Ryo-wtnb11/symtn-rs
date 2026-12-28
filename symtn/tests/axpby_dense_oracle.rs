@@ -59,9 +59,9 @@ fn assert_linear_combination<D: Sample>(what: &str, z: &[D], x: &[D], y: &[D], a
 /// computed on the expansions of `x` and `y`.
 macro_rules! physical_case {
     ($engine:ident, $what:expr, $x:expr, $y:expr, $z:expr, $alpha:expr, $beta:expr) => {{
-        let x = $x.to_physical_dense($engine).unwrap();
-        let y = $y.to_physical_dense($engine).unwrap();
-        let z = $z.to_physical_dense($engine).unwrap();
+        let x = $x.to_array($engine).unwrap();
+        let y = $y.to_array($engine).unwrap();
+        let z = $z.to_array($engine).unwrap();
         assert_eq!(z.shape, x.shape);
         assert_linear_combination($what, &z.data, &x.data, &y.data, $alpha, $beta);
     }};

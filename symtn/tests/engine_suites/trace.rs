@@ -76,7 +76,7 @@ macro_rules! every_fixture {
             oracles += usize::from(case.dense) + usize::from(case.identity.is_some());
             let actual = traced_and_lazy!($backend, $device, $engine, case);
             if case.dense {
-                let physical = actual.to_physical_dense($engine).unwrap().data;
+                let physical = actual.to_array($engine).unwrap().data;
                 numerics::assert_nonzero_slices_close(
                     case.name,
                     &physical,
@@ -89,7 +89,7 @@ macro_rules! every_fixture {
             oracles += usize::from(case.dense) + usize::from(case.identity.is_some());
             let actual = traced_and_lazy!($backend, $device, $engine, case);
             if case.dense {
-                let physical = actual.to_physical_dense($engine).unwrap().data;
+                let physical = actual.to_array($engine).unwrap().data;
                 numerics::assert_nonzero_slices_close(
                     case.name,
                     &physical,

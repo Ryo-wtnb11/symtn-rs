@@ -94,7 +94,7 @@
 //! the network example belongs to `symtn-network`.
 //!
 //! - [spaces](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
-//! - [tensors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection (a plain dense array and the SU(2) Heisenberg operator).
+//! - [tensors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, plain arrays in the physical basis (no symmetry, and the SU(2) Heisenberg operator).
 //! - [rearrange](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
 //! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
 //! - [factorize](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.

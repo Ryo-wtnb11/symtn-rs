@@ -446,37 +446,37 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
 }
 
 /// The physical-basis export and import admit the caller's engine like every
-/// Host entry: a broken engine is the Host region's typed backend refusal,
-/// reported through the conversion error.
+/// Host entry: a broken engine is the Host region's typed backend refusal.
 #[test]
 fn physical_conversions_refuse_a_broken_engine() {
     let _serial = crate::counting_alloc::serial();
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap();
     let good = &mut CpuEngine::serial();
     let t: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&leg, &leg], [&leg], 5).unwrap();
-    let physical = t.to_physical_dense(good).unwrap();
+    let physical = t.to_array(good).unwrap();
     let mut engine = engine(4);
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         engine.with_linalg_pool(|_, _| -> Result<(), _> { panic!("break the engine") })
     }));
     assert!(panicked.is_err() && engine.is_broken());
-    let refused = |result: Result<(), symtn::error::PhysicalDenseError<_>>| {
+    let refused = |result: Result<(), symtn::Error>| {
         matches!(
             result,
-            Err(symtn::error::PhysicalDenseError::Operation(
+            Err(symtn::Error::Operation(error)) if matches!(
+                *error,
                 symtn::error::OperationError::Dense(symtn_dense::DenseError::Backend {
                     op: "host_region",
                     ..
                 })
-            ))
+            )
         )
     };
     assert!(
-        refused(t.to_physical_dense(&mut engine).map(drop)),
+        refused(t.to_array(&mut engine).map(drop).map_err(Into::into)),
         "export"
     );
     assert!(
-        refused(t.project_physical_dense(&mut engine, &physical).map(drop)),
+        refused(TensorMap::from_array(&mut engine, [&leg, &leg], [&leg], &physical.data).map(drop)),
         "import"
     );
 }

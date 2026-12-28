@@ -70,7 +70,7 @@ where
             );
             if member_case.dense {
                 let (_, expected) = dense_oracle(engine, member_case);
-                let physical = member.to_physical_dense(engine).unwrap();
+                let physical = member.to_array(engine).unwrap();
                 numerics::assert_nonzero_slices_close(
                     case.name,
                     &physical.data,
@@ -113,7 +113,7 @@ where
                 let (_, expected) = dense_oracle(engine, member_case);
                 numerics::assert_nonzero_slices_close(
                     case.name,
-                    &member.to_physical_dense(engine).unwrap().data,
+                    &member.to_array(engine).unwrap().data,
                     &expected,
                     case.terms(),
                 );

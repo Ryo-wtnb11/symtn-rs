@@ -786,12 +786,12 @@ fn stale_engine_scratch_never_reaches_the_output() {
             let what = format!("{route}, {case}");
             let (a, b) = operands(wide, v, w, &finite);
             let want = dense_contract(
-                &a.to_physical_dense(&mut CpuEngine::serial()).unwrap(),
-                &b.to_physical_dense(&mut CpuEngine::serial()).unwrap(),
+                &a.to_array(&mut CpuEngine::serial()).unwrap(),
+                &b.to_array(&mut CpuEngine::serial()).unwrap(),
                 (&[2], &[0]),
                 &order,
             );
-            let dense = |t: &U1Map| t.to_physical_dense(&mut CpuEngine::serial()).unwrap().data;
+            let dense = |t: &U1Map| t.to_array(&mut CpuEngine::serial()).unwrap().data;
             poison_scratch(engine);
             let owned = a.contract(engine, &b, spec).unwrap();
             crate::numerics::assert_slices_close(
