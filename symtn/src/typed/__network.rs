@@ -56,18 +56,20 @@ where
 /// on `tensors`: the CUDA engine of the operands' device for CUDA payloads,
 /// else the engine that runs Host payloads (a single engine, a
 /// `HeteroEngine`'s CPU engine, an `AdSession`'s engine). Admitted, shed or
-/// dropped under that store's limits as `symtn_dense::engine_slot::checkin`
-/// decides.
+/// dropped under that store's limits, which may follow `need`, as
+/// `symtn_dense::engine_slot::checkin` decides.
 pub fn checkin_engine_value<T: Send + 'static, R, D, S>(
     engines: &mut Engines<'_>,
     tensors: &[&TensorMap<R, D, S>],
     value: T,
     charge: fn(&T) -> usize,
+    need: fn(&T) -> usize,
     shed: fn(&mut T, usize),
 ) where
     S: NetworkPayloadStorage<D>,
 {
-    symtn_dense::engine_slot::checkin(network_home(engines, tensors), value, charge, shed);
+    let home = network_home(engines, tensors);
+    symtn_dense::engine_slot::checkin(home, value, charge, need, shed);
 }
 
 /// Reads the value of type `T` that the engine running `cx`'s Host payloads

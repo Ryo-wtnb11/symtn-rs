@@ -495,7 +495,13 @@ pub fn movement_calibration_status(engine: &mut dyn Engine) -> Option<MovementCa
             attempts: constants.attempts,
         }
     };
-    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
+    symtn_dense::engine_slot::checkin(
+        engine,
+        constants,
+        Constants::retained_bytes,
+        Constants::retained_bytes,
+        |_, _| {},
+    );
     Some(status)
 }
 
@@ -541,7 +547,13 @@ fn region_with<R>(
         }) {
             candidate.load(entry);
         }
-        symtn_dense::engine_slot::checkin(engine, candidate, Constants::retained_bytes, |_, _| {});
+        symtn_dense::engine_slot::checkin(
+            engine,
+            candidate,
+            Constants::retained_bytes,
+            Constants::retained_bytes,
+            |_, _| {},
+        );
         retained = symtn_dense::engine_slot::checkout::<Constants>(engine);
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -565,7 +577,13 @@ fn region_with<R>(
         })
     }));
     if let Some(constants) = retained {
-        symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
+        symtn_dense::engine_slot::checkin(
+            engine,
+            constants,
+            Constants::retained_bytes,
+            Constants::retained_bytes,
+            |_, _| {},
+        );
     }
     match result {
         Ok(result) => result,

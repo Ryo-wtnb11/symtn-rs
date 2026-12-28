@@ -29,7 +29,7 @@
 //! The bounds on what an engine keeps are the public contract of
 //! [`plan_cache`](crate::plan_cache).
 
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
@@ -90,7 +90,8 @@ struct CacheEntry {
 /// its intermediates on every call, and a call's cost would depend on which
 /// caller happened to park first. The tradeoff: two workspaces that do not fit together and
 /// alternate call by call evict each other on every return; such a workload
-/// needs a larger store limit.
+/// needs a larger store limit, set by the caller: an automatic one follows
+/// [`Self::need`].
 #[derive(Default)]
 struct EngineWorkspaces {
     /// Least recently parked first. At most one per plan and payload type:
@@ -115,6 +116,8 @@ struct IdleWorkspace {
     bytes: usize,
     /// The box's own allocation.
     shell: usize,
+    /// Whether every payload is a Host `Vec`.
+    host: bool,
     workspace: Box<dyn Any + Send>,
 }
 
@@ -123,6 +126,19 @@ impl EngineWorkspaces {
     fn charge(&self) -> usize {
         self.retained
             .saturating_add(self.shells)
+            .saturating_add(self.list_bytes())
+    }
+
+    /// The part of [`Self::charge`] the store's automatic limit follows: the
+    /// workspace parked last, which the call that just ran needs again.
+    ///
+    /// Why not one with device parts: a Host engine keeps the workspaces of
+    /// `Mixed` calls too, and their device buffers are not Host scratch.
+    fn need(&self) -> usize {
+        self.idle
+            .last()
+            .filter(|idle| idle.host)
+            .map_or(0, |idle| idle.bytes.saturating_add(idle.shell))
             .saturating_add(self.list_bytes())
     }
 
@@ -308,6 +324,7 @@ impl CachedPlan {
                 plan,
                 bytes: workspace.retained_idle_bytes(),
                 shell: std::mem::size_of::<NetworkExecutionWorkspace<R, D, S>>(),
+                host: TypeId::of::<S>() == TypeId::of::<Vec<D>>(),
                 workspace,
             };
             kept.park(idle);
@@ -320,6 +337,7 @@ impl CachedPlan {
             tensors,
             kept,
             EngineWorkspaces::charge,
+            EngineWorkspaces::need,
             EngineWorkspaces::shed,
         );
         result

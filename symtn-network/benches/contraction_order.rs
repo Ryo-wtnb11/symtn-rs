@@ -61,7 +61,7 @@
 //!
 //! `--store-limit-mib N` sets the engine's extension-store byte limit (the
 //! bound of its kept scratch, `symtn::scratch`) to `N` MiB; without it the
-//! engine keeps its default. The header prints the limit in effect.
+//! limit follows the need. The header prints the limit the run starts with.
 //!
 //! `--strategy auto|inner|outer|sequential|split:N` sets the CPU engine's
 //! batch policy (`CpuEngine::set_batch_policy`), which network execution
@@ -154,8 +154,8 @@ struct Config {
     limits: Limits,
     rule_order: RuleOrder,
     plans: usize,
-    /// The engine's extension-store byte limit in MiB; `None` keeps the
-    /// engine's default.
+    /// The engine's extension-store byte limit in MiB; `None` leaves
+    /// it automatic.
     store_limit_mib: Option<usize>,
     /// `--strategy` as written and the batch strategy it names.
     strategy: (String, CpuBatchStrategy),

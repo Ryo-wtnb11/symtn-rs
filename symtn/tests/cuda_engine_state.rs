@@ -334,6 +334,23 @@ fn a_stack_over_the_store_limit_sheds_its_buffers_and_stays_correct() {
     assert!(allocs > OUTPUT_ONLY[2], "the buffers are allocated again");
 }
 
+/// A CUDA engine's byte limit does not follow its need: a value above it is
+/// dropped, and the limit stays.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_store_limit_never_raised() {
+    let cuda = &mut engine();
+    let store = cuda.take_extension_caches();
+    let limits = store.limits();
+    cuda.restore_extension_caches(store);
+    let above = |_: &u8| 65 << 20;
+    symtn_dense::engine_slot::checkin(cuda, 0u8, above, above, |_, _| {});
+    assert_eq!(symtn_dense::engine_slot::checkout::<u8>(cuda), None);
+    let store = cuda.take_extension_caches();
+    assert_eq!(store.limits(), limits);
+    cuda.restore_extension_caches(store);
+}
+
 /// `trim` releases everything; the next call is cold and its result is
 /// unchanged.
 #[test]

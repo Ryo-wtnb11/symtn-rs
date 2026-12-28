@@ -1113,9 +1113,15 @@ its own of the store described next. Eager Host contractions
 contractions and every network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 `repartition` and their `_into` forms, at every engine width) use one shared context
 entry of the caller's `CpuEngine` extension store, kept between calls under that
-store's entry and byte limits (64 MiB by default) and released by
-[`symtn::scratch::trim`](../symtn/src/scratch.rs); a ledger that does not
-fit sheds payload-sized buffers, largest first, and keeps its
+store's entry and byte limits and released by
+[`symtn::scratch::trim`](../symtn/src/scratch.rs). Unless the caller set the
+byte limit, a CPU engine keeps the scratch its calls need at any size: symtn
+raises the limit (tenferro's default of 64 MiB) to the largest total needed, and
+`trim` returns it, so the memory of one very large call stays until `trim` or
+until the engine is dropped. A limit the caller set is never raised, nor is a
+CUDA engine's; a byte limit of exactly 64 MiB, or one equal to the current
+automatic limit, reads as not set. Under a limit that is not raised, a ledger
+that does not fit sheds payload-sized buffers, largest first, and keeps its
 structure-derived state, so that workload reallocates only the shed buffers
 per call; it is dropped whole only when the rest alone does not fit.
 [`symtn::scratch::engine_stats`](../symtn/src/scratch.rs) counts each shed, each
@@ -1127,10 +1133,12 @@ workspaces of `symtn-network`'s `Network::contract` (its step results, device
 buffers on a CUDA engine, kept in that device's CUDA engine) are a third entry
 of the same store, released by the same `trim` and dropped with the engine;
 the network plans themselves are one process-wide store. The store's limit is
-their only byte bound. Tradeoff: they have no dedicated budget, so
-they share the store's 64 MiB default with eager scratch, and a larger
-working set sheds its least recently parked workspaces and reallocates them until the limit is raised as
-[`symtn::scratch`](../symtn/src/scratch.rs) shows. Structural and plan caches take short lookup and
+their only byte bound. The Host workspace parked last counts as need; those of
+other networks, and `Mixed` ones, raise an automatic limit by at most 64 MiB
+beyond it. Tradeoff: they have no dedicated budget, so under a limit that is not
+raised they share it with eager scratch, and a larger working set sheds its
+least recently parked workspaces and reallocates them until a higher limit is
+set as [`symtn::scratch`](../symtn/src/scratch.rs) shows. Structural and plan caches take short lookup and
 publication locks.
 
 A CUDA operation borrows the caller's `CudaEngine` for its duration and

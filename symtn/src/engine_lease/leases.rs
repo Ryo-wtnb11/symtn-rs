@@ -44,11 +44,18 @@ impl ContextLease {
 
     /// Returns this lease to the caller's CPU or CUDA engine, which keeps it when its
     /// whole ledger, its box included, fits the engine's extension-store
-    /// limits next to every other entry. Otherwise the lease first sheds
+    /// limits next to every other entry; all of it is need, so an automatic
+    /// limit rises to hold it. Otherwise the lease first sheds
     /// payload buffers ([`Self::engine_shed`]) and is kept if it then fits,
     /// and dropped if not.
     fn checkin(self: EngineLease, engine: &mut dyn Engine) {
-        symtn_dense::engine_slot::checkin(engine, self, Self::engine_charge, Self::engine_shed);
+        symtn_dense::engine_slot::checkin(
+            engine,
+            self,
+            Self::engine_charge,
+            Self::engine_charge,
+            Self::engine_shed,
+        );
     }
 
     /// Runs `f` on the lease the caller's CPU or CUDA engine keeps (a fresh one when it
@@ -146,7 +153,7 @@ impl<F: FactorScalar, V: FactorScalar> StackFactorScratch<F, V> {
             Self::prefix(&mut scratch.payload, payload),
             Self::prefix(&mut scratch.spectra, spectra),
         );
-        symtn_dense::engine_slot::checkin(engine, scratch, Self::charge, Self::shed);
+        symtn_dense::engine_slot::checkin(engine, scratch, Self::charge, Self::charge, Self::shed);
         result
     }
 

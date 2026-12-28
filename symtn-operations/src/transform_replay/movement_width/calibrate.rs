@@ -408,7 +408,13 @@ pub(in crate::transform_replay) fn install_test_constants(
     constants.calibrated = ns.is_finite();
     constants.attempts = CALIBRATION_ATTEMPTS;
     constants.retry_in = u64::MAX;
-    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
+    symtn_dense::engine_slot::checkin(
+        engine,
+        constants,
+        Constants::retained_bytes,
+        Constants::retained_bytes,
+        |_, _| {},
+    );
 }
 
 /// Test support: runs `region`, an operation that opens an `Auto` movement
@@ -446,7 +452,13 @@ pub fn settle_movement_calibration(
     if !constants.calibrated {
         constants.retry_in = u64::MAX;
     }
-    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
+    symtn_dense::engine_slot::checkin(
+        engine,
+        constants,
+        Constants::retained_bytes,
+        Constants::retained_bytes,
+        |_, _| {},
+    );
 }
 
 /// Every row once, with fixed sample counts and no deadline; `false` (the

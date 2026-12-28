@@ -491,6 +491,40 @@ fn store_limit_sheds_least_recent_workspace() {
     );
 }
 
+/// The idle workspace of another network is not need: one above the default
+/// limit is kept until a different network runs, and the automatic limit does
+/// not rise to hold both.
+#[test]
+fn automatic_limit_not_raised_for_another_network() {
+    let _cache = crate::plan_cache_serial();
+    let engine = &mut symtn::CpuEngine::serial();
+    let provider = Arc::new(U1FusionRule);
+    let [two, eight, wide] = [2, 8, 3072].map(|dim| space(provider.clone(), dim));
+    let mut operands = |[i, j, k, l]: [&GradedSpace<U1FusionRule>; 4]| {
+        [(i, j), (j, k), (k, l)]
+            .map(|(row, col)| TensorMap::<_, f64>::rand_with_seed(engine, [row], [col], 1).unwrap())
+    };
+    let small = operands([&two, &eight, &two, &eight]);
+    let large = operands([&wide, &two, &wide, &two]);
+    let (first, second) = (chain(["i", "l"]), chain(["l", "i"]));
+    let mut run = |network: &symtn_network::Network, [a, b, c]: &[TensorMap<_, f64>; 3]| {
+        drop(network.contract(engine, &[a, b, c]).unwrap());
+        plan_cache::workspace_stats(engine)
+    };
+    // The small operands fix the order that contracts `a` and `b` first, whose
+    // `wide` by `wide` result the large ones then keep.
+    run(&first, &small);
+    let kept = run(&first, &large);
+    assert_eq!(kept.idle_workspaces, 1);
+    assert!(kept.retained_workspace_bytes >= 3072 * 3072 * 8);
+
+    let after = run(&second, &small);
+    assert_eq!(
+        (after.idle_workspaces, after.workspace_byte_evictions),
+        (1, 1)
+    );
+}
+
 /// `plan_cache::clear` reaches no engine, so the workspace of a dropped plan
 /// goes when the engine next creates one.
 #[test]

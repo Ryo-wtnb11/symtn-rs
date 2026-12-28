@@ -115,12 +115,17 @@ pub use plancache::{
 /// # Bound
 ///
 /// The engine's extension store is the only byte bound: the idle workspaces
-/// share its limits with the engine's eager scratch (64 MiB in all by
-/// default), and a call whose workspaces do not fit sheds those too large to
-/// fit even alone, then the least recently parked ones. There is no dedicated
-/// network budget, a tradeoff: a working set above the store's limit
-/// reallocates its step results on every call until the limit is raised,
-/// which tenferro's own procedure does:
+/// share its limits with the engine's eager scratch, and a call whose
+/// workspaces do not fit sheds those too large to fit even alone, then the
+/// least recently parked ones. Unless the caller set the store's byte limit, a
+/// CPU engine raises it to hold the Host workspace of the network that ran last
+/// at any size, and for at most 64 MiB of the others beyond that
+/// ([`symtn::scratch`](symtn::scratch#bound)). This bounds the raise, not what
+/// is kept: idle workspaces of any network may fill the room a larger one
+/// raised the limit for, until [`symtn::scratch::trim`]. There is no dedicated
+/// network budget, a tradeoff: networks that alternate with more step results
+/// than the limit holds reallocate them on every call. Tenferro's own procedure
+/// sets a limit that holds them:
 ///
 /// ```
 /// use std::num::NonZeroUsize;
