@@ -13,14 +13,6 @@ where
     where
         R: CanonicalUnitFusionRule,
     {
-        let (UnitLegInsertion::Left { position, .. } | UnitLegInsertion::Right { position, .. }) =
-            insertion;
-        if position > self.rank() {
-            return Err(Error::InvalidArgument(format!(
-                "TensorMap::insert_unit: position {position} exceeds rank {}",
-                self.rank()
-            )));
-        }
         let provider = self.logical_space().provider();
         let source_hom = self.logical_space().space().homspace();
         let homspace = match insertion {
@@ -114,16 +106,44 @@ where
     R::Mode: TypedTensorUnitDispatch<R, D>,
     D: TensorScalar,
 {
-    /// TensorKit `insertleftunit(t, i; dual)` (`seam = Side::Domain`) and
-    /// `insertrightunit(t, i; dual)` (`seam = Side::Codomain`): inserts the
-    /// canonical unit leg — the vacuum with degeneracy one, on the dual space
-    /// for [`Duality::Dual`] — at zero-based flat external slot `position`.
+    /// Inserts a unit leg, which holds only the unit sector with degeneracy
+    /// one, as leg `position` of `side`.
     ///
-    /// `seam` decides only the codomain/domain boundary slot
-    /// `position == self.codomain_rank()`: the unit joins the side `seam`
-    /// names. Every other position lies strictly inside one side, and both
-    /// seams insert there identically. The trivial sector adds no block and
-    /// reorders nothing, so the stored values are untouched.
+    /// `position` counts the legs of that side only, from `0` to the rank of
+    /// the side: `0` puts the unit first, the rank puts it last. With
+    /// [`Duality::Dual`] the leg is on the dual space. The entries do not
+    /// change, since the leg has dimension one.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{CpuEngine, Duality, Error, GradedSpace, Side, TensorMap};
+    ///
+    /// let engine = &mut CpuEngine::serial();
+    /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)])?;
+    /// let unit = GradedSpace::new(U1, [(charge(0), 1)])?;
+    /// let t = TensorMap::<_, f64>::zeros(engine, [&v, &v], [&v])?;
+    ///
+    /// // First leg of the domain: v ⊗ v <- unit ⊗ v.
+    /// let a = t.insert_unit(engine, Side::Domain, 0, Duality::Plain)?;
+    /// assert_eq!(a.codomain(), t.codomain());
+    /// assert_eq!(a.domain(), [unit.clone(), v.clone()]);
+    ///
+    /// // Last leg of the codomain: v ⊗ v ⊗ unit <- v.
+    /// let b = t.insert_unit(engine, Side::Codomain, 2, Duality::Plain)?;
+    /// assert_eq!(b.codomain(), [v.clone(), v.clone(), unit]);
+    /// assert_eq!(b.domain(), t.domain());
+    ///
+    /// // `remove_unit` counts over all legs, codomain first: axis 2 for both.
+    /// assert_eq!(a.remove_unit(engine, 2)?.domain(), t.domain());
+    /// assert_eq!(b.remove_unit(engine, 2)?.codomain(), t.codomain());
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// In TensorKit, whose `i` runs over all legs, these are
+    /// `insertrightunit(t, position; dual)` for the codomain and
+    /// `insertleftunit(t, numout(t) + position + 1; dual)` for the domain.
+    ///
+    /// # Cost
     ///
     /// O(1) for a dense payload: the new body shares the payload allocation,
     /// exactly as TensorKit's `copy = false` default shares `t.data` for an
@@ -140,42 +160,60 @@ where
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidArgument`] when `position` exceeds the rank. Otherwise
-    /// the layout derivation's and unit-correspondence validator's own
-    /// classes; checked-Generic failures are the `CheckedGeneric*` variants of
-    /// [`Error`].
+    /// [`Error::InvalidArgument`] when `position` exceeds the rank of `side`.
+    /// Otherwise the layout derivation's and unit-correspondence validator's
+    /// own classes; checked-Generic failures are the `CheckedGeneric*`
+    /// variants of [`Error`].
     pub fn insert_unit(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
+        side: Side,
         position: usize,
-        seam: Side,
         dual: Duality,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
-        self.insert_unit_impl(engines, position, seam, dual)
+        self.insert_unit_impl(engines, side, position, dual)
     }
 
     fn insert_unit_impl(
         &self,
         engines: &mut Engines<'_>,
+        side: Side,
         position: usize,
-        seam: Side,
         dual: Duality,
     ) -> Result<Self, Error> {
+        let nout = self.codomain_rank();
+        let (name, rank) = match side {
+            Side::Codomain => ("codomain", nout),
+            Side::Domain => ("domain", self.domain_rank()),
+        };
+        if position > rank {
+            return Err(Error::InvalidArgument(format!(
+                "TensorMap::insert_unit: position {position} exceeds the {name} rank {rank}"
+            )));
+        }
         let dual = dual.is_dual();
-        let insertion = match seam {
-            Side::Domain => UnitLegInsertion::Left { position, dual },
+        // The kernel counts over all legs. There the slot between the two
+        // sides belongs to the codomain for `Right` and the domain for `Left`.
+        let insertion = match side {
             Side::Codomain => UnitLegInsertion::Right { position, dual },
+            Side::Domain => UnitLegInsertion::Left {
+                position: nout + position,
+                dual,
+            },
         };
         <R::Mode as TypedTensorUnitDispatch<R, D>>::insert_unit(EXEC, engines, self, insertion)
     }
 
     /// TensorKit `removeunit(t, i)`: removes the canonical unit leg at flat
     /// external axis `axis`. The selected leg must contain exactly the vacuum
-    /// sector with degeneracy one. This undoes [`Self::insert_unit`]; sharing
-    /// and compact materialization exactly as there — a dense insert→remove
-    /// round trip returns to the original spaces on the original payload
-    /// allocation.
+    /// sector with degeneracy one.
+    ///
+    /// This undoes [`Self::insert_unit`]: axis `position` removes a leg
+    /// inserted in the codomain, axis `self.codomain_rank() + position` one
+    /// inserted in the domain. Sharing and compact materialization exactly as
+    /// there — a dense insert→remove round trip returns to the original spaces
+    /// on the original payload allocation.
     ///
     /// # Errors
     ///
@@ -206,14 +244,6 @@ where
     R: CheckedCanonicalUnitFusionRule,
     D: TensorScalar,
 {
-    let (UnitLegInsertion::Left { position, .. } | UnitLegInsertion::Right { position, .. }) =
-        insertion;
-    if position > tensor.rank() {
-        return Err(Error::InvalidArgument(format!(
-            "TensorMap::insert_unit: position {position} exceeds rank {}",
-            tensor.rank()
-        )));
-    }
     let provider = tensor.logical_space().provider();
     let source_hom = tensor.logical_space().space().homspace();
     let homspace = match insertion {

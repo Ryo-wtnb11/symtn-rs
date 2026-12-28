@@ -59,7 +59,7 @@ fn zn3_index_flip_and_units_keep_the_original_provider() {
     );
 
     let inserted = source
-        .insert_unit(engine, 1, Side::Domain, Duality::Dual)
+        .insert_unit(engine, Side::Domain, 0, Duality::Dual)
         .unwrap();
     assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
     assert!(std::ptr::eq(inserted.domain()[0].rule(), provider.as_ref()));
@@ -273,7 +273,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
         source.twist(engine, &[0, 1], Direction::Forward).unwrap(),
         source.flip(engine, &[0], Direction::Forward).unwrap(),
         source
-            .insert_unit(engine, 0, Side::Codomain, Duality::Plain)
+            .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
             .unwrap(),
     ] {
         assert!(std::ptr::eq(output.rule(), provider.as_ref()));
@@ -323,7 +323,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
     assert_eq!(braided.dense_data().unwrap(), &[-1.0]);
     assert!(std::ptr::eq(braided.rule(), provider.as_ref()));
     let inserted = source
-        .insert_unit(engine, 0, Side::Codomain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap();
     assert!(inserted
         .codomain()
@@ -343,7 +343,7 @@ fn su2_and_exact_products_keep_their_provider_through_flip_and_units() {
                 TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, _| 1.0).unwrap();
             let flipped = source.flip($engine, &[1], Direction::Forward).unwrap();
             let inserted = source
-                .insert_unit($engine, 1, Side::Domain, Duality::Dual)
+                .insert_unit($engine, Side::Domain, 0, Duality::Dual)
                 .unwrap();
             let restored = inserted.remove_unit($engine, 1).unwrap();
             for output in [&flipped, &inserted, &restored] {

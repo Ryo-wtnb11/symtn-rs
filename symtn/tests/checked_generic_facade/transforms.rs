@@ -361,7 +361,7 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
                 if reason.contains("not a canonical unit leg")
         ));
         let inserted = source
-            .insert_unit(engine, 0, Side::Domain, symtn::Duality::Plain)
+            .insert_unit(engine, Side::Codomain, 0, symtn::Duality::Plain)
             .unwrap();
         assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
         assert_eq!(
@@ -376,17 +376,16 @@ fn sun_checked_generic_unit_insert_remove_preserves_authority_and_payload() {
         );
         assert_eq!(removed.dense_data().unwrap(), source.dense_data().unwrap());
 
-        // The seam decides only the boundary slot `position == codomain_rank`.
-        for (seam, codomain_rank) in [(Side::Codomain, 2), (Side::Domain, 1)] {
+        for (side, position, codomain_rank) in [(Side::Codomain, 1, 2), (Side::Domain, 0, 1)] {
             let inserted = source
-                .insert_unit(engine, 1, seam, symtn::Duality::Dual)
+                .insert_unit(engine, side, position, symtn::Duality::Dual)
                 .unwrap();
-            assert_eq!(inserted.codomain_rank(), codomain_rank, "{seam:?}");
-            let unit = match seam {
+            assert_eq!(inserted.codomain_rank(), codomain_rank, "{side:?}");
+            let unit = match side {
                 Side::Codomain => inserted.codomain()[1].clone(),
                 Side::Domain => inserted.domain()[0].clone(),
             };
-            assert!(unit.is_dual(), "{seam:?}");
+            assert!(unit.is_dual(), "{side:?}");
             assert!(std::ptr::eq(inserted.rule(), provider.as_ref()));
             assert_eq!(
                 inserted.dense_data().unwrap().as_ptr(),
@@ -422,7 +421,7 @@ fn checked_unit_insert_correspondence_failure_does_not_publish_destination() {
     assert_eq!(before.entries(), 0);
 
     let error = source
-        .insert_unit(engine, 0, Side::Codomain, symtn::Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, symtn::Duality::Plain)
         .unwrap_err();
 
     assert!(matches!(
@@ -455,7 +454,7 @@ fn checked_unit_remove_correspondence_failure_does_not_publish_destination() {
     let base: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&x, &x], [&vacuum], |_, _| 5.0).unwrap();
     let source = base
-        .insert_unit(engine, 0, Side::Codomain, symtn::Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, symtn::Duality::Plain)
         .unwrap();
 
     // Negative fixture only: rebuild the destination after suppressing the
@@ -498,7 +497,7 @@ fn checked_unit_final_provider_guard_remains_structure_typed() {
         .invalid_style_after_first_query
         .store(true, Ordering::Relaxed);
     let error = source
-        .insert_unit(engine, 0, Side::Codomain, symtn::Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, symtn::Duality::Plain)
         .unwrap_err();
 
     assert!(matches!(

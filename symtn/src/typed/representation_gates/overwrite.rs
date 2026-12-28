@@ -248,7 +248,7 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
     poison_destination(&mut shared_payload);
     let before = f64_bits(engine, &shared_payload);
     let payload_handle = shared_payload
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap();
     assert!(source
         .permute_into(engine, &[1], &[2, 0], Dest::overwrite(&mut shared_payload))
@@ -257,7 +257,7 @@ fn typed_tree_overwrite_rejections_leave_destination_unchanged() {
     drop(payload_handle);
 
     let mut alias = source
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap()
         .remove_unit(engine, 0)
         .unwrap();
@@ -701,7 +701,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     assert_eq!(f64_destination_state(engine, &rejected), before);
 
     let mut wrong_layout = lhs
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap()
         .zeros_like(engine)
         .unwrap();
@@ -744,7 +744,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     }
 
     let mut lhs_alias = lhs
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap()
         .remove_unit(engine, 0)
         .unwrap();
@@ -760,7 +760,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
     assert_eq!(f64_destination_state(engine, &lhs_alias), before);
 
     let mut rhs_alias = rhs
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap()
         .remove_unit(engine, 0)
         .unwrap();
@@ -791,7 +791,7 @@ fn typed_contract_overwrite_rejections_are_preclear_and_atomic() {
 
     let mut shared_payload = destination(engine);
     let shared_payload_handle = shared_payload
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap();
     let before = f64_destination_state(engine, &shared_payload);
     assert!(lhs

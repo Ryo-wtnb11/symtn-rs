@@ -38,6 +38,3 @@ pub use symtn_dense::CudaEngineError;
 pub use symtn_dense::PoolError;
 pub use symtn_matrixalgebra::TruncationError;
 pub use symtn_tensors::{BraidingOp, CheckedGenericPlanError, OperationError};
-
-/// Error returned by physical-basis expansion and projection.
-pub type PhysicalDenseError<E> = symtn_tensors::PhysicalConversionError<E>;

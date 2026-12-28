@@ -1327,7 +1327,7 @@ fn scale_in_place_is_in_place_or_refuses_a_shared_receiver() {
     // payload allocation under a new body.
     let before = dense.dense_data().unwrap().to_vec();
     let mut unit = dense
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap();
     assert_eq!(
         unit.dense_data().unwrap().as_ptr(),
