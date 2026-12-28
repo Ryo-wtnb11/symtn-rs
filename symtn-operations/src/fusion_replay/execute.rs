@@ -1,4 +1,5 @@
 use super::*;
+use crate::host_vector::map_in_place;
 
 impl<C> FusionBlockContractPlan<C>
 where
@@ -107,12 +108,11 @@ where
             rhs_data.len(),
         )?;
 
-        // The inactive-block fill and scale kernels never fork, so the engine
-        // is only admitted, with the entry's own refusals, and the fill runs
-        // on a serial token rather than one taken from the engine.
+        // A replay that writes nothing must still refuse a broken or foreign
+        // engine.
         crate::host_pool::admit(engine)?;
         if let Some(beta) = self.inactive_init_beta(init) {
-            self.init_inactive_blocks(crate::host_pool::Exec::serial(), kernels, dst_data, beta)?;
+            self.init_inactive_blocks(engine, kernels, dst_data, beta)?;
         }
 
         if !self.direct_batch.is_empty() {
@@ -432,9 +432,55 @@ impl<C> FusionBlockContractPlan<C> {
     }
 
     /// Scales the destination blocks no job writes by `beta`; a zero `beta`
-    /// (either sign) assigns +0.0 without reading them (`scale_strided` is a
-    /// strong zero), so a contiguous inactive range is one fill.
+    /// (either sign) assigns +0.0 without reading them. A contiguous range is
+    /// split across the engine's team where strided's flat rule forks its
+    /// length; everything else runs on the calling thread.
+    ///
+    /// Only for a destination whose pages are present: threads that write
+    /// first into one huge page each clear all of it, and all but one clear
+    /// is discarded. [`Self::zero_inactive_blocks`] writes new memory.
     fn init_inactive_blocks<A, T>(
+        &self,
+        engine: &mut dyn Engine,
+        kernels: &mut A,
+        data: &mut [T],
+        beta: T,
+    ) -> Result<(), OperationError>
+    where
+        A: HostKernelAdapter<T>,
+        T: Copy + Zero + One + PartialEq + Send + Sync,
+    {
+        // Why the longest range and not their sum: each range is its own
+        // section, so a token pays only if one range forks by itself.
+        let longest = self
+            .inactive_dst_scale_blocks
+            .iter()
+            .filter_map(contiguous_len)
+            .max()
+            .unwrap_or(0);
+        crate::host_pool::vector_region(engine, longest, |exec| {
+            self.scale_inactive_blocks(exec, kernels, data, beta)
+        })?
+    }
+
+    /// Writes the zeros of the destination blocks no job writes into zeroed
+    /// memory that nothing has written yet, on the calling thread. The replay
+    /// is then [`Self::execute_raw_zeroed`]'s, and a later replay finds the
+    /// pages present.
+    #[doc(hidden)]
+    pub fn zero_inactive_blocks<A, T>(
+        &self,
+        kernels: &mut A,
+        data: &mut [T],
+    ) -> Result<(), OperationError>
+    where
+        A: HostKernelAdapter<T>,
+        T: Copy + Zero + One + PartialEq + Send + Sync,
+    {
+        self.scale_inactive_blocks(crate::host_pool::Exec::serial(), kernels, data, T::zero())
+    }
+
+    fn scale_inactive_blocks<A, T>(
         &self,
         mut exec: crate::host_pool::Exec<'_>,
         kernels: &mut A,
@@ -443,20 +489,42 @@ impl<C> FusionBlockContractPlan<C> {
     ) -> Result<(), OperationError>
     where
         A: HostKernelAdapter<T>,
-        T: Copy + Zero + One + PartialEq,
+        T: Copy + Zero + One + PartialEq + Send + Sync,
     {
         // A zero beta of either sign assigns +0.0, as the stacked replay does.
         let beta = if beta.is_zero() { T::zero() } else { beta };
         for layout in &self.inactive_dst_scale_blocks {
-            kernels.scale_strided(
-                exec.reborrow(),
-                data,
-                &layout.block.shape,
-                &layout.block.strides,
-                layout.block.offset,
-                beta,
-            )?;
+            let block = &layout.block;
+            match contiguous_len(layout) {
+                Some(len) if !exec.is_serial() => {
+                    let start = usize::try_from(block.offset)
+                        .map_err(|_| OperationError::OffsetOverflow { value: usize::MAX })?;
+                    let range = direct_slice_mut(data, start, len, 1)?;
+                    if beta.is_zero() {
+                        map_in_place(range, |value| *value = beta, exec.reborrow())?;
+                    } else {
+                        map_in_place(range, |value| *value = beta * *value, exec.reborrow())?;
+                    }
+                }
+                _ => kernels.scale_strided(
+                    exec.reborrow(),
+                    data,
+                    &block.shape,
+                    &block.strides,
+                    block.offset,
+                    beta,
+                )?,
+            }
         }
         Ok(())
+    }
+}
+
+/// The length of a layout that is one contiguous range, as every inactive
+/// layout of a canonical plan is.
+fn contiguous_len(layout: &FusionScaleBlockLayout) -> Option<usize> {
+    match (&layout.block.shape[..], &layout.block.strides[..]) {
+        (&[len], &[1]) => Some(len),
+        _ => None,
     }
 }

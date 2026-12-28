@@ -426,14 +426,20 @@ pub(super) struct HostRouteScratch<'a, D, C> {
 /// allocator zeros. Every reader first runs a replay that writes the `[..len]`
 /// prefix it reads, so stale contents are never observed.
 ///
+/// Returns whether the buffer is new, all zeros in pages nothing has written.
+/// The replay that makes it writes the whole prefix, so the pages of a kept
+/// buffer are present, also for a shorter prefix.
+///
 /// Why not `resize_filled`: growing in place copies old contents nothing
 /// reads and writes the new tail with an element loop, and shrinking makes a
 /// later regrowth refill the tail. Why the initialized length rather than the
 /// capacity: a reused buffer may hold spare capacity past its length.
-pub(super) fn prepare<D: crate::ZeroBytes>(buffer: &mut HostScratchBuffer<D>, len: usize) {
-    if buffer.len() < len {
+pub(super) fn prepare<D: crate::ZeroBytes>(buffer: &mut HostScratchBuffer<D>, len: usize) -> bool {
+    let grow = buffer.len() < len;
+    if grow {
         *buffer = HostScratchBuffer::zeroed(len);
     }
+    grow
 }
 
 fn member_len<D>(structure: &Arc<BlockStructure>, members: usize) -> Result<usize, OperationError> {
@@ -804,12 +810,14 @@ where
     if route.rhs_source.is_some() {
         prepare(rhs_scratch, rhs_core_len);
     }
-    // The scratch core destination's inactive blocks hold an earlier call's
+    // A kept core destination's inactive blocks hold an earlier call's
     // values, so the core writes them.
+    let new_core_dst = route.output.is_some() && prepare(core_dst, core_dst_len);
     let core_init = if route.output.is_none() {
         init
+    } else if new_core_dst && members == 1 {
+        ContractDestinationInit::Zeroed
     } else {
-        prepare(core_dst, core_dst_len);
         ContractDestinationInit::Axpby(D::zero())
     };
 
@@ -881,6 +889,12 @@ where
             )?;
             return Ok(());
         };
+        // Why write zeros over zeros: pages left absent here would be made
+        // present by the threads of the next call's fill, each clearing a
+        // whole huge page.
+        if new_core_dst {
+            plan.zero_inactive_blocks(&mut kernels, core_out)?;
+        }
         match core_init {
             ContractDestinationInit::Zeroed => plan.execute_raw_zeroed(
                 engine,

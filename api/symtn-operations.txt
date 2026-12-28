@@ -123,6 +123,7 @@ pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::job_regions(
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::restrict(&self, &[symtn_operations::fusion_replay::JobRegions], (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize)) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::member_lens(&self) -> [usize; 3]
+pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::zero_inactive_blocks<A, T>(&self, &mut A, &mut [T]) -> core::result::Result<(), symtn_operations::OperationError> where A: symtn_operations::kernel_adapter::HostKernelAdapter<T>, T: core::marker::Copy + num_traits::identities::Zero + num_traits::identities::One + core::cmp::PartialEq + core::marker::Send + core::marker::Sync
 impl<C: core::clone::Clone> core::clone::Clone for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::clone(&self) -> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
@@ -927,6 +928,7 @@ pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::job_regions(
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::restrict(&self, &[symtn_operations::fusion_replay::JobRegions], (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize)) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::member_lens(&self) -> [usize; 3]
+pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::zero_inactive_blocks<A, T>(&self, &mut A, &mut [T]) -> core::result::Result<(), symtn_operations::OperationError> where A: symtn_operations::kernel_adapter::HostKernelAdapter<T>, T: core::marker::Copy + num_traits::identities::Zero + num_traits::identities::One + core::cmp::PartialEq + core::marker::Send + core::marker::Sync
 impl<C: core::clone::Clone> core::clone::Clone for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::clone(&self) -> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_operations::fusion_replay::FusionBlockContractPlan<C>

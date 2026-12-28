@@ -17,7 +17,7 @@
 
 use num_complex::Complex64;
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Dest, GradedSpace, LegSelection, StackedTensor, Tensor};
+use symtn::{ContractSpec, CpuEngine, Dest, GradedSpace, LegSelection, StackedTensor, Tensor};
 use symtn_operations::host_pool::{eager_test_engine, test_engine};
 use symtn_operations::settle_movement_calibration;
 use tenferro_cpu::threadteam::ledger;
@@ -269,13 +269,110 @@ fn unreachable_bond() -> (GradedSpace<U1>, GradedSpace<U1>) {
     (u1_leg(&[(-1, 5), (1, 4)]), u1_leg(&[(0, 3)]))
 }
 
+/// The inactive ranges of a contraction destination are filled or scaled on
+/// one root of a team whose costs admit it, before the GEMMs take theirs,
+/// with the values the calling thread writes: `beta = 0` of either sign
+/// gives +0.0 whatever the destination held, any other `beta` multiplies.
+///
+/// Why a bond of charge -1: the coupled sectors are stored in the order 0, -1,
+/// 1, so one inactive range starts at 0 and the other past the GEMM's block,
+/// and each must be written at its own offset.
+#[test]
+fn inactive_ranges_around_a_product_fork_on_one_root_with_the_serial_values() {
+    let v = u1_leg(&[(-1, 5), (0, 6), (1, 4)]);
+    let bond = u1_leg(&[(-1, 3)]);
+    let setup = &mut CpuEngine::serial();
+    let lhs: Tensor<U1, f64> = Tensor::rand_with_seed(setup, [&v], [&bond], 41).unwrap();
+    let rhs: Tensor<U1, f64> = Tensor::rand_with_seed(setup, [&bond], [&v], 42).unwrap();
+    let mut engine = team_engine();
+    settle_movement_calibration(&mut engine, |e| {
+        lhs.permute(e, &[1], &[0]).unwrap();
+    });
+    for (beta, held, inactive) in [
+        (0.0, f64::NAN, 0.0f64),
+        (-0.0, f64::INFINITY, 0.0),
+        (0.5, -3.0, -1.5),
+    ] {
+        let contracted = |engine: &mut CpuEngine| {
+            let mut out: Tensor<U1, f64> =
+                Tensor::from_subblock_fn(&mut CpuEngine::serial(), [&v], [&v], |_, _| held)
+                    .unwrap();
+            let roots = roots_of(engine, |e| {
+                lhs.planar_contract_into(e, &rhs, COMPOSE, Dest::scaled(&mut out, 1.0, beta))
+                    .unwrap()
+            });
+            (out.dense_data().unwrap().to_vec(), roots)
+        };
+        let (want, _) = contracted(setup);
+        assert_eq!(want.len(), 36 + 25 + 16);
+        let fill_forks = (0..ROUNDS).any(|_| {
+            let (data, roots) = contracted(&mut engine);
+            for range in [0..36, 61..77] {
+                for values in [&want[range.clone()], &data[range]] {
+                    assert!(
+                        values.iter().all(|x| x.to_bits() == inactive.to_bits()),
+                        "beta = {beta:?}: {values:?}"
+                    );
+                }
+            }
+            crate::numerics::assert_slices_close("product", &data[36..61], &want[36..61], 16);
+            assert_eq!(roots.len(), 2, "beta = {beta:?}: the fill, then the GEMMs");
+            ledger::max_live(roots[0]) > 1
+        });
+        assert!(fill_forks, "beta = {beta:?}: a range is split");
+    }
+}
+
+/// The inactive ranges of the core scratch are filled on the calling thread
+/// by the call that allocates it, and on one more root by a call that finds
+/// it kept.
+///
+/// Why a call on another engine first: it warms the structure caches, so no
+/// compilation adds a root to the first call of the engine under test, which
+/// has no core scratch yet.
+#[test]
+fn only_kept_core_scratch_is_filled_on_a_root() {
+    let v = leg();
+    let bond = u1_leg(&[(0, 3)]);
+    let setup = &mut CpuEngine::serial();
+    let lhs: Tensor<U1, f64> = Tensor::rand_with_seed(setup, [&v, &v], [&bond], 43).unwrap();
+    let rhs: Tensor<U1, f64> = Tensor::rand_with_seed(setup, [&bond], [&v, &v], 44).unwrap();
+    // The output legs mix both operands' open legs, so no source order avoids
+    // the output transform and its core scratch.
+    let contract = |e: &mut CpuEngine| {
+        lhs.contract(e, &rhs, ContractSpec::new(&[2], &[0], &[0, 2], &[1, 3]))
+            .unwrap()
+    };
+    let want = contract(setup);
+    let mut engine = team_engine();
+    settle_movement_calibration(&mut engine, |e| {
+        lhs.permute(e, &[1], &[0, 2]).unwrap();
+    });
+    let roots: [usize; 3] = std::array::from_fn(|_| {
+        roots_of(&mut engine, |e| {
+            let got = contract(e);
+            crate::numerics::assert_slices_close(
+                "contraction",
+                got.dense_data().unwrap(),
+                want.dense_data().unwrap(),
+                16,
+            );
+        })
+        .len()
+    });
+    assert_eq!(roots, [roots[0], roots[0] + 1, roots[0] + 1]);
+}
+
 macro_rules! non_forking_ops_create_no_root {
     ($name:ident, $d:ty) => {
         // Why each case cannot fork: a `beta = 1` scatter, the inactive-block
-        // fill or scale, a Sequential replay at width one, and every axpby or trace
-        // action but a plain copy run on the calling thread. Both a
-        // real-cost and a zero-cost engine must take no token for them. On
-        // the real-cost engine a permute of a one-block tensor (one
+        // fill or scale of a stacked replay without a product, a Sequential
+        // replay at width one, and every axpby or trace action but a plain
+        // copy run on the calling thread. Both a real-cost and a zero-cost
+        // engine must take no token for them. On the real-cost engine the
+        // inactive range of a one-member contraction is too short to pay for
+        // a section (`inactive_ranges_around_a_product_fork_on_one_root_with_the_serial_values`
+        // is the zero-cost control), and a permute of a one-block tensor (one
         // destination run of 8 elements), accumulating or overwriting, has
         // no split to choose and a role too small to pay for a plan's
         // fan-out, so it takes none either; a larger one on the zero-cost
@@ -375,18 +472,20 @@ macro_rules! non_forking_ops_create_no_root {
                     ));
                 }
                 for beta in [zero, half] {
-                    cases.push((
-                        "inactive contraction",
-                        roots_of(&mut engine, |e| {
-                            lhs.planar_contract_into(
-                                e,
-                                &rhs,
-                                COMPOSE,
-                                Dest::scaled(&mut out, one, beta),
-                            )
-                            .unwrap()
-                        }),
-                    ));
+                    if kind == "real-cost" {
+                        cases.push((
+                            "inactive contraction",
+                            roots_of(&mut engine, |e| {
+                                lhs.planar_contract_into(
+                                    e,
+                                    &rhs,
+                                    COMPOSE,
+                                    Dest::scaled(&mut out, one, beta),
+                                )
+                                .unwrap()
+                            }),
+                        ));
+                    }
                     cases.push((
                         "inactive stacked contraction",
                         roots_of(&mut engine, |e| {
