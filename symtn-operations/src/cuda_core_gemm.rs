@@ -123,7 +123,7 @@ fn grouped_gemm_costs_override(
 ) -> Option<CudaGroupedGemmCosts> {
     let kept = symtn_dense::engine_slot::checkout::<GroupedGemmCostsOverride>(engine)?;
     let costs = kept.0;
-    symtn_dense::engine_slot::checkin(engine, kept, |_| 0, |_, _| {});
+    symtn_dense::engine_slot::checkin(engine, kept, |_| 0, |_| 0, |_, _| {});
     Some(costs)
 }
 
@@ -150,6 +150,7 @@ pub fn set_cuda_grouped_gemm_costs(
         symtn_dense::engine_slot::checkin(
             engine,
             GroupedGemmCostsOverride(costs),
+            |_| 0,
             |_| 0,
             |_, _| {},
         );

@@ -53,8 +53,8 @@
 //!
 //! `symtn-network`'s `Network::contract` keeps the idle workspaces of its
 //! calls (their step results; for CUDA payloads device buffers, kept in the
-//! CUDA engine of their device) in the same store, bounded by its limits
-//! alone: [`engine_stats`] counts their bytes, [`trim`] releases them, and
+//! CUDA engine of their device) in the same store, under its limits
+//! (see [Bound](self#bound)): [`engine_stats`] counts their bytes, [`trim`] releases them, and
 //! dropping the engine frees them. `symtn_network::plan_cache::workspace_stats`
 //! reports them alone.
 //!
@@ -65,42 +65,23 @@
 //! # Bound
 //!
 //! Each buffer keeps the largest size it has needed since the last [`trim`].
-//! The scratch, movement calibration and device state occupy separate entries of the engine's
-//! extension store and are charged against that store's limits (by default 256
-//! entries and 64 MiB in all).
-//! When a contraction or transform returns, its Host scratch is kept whole
-//! if its ledger fits those limits next to every other entry. Otherwise it
-//! sheds payload-sized buffers (the transformed operands, the core
-//! destination, the transform packs), largest first, until it fits, and is
-//! kept with its structure-derived state (planning scratch, coefficient
-//! packs, replay bookkeeping): the next call allocates only the buffers that
-//! were shed. Only when the rest alone does not fit is
-//! it dropped, and that workload stays correct and cold (it allocates all its
-//! scratch on every call). [`engine_stats`] counts every shed and every drop. On a
-//! CUDA engine the cache slot is checked in before the scratch slot, so an
-//! oversized device scratch sheds its contraction buffers, and is dropped only
-//! if the transform workspace alone does not fit, while the prepared
-//! structures, coefficients and templates stay warm: a stack larger than the
-//! limit allocates its buffers on every call and uploads nothing again. Raise
-//! the store's limit to keep them. A warm repeated eager contraction allocates no
-//! operand or core scratch **when the engine's retained ledger, including
-//! that call's payload type, fits the extension store's limits**.
+//! The scratch, movement calibration and device state occupy separate entries
+//! of the engine's extension store and are charged against that store's entry
+//! and byte limits (tenferro's defaults: 256 entries and 64 MiB in all).
 //!
-//! Admission never evicts another owner's entry while the other entries'
-//! byte reports stay unchanged during the check-in. A store entry whose
-//! report grows later is governed by the store's own least-recently-used
-//! eviction, which may evict this scratch.
+//! **CPU engine, no byte limit set by the caller**: the byte limit follows
+//! the need. When a call returns with more scratch than the limit holds next
+//! to the other entries, symtn raises the limit to hold it. The retained
+//! bytes are at most the limit, which is the largest total needed since the
+//! last [`trim`], and at least 64 MiB. **The memory of one very large call
+//! stays until [`trim`] or until the engine is dropped**: nothing is released
+//! by age, and several engines each keep their own. The idle `symtn-network`
+//! workspaces of networks other than the one that ran last, and `Mixed` ones,
+//! are not need: the limit rises for at most 64 MiB of them, and the least
+//! recently parked are released first.
 //!
-//! A check-in sheds only its own slot, never another. When eager scratch and
-//! network workspaces together exceed the limit, whichever was kept first stays
-//! and the other is reallocated on every call: raise the limit for such a
-//! workload. A large stacked factorization can displace contraction
-//! scratch in the same way: once its scratch is kept, a contraction that no
-//! longer fits sheds its buffers on every call until [`trim`] or a higher
-//! limit restores the room.
-//!
-//! A known larger working set is made eligible by raising the store's byte
-//! limit through tenferro's own procedure:
+//! **A byte limit the caller sets is never raised.** To cap what an engine
+//! keeps, set it through tenferro's own procedure:
 //!
 //! ```
 //! use std::num::NonZeroUsize;
@@ -108,12 +89,54 @@
 //! use tenferro_runtime::ExecutionEngine;
 //!
 //! let mut engine = CpuEngine::serial();
-//! let bytes = 256 << 20;
+//! let cap = NonZeroUsize::new(256 << 20).unwrap();
 //! let mut store = engine.take_extension_caches();
-//! store.set_limits(store.limits().with_max_retained_bytes(NonZeroUsize::new(bytes).unwrap()));
+//! store.set_limits(store.limits().with_max_retained_bytes(cap));
 //! engine.restore_extension_caches(store);
 //! assert_eq!(symtn::scratch::engine_stats(&mut engine).retained_bytes, 0);
 //! ```
+//!
+//! The store does not record who set its limit, so symtn tells by the value: a
+//! byte limit of exactly 64 MiB, or one equal to the current automatic limit,
+//! reads as not set. For a cap at such a value, set one byte less. Setting
+//! 64 MiB makes the limit automatic again. [`trim`] returns an automatic limit
+//! to 64 MiB and leaves a caller's as it is; call it before
+//! `CpuEngine::clear_runtime_caches`, which keeps a raised limit but not the
+//! record that symtn raised it, so that the limit then reads as the caller's.
+//!
+//! **CUDA engine**: the limit is never raised, whoever set it. Raise the
+//! store's limit to keep a larger device scratch.
+//!
+//! When a limit is not raised, a contraction or transform whose Host scratch
+//! does not fit next to every other entry sheds payload-sized buffers (the
+//! transformed operands, the core destination, the transform packs), largest
+//! first, until it fits, and is kept with its structure-derived state (planning
+//! scratch, coefficient packs, replay bookkeeping): the next call allocates
+//! only the buffers that were shed. Only when the rest alone does not fit is it
+//! dropped, and that workload stays correct and cold (it allocates all its
+//! scratch on every call). [`engine_stats`] counts every shed and every drop.
+//! On a CUDA engine the cache slot is checked in before the scratch slot, so an
+//! oversized device scratch sheds its contraction buffers, and is dropped only
+//! if the transform workspace alone does not fit, while the prepared
+//! structures, coefficients and templates stay warm: a stack larger than the
+//! limit allocates its buffers on every call and uploads nothing again. A warm
+//! repeated eager contraction allocates no operand or core scratch **when the
+//! engine's retained ledger, including that call's payload type, fits the
+//! extension store's limits**, which an automatic limit always holds while the
+//! store has a free entry.
+//!
+//! Admission never evicts another owner's entry while the other entries'
+//! byte reports stay unchanged during the check-in. A store entry whose
+//! report grows later is governed by the store's own least-recently-used
+//! eviction, which may evict this scratch.
+//!
+//! A check-in sheds only its own slot, never another. When eager scratch and
+//! network workspaces together exceed a limit that is not raised, whichever was
+//! kept first stays and the other is reallocated on every call: raise the limit
+//! for such a workload. A large stacked factorization can displace contraction
+//! scratch in the same way: once its scratch is kept, a contraction that no
+//! longer fits sheds its buffers on every call until [`trim`] or a higher limit
+//! restores the room.
 //!
 //! # Scope
 //!
@@ -123,7 +146,7 @@
 //! lives in that engine alone: two engines on one device never share it, and
 //! it is dropped with the engine. A `HeteroEngine` keeps the network
 //! workspaces of Host and `Mixed` calls in its CPU engine, an `AdSession`
-//! those of tracked calls in its engine. The CUDA engine raises its limit the
+//! those of tracked calls in its engine. The CUDA engine takes a byte limit the
 //! same way as the CPU engine above. `CpuEngine::reset_buffer_pool` leaves these
 //! entries intact; `CpuEngine::clear_runtime_caches` releases the entire
 //! extension store, including scratch and calibration. Slot access moves the
@@ -155,7 +178,8 @@ pub struct ScratchStats {
     /// [`trim`]med finds nothing kept yet and is not counted.
     pub cold_checkouts: u64,
     /// Check-ins kept only after shedding payload-sized buffers to fit the
-    /// store's limits (see [Bound](self#bound)).
+    /// store's limits (see [Bound](self#bound)). On a CPU engine whose byte
+    /// limit the caller did not set, only idle network workspaces are shed.
     pub shed_checkins: u64,
     /// Check-ins dropped whole because they did not fit the store's limits,
     /// even after shedding. A refusal is counted only when its slot exists or
@@ -176,8 +200,9 @@ pub struct ScratchStats {
 ///
 /// A workload whose working set fits the store reads zero cold checkouts and
 /// zero dropped check-ins once warm; nonzero counts mean it pays for
-/// rebuilding scratch, and raising the store's byte limit (see
-/// [Bound](self#bound)) removes them.
+/// rebuilding scratch, and raising the store's byte limit removes them. On a
+/// CPU engine whose byte limit the caller did not set, the limit rises by
+/// itself (see [Bound](self#bound)).
 ///
 /// `&mut` only because the engine's store is reachable solely by moving it
 /// out and back.
@@ -196,7 +221,9 @@ pub fn engine_stats(engine: &mut dyn Engine) -> ScratchStats {
 /// Releases retained scratch, movement calibration and device state with their
 /// slots; the next contraction or transform is cold (on a CUDA engine it
 /// uploads its coefficients, templates and scratch again) and the next
-/// eligible movement phase calibrates again. Resets [`engine_stats`]. Checked-out values are unaffected
+/// eligible movement phase calibrates again. Resets [`engine_stats`], and
+/// returns a CPU engine's byte limit to 64 MiB if symtn raised it (see
+/// [Bound](self#bound)). Checked-out values are unaffected
 /// and return under the store's limits. Does nothing on an engine other than
 /// the CPU and CUDA engines.
 pub fn trim(engine: &mut dyn Engine) {

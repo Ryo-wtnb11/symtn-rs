@@ -515,6 +515,7 @@ fn idle<D: symtn::bounds::TensorScalar>(plan: &Arc<PlannedNetwork>, bytes: usize
         plan: Arc::downgrade(plan),
         bytes,
         shell: 0,
+        host: true,
         workspace: Box::new(Workspace::<D>::default()),
     }
 }
@@ -536,6 +537,25 @@ fn take_matches_plan_and_payload_type() {
         (stats.idle_workspaces, stats.retained_workspace_bytes),
         (2, 40)
     );
+}
+
+/// The store's automatic limit follows the workspace parked last and the list
+/// itself; a workspace with device parts is no need.
+#[test]
+fn need_is_the_last_host_workspace() {
+    let [first, second, device, _] = plans();
+    let mut kept = EngineWorkspaces::default();
+    kept.park(idle::<f64>(&first, 100));
+    kept.park(IdleWorkspace {
+        shell: 3,
+        ..idle::<f64>(&second, 20)
+    });
+    assert_eq!(kept.need(), 23 + kept.list_bytes());
+    kept.park(IdleWorkspace {
+        host: false,
+        ..idle::<f64>(&device, 40)
+    });
+    assert_eq!(kept.need(), kept.list_bytes());
 }
 
 /// The entry bound and the engine store's shed evict the same way, least

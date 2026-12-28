@@ -152,10 +152,17 @@ impl Drop for CudaCall<'_> {
         // first, and the transform workspace too if that is not enough. Work
         // still queued may use a released buffer: its memory is freed in the
         // order of the engine's one stream, after that work.
-        symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge, |_, _| {});
+        symtn_dense::engine_slot::checkin(
+            engine,
+            cache,
+            CudaEngineCache::charge,
+            CudaEngineCache::charge,
+            |_, _| {},
+        );
         symtn_dense::engine_slot::checkin(
             engine,
             scratch,
+            CudaEngineScratch::charge,
             CudaEngineScratch::charge,
             |scratch, _| scratch.contract.clear(),
         );
@@ -200,6 +207,12 @@ pub(crate) fn cuda_context(
 pub(crate) fn cuda_checkouts(engine: &mut dyn symtn_dense::Engine) -> usize {
     let cache = symtn_dense::engine_slot::checkout::<CudaEngineCache>(engine).unwrap_or_default();
     let checkouts = cache.checkouts;
-    symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge, |_, _| {});
+    symtn_dense::engine_slot::checkin(
+        engine,
+        cache,
+        CudaEngineCache::charge,
+        CudaEngineCache::charge,
+        |_, _| {},
+    );
     checkouts
 }

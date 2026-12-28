@@ -554,9 +554,34 @@ fn cold_checkouts_counted() {
     assert_eq!(counts_after(engine, &call, 3), [0, 0, 0], "warm");
     set_byte_limit(engine, REFUSING_LIMIT);
     assert_eq!(counts_after(engine, &call, 2), [1, 0, 2], "refused");
+    // tenferro's default, which reads as no limit set.
     set_byte_limit(engine, 64 << 20);
     assert_eq!(counts_after(engine, &call, 1), [2, 0, 2], "admitted again");
     assert_eq!(counts_after(engine, &call, 2), [2, 0, 2], "warm again");
+}
+
+/// Scratch above tenferro's default limit of 64 MiB stays warm on an engine
+/// whose limit the caller did not set: one transformed operand and one core
+/// destination, reused by the second call.
+#[test]
+fn scratch_above_the_default_limit_stays_warm() {
+    let _serial = counting_alloc::serial();
+    let engine = &mut CpuEngine::serial();
+    // Large free legs and small contracted ones: many bytes, little work.
+    let (c, p, q, r, s) = (u1(1), u1(49), u1(50), u1(51), u1(2));
+    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 1).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&s], 2).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
+    let out = payload_bytes(&a.contract(engine, &b, spec).unwrap());
+    let stats = symtn::scratch::engine_stats(engine);
+    assert!(stats.retained_bytes >= payload_bytes(&a) + out);
+    assert!(stats.retained_bytes > 64 << 20, "{stats:?}");
+    let (_, warm) = counting_alloc::measure_matching(payload_bytes(&a)..=out, || {
+        drop(a.contract(engine, &b, spec).unwrap())
+    });
+    assert_eq!(warm.matched_calls, 1, "the output alone");
+    let stats = symtn::scratch::engine_stats(engine);
+    assert_eq!((stats.shed_checkins, stats.dropped_checkins), (0, 0));
 }
 
 /// `trim` removes the slots and with them their counts.

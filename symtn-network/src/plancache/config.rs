@@ -69,7 +69,8 @@ pub const DEFAULT_REPLAN_DRIFT_FACTOR: f64 = 2.0;
 /// list and a dims snapshot — well under a kilobyte for realistic networks),
 /// so 256 covers drivers that cycle through many distinct expressions (e.g.
 /// every bond of a large unit cell) without plan-eviction thrash. Idle
-/// numerical workspace storage is bounded by each engine's extension store.
+/// numerical workspace storage is bounded by each engine's extension store
+/// (see [`plan_cache`](crate::plan_cache#bound)).
 pub const DEFAULT_PLAN_CACHE_CAPACITY: usize = 256;
 
 /// Plan-cache behavior; set with [`plan_cache::configure`](crate::plan_cache::configure).

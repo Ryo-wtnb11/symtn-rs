@@ -1,7 +1,8 @@
 //! One value per payload type kept in the caller's CPU or CUDA engine between
 //! calls: entries of the engine's extension store
 //! (`ExecutionEngine::take_extension_caches`), under the store's own entry and
-//! retained-byte limits.
+//! retained-byte limits. On the CPU engine a byte limit the caller did not set
+//! follows the need of the kept values ([`checkin`]).
 //!
 //! Internal and unstable despite being public for sibling crates, which keep
 //! eager Host contraction scratch, movement calibration and (under `cuda`)
@@ -34,11 +35,13 @@ mod store {
     use std::any::{type_name, TypeId};
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
+    use std::num::NonZeroUsize;
     use std::sync::{Mutex, PoisonError};
 
     use tenferro_cpu::{with_cpu_engine, CpuEngine};
     use tenferro_runtime::{
-        ExecutionEngine, ExtensionCacheKey, ExtensionCacheSelector, ExtensionCacheStore,
+        extension_cache::DEFAULT_EXTENSION_CACHE_RETAINED_BYTES, ExecutionEngine,
+        ExtensionCacheKey, ExtensionCacheSelector, ExtensionCacheStore,
     };
     use tenferro_tensor::Engine;
 
@@ -62,7 +65,20 @@ mod store {
     /// other access goes through `&mut` (`Mutex::get_mut`).
     pub(super) struct Slot<T> {
         value: Mutex<Option<T>>,
+        record: Record,
+    }
+
+    /// tenferro's default byte limit.
+    const DEFAULT_LIMIT: NonZeroUsize =
+        NonZeroUsize::new(DEFAULT_EXTENSION_CACHE_RETAINED_BYTES).unwrap();
+
+    /// What a slot keeps beside its value, whatever the payload type.
+    #[derive(Default)]
+    struct Record {
         stats: SlotStats,
+        /// The store's byte limit if this slot's check-in raised it last: at
+        /// most one slot of a store holds it (see [`limit_is_automatic`]).
+        raised: Option<NonZeroUsize>,
     }
 
     pub(super) fn slot_charge<T>(value: Option<&T>, charge: fn(&T) -> usize) -> usize {
@@ -89,7 +105,8 @@ mod store {
 
     fn lend<E: ExecutionEngine, R>(
         engine: &mut E,
-        f: Option<impl FnOnce(&mut ExtensionCacheStore) -> R>,
+        host: bool,
+        f: Option<impl FnOnce(&mut ExtensionCacheStore, bool) -> R>,
     ) -> Option<R> {
         let f = f?;
         let store = engine.take_extension_caches();
@@ -97,21 +114,23 @@ mod store {
             engine,
             store: Some(store),
         };
-        txn.store.as_mut().map(f)
+        txn.store.as_mut().map(|store| f(store, host))
     }
 
-    /// Runs `f` on the CPU or CUDA engine's extension store; `None` on any
-    /// other engine.
+    /// Runs `f` on the CPU or CUDA engine's extension store and whether that
+    /// engine is the CPU engine; `None` on any other engine.
     pub(super) fn with_store<R>(
         engine: &mut dyn Engine,
-        f: impl FnOnce(&mut ExtensionCacheStore) -> R,
+        f: impl FnOnce(&mut ExtensionCacheStore, bool) -> R,
     ) -> Option<R> {
         let mut f = Some(f);
-        if let Some(result) = with_cpu_engine(engine, |cpu: &mut CpuEngine| lend(cpu, f.take())) {
+        if let Some(result) =
+            with_cpu_engine(engine, |cpu: &mut CpuEngine| lend(cpu, true, f.take()))
+        {
             return result;
         }
         #[cfg(feature = "cuda")]
-        if let Some(result) = with_cuda_engine(engine, |cuda| lend(cuda, f.take())) {
+        if let Some(result) = with_cuda_engine(engine, |cuda| lend(cuda, false, f.take())) {
             return result;
         }
         None
@@ -121,7 +140,7 @@ mod store {
         let slot = store.get_mut::<Slot<T>>(&key::<T>())?;
         let value = held(slot).take();
         if value.is_none() {
-            slot.stats.cold_checkouts += 1;
+            slot.record.stats.cold_checkouts += 1;
         }
         value
     }
@@ -134,16 +153,16 @@ mod store {
         f(slot.and_then(|slot| held(slot).as_ref()))
     }
 
-    fn slot_stats<T: Send + 'static>(store: &mut ExtensionCacheStore) -> SlotStats {
+    fn record<T: Send + 'static>(store: &mut ExtensionCacheStore) -> Option<&mut Record> {
         store
-            .get::<Slot<T>>(&key::<T>())
-            .map_or_else(SlotStats::default, |slot| slot.stats)
+            .get_mut::<Slot<T>>(&key::<T>())
+            .map(|slot| &mut slot.record)
     }
 
-    type Reader = fn(&mut ExtensionCacheStore) -> SlotStats;
+    type Reader = fn(&mut ExtensionCacheStore) -> Option<&mut Record>;
 
-    /// The counts reader of every payload type that has created a slot in
-    /// any engine, so [`stats`] sums every slot of the family without a list
+    /// The record reader of every payload type that has created a slot in
+    /// any engine, so a walk covers every slot of the family without a list
     /// of payload types that a new one could miss. Why process-global: it
     /// holds one function pointer per payload type, a finite set the program
     /// fixes; the store offers no walk over typed values.
@@ -152,28 +171,75 @@ mod store {
     fn register<T: Send + 'static>() {
         let mut readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
         if !readers.iter().any(|&(id, _)| id == TypeId::of::<T>()) {
-            readers.push((TypeId::of::<T>(), slot_stats::<T>));
+            readers.push((TypeId::of::<T>(), record::<T>));
+        }
+    }
+
+    fn for_each_record(store: &mut ExtensionCacheStore, mut f: impl FnMut(&mut Record)) {
+        let readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
+        for (_, read) in readers.iter() {
+            if let Some(record) = read(store) {
+                f(record);
+            }
         }
     }
 
     /// The family's retained bytes and its counts summed over every slot.
     pub(super) fn stats(store: &mut ExtensionCacheStore) -> (usize, SlotStats) {
-        let readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
         let mut sum = SlotStats::default();
-        for (_, read) in readers.iter() {
-            let slot = read(store);
-            sum.cold_checkouts += slot.cold_checkouts;
-            sum.shed_checkins += slot.shed_checkins;
-            sum.dropped_checkins += slot.dropped_checkins;
-        }
+        for_each_record(store, |Record { stats, .. }| {
+            sum.cold_checkouts += stats.cold_checkouts;
+            sum.shed_checkins += stats.shed_checkins;
+            sum.dropped_checkins += stats.dropped_checkins;
+        });
         (retained_bytes(store), sum)
+    }
+
+    /// Whether symtn may move the store's byte limit: it is tenferro's
+    /// default, or the value a check-in last raised it to. Any other limit is
+    /// the caller's, and the recorded value is forgotten, so that a limit the
+    /// caller sets to it later is the caller's too.
+    ///
+    /// Ceiling: tenferro does not record who set a limit, so a caller's limit
+    /// equal to one of the two reads as automatic.
+    fn limit_is_automatic(store: &mut ExtensionCacheStore) -> bool {
+        let limit = store.limits().max_retained_bytes();
+        let mut automatic = limit == Some(DEFAULT_LIMIT);
+        for_each_record(store, |record| {
+            record.raised = record.raised.filter(|&raised| Some(raised) == limit);
+            automatic |= record.raised.is_some();
+        });
+        automatic
+    }
+
+    /// Raises the store's byte limit to `limit`, which evicts nothing, and
+    /// records it in the slot of `T`, created empty if absent. `limit` holds
+    /// that slot, and the store has an entry for it.
+    fn raise_limit<T: Send + 'static>(
+        store: &mut ExtensionCacheStore,
+        limit: NonZeroUsize,
+        charge: fn(&T) -> usize,
+    ) {
+        store.set_limits(store.limits().with_max_retained_bytes(limit));
+        for_each_record(store, |record| record.raised = None);
+        let raised = Some(limit);
+        match record::<T>(store) {
+            Some(record) => record.raised = raised,
+            None => {
+                let record = Record {
+                    raised,
+                    ..Record::default()
+                };
+                insert(store, key::<T>(), None, record, charge);
+            }
+        }
     }
 
     fn insert<T: Send + 'static>(
         store: &mut ExtensionCacheStore,
         key: ExtensionCacheKey,
         value: Option<T>,
-        stats: SlotStats,
+        record: Record,
         charge: fn(&T) -> usize,
     ) {
         register::<T>();
@@ -181,7 +247,7 @@ mod store {
             key,
             Slot {
                 value: Mutex::new(value),
-                stats,
+                record,
             },
             move |slot: &Slot<T>| {
                 let value = slot.value.lock().unwrap_or_else(PoisonError::into_inner);
@@ -192,8 +258,10 @@ mod store {
 
     pub(super) fn checkin<T: Send + 'static>(
         store: &mut ExtensionCacheStore,
+        host: bool,
         mut value: T,
         charge: fn(&T) -> usize,
+        need: fn(&T) -> usize,
         shed: fn(&mut T, usize),
     ) {
         let key = key::<T>();
@@ -205,34 +273,41 @@ mod store {
             .retained_bytes
             .saturating_sub(ours_now.unwrap_or(0));
         let limits = store.limits();
-        let fits = |charge: usize| {
-            limits
-                .max_retained_bytes()
-                .is_none_or(|limit| foreign.saturating_add(charge) <= limit.get())
-        };
+        let mut limit = limits
+            .max_retained_bytes()
+            .map_or(usize::MAX, NonZeroUsize::get);
+        let fits = |limit: usize, charge: usize| foreign.saturating_add(charge) <= limit;
         let entries_fit = ours_now.is_some() || store.len() < limits.max_entries().get();
         let mut shed_some = false;
-        if let Some(limit) = limits.max_retained_bytes() {
-            if entries_fit && !fits(slot_charge(Some(&value), charge)) {
+        let full = slot_charge(Some(&value), charge);
+        if entries_fit && !fits(limit, full) {
+            if host && limit_is_automatic(store) {
+                let keep =
+                    full.min(slot_charge(Some(&value), need).saturating_add(DEFAULT_LIMIT.get()));
+                if let Some(raised) = NonZeroUsize::new(foreign.saturating_add(keep))
+                    .filter(|raised| raised.get() > limit)
+                {
+                    raise_limit(store, raised, charge);
+                    limit = raised.get();
+                }
+            }
+            if !fits(limit, full) {
                 let budget = limit
-                    .get()
                     .saturating_sub(foreign)
                     .saturating_sub(slot_charge(None, charge));
                 shed(&mut value, budget);
                 shed_some = true;
             }
         }
-        if !(entries_fit && fits(slot_charge(Some(&value), charge))) {
+        if !(entries_fit && fits(limit, slot_charge(Some(&value), charge))) {
             // The refusal is counted in the slot. A first refusal creates the
             // empty slot when that alone fits, under the same admission rule.
-            match store.get_mut::<Slot<T>>(&key) {
-                Some(slot) => slot.stats.dropped_checkins += 1,
-                None if entries_fit && fits(slot_charge(None, charge)) => {
-                    let stats = SlotStats {
-                        dropped_checkins: 1,
-                        ..SlotStats::default()
-                    };
-                    insert(store, key, None, stats, charge);
+            match record::<T>(store) {
+                Some(record) => record.stats.dropped_checkins += 1,
+                None if entries_fit && fits(limit, slot_charge(None, charge)) => {
+                    let mut record = Record::default();
+                    record.stats.dropped_checkins = 1;
+                    insert(store, key, None, record, charge);
                 }
                 None => {}
             }
@@ -244,14 +319,12 @@ mod store {
         match store.get_mut::<Slot<T>>(&key) {
             Some(slot) => {
                 *held(slot) = Some(value);
-                slot.stats.shed_checkins += shed_checkins;
+                slot.record.stats.shed_checkins += shed_checkins;
             }
             None => {
-                let stats = SlotStats {
-                    shed_checkins,
-                    ..SlotStats::default()
-                };
-                insert(store, key, Some(value), stats, charge);
+                let mut record = Record::default();
+                record.stats.shed_checkins = shed_checkins;
+                insert(store, key, Some(value), record, charge);
             }
         }
     }
@@ -308,15 +381,19 @@ mod store {
         store.stats(SELECTOR).retained_bytes
     }
 
-    pub(super) fn clear(store: &mut ExtensionCacheStore) {
+    pub(super) fn clear(store: &mut ExtensionCacheStore, host: bool) {
+        let automatic = host && limit_is_automatic(store);
         store.clear_selected(SELECTOR);
+        if automatic {
+            store.set_limits(store.limits().with_max_retained_bytes(DEFAULT_LIMIT));
+        }
     }
 }
 
 /// Takes the kept value of type `T` out of the engine, leaving its slot empty;
 /// `None` when no value of that type is kept.
 pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
-    store::with_store(engine, store::checkout::<T>).flatten()
+    store::with_store(engine, |s, _| store::checkout::<T>(s)).flatten()
 }
 
 /// Runs `f` on the kept value of type `T` without taking it out, so unlike
@@ -324,7 +401,7 @@ pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
 /// that keeps no store.
 pub fn peek<T: Send + 'static, R>(engine: &mut dyn Engine, f: impl FnOnce(Option<&T>) -> R) -> R {
     let mut f = Some(f);
-    if let Some(result) = store::with_store(engine, |s| {
+    if let Some(result) = store::with_store(engine, |s, _| {
         store::peek(
             s,
             f.take().expect("with_store runs its callback at most once"),
@@ -343,15 +420,29 @@ pub fn peek<T: Send + 'static, R>(engine: &mut dyn Engine, f: impl FnOnce(Option
 /// and the value is admitted if it now fits. A payload type that cannot
 /// release part of itself passes `|_, _| {}`.
 ///
+/// On the CPU engine, a byte limit the caller did not set (tenferro's default,
+/// or the value symtn last raised it to) is first raised to hold the value
+/// next to the other entries: all of it when `need(value)`, the part of the
+/// charge the next call needs, is the whole charge, and at most `need(value)`
+/// plus tenferro's default otherwise. The limit thus grows to the largest total
+/// needed, until [`clear`]. Why not on a CUDA engine: memory it keeps is taken
+/// from other allocations on the card, which then fail.
+///
+/// Ceiling: while a value is checked out its bytes are room another owner of
+/// store entries may fill, and the check-in then raises the limit by as much.
+///
 /// An admitted value replaces any value of type `T` kept before (the last
 /// writer of that type wins); other payload types keep their own slots.
 pub fn checkin<T: Send + 'static>(
     engine: &mut dyn Engine,
     value: T,
     charge: fn(&T) -> usize,
+    need: fn(&T) -> usize,
     shed: fn(&mut T, usize),
 ) {
-    store::with_store(engine, |s| store::checkin(s, value, charge, shed));
+    store::with_store(engine, |s, host| {
+        store::checkin(s, host, value, charge, need, shed)
+    });
 }
 
 /// Runs `f` with `store`, which tenferro lent out of `engine` to an
@@ -389,16 +480,17 @@ pub struct SlotStats {
 /// the same slots the bytes cover. `(0, all zero)` on an engine that keeps
 /// no store.
 pub fn stats(engine: &mut dyn Engine) -> (usize, SlotStats) {
-    store::with_store(engine, store::stats).unwrap_or_default()
+    store::with_store(engine, |s, _| store::stats(s)).unwrap_or_default()
 }
 
 /// The sum of the slots' charges in the engine's store: each slot's fixed
 /// allocation, even while empty, plus its kept value's charge; 0 without slots.
 pub fn retained_bytes(engine: &mut dyn Engine) -> usize {
-    store::with_store(engine, |s| store::retained_bytes(s)).unwrap_or(0)
+    store::with_store(engine, |s, _| store::retained_bytes(s)).unwrap_or(0)
 }
 
-/// Removes every payload type's slot and drops the kept values.
+/// Removes every payload type's slot, drops the kept values, and returns a
+/// byte limit that [`checkin`] raised to tenferro's default.
 pub fn clear(engine: &mut dyn Engine) {
     store::with_store(engine, store::clear);
 }
