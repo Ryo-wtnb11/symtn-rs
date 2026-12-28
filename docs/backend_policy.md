@@ -793,6 +793,14 @@ costs: a pool built with a multi-node term, or calibrated after the engine
 was built, may mint a token that does not fork or keep a forking call
 serial, with the same result. The batch policy does not apply: a vector
 operation is not a batch.
+The contiguous destination ranges that no GEMM of a one-member contraction
+writes are filled or scaled by the same rule: the longest range decides
+whether a token is minted, and under it each range is one such section.
+The call that allocates its core scratch fills those ranges on the calling
+thread instead, and only later calls fork: the pages of new memory are not
+present, and threads that write first into the same huge page each clear all of
+it, so a split fill costs more than a serial one. A destination the caller
+passes in counts as written: its constructor filled it.
 An entry whose arithmetic needs no token (the
 physical-basis conversions, the up-front engine check of an owned
 contraction, and a stage with nothing to move: a contraction destination
@@ -800,7 +808,8 @@ without inactive blocks to initialize, a transform without destination
 scales) only admits the engine, with the Host region's refusals, and takes
 no token from it. So does a stage whose kernels cannot fork, which runs on
 a serial token: a sector scatter (`embed_leg`, which stores the kept
-positions, and a sliced-network `beta = 1` accumulation), a contraction's inactive-block fill or scale, a transform's
+positions, and a sliced-network `beta = 1` accumulation), the inactive-block fill of a
+contraction's new core scratch or of a stack without a product, a transform's
 destination zero fill and scales, and a lazy-adjoint axpby or a
 `trace_pairs_into` whose action is not a plain copy (`alpha = 1, beta = 0`
 for the axpby, `beta = 0` for the trace's destination fill), the one
