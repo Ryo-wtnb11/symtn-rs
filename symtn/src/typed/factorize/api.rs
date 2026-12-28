@@ -236,7 +236,7 @@ where
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 3)?;
     /// let Qr { q, r } = a.qr_compact(engine, &[0], &[1])?;
     /// let rebuilt = q.compose(engine, &r)?;
-    /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
+    /// assert!(rebuilt.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
@@ -333,7 +333,7 @@ where
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let Svd { u, s, vh } = a.svd_compact(engine, &[0], &[1])?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
-    /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
+    /// assert!(rebuilt.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
@@ -473,7 +473,7 @@ where
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
     /// let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
-    /// let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine)?;
+    /// let residual = a.sub(engine, &approximation)?.norm(engine)?;
     /// assert!((residual - found.error).abs() < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
@@ -591,7 +591,7 @@ where
     /// let Eigh { d, v: eigenvectors } = a.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     /// let inverse = eigenvectors.adjoint(engine)?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
-    /// assert!(rebuilt.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
+    /// assert!(rebuilt.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
@@ -750,7 +750,7 @@ where
     /// // `s` is real; the product with `u` needs it in the payload dtype.
     /// let s = s.convert::<Complex64>(engine)?;
     /// let rebuilt = u.compose(engine, &s)?.compose(engine, &vh)?;
-    /// assert!(rebuilt.axpby(engine, Complex64::ONE, &t, -Complex64::ONE)?.norm(engine)? < 1e-12);
+    /// assert!(rebuilt.sub(engine, &t)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
@@ -818,7 +818,7 @@ where
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 5)?;
     /// let Lq { l, q } = a.lq_compact(engine, &[0], &[1])?;
-    /// assert!(l.compose(engine, &q)?.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
+    /// assert!(l.compose(engine, &q)?.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
@@ -1330,7 +1330,7 @@ where
     /// let inverse = eigenvectors.inv(engine, &[0], &[1])?;
     /// let rebuilt = eigenvectors.compose(engine, &d)?.compose(engine, &inverse)?;
     /// let a = a.convert::<num_complex::Complex64>(engine)?;
-    /// assert!(rebuilt.axpby(engine, 1.0.into(), &a, (-1.0).into())?.norm(engine)? < 1e-12);
+    /// assert!(rebuilt.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///
@@ -1635,7 +1635,7 @@ where
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let a: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?.scale(engine, 2.0)?;
     /// let LeftPolar { w, p } = a.left_polar(engine, &[0], &[1])?;
-    /// assert!(w.compose(engine, &p)?.axpby(engine, 1.0, &a, -1.0)?.norm(engine)? < 1e-12);
+    /// assert!(w.compose(engine, &p)?.sub(engine, &a)?.norm(engine)? < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
     ///

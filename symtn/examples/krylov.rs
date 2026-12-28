@@ -43,7 +43,7 @@ fn main() -> Result<(), Error> {
     let (x, info) = krylov::linsolve(&mut op, &b, &b, &cg, 0.0, 1.0, &mut cg_ws, engine)?;
     assert_eq!(info.converged, 1);
     let hx = h.contract(engine, &x, spec)?;
-    assert!(hx.axpby(engine, 1.0, &b, -1.0)?.norm(engine)? < 1e-10);
+    assert!(hx.sub(engine, &b)?.norm(engine)? < 1e-10);
 
     println!("lowest eigenvalue {}, CG steps {}", values[0], info.numiter);
     println!("krylov: assertions passed");

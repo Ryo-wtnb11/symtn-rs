@@ -15,7 +15,7 @@ Start with the examples below. The main
 | --- | --- |
 | Construct | `from_subblock_fn`, `zeros`, `isomorphism`, `isometry`, `rand_with_seed`, `diagonal` |
 | Reorder and orient legs | `permute`, `transpose`, `repartition`, `braid`, `twist`, `flip`, `adjoint` |
-| Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `axpby`, `scale` |
+| Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `add`, `sub`, `scale`, `axpby` |
 | Reduce and inspect | `trace_pairs`, `tr`, `inner`, `norm`, `blocks`, `subblocks`, `diagview` |
 | Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eig_full` |
 | Matrix functions | `exp`, `map_diagonal`, `diagonal_pow`, `inv`, `pinv`, `solve` |
@@ -57,7 +57,7 @@ Each example covers one topic, prints its results and asserts its key
 invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 
 - [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
-- [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection (a plain dense array and SU(2)).
+- [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, physical dense expansion and projection (a plain dense array and the SU(2) Heisenberg operator).
 - [rearrange](examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
 - [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
 - [factorize](examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.

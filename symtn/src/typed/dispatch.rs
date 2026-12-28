@@ -49,7 +49,7 @@ use super::*;
 ///     let s = f.s.convert::<D>(cx)?;
 ///     let rebuilt = f.u.compose(cx, &s)?.compose(cx, &f.vh)?;
 ///     // The norm has the payload's real dtype; widen it for one return type.
-///     let residual = rebuilt.axpby(cx, D::from_real(1.0), t, D::from_real(-1.0))?.norm(cx)?;
+///     let residual = rebuilt.sub(cx, t)?.norm(cx)?;
 ///     Ok(residual.into())
 /// }
 ///

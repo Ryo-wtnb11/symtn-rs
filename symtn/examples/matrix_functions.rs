@@ -9,10 +9,6 @@ use symtn::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, TensorMap};
 
 type T = TensorMap<U1, f64>;
 
-fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
-    a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
-}
-
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
@@ -24,22 +20,24 @@ fn main() -> Result<(), Error> {
     let a = diag(engine, |x| x)?;
 
     let exp = a.exp(engine, &[0], &[1])?;
-    assert!(distance(&exp, &diag(engine, f64::exp)?, engine)? < 1e-9);
+    let want = diag(engine, f64::exp)?;
+    assert!(exp.sub(engine, &want)?.norm(engine)? < 1e-9);
 
     let Eigh { d, v: u } = a.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)?;
     let (sqrt_d, uh) = (d.map_diagonal(engine, f64::sqrt)?, u.adjoint(engine)?);
     let root = u.compose(engine, &sqrt_d)?.compose(engine, &uh)?;
-    assert!(distance(&root.compose(engine, &root)?, &a, engine)? < 1e-12);
+    assert!(root.compose(engine, &root)?.sub(engine, &a)?.norm(engine)? < 1e-12);
 
     let inv = a.inv(engine, &[0], &[1])?;
-    assert!(distance(&inv, &diag(engine, f64::recip)?, engine)? < 1e-12);
+    let want = diag(engine, f64::recip)?;
+    assert!(inv.sub(engine, &want)?.norm(engine)? < 1e-12);
     let pinv = a.pinv(engine, &[0], &[1], 1e-12)?;
-    assert!(distance(&pinv, &inv, engine)? < 1e-12);
+    assert!(pinv.sub(engine, &inv)?.norm(engine)? < 1e-12);
 
     // solve finds x with a x = b; here b = a, so x is the identity.
     let x = a.solve(engine, &[0], &[1], &a, &[0], &[1])?;
     let id = T::isomorphism(engine, [&v], [&v])?;
-    assert!(distance(&x, &id, engine)? < 1e-12);
+    assert!(x.sub(engine, &id)?.norm(engine)? < 1e-12);
 
     println!("exp(a) spectrum: {:?}", exp.diagview(engine)?);
     println!("matrix_functions: assertions passed");

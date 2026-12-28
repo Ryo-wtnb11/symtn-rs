@@ -80,7 +80,8 @@ upstream location (the note says why).
 
 | Item | Upstream component | Revision | Source | Note |
 | --- | --- | --- | --- | --- |
-| `TensorMap::axpby` | TensorKit | 0.17.0 | `tensors/vectorinterface.jl:67-99` | divergence: TK computes `β*ty + α*tx` (first coefficient on the *second* argument); symtn's `alpha` belongs to `self`; named `axpby`, not `add`, so a ported call fails to compile |
+| `TensorMap::axpby` | TensorKit | 0.17.0 | `tensors/vectorinterface.jl:67-99` | divergence: TK computes `β*ty + α*tx` (first coefficient on the *second* argument); symtn's `alpha` belongs to `self`; named `axpby`; `add` takes no coefficients, so a ported call with them fails to compile |
+| `TensorMap::add`, `TensorMap::sub` | TensorKit | 0.17.0 | `tensors/linalg.jl:7-10` | `Base.:+` and `Base.:-`; difference: TK's unit coefficient is `One()`, symtn's are the numbers 1 and -1, so a complex entry with an infinite or NaN part can also get a NaN in its other part |
 | `TensorMap::adjoint` | TensorKit | 0.17.0 | `tensors/adjoint.jl:19` | `Base.adjoint` returns the lazy `AdjointTensorMap` wrapper (struct at 9-12) |
 | `TensorMap::braid` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:331-342` | |
 | `TensorMap::compose` | TensorKit | 0.17.0 | `tensors/tensoroperations.jl:388-420` | fermionic supertrace twist applied only in `blas_contract!`, never in `mul!` |

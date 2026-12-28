@@ -261,7 +261,7 @@ where
     /// let mut out = a.contract(engine, &a, swap)?;
     /// let member = a.member(engine, 1)?;
     /// let eager = member.contract(engine, &member, swap)?;
-    /// let difference = out.member(engine, 1)?.axpby(engine, 1.0, &eager, -1.0)?;
+    /// let difference = out.member(engine, 1)?.sub(engine, &eager)?;
     /// assert!(difference.norm(engine)? < 1e-12);
     ///
     /// // The same into a kept stack.

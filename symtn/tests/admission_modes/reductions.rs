@@ -155,7 +155,7 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// `axpby`, `axpby_into` and `inner` reject another space, and `tr` needs
+    /// `axpby`, `add`, `sub`, `axpby_into` and `inner` reject another space, and `tr` needs
     /// an endomorphism; every refusal precedes provider work and leaves the
     /// receiver's payload and trees untouched.
     fn binary_reductions_reject_space_and_tr_needs_an_endomorphism<M>() {
@@ -182,6 +182,8 @@ in_both_modes! {
         M::reset_queries(&provider);
         for error in [
             facade_err(left.axpby(engine, 1.0, &mismatched, 1.0)),
+            facade_err(left.add(engine, &mismatched)),
+            facade_err(left.sub(engine, &mismatched)),
             facade_err(mismatched.axpby_into(engine, Dest::accumulate(&mut left))),
             facade_err(left.inner(engine, &mismatched)),
             facade_err(non_endomorphism.tr(engine)),

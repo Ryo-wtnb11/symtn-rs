@@ -163,8 +163,8 @@ into each device's share, twice for a contraction whose output transform
 runs as a second stage. Admission, output allocation and staging use the
 engine's context alone and check nothing out. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
-succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
-`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA; each
+succeeds. The elementwise family exists on `Mixed`: `scale`, `add`, `sub`,
+`axpby`, `axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA; each
 part computes its blocks' weighted products, the Host part split across the
 CPU slot's team as the Host reduction splits a payload, and the products
 are summed in global block order, the grouping of the serial Host `inner`,

@@ -1,11 +1,11 @@
 //! Construct tensors (`zeros`, `rand_with_seed`, `from_subblock_fn`,
 //! `isomorphism`, `isometry`), read their blocks and fusion trees, convert the
-//! scalar type, and expand a tensor without symmetry and an SU(2) tensor into
-//! the physical dense basis.
+//! scalar type, and expand a tensor without symmetry and the SU(2) Heisenberg
+//! operator into the physical dense basis.
 //!
 //! Run with `cargo run -p symtn --example tensors`.
 
-use symtn::sector::{charge, spin, Lie, Trivial, U1};
+use symtn::sector::{charge, spin, IntoSector, Lie, Trivial, U1};
 use symtn::{Complex64, CpuEngine, Error, GradedSpace, TensorMap};
 
 fn main() -> Result<(), Error> {
@@ -39,7 +39,7 @@ fn main() -> Result<(), Error> {
     let w = TensorMap::<_, f64>::isometry(engine, [&big], [&v])?;
     let id = TensorMap::<_, f64>::isomorphism(engine, [&v], [&v])?;
     let wdw = w.adjoint(engine)?.compose(engine, &w)?;
-    assert!(wdw.axpby(engine, 1.0, &id, -1.0)?.norm(engine)? < 1e-12);
+    assert!(wdw.sub(engine, &id)?.norm(engine)? < 1e-12);
 
     let complex = a.convert::<Complex64>(engine)?;
     assert!((complex.norm(engine)? - a.norm(engine)?).abs() < 1e-12);
@@ -57,15 +57,37 @@ fn main() -> Result<(), Error> {
         m.dense_data()?
     );
 
-    // SU(2): the identity on spin 1/2 expands to the 2 x 2 identity and back.
+    // SU(2): the Heisenberg coupling S1.S2 of two spins 1/2 has one number per
+    // total spin S, (S(S+1) - 3/2) / 2: -3/4 on the singlet, 1/4 on the triplet.
     let su2 = Lie::su2();
-    let s = GradedSpace::new(su2, [(spin(1) / 2, 1)])?;
-    let one = TensorMap::<_, f64>::isomorphism(engine, [&s], [&s])?;
-    let dense = one.to_physical_dense(engine)?;
-    assert_eq!(dense.shape, [2, 2]);
-    assert_eq!(dense.data, [1.0, 0.0, 0.0, 1.0]);
-    let back = one.project_physical_dense(engine, &dense)?;
-    assert!(back.axpby(engine, 1.0, &one, -1.0)?.norm(engine)? < 1e-12);
+    let singlet = spin(0).into_sector(&su2)?;
+    let half = GradedSpace::new(su2, [(spin(1) / 2, 1)])?;
+    let pair = [&half, &half];
+    let h = TensorMap::<_, f64>::from_subblock_fn(engine, pair, pair, |trees, _| {
+        if *trees.coupled() == singlet {
+            -0.75
+        } else {
+            0.25
+        }
+    })?;
+    assert_eq!(h.block(spin(1))?.get(0, 0), Some(0.25));
+
+    // In the basis uu, du, ud, dd it is the matrix Sz Sz + (S+ S- + S- S+) / 2,
+    // the same for either order of the two sites.
+    let dense = h.to_physical_dense(engine)?;
+    assert_eq!(dense.shape, [2, 2, 2, 2]);
+    #[rustfmt::skip]
+    let by_hand = [
+        0.25,  0.0,   0.0,  0.0,
+        0.0,  -0.25,  0.5,  0.0,
+        0.0,   0.5,  -0.25, 0.0,
+        0.0,   0.0,   0.0,  0.25,
+    ];
+    for (got, want) in dense.data.iter().zip(by_hand) {
+        assert!((got - want).abs() < 1e-12);
+    }
+    let back = h.project_physical_dense(engine, &dense)?;
+    assert!(back.sub(engine, &h)?.norm(engine)? < 1e-12);
     println!("tensors: assertions passed");
     Ok(())
 }

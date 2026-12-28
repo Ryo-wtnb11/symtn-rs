@@ -77,10 +77,10 @@ where
     /// common tensor space, where `x` is the receiver.
     ///
     /// The name is BLAS `axpby`: each coefficient sits next to the operand it
-    /// multiplies. symtn has no `add` with coefficients because
-    /// VectorInterface's `add(y, x, α, β)` computes `β·y + α·x`, binding the
-    /// coefficients the other way round; a ported `add` call would compile and
-    /// silently swap them.
+    /// multiplies. [`Self::add`] and [`Self::sub`] take no coefficients.
+    /// There is no `add` with coefficients because VectorInterface's
+    /// `add(y, x, α, β)` computes `β·y + α·x`, binding them the other way
+    /// round; a ported call would compile and silently swap them.
     ///
     /// Both operands must share exactly the same tensor space and
     /// block layout. Two compact diagonal inputs stay compact. A mixed
@@ -103,12 +103,12 @@ where
     /// the descriptor scale. Nothing is materialized and nothing crosses the
     /// host boundary except the output's zero initialization.
     ///
-    /// ```compile_fail
+    /// ```compile_fail,E0061
     /// use symtn::sector::U1;
     /// use symtn::TensorMap;
     ///
-    /// fn removed(x: &TensorMap<U1, f64>) {
-    ///     let _ = x.add(x, 1.0, 2.0);
+    /// fn coefficients(engine: &mut symtn::CpuEngine, x: &TensorMap<U1, f64>) {
+    ///     let _ = x.add(engine, x, 1.0, 2.0);
     /// }
     /// ```
     pub fn axpby(
@@ -120,6 +120,51 @@ where
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
         self.axpby_impl(engines, alpha, y, beta)
+    }
+
+    /// `self + other`, both on the same tensor space; [`Self::axpby`] takes
+    /// coefficients.
+    ///
+    /// Result storage, cost and errors are those of `axpby` with coefficients
+    /// 1 and 1. The coefficients are numbers that multiply the entries, so a
+    /// complex entry with an infinite or NaN part can also get a NaN in its
+    /// other part, where a plain sum would not.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{CpuEngine, GradedSpace, TensorMap};
+    ///
+    /// let engine = &mut CpuEngine::serial();
+    /// let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)])?;
+    /// let diag = |x, y| [(charge(0), vec![x]), (charge(1), vec![y])];
+    /// let a = TensorMap::<_, f64>::diagonal(engine, &v, diag(3.0, 5.0))?;
+    /// let b = TensorMap::<_, f64>::diagonal(engine, &v, diag(1.0, 2.0))?;
+    /// assert_eq!(a.add(engine, &b)?.tr(engine)?, 11.0);
+    /// assert_eq!(a.sub(engine, &b)?.tr(engine)?, 5.0);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    pub fn add(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        other: &TensorMap<R, D, S>,
+    ) -> Result<Self, Error> {
+        self.axpby(cx, D::from_real(1.0), other, D::from_real(1.0))
+    }
+
+    /// `self - other`, both on the same tensor space; [`Self::axpby`] takes
+    /// coefficients.
+    ///
+    /// Result storage, cost and errors are those of `axpby` with coefficients
+    /// 1 and -1. The coefficients are numbers that multiply the entries, so a
+    /// complex entry with an infinite or NaN part can also get a NaN in its
+    /// other part, where a plain difference would not. See [`Self::add`] for a
+    /// runnable example.
+    pub fn sub(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        other: &TensorMap<R, D, S>,
+    ) -> Result<Self, Error> {
+        self.axpby(cx, D::from_real(1.0), other, D::from_real(-1.0))
     }
 
     fn axpby_impl(
