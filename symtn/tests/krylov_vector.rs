@@ -133,8 +133,8 @@ macro_rules! vector_contract {
         let what = $what;
         let x = filled!(engine, [&v, &w], [&v], $d, 1);
         let y = filled!(engine, [&v, &w], [&v], $d, 2);
-        let xd = wide(&x.to_physical_dense(engine).unwrap().data);
-        let yd = wide(&y.to_physical_dense(engine).unwrap().data);
+        let xd = wide(&x.to_array(engine).unwrap().data);
+        let yd = wide(&y.to_array(engine).unwrap().data);
         let n = xd.len();
         let inner: Complex64 = xd.iter().zip(&yd).map(|(p, q)| p.conj() * q).sum();
         let got = Vector::inner(&x, engine, &y).unwrap().wide();
@@ -146,17 +146,17 @@ macro_rules! vector_contract {
         // `similar` is a fresh exact zero that accepts writes: no payload
         // shared with `x` (a clone would be `DestinationShared`).
         let mut z = x.similar(engine).unwrap();
-        assert!(wide(&z.to_physical_dense(engine).unwrap().data)
+        assert!(wide(&z.to_array(engine).unwrap().data)
             .iter()
             .all(|v| *v == Complex64::new(0.0, 0.0)));
         z.copy_from(engine, &y).unwrap();
         assert_eq!(
-            wide(&z.to_physical_dense(engine).unwrap().data),
+            wide(&z.to_array(engine).unwrap().data),
             yd,
             "{what} copy_from"
         );
         assert_eq!(
-            wide(&x.to_physical_dense(engine).unwrap().data),
+            wide(&x.to_array(engine).unwrap().data),
             xd,
             "{what} source kept"
         );
@@ -169,7 +169,7 @@ macro_rules! vector_contract {
         let (a, b): ($d, $d) = ($a, $b);
         Vector::axpby(&mut nan, engine, a, &x, <$d as Sample>::real(0.0)).unwrap();
         let want: Vec<Complex64> = xd.iter().map(|p| a.wide() * p).collect();
-        let got = wide(&nan.to_physical_dense(engine).unwrap().data);
+        let got = wide(&nan.to_array(engine).unwrap().data);
         assert!(
             got.iter().all(|v| v.re.is_finite() && v.im.is_finite()),
             "{what}: NaN leaked"
@@ -185,7 +185,7 @@ macro_rules! vector_contract {
             .zip(&yd)
             .map(|(p, q)| a.wide() * p + b.wide() * q)
             .collect();
-        let got = wide(&d.to_physical_dense(engine).unwrap().data);
+        let got = wide(&d.to_array(engine).unwrap().data);
         slices_close::<$d>(&format!("{what} axpby"), &got, &want, 2);
 
         // A tensor on another space is refused before any write.
@@ -392,7 +392,7 @@ macro_rules! eigsolve_case {
         for ((&got, &want), x) in vals.iter().zip(&want).zip(&vecs) {
             let got: f64 = got.into();
             assert!((got - want).abs() < tol, "{}: {got} vs {want}", $what);
-            let dense = wide(&x.to_physical_dense(engine).unwrap().data);
+            let dense = wide(&x.to_array(engine).unwrap().data);
             let n = dense.iter().map(|p| p.norm_sqr()).sum::<f64>().sqrt();
             assert!((n - 1.0).abs() < tol, "{}: |x| = {n}", $what);
             let hx = h.contract(engine, x, APPLY).unwrap();

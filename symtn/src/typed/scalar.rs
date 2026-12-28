@@ -542,8 +542,9 @@ where
     D: TensorScalar
         + symtn_tensors::RecouplingCoefficientAction<<R as MultiplicityFreeFusionSymbols>::Scalar>,
 {
-    /// Expands the reduced coupled-layout payload into an owned physical-basis
-    /// tensor on the Host.
+    /// The full array of this tensor in the physical basis, every entry
+    /// included, also the zeros the symmetry forces. The reduced data, which
+    /// leaves those out, is [`Self::dense_data`].
     ///
     /// The returned axes and entries follow [`PhysicalDense`]. The provider's
     /// carrier basis and fusion coefficients determine the embedding; no
@@ -574,12 +575,12 @@ where
     /// let id = TensorMap::<U1, f64>::isomorphism(engine, [&v], [&v])?;
     ///
     /// // `V <- V`.
-    /// let matrix = id.to_physical_dense(engine).expect("U(1) has a physical basis");
+    /// let matrix = id.to_array(engine).expect("U(1) has a physical basis");
     /// assert_eq!(matrix.data, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
     ///
     /// // `V ⊗ V' <- ()`: the same entries.
     /// let bent = id.permute(engine, &[0, 1], &[])?;
-    /// let vector = bent.to_physical_dense(engine).expect("U(1) has a physical basis");
+    /// let vector = bent.to_array(engine).expect("U(1) has a physical basis");
     /// assert_eq!(vector.data, matrix.data);
     /// # Ok::<(), Error>(())
     /// ```
@@ -595,18 +596,18 @@ where
     /// use symtn::TensorMap;
     ///
     /// fn unsupported(engine: &mut dyn symtn::Engine, tensor: &TensorMap<ZN, f64>) {
-    ///     let _ = tensor.to_physical_dense(engine);
+    ///     let _ = tensor.to_array(engine);
     /// }
     /// ```
-    pub fn to_physical_dense(
+    pub fn to_array(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
     ) -> Result<PhysicalDense<D>, PhysicalDenseError<<R as PhysicalFusionBasis>::Error>> {
         let engines = &mut cx.engines();
-        self.to_physical_dense_impl(engines)
+        self.to_array_impl(engines)
     }
 
-    fn to_physical_dense_impl(
+    fn to_array_impl(
         &self,
         engines: &mut Engines<'_>,
     ) -> Result<PhysicalDense<D>, PhysicalDenseError<<R as PhysicalFusionBasis>::Error>> {
@@ -634,36 +635,5 @@ where
         let source = BoundDynamicTensorRef::try_new(self.logical_space(), &payload)?;
         let (shape, data) = expand_physical_host(source)?;
         Ok(PhysicalDense { shape, data })
-    }
-
-    /// Projects physical-basis data into this tensor's exact reduced schema.
-    ///
-    /// `self` supplies the provider allocation, fusion-tree layout,
-    /// offsets, and strides. Its numeric payload is not read or modified. All
-    /// validation and provider queries finish before the returned tensor is
-    /// constructed.
-    pub fn project_physical_dense(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        physical: &PhysicalDense<D>,
-    ) -> Result<Self, PhysicalDenseError<<R as PhysicalFusionBasis>::Error>> {
-        let engines = &mut cx.engines();
-        self.project_physical_dense_impl(engines, physical)
-    }
-
-    fn project_physical_dense_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        physical: &PhysicalDense<D>,
-    ) -> Result<Self, PhysicalDenseError<<R as PhysicalFusionBasis>::Error>> {
-        symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
-        let data = project_physical_host(
-            self.logical_space(),
-            physical.shape.as_slice(),
-            physical.data.as_slice(),
-        )?;
-        Ok(Self {
-            repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), data)),
-        })
     }
 }

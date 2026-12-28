@@ -1746,7 +1746,7 @@ fn assert_dense_oracle<R>(
         ]
     };
     let dense = |engine: &mut dyn Engine, tensor: &TensorMap<R, f64>| {
-        widened(tensor.to_physical_dense(engine).unwrap())
+        widened(tensor.to_array(engine).unwrap())
     };
     let (a, b, c, e) = (
         dense(engine, &o.a),

@@ -982,8 +982,8 @@ where
         + PhysicalFusionBasis<Scalar = f64>,
     D: Payload,
 {
-    let a = case.lhs.to_physical_dense(engine).unwrap();
-    let b = case.rhs.to_physical_dense(engine).unwrap();
+    let a = case.lhs.to_array(engine).unwrap();
+    let b = case.rhs.to_array(engine).unwrap();
     let a_strides = column_major_strides(&a.shape);
     let b_strides = column_major_strides(&b.shape);
     let a_open: Vec<usize> = (0..a.shape.len())

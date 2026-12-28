@@ -79,7 +79,7 @@ macro_rules! no_decision_ops_create_no_root {
             let setup = &mut CpuEngine::serial();
             let x: TensorMap<U1, $d> =
                 TensorMap::rand_with_seed(setup, [&v, &v], [&v], 11).unwrap();
-            let physical = x.to_physical_dense(setup).unwrap();
+            let physical = x.to_array(setup).unwrap();
             assert!(x.subblock_count() > 1, "a multi-block fixture");
 
             let mut engine = team_engine();
@@ -88,13 +88,13 @@ macro_rules! no_decision_ops_create_no_root {
             });
             let cases: [(&str, Vec<u64>); 2] = [
                 (
-                    "to_physical_dense",
-                    roots_of(&mut engine, |e| x.to_physical_dense(e).unwrap()),
+                    "to_array",
+                    roots_of(&mut engine, |e| x.to_array(e).unwrap()),
                 ),
                 (
-                    "project_physical_dense",
+                    "from_array",
                     roots_of(&mut engine, |e| {
-                        x.project_physical_dense(e, &physical).unwrap()
+                        TensorMap::from_array(e, [&v, &v], [&v], &physical.data).unwrap()
                     }),
                 ),
             ];

@@ -8,7 +8,7 @@
 //! trees, and an isomorphism between different spaces pairs row and column
 //! trees by position. symtn stores a block's trees in TensorKit's nesting
 //! but with `SectorId` sector order (see `CoupledBlock`), so the main oracle is the physical dense tensor
-//! (`to_physical_dense`, TensorKit's `convert(Array, t)` layout) against
+//! (`to_array`, TensorKit's `convert(Array, t)` layout) against
 //! literals checked against TensorKit 0.17.1. The block-identity checks pin
 //! the block structure for fixtures whose storage order is TensorKit's.
 
@@ -176,7 +176,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
         let t: TensorMap<_, D> = TensorMap::isometry(engine, [&v, &v], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry V⊗V ← U1(0=>2)"),
-            &t.to_physical_dense(engine).unwrap(),
+            &t.to_array(engine).unwrap(),
             &[3, 3, 2],
             &[(&[1, 1, 1], 1.0), (&[3, 2, 2], 1.0)],
         );
@@ -186,7 +186,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
             TensorMap::isometry(engine, [&v, &v.dual().unwrap()], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry V⊗V' ← U1(0=>2)"),
-            &t.to_physical_dense(engine).unwrap(),
+            &t.to_array(engine).unwrap(),
             &[3, 3, 2],
             &[(&[1, 1, 1], 1.0), (&[2, 2, 2], 1.0)],
         );
@@ -196,7 +196,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
         let t: TensorMap<_, D> = TensorMap::isomorphism(engine, [&v, &v], [&fused]).unwrap();
         assert_dense(
             &format!("{what} isomorphism V⊗V ← W"),
-            &t.to_physical_dense(engine).unwrap(),
+            &t.to_array(engine).unwrap(),
             &[3, 3, 9],
             &[
                 (&[1, 1, 1], 1.0),
@@ -233,7 +233,7 @@ fn su2_three_leg_isometry_matches_tensorkit_dense() {
         let t: TensorMap<_, D> = TensorMap::isometry(engine, [&s, &s, &s], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry S⊗S⊗S ← SU2(½=>4)"),
-            &t.to_physical_dense(engine).unwrap(),
+            &t.to_array(engine).unwrap(),
             &[3, 3, 3, 8],
             &[
                 (&[2, 1, 1, 1], 1.0),
@@ -275,7 +275,7 @@ fn su2_three_leg_isometry_follows_tensorkit_inner_line_order() {
         let t: TensorMap<_, D> = TensorMap::isometry(engine, [&s, &s, &s], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry S⊗S⊗S ← SU2(½=>6)"),
-            &t.to_physical_dense(engine).unwrap(),
+            &t.to_array(engine).unwrap(),
             &[6, 6, 6, 12],
             &[
                 (&[2, 1, 1, 1], 1.0),

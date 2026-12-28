@@ -147,66 +147,6 @@ fn owned<R, D, S>(tensor: &TensorMap<R, D, S>) -> &Arc<TypedTensorBody<R, D, S>>
     tensor.owned_body().expect("test fixture must be owned")
 }
 
-#[test]
-fn physical_projection_publishes_only_after_success_on_receiver_authority() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(su2_rule());
-    let half = su2_irrep(1);
-    let leg = GradedSpace::new(Arc::clone(&provider), [(half.clone(), 1)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |trees, _| {
-        if trees.codomain_innerlines()[0].dynkin().next().unwrap() == 0 {
-            1.25
-        } else {
-            -0.75
-        }
-    })
-    .unwrap();
-    let target =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [&leg], |_, _| f64::NAN).unwrap();
-    let target_body = Arc::clone(owned(&target));
-    let target_data = Arc::clone(&target_body.data);
-    let physical = source.to_physical_dense(engine).unwrap();
-    let projected = target.project_physical_dense(engine, &physical).unwrap();
-
-    assert!(Arc::ptr_eq(
-        projected.logical_space().provider_arc(),
-        target.logical_space().provider_arc()
-    ));
-    assert_eq!(
-        projected.logical_space().space(),
-        target.logical_space().space()
-    );
-    assert!(projected
-        .dense_data()
-        .unwrap()
-        .iter()
-        .zip(source.dense_data().unwrap())
-        .all(|(&actual, &expected)| (actual - expected).abs() < 2.0e-12));
-    assert!(Arc::ptr_eq(owned(&target), &target_body));
-    assert!(Arc::ptr_eq(&owned(&target).data, &target_data));
-    assert!(target
-        .dense_data()
-        .unwrap()
-        .iter()
-        .all(|value| value.is_nan()));
-
-    let failure = target.project_physical_dense(
-        engine,
-        &PhysicalDense {
-            shape: vec![2, 2],
-            data: vec![0.0; 4],
-        },
-    );
-    assert!(matches!(
-        failure,
-        Err(PhysicalDenseError::Operation(
-            OperationError::ShapeMismatch { .. }
-        ))
-    ));
-    assert!(Arc::ptr_eq(owned(&target), &target_body));
-    assert!(Arc::ptr_eq(&owned(&target).data, &target_data));
-}
-
 /// `error` and every source below it, joined: the facade's own message
 /// names only the layer, and a refusal's cause is in its source chain.
 #[cfg(feature = "cuda")]

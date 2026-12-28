@@ -171,7 +171,7 @@ on_each_engine! {
                 let case = $case;
                 assert!(case.dense, "{}", case.name);
                 let (shape, expected) = dense_oracle(engine, &case);
-                let actual = contracted!(B, device, case).to_physical_dense(engine).unwrap();
+                let actual = contracted!(B, device, case).to_array(engine).unwrap();
                 assert_eq!(actual.shape, shape, "{}", case.name);
                 numerics::assert_nonzero_slices_close(case.name, &actual.data, &expected, case.terms());
             }};

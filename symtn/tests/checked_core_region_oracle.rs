@@ -275,9 +275,9 @@ mod racah {
 
         // Physical dense oracle of the multiplicity-free result.
         let (pa, pb, pc) = (
-            a.to_physical_dense(engine).unwrap(),
-            b.to_physical_dense(engine).unwrap(),
-            mf.to_physical_dense(engine).unwrap(),
+            a.to_array(engine).unwrap(),
+            b.to_array(engine).unwrap(),
+            mf.to_array(engine).unwrap(),
         );
         let at = |shape: &[usize], index: [usize; 4]| {
             index

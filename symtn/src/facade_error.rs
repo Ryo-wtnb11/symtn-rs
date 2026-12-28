@@ -55,6 +55,14 @@ pub enum Error {
     UnsupportedOnDevice(String),
     /// Invalid user input (axes, sectors, spaces); the message says what.
     InvalidArgument(String),
+    /// The array passed to
+    /// [`TensorMap::from_array`](crate::TensorMap::from_array)
+    /// does not fit the symmetry of the legs.
+    NotSymmetric {
+        /// Frobenius norm of the part that a symmetric tensor cannot hold;
+        /// NaN or infinite when an entry is.
+        residual: f64,
+    },
     /// A broken internal invariant of symtn: a bug in this library, not a
     /// misuse, and no input change avoids it. The payload names the
     /// invariant; please report it.
@@ -230,6 +238,10 @@ impl fmt::Display for Error {
                 write!(f, "unsupported on device: {message}")
             }
             Self::InvalidArgument(message) => write!(f, "invalid argument: {message}"),
+            Self::NotSymmetric { residual } => write!(
+                f,
+                "the array does not fit the symmetry: a part of norm {residual:e} would be lost"
+            ),
             Self::Internal(what) => {
                 write!(f, "internal invariant violated ({what}); please report this")
             }
