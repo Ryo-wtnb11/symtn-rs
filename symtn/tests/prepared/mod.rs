@@ -19,9 +19,8 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{
-    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    MultiplicityFreeRigidSymbols, ProductFusionRule, ProductSector, SectorCodec, U1FusionRule,
-    U1Irrep,
+    CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols, Product,
+    ProductSector, SectorCodec, U1Irrep, U1,
 };
 use symtn::{GradedSpace, TensorMap};
 
@@ -29,16 +28,12 @@ use crate::common::{for_each_index, Payload};
 
 pub mod eigh;
 
-pub type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+pub type Fz2U1Rule = Product<FermionParity, U1>;
 
-pub fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+pub fn u1_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
     (
-        GradedSpace::new(
-            U1FusionRule,
-            [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-        )
-        .unwrap(),
-        GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap(),
+        GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap(),
+        GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap(),
     )
 }
 
@@ -51,7 +46,7 @@ pub fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
 }
 
 pub fn fz2u1_legs() -> (GradedSpace<Fz2U1Rule>, GradedSpace<Fz2U1Rule>) {
-    let rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1Rule::new(FermionParity, U1).unwrap());
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
     (
@@ -72,7 +67,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -109,7 +104,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -148,7 +143,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -200,7 +195,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,

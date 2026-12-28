@@ -13,7 +13,7 @@ use fusion_symbols::lie::{GroupId, LieError, LieGroup};
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::error::CheckedGenericStructureError;
-use symtn::sector::{LieGroupFusionRule, LieGroupFusionRuleError};
+use symtn::sector::{Lie, LieRuleError};
 use symtn::{GradedSpace, TensorMap};
 
 use crate::numerics;
@@ -98,7 +98,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
         ),
     ];
     for (group, accepted, rejected) in cases {
-        let provider = Arc::new(LieGroupFusionRule::generic(group.clone()).unwrap());
+        let provider = Arc::new(Lie::generic(group.clone()).unwrap());
         let accepted = provider.category().irrep(&accepted).unwrap();
         GradedSpace::new(Arc::clone(&provider), [(accepted, 2)]).unwrap();
         // An excluded label exists only as an irrep of another global form
@@ -112,7 +112,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
                 matches!(
                     GradedSpace::new(Arc::clone(&provider), [(foreign, 2)]),
                     Err(error) if matches!(crate::common::structure_cause(&error), Some(
-                        CheckedGenericStructureError::Provider(LieGroupFusionRuleError::Provider(
+                        CheckedGenericStructureError::Provider(LieRuleError::Provider(
                             LieError::InvalidLabel
                         ))
                     ))
@@ -133,7 +133,7 @@ fn host_round_trips<D>(
 ) where
     D: TensorScalar + numerics::Numeric,
 {
-    let provider = Arc::new(LieGroupFusionRule::generic(group).unwrap());
+    let provider = Arc::new(Lie::generic(group).unwrap());
     let left = GradedSpace::new(
         Arc::clone(&provider),
         [(provider.category().irrep(label).unwrap(), 2)],

@@ -40,10 +40,7 @@ use symtn::Dest;
 use num_complex::{Complex32, Complex64};
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
 use crate::common;
@@ -125,13 +122,11 @@ fn fill<D: DevicePayload, S>(seed: f64) -> impl FnMut(&BlockFusionTrees<S>, &[us
     }
 }
 
-type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
+type FermionSu2 = Product<FermionParity, Su2Rule>;
 
 /// `fZ2 ⊠ SU(2)`: fermionic signs *and* non-Abelian recoupling in one provider.
 fn fz2_su2_leg() -> GradedSpace<FermionSu2> {
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     GradedSpace::new(
         rule,
         [
@@ -585,12 +580,12 @@ fn assert_norm_is_overflow_and_underflow_safe<R, D>(
     }
 }
 
-type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type FermionU1 = Product<FermionParity, U1>;
 
 /// `fZ2 ⊠ U(1)`: fermionic grading on top of an abelian charge.
 fn fz2_u1_leg() -> GradedSpace<FermionU1> {
     GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -720,11 +715,7 @@ fn assert_overflowing_products<R, D>(
 fn device_inner_accumulates_in_payload_precision() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 2), (charge(1), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 2), (charge(1), 2)]).unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(2), 2)]).unwrap();
     // `sum_c dim(c)`: three U(1) charges; SU(2) spins 0 and 1, 1 + 3.
     assert_overflowing_products::<_, f32>(engine, cuda, &u1, 3.0);
@@ -748,10 +739,10 @@ fn single_precision_reduction_costs_as_double() {
     fn measure<D: DevicePayload>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) -> [Stats; 3] {
         let tensor = |engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine, seed| {
-            TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(seed))
+            TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(seed))
                 .unwrap()
                 .place(cuda)
                 .unwrap()
@@ -1025,17 +1016,17 @@ fn device_contract_and_compose_match_the_host_at_every_payload() {
 fn device_fermionic_signs_are_exact_at_every_payload() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let odd = || GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
     let odd_dual = || odd().dual().unwrap();
 
     fn run<D: DevicePayload>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        lhs_codomain: &GradedSpace<FermionParityFusionRule>,
-        lhs_domain: &GradedSpace<FermionParityFusionRule>,
-        rhs_codomain: &GradedSpace<FermionParityFusionRule>,
-        rhs_domain: &GradedSpace<FermionParityFusionRule>,
+        lhs_codomain: &GradedSpace<FermionParity>,
+        lhs_domain: &GradedSpace<FermionParity>,
+        rhs_codomain: &GradedSpace<FermionParity>,
+        rhs_domain: &GradedSpace<FermionParity>,
     ) {
         let lhs =
             TensorMap::<_, D>::from_subblock_fn(engine, [lhs_codomain], [lhs_domain], |_, _| {
@@ -1321,15 +1312,11 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
     fn run<D: DevicePayload>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) {
-        let host = TensorMap::<U1FusionRule, D>::from_subblock_fn(
-            engine,
-            [leg, leg],
-            [leg],
-            fill::<D, _>(1.5),
-        )
-        .unwrap();
+        let host =
+            TensorMap::<U1, D>::from_subblock_fn(engine, [leg, leg], [leg], fill::<D, _>(1.5))
+                .unwrap();
         let device = host.place(cuda).unwrap();
         let mut destination = host
             .permute(engine, &[1, 2], &[0])
@@ -1410,18 +1397,12 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
     fn measure<D: DevicePayload>(
         engine: &mut dyn symtn::Engine,
         cuda: &mut symtn::CudaEngine,
-        leg: &GradedSpace<U1FusionRule>,
+        leg: &GradedSpace<U1>,
     ) -> (u64, u64, u64, u64, u64, u64) {
         let a =
-            TensorMap::<U1FusionRule, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5))
-                .unwrap();
-        let b = TensorMap::<U1FusionRule, D>::from_subblock_fn(
-            engine,
-            [leg],
-            [leg],
-            fill::<D, _>(-2.25),
-        )
-        .unwrap();
+            TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(1.5)).unwrap();
+        let b = TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], fill::<D, _>(-2.25))
+            .unwrap();
         let before = cuda_transfer_stats();
         let device_a = a.place(cuda).unwrap();
         let device_b = b.place(cuda).unwrap();

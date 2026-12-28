@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use symtn_core::{
-    Device, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
+    Device, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1Irrep, U1,
 };
 use symtn_tensors::{
     tree_transform_subset, BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand,
@@ -32,7 +32,7 @@ fn leg() -> SectorLeg {
     )
 }
 
-fn region_count(space: &BoundDynamicFusionMapSpace<U1FusionRule>) -> usize {
+fn region_count(space: &BoundDynamicFusionMapSpace<U1>) -> usize {
     let space = space.space();
     space
         .structure()
@@ -57,7 +57,7 @@ fn folded_part_warm() {
     let _serial = counting_alloc::serial();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let square = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([leg(), leg()]),
             FusionProductSpace::new([leg(), leg()]),
@@ -86,7 +86,7 @@ fn folded_part_warm() {
         )
         .unwrap();
     assert!(resolution.copy_c().is_some());
-    fn layout(space: &BoundDynamicFusionMapSpace<U1FusionRule>) -> symtn_tensors::Layout<'_> {
+    fn layout(space: &BoundDynamicFusionMapSpace<U1>) -> symtn_tensors::Layout<'_> {
         (space.space().structure(), space.space().nout())
     }
     let stages = resolution
@@ -135,7 +135,7 @@ fn folded_part_warm() {
         // Each part reads its local operand part; the values are arbitrary,
         // only the part lengths matter here.
         assert!(matches!(part.lhs, symtn_operations::SubsetSource::Part));
-        let len = |devices: &[Device], space: &BoundDynamicFusionMapSpace<U1FusionRule>| {
+        let len = |devices: &[Device], space: &BoundDynamicFusionMapSpace<U1>| {
             let regions = space
                 .space()
                 .structure()

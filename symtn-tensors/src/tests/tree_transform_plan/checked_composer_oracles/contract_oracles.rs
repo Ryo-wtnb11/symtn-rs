@@ -20,7 +20,7 @@ use crate::tests::Route;
 use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
 type Leg = Vec<(SectorId, usize)>;
-type Bound = BoundDynamicFusionMapSpace<LieGroupFusionRule>;
+type Bound = BoundDynamicFusionMapSpace<Lie<GenericFusion>>;
 
 trait Value: Copy + std::fmt::Debug {
     fn make(index: usize, seed: f64) -> Self;
@@ -49,7 +49,7 @@ impl Value for Complex64 {
 }
 
 fn space(
-    rule: &Arc<LieGroupFusionRule>,
+    rule: &Arc<Lie<GenericFusion>>,
     codomain: &[(&Leg, bool)],
     domain: &[(&Leg, bool)],
 ) -> Bound {
@@ -98,7 +98,7 @@ fn indices(shape: &[usize]) -> impl Iterator<Item = Vec<usize>> + '_ {
 /// The physical dense tensor (row-major over the legs, each leg ordered by
 /// sector, then degeneracy, then multiplet) of a non-dual checked tensor.
 fn expand<D: Value>(
-    rule: &LieGroupFusionRule,
+    rule: &Lie<GenericFusion>,
     legs: &[&Leg],
     space: &Bound,
     data: &[D],
@@ -272,7 +272,7 @@ struct Case {
     transforms: usize,
 }
 
-fn run_case<D>(rule: &Arc<LieGroupFusionRule>, legs: &[Leg], case: &Case)
+fn run_case<D>(rule: &Arc<Lie<GenericFusion>>, legs: &[Leg], case: &Case)
 where
     D: Value
         + crate::DenseRecouplingScalar

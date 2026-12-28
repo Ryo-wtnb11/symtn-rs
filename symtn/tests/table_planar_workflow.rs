@@ -60,7 +60,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -87,7 +87,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -115,7 +115,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = Complex64>
         + CheckedFusionAlgebra
         + SectorCodec

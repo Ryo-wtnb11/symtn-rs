@@ -48,7 +48,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use symtn::sector::charge;
 
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
@@ -60,13 +60,13 @@ use crate::legs::{su2_dim, su2_leg_2_2, u1_leg_2_3_2};
 
 /// One U(1) charge with degeneracy 4: a single 4x4 dense block, a 4-entry
 /// compact spectrum, and `dim(c) == 1` so the weight cannot mask a difference.
-fn leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), 4)]).unwrap()
+fn leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), 4)]).unwrap()
 }
 
 /// Degeneracy 32: 1024 dense entries and a 32-entry compact spectrum.
-fn wide_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), 32)]).unwrap()
+fn wide_leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), 32)]).unwrap()
 }
 
 // --- 1. double precision matches an independent oracle ------------------------
@@ -513,13 +513,13 @@ fn single_precision_error_does_not_grow_with_length() {
     let naive: f32 = std::iter::repeat_n(tenth, n).fold(0.0, |sum, x| sum + x);
     assert!((f64::from(naive) - exact).abs() > 10.0 * bound);
 
-    let long = GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
-    let unit = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
-    let mut vector = |value| -> TensorMap<U1FusionRule, f32> {
+    let long = GradedSpace::new(U1, [(charge(0), n)]).unwrap();
+    let unit = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
+    let mut vector = |value| -> TensorMap<U1, f32> {
         TensorMap::from_subblock_fn(engine, [&long], [&unit], |_, _| value).unwrap()
     };
     let (ones, x) = (vector(1.0), vector(tenth));
-    let mut spectrum = |value| -> TensorMap<U1FusionRule, f32> {
+    let mut spectrum = |value| -> TensorMap<U1, f32> {
         TensorMap::diagonal(engine, &long, [(charge(0), vec![value; n])]).unwrap()
     };
     let (compact_ones, compact) = (spectrum(1.0), spectrum(tenth));
@@ -549,7 +549,7 @@ fn single_precision_norm_matches_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = wide_leg();
     let dense_entries = 32 * 32;
-    let dense: TensorMap<U1FusionRule, f32> =
+    let dense: TensorMap<U1, f32> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             if index == [0, 0] {
                 PEAK
@@ -584,7 +584,7 @@ fn single_precision_norm_matches_oracle() {
 
     let mut values = vec![1.0f32; 32];
     values[0] = PEAK;
-    let compact: TensorMap<U1FusionRule, f32> =
+    let compact: TensorMap<U1, f32> =
         TensorMap::diagonal(engine, &leg, [(charge(0), values)]).unwrap();
     numerics::assert_close(
         "compact norm",
@@ -608,9 +608,9 @@ fn single_precision_norm_rescues_range() {
             (value * value).is_infinite() || value * value == 0.0,
             "the fixture must leave the f32 range when squared"
         );
-        let dense: TensorMap<U1FusionRule, f32> =
+        let dense: TensorMap<U1, f32> =
             TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value).unwrap();
-        let compact: TensorMap<U1FusionRule, f32> =
+        let compact: TensorMap<U1, f32> =
             TensorMap::diagonal(engine, &leg, [(charge(0), vec![value; 4])]).unwrap();
         for (what, norm, n) in [
             ("dense", dense.norm(engine).unwrap(), 16),
@@ -648,15 +648,14 @@ fn single_precision_norm_rescues_range() {
 #[cfg(feature = "cgc-gen")]
 mod checked_generic {
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     use symtn::Engine;
 
     use crate::su3::su3_dim;
 
     fn measurements(engine: &mut dyn Engine) -> Vec<Measurement> {
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let adjoint = su_irrep(&[2i64, 2]);
         let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
         // Compact rows need the multiplicity-free `scalar` (see
@@ -723,14 +722,7 @@ fn dense_inner_lane_lengths_match_serial_oracle_all_dtypes() {
     }
     macro_rules! providers {
         ($engine:ident, $dtype:ty, $cast:expr) => {
-            check!(
-                $engine,
-                U1FusionRule,
-                U1Irrep::new(0).unwrap(),
-                1.0,
-                $dtype,
-                $cast
-            );
+            check!($engine, U1, U1Irrep::new(0).unwrap(), 1.0, $dtype, $cast);
             check!($engine, su2_rule(), su2_irrep(1), 2.0, $dtype, $cast);
         };
     }

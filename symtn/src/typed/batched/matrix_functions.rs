@@ -327,12 +327,12 @@ where
     /// bit.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::error::{BatchError, MemberFault};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 1)])?;
     /// let mut member =
     ///     |value: f64| TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value);
     /// let (two, zero, four) = (member(2.0)?, member(0.0)?, member(4.0)?);
@@ -397,11 +397,11 @@ where
     /// the result is the eager one bit for bit.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 1)])?;
     /// let mut stack = |values: [f64; 2]| {
     ///     let [a, b] = values
     ///         .map(|value| TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value));
@@ -561,11 +561,11 @@ where
     /// the result is the eager one bit for bit.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // `[0 x; 0 0]`, whose exponential is `[1 x; 0 1]`.
     /// let mut member = |x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {

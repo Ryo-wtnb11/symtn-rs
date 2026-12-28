@@ -7,7 +7,7 @@
 
 #![allow(dead_code)]
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::TensorMap;
 
 /// The receiver's own split as leg roles: `rows = 0..nout`.
@@ -51,7 +51,7 @@ where
 }
 
 /// Bytes of each block, in block order, from the block shapes.
-pub fn block_bytes(tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
+pub fn block_bytes(tensor: &TensorMap<U1, f64>) -> Vec<u64> {
     tensor
         .blocks()
         .unwrap()

@@ -12,9 +12,9 @@ use symtn::Engine;
 use symtn::bounds::TensorScalar;
 use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductFusionRule, ProductSector,
-    SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
+    MultiplicityFreeRigidSymbols, Product, ProductSector, SectorCodec, TypedSectorAdmission,
+    U1Irrep, U1,
 };
 use symtn::{Complex64, CpuEngine, GradedSpace, TensorMap};
 use symtn_network::{
@@ -246,7 +246,7 @@ fn chain_network() -> Network {
 
 fn chain_plan<R, D>(tensors: &[TensorMap<R, D>; 3]) -> PlannedNetwork
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -276,7 +276,7 @@ where
 
 fn fixture<R, D>(engine: &mut dyn Engine, space: &GradedSpace<R>, seed: u64) -> [TensorMap<R, D>; 3]
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -310,7 +310,7 @@ where
 
 fn assert_indexed_chain<R, D>(tensors: &[TensorMap<R, D>; 3], actual: &TensorMap<R, D>)
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -372,7 +372,7 @@ fn execute_once<R, D>(
     workspace: Option<&mut NetworkExecutionWorkspace<R, D>>,
 ) -> TensorMap<R, D>
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -395,7 +395,7 @@ fn run_batch<R, D>(
     iterations: usize,
 ) -> TensorMap<R, D>
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -420,7 +420,7 @@ fn assert_fixtures<R, D>(
     fixtures: &[[TensorMap<R, D>; 3]],
     workspace_mode: &str,
 ) where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -446,7 +446,7 @@ fn run_case<R, D>(
     dynamic_phase: Option<&str>,
     workspace_mode: &str,
 ) where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec<Sector = <R as TypedSectorAdmission>::Sector>,
@@ -583,7 +583,7 @@ fn u1_redistribution() -> Vec<Vec<(U1Irrep, usize)>> {
     ]
 }
 
-type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type FermionU1 = Product<FermionParity, U1>;
 
 fn fermion_u1_patterns() -> Vec<
     Vec<(
@@ -650,54 +650,54 @@ fn fermion_u1_patterns() -> Vec<
 
 fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
     match case {
-        "dense_equivalent_f64" => run_case::<U1FusionRule, f64>(
+        "dense_equivalent_f64" => run_case::<U1, f64>(
             engine,
             case,
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             [24, 40, 12, 32, 16, 24]
                 .map(|size| vec![(U1Irrep::new(0).unwrap(), size)])
                 .into(),
             Some("continuous_grow_shrink"),
             workspace_mode,
         ),
-        "dense_equivalent_c64" => run_case::<U1FusionRule, Complex64>(
+        "dense_equivalent_c64" => run_case::<U1, Complex64>(
             engine,
             case,
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             [24, 40, 12, 32, 16, 24]
                 .map(|size| vec![(U1Irrep::new(0).unwrap(), size)])
                 .into(),
             Some("continuous_grow_shrink"),
             workspace_mode,
         ),
-        "u1_few_large_f64" => run_case::<U1FusionRule, f64>(
+        "u1_few_large_f64" => run_case::<U1, f64>(
             engine,
             case,
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             u1_redistribution(),
             Some("same_total_redistribute_appear_disappear"),
             workspace_mode,
         ),
-        "u1_few_large_c64" => run_case::<U1FusionRule, Complex64>(
+        "u1_few_large_c64" => run_case::<U1, Complex64>(
             engine,
             case,
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             u1_redistribution(),
             Some("same_total_redistribute_appear_disappear"),
             workspace_mode,
         ),
-        "u1_many_small_f64" => run_case::<U1FusionRule, f64>(
+        "u1_many_small_f64" => run_case::<U1, f64>(
             engine,
             case,
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             vec![u1_many_small()],
             None,
             workspace_mode,
         ),
-        "u1_many_small_c64" => run_case::<U1FusionRule, Complex64>(
+        "u1_many_small_c64" => run_case::<U1, Complex64>(
             engine,
             case,
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             vec![u1_many_small()],
             None,
             workspace_mode,
@@ -705,9 +705,7 @@ fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
         "fz2xu1_f64" => run_case::<FermionU1, f64>(
             engine,
             case,
-            Arc::new(
-                symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-            ),
+            Arc::new(symtn_core::Product::new(FermionParity, U1).unwrap()),
             fermion_u1_patterns(),
             Some("same_total_redistribute_appear_disappear"),
             workspace_mode,
@@ -715,9 +713,7 @@ fn run_child(engine: &mut dyn Engine, case: &str, workspace_mode: &str) {
         "fz2xu1_c64" => run_case::<FermionU1, Complex64>(
             engine,
             case,
-            Arc::new(
-                symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-            ),
+            Arc::new(symtn_core::Product::new(FermionParity, U1).unwrap()),
             fermion_u1_patterns(),
             Some("same_total_redistribute_appear_disappear"),
             workspace_mode,

@@ -14,7 +14,7 @@ use symtn::{ContractSpec, Dest};
 
 use num_complex::{Complex32, Complex64};
 use symtn::bounds::TensorScalar;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -26,7 +26,7 @@ fn measure(payload_bytes: usize, f: impl FnOnce()) -> counting_alloc::Allocs {
     counting_alloc::measure_matching(payload_bytes..=payload_bytes, f).1
 }
 
-fn u1_space(provider: &Arc<U1FusionRule>, sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+fn u1_space(provider: &Arc<U1>, sectors: &[(i32, usize)]) -> GradedSpace<U1> {
     GradedSpace::new(
         Arc::clone(provider),
         sectors
@@ -50,7 +50,7 @@ fn su2_space(provider: &Arc<Su2Rule>, sectors: &[(usize, usize)]) -> GradedSpace
 /// has coupled charges -1 and 1 that no GEMM writes (inactive blocks).
 fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     // Why degeneracy 3 at charge -1: the payload is matched by byte size, and
     // must not equal the size of a metadata allocation on this route.
     let open = u1_space(&provider, &[(-1, 3), (0, 3), (1, 2)]);
@@ -159,7 +159,7 @@ fn owned_su2_single_precision_contraction_allocates_like_double() {
 /// allocates the temporary alone: what the owned output itself allocates.
 fn moved_output_allocations(r: &[(i32, usize)]) -> (usize, (u64, u64)) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let p = u1_space(&provider, &[(0, 2), (1, 3)]);
     let q = u1_space(&provider, &[(0, 2), (1, 4)]);
     let c = u1_space(&provider, &[(0, 3), (1, 3), (2, 3)]);

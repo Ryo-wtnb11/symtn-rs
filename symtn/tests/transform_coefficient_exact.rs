@@ -19,9 +19,7 @@ use std::sync::Arc;
 use symtn::Engine;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
 
 use crate::legs::{su2_on, u1_on};
@@ -175,7 +173,7 @@ fn bits(data: &[Complex64]) -> Vec<(u64, u64)> {
 #[test]
 fn u1_transforms_scale_componentwise() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 3), (0, 2), (1, 4)]);
     let dual = leg.dual().unwrap();
     let other = u1_on(&provider, &[(-1, 1), (0, 3), (1, 2)]);
@@ -248,8 +246,7 @@ fn su2_transforms_scale_componentwise() {
 #[test]
 fn u1_times_su2_transforms_scale_componentwise() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider =
-        Arc::new(symtn_sectors::ProductFusionRule::new(U1FusionRule, su2_rule()).unwrap());
+    let provider = Arc::new(symtn_sectors::Product::new(U1, su2_rule()).unwrap());
     let label = |charge: i32, twice_spin: usize| {
         ProductSector::new(U1Irrep::new(charge).unwrap(), su2_irrep(twice_spin))
     };
@@ -284,9 +281,7 @@ fn u1_times_su2_transforms_scale_componentwise() {
 #[test]
 fn fermionic_transforms_scale_componentwise() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {
@@ -351,7 +346,7 @@ fn fermionic_transforms_scale_componentwise() {
 #[test]
 fn traces_scale_componentwise() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 3), (0, 2), (1, 4)]);
     let dual = leg.dual().unwrap();
     let other = u1_on(&provider, &[(-1, 1), (0, 3), (1, 2)]);
@@ -385,9 +380,7 @@ fn traces_scale_componentwise() {
         |t| t.trace_pairs(engine, &[(1, 3)])
     );
 
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {

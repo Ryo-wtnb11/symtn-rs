@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use symtn::error::DecodeError;
 use symtn::sector::{
-    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, GroupId,
-    LieGroupFusionRule, MultiplicityFreeAdmissionMode, PersistedRuleError, ProductFusionRule,
-    ProductSector, TrivialFusionRule, TrivialIrrep, TypedSectorAdmission, U1FusionRule, U1Irrep,
-    ZNFusionRule, ZNIrrep,
+    CU1Irrep, FermionParity, FermionParityIrrep, GenericFusion, GroupId, Lie,
+    MultiplicityFreeFusion, PersistedRuleError, Product, ProductSector, Trivial, TrivialIrrep,
+    TypedSectorAdmission, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };
 use symtn::{DecodeLimits, GradedSpace, TensorMap};
 
@@ -56,14 +55,13 @@ fn u1_space_golden_bytes() {
     ];
     let engine = &mut symtn::CpuEngine::serial();
     let space = GradedSpace::new(
-        U1FusionRule,
+        U1,
         [(0, 2), (1, 1), (-1, 1)].map(|(q, d)| (U1Irrep::new(q).unwrap(), d)),
     )
     .unwrap();
 
     assert_eq!(space.to_bytes().unwrap(), golden);
-    let restored =
-        GradedSpace::<U1FusionRule>::from_bytes(engine, &golden, DecodeLimits::default()).unwrap();
+    let restored = GradedSpace::<U1>::from_bytes(engine, &golden, DecodeLimits::default()).unwrap();
     assert!(!restored.is_dual());
     assert_eq!(restored.sectors().unwrap(), space.sectors().unwrap());
     assert_eq!(restored.degeneracies(), space.degeneracies());
@@ -141,11 +139,11 @@ fn su2_tensor_golden_bytes() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFC, 0x3F, // t[1, 1] = 1.75
     ];
     let engine = &mut symtn::CpuEngine::serial();
-    let tensor = su2_tensor!(LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap());
+    let tensor = su2_tensor!(Lie::generic(GroupId::su(2).unwrap()).unwrap());
 
     assert_eq!(tensor.to_bytes().unwrap(), golden);
     let restored =
-        TensorMap::<LieGroupFusionRule, f64>::from_bytes(engine, &golden, DecodeLimits::default())
+        TensorMap::<Lie<GenericFusion>, f64>::from_bytes(engine, &golden, DecodeLimits::default())
             .unwrap();
     assert_eq!(
         restored.rule().typed_rule_identity(),
@@ -198,16 +196,16 @@ fn rule_key(bytes: &[u8]) -> &[u8] {
     &bytes[KEY..KEY + len]
 }
 
-type Su2Mf = LieGroupFusionRule<MultiplicityFreeAdmissionMode>;
+type Su2Mf = Lie<MultiplicityFreeFusion>;
 
 #[test]
 fn every_builtin_rule_round_trips() {
-    round_trip!(TrivialFusionRule, TrivialFusionRule, |_r| [TrivialIrrep]);
-    round_trip!(U1FusionRule, U1FusionRule, |_r| [
+    round_trip!(Trivial, Trivial, |_r| [TrivialIrrep]);
+    round_trip!(U1, U1, |_r| [
         U1Irrep::new(0).unwrap(),
         U1Irrep::new(-2).unwrap(),
     ]);
-    let z3 = round_trip!(ZNFusionRule, ZNFusionRule::new(3).unwrap(), |_r| [
+    let z3 = round_trip!(ZN, ZN::new(3).unwrap(), |_r| [
         ZNIrrep::new(0, 3).unwrap(),
         ZNIrrep::new(2, 3).unwrap(),
     ]);
@@ -215,17 +213,17 @@ fn every_builtin_rule_round_trips() {
         rule_key(&z3),
         [0x53, 0x59, 0x52, 0x31, 0x03, 0x01, 0x03, 0x00, 0x00, 0x00]
     );
-    round_trip!(FermionParityFusionRule, FermionParityFusionRule, |_r| [
+    round_trip!(FermionParity, FermionParity, |_r| [
         FermionParityIrrep::EVEN,
         FermionParityIrrep::ODD,
     ]);
-    round_trip!(CU1FusionRule, CU1FusionRule, |_r| [
+    round_trip!(CU1, CU1, |_r| [
         CU1Irrep::new(symtn::sector::HalfInt::from_doubled(0), 1).unwrap(),
         CU1Irrep::new(symtn::sector::HalfInt::from_doubled(3), 2).unwrap(),
     ]);
     round_trip!(
-        LieGroupFusionRule,
-        LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap(),
+        Lie<GenericFusion>,
+        Lie::generic(GroupId::su(2).unwrap()).unwrap(),
         |r| [
             r.category().irrep(&[0]).unwrap(),
             r.category().irrep(&[1]).unwrap()
@@ -233,7 +231,7 @@ fn every_builtin_rule_round_trips() {
     );
     round_trip!(
         Su2Mf,
-        LieGroupFusionRule::multiplicity_free(GroupId::su(2).unwrap()).unwrap(),
+        Lie::multiplicity_free(GroupId::su(2).unwrap()).unwrap(),
         |r| [
             r.category().irrep(&[1]).unwrap(),
             r.category().irrep(&[2]).unwrap()
@@ -241,8 +239,8 @@ fn every_builtin_rule_round_trips() {
     );
     // U(2) is not simply connected: its key carries lattice entries.
     let u2 = round_trip!(
-        LieGroupFusionRule,
-        LieGroupFusionRule::generic(GroupId::u(2).unwrap()).unwrap(),
+        Lie<GenericFusion>,
+        Lie::generic(GroupId::u(2).unwrap()).unwrap(),
         |r| [
             r.category().irrep_with_charges(&[1], &[1]).unwrap(),
             r.category().irrep_with_charges(&[0], &[2]).unwrap(),
@@ -259,8 +257,8 @@ fn every_builtin_rule_round_trips() {
     ]);
 }
 
-type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type Mixed = ProductFusionRule<ProductFusionRule<ZNFusionRule, U1FusionRule>, LieGroupFusionRule>;
+type FermionU1 = Product<FermionParity, U1>;
+type Mixed = Product<Product<ZN, U1>, Lie<GenericFusion>>;
 
 #[test]
 fn products_round_trip_with_concatenated_labels() {
@@ -268,17 +266,16 @@ fn products_round_trip_with_concatenated_labels() {
         let parity = [FermionParityIrrep::EVEN, FermionParityIrrep::ODD][usize::from(odd)];
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
-    let bytes = round_trip!(
-        FermionU1,
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        |_r| [label(false, 0), label(true, -1)]
-    );
+    let bytes = round_trip!(FermionU1, Product::new(FermionParity, U1).unwrap(), |_r| [
+        label(false, 0),
+        label(true, -1)
+    ]);
     assert_eq!(
         rule_key(&bytes),
         [0x53, 0x59, 0x52, 0x31, 0x07, 0x04, 0x01, 0x02, 0x01]
     );
     let odd = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [(label(true, -1), 1)],
     )
     .unwrap()
@@ -298,9 +295,9 @@ fn products_round_trip_with_concatenated_labels() {
     };
     round_trip!(
         Mixed,
-        ProductFusionRule::new(
-            ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), U1FusionRule).unwrap(),
-            LieGroupFusionRule::generic(GroupId::su(2).unwrap()).unwrap(),
+        Product::new(
+            Product::new(ZN::new(2).unwrap(), U1).unwrap(),
+            Lie::generic(GroupId::su(2).unwrap()).unwrap(),
         )
         .unwrap(),
         |r| [mixed(r, 0, 0, 0), mixed(r, 1, 3, 1)]
@@ -330,12 +327,12 @@ macro_rules! su2_three_legs {
 fn admission_mode_is_not_in_the_file() {
     let engine = &mut symtn::CpuEngine::serial();
     let su2 = || GroupId::su(2).unwrap();
-    let mf = su2_three_legs!(LieGroupFusionRule::multiplicity_free(su2()).unwrap()).to_bytes();
-    let generic = su2_three_legs!(LieGroupFusionRule::generic(su2()).unwrap()).to_bytes();
+    let mf = su2_three_legs!(Lie::multiplicity_free(su2()).unwrap()).to_bytes();
+    let generic = su2_three_legs!(Lie::generic(su2()).unwrap()).to_bytes();
     let (mf, generic) = (mf.unwrap(), generic.unwrap());
     assert_eq!(mf, generic);
     let read =
-        TensorMap::<LieGroupFusionRule, f64>::from_bytes(engine, &mf, DecodeLimits::default())
+        TensorMap::<Lie<GenericFusion>, f64>::from_bytes(engine, &mf, DecodeLimits::default())
             .unwrap();
     assert_eq!(read.to_bytes().unwrap(), mf);
 }
@@ -352,12 +349,12 @@ fn codec_error<T, F>(result: Result<T, DecodeError<PersistedRuleError, F>>) -> P
 fn rejects_another_rule_gauge_label_or_truncation() {
     let engine = &mut symtn::CpuEngine::serial();
     let limits = DecodeLimits::default();
-    let u1 = GradedSpace::new(U1FusionRule, [(U1Irrep::new(1).unwrap(), 1)])
+    let u1 = GradedSpace::new(U1, [(U1Irrep::new(1).unwrap(), 1)])
         .unwrap()
         .to_bytes()
         .unwrap();
 
-    let error = codec_error(GradedSpace::<FermionParityFusionRule>::from_bytes(
+    let error = codec_error(GradedSpace::<FermionParity>::from_bytes(
         engine, &u1, limits,
     ));
     assert_eq!(
@@ -370,16 +367,12 @@ fn rejects_another_rule_gauge_label_or_truncation() {
 
     let mut foreign = u1.clone();
     foreign[KEY] = b'X';
-    let error = codec_error(GradedSpace::<U1FusionRule>::from_bytes(
-        engine, &foreign, limits,
-    ));
+    let error = codec_error(GradedSpace::<U1>::from_bytes(engine, &foreign, limits));
     assert_eq!(error, PersistedRuleError::NotBuiltin);
 
     let mut regauged = u1.clone();
     regauged[KEY + 5] = 2;
-    let error = codec_error(GradedSpace::<U1FusionRule>::from_bytes(
-        engine, &regauged, limits,
-    ));
+    let error = codec_error(GradedSpace::<U1>::from_bytes(engine, &regauged, limits));
     assert_eq!(
         error,
         PersistedRuleError::UnknownConvention { tag: 2, actual: 2 }
@@ -387,27 +380,20 @@ fn rejects_another_rule_gauge_label_or_truncation() {
 
     let truncated = &u1[..u1.len() - 1];
     assert!(matches!(
-        GradedSpace::<U1FusionRule>::from_bytes(engine, truncated, limits),
+        GradedSpace::<U1>::from_bytes(engine, truncated, limits),
         Err(DecodeError::InvalidFormat(_))
     ));
 
     // Z_3 with one sector: key "SYR1" 03 01 03000000, then the leg.
-    let z3 = GradedSpace::new(
-        ZNFusionRule::new(3).unwrap(),
-        [(ZNIrrep::new(2, 3).unwrap(), 1)],
-    )
-    .unwrap()
-    .to_bytes()
-    .unwrap();
+    let z3 = GradedSpace::new(ZN::new(3).unwrap(), [(ZNIrrep::new(2, 3).unwrap(), 1)])
+        .unwrap()
+        .to_bytes()
+        .unwrap();
     let label = KEY + 10 + 1 + 8 + 8;
     assert_eq!(z3[label..label + 4], [2, 0, 0, 0]);
     let mut out_of_range = z3.clone();
     out_of_range[label] = 3;
-    let error = codec_error(GradedSpace::<ZNFusionRule>::from_bytes(
-        engine,
-        &out_of_range,
-        limits,
-    ));
+    let error = codec_error(GradedSpace::<ZN>::from_bytes(engine, &out_of_range, limits));
     assert!(
         matches!(error, PersistedRuleError::MalformedLabel(_)),
         "{error}"
@@ -415,11 +401,7 @@ fn rejects_another_rule_gauge_label_or_truncation() {
 
     let mut zero_modulus = z3.clone();
     zero_modulus[KEY + 6] = 0;
-    let error = codec_error(GradedSpace::<ZNFusionRule>::from_bytes(
-        engine,
-        &zero_modulus,
-        limits,
-    ));
+    let error = codec_error(GradedSpace::<ZN>::from_bytes(engine, &zero_modulus, limits));
     assert!(
         matches!(error, PersistedRuleError::Unbuildable(_)),
         "{error}"
@@ -430,9 +412,7 @@ fn rejects_another_rule_gauge_label_or_truncation() {
     short_key.extend_from_slice(&8u64.to_le_bytes());
     short_key.extend_from_slice(&z3[KEY..KEY + 8]);
     short_key.extend_from_slice(&z3[KEY + 10..]);
-    let error = codec_error(GradedSpace::<ZNFusionRule>::from_bytes(
-        engine, &short_key, limits,
-    ));
+    let error = codec_error(GradedSpace::<ZN>::from_bytes(engine, &short_key, limits));
     assert_eq!(
         error,
         PersistedRuleError::MalformedKey("truncated rule key")
@@ -440,7 +420,7 @@ fn rejects_another_rule_gauge_label_or_truncation() {
 
     // A product factor of another family.
     let product = GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [(
             ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap()),
             1,
@@ -449,9 +429,9 @@ fn rejects_another_rule_gauge_label_or_truncation() {
     .unwrap()
     .to_bytes()
     .unwrap();
-    let error = codec_error(GradedSpace::<
-        ProductFusionRule<FermionParityFusionRule, ZNFusionRule>,
-    >::from_bytes(engine, &product, limits));
+    let error = codec_error(GradedSpace::<Product<FermionParity, ZN>>::from_bytes(
+        engine, &product, limits,
+    ));
     assert_eq!(
         error,
         PersistedRuleError::RuleMismatch {

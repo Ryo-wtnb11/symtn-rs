@@ -195,10 +195,7 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
     let engine = &mut symtn::CpuEngine::serial();
     let leg = |rank: usize, trivial: LieIrrep| {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(rank).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
         );
         GradedSpace::new(rule, [(trivial, 2)]).unwrap()
     };
@@ -221,8 +218,8 @@ fn a_selection_of_another_rule_instance_is_a_rule_mismatch() {
 fn restrict_leg_of_a_blockless_structure_is_empty() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
-    let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
+    let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
+    let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
     let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     let stack = StackedTensorMap::pack(&[&empty, &empty, &empty]).unwrap();
     let selection = LegSelection::new(&charged, [(q(1), 1..2)]).unwrap();

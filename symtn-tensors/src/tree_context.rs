@@ -6,8 +6,8 @@ use num_traits::Zero;
 #[cfg(test)]
 use symtn_core::Placement;
 use symtn_core::{
-    BlockStructure, CheckedGenericAdmissionMode, CheckedGenericRigidSymbols,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
+    BlockStructure, CheckedGenericRigidSymbols, GenericFusion, MultiplicityFreeFusion,
+    MultiplicityFreeRigidSymbols,
 };
 
 use crate::contract::{BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionSource};
@@ -152,7 +152,7 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
-        self.tree_transform_owned_in::<MultiplicityFreeAdmissionMode, R>(
+        self.tree_transform_owned_in::<MultiplicityFreeFusion, R>(
             engine,
             FusionSource::Direct(src),
             src_data,
@@ -180,9 +180,8 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
-        let resolved = self.stage_resolve::<MultiplicityFreeAdmissionMode, R>(
-            engine, source, src_len, operation,
-        )?;
+        let resolved =
+            self.stage_resolve::<MultiplicityFreeFusion, R>(engine, source, src_len, operation)?;
         Ok(StagedTreeTransform {
             logical: source.logical(),
             resolved,
@@ -209,7 +208,7 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
-        let resolved = self.stage_into_in::<MultiplicityFreeAdmissionMode, R, OperationError>(
+        let resolved = self.stage_into_in::<MultiplicityFreeFusion, R, OperationError>(
             engine, source, src_len, operation, dst_space,
         )?;
         Ok(StagedTreeTransform {
@@ -238,7 +237,7 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
-        self.tree_transform_structure_in::<MultiplicityFreeAdmissionMode, R, T>(
+        self.tree_transform_structure_in::<MultiplicityFreeFusion, R, T>(
             engine,
             logical,
             operation,
@@ -585,7 +584,7 @@ where
     /// Commits the staged multiplicity-free destination after the replay.
     pub fn commit(self) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
         let ResolvedTransform { stage, preview, .. } = self.resolved;
-        <MultiplicityFreeAdmissionMode as PlanningAlgebra<R>>::commit_transform(
+        <MultiplicityFreeFusion as PlanningAlgebra<R>>::commit_transform(
             self.logical,
             stage,
             preview,
@@ -617,11 +616,7 @@ where
         self,
     ) -> Result<BoundDynamicFusionMapSpace<R>, CheckedGenericPlanError<R::Error>> {
         let ResolvedTransform { stage, preview, .. } = self.resolved;
-        <CheckedGenericAdmissionMode as PlanningAlgebra<R>>::commit_transform(
-            self.logical,
-            stage,
-            preview,
-        )
+        <GenericFusion as PlanningAlgebra<R>>::commit_transform(self.logical, stage, preview)
     }
 }
 
@@ -650,9 +645,7 @@ where
     where
         R: CheckedGenericRigidSymbols<Scalar = f64>,
     {
-        self.tree_transform_owned_in::<CheckedGenericAdmissionMode, R>(
-            engine, source, src_data, operation, alpha,
-        )
+        self.tree_transform_owned_in::<GenericFusion, R>(engine, source, src_data, operation, alpha)
     }
 
     /// The checked Generic twin of
@@ -677,8 +670,8 @@ where
     where
         R: CheckedGenericRigidSymbols<Scalar = f64>,
     {
-        let resolved = self
-            .stage_resolve::<CheckedGenericAdmissionMode, R>(engine, source, src_len, operation)?;
+        let resolved =
+            self.stage_resolve::<GenericFusion, R>(engine, source, src_len, operation)?;
         Ok(StagedTreeTransform {
             logical: source.logical(),
             resolved,
@@ -704,9 +697,8 @@ where
         R: CheckedGenericRigidSymbols<Scalar = f64>,
         E: From<CheckedGenericPlanError<R::Error>> + From<OperationError>,
     {
-        let resolved = self.stage_into_in::<CheckedGenericAdmissionMode, R, E>(
-            engine, source, src_len, operation, dst_space,
-        )?;
+        let resolved = self
+            .stage_into_in::<GenericFusion, R, E>(engine, source, src_len, operation, dst_space)?;
         Ok(StagedTreeTransform {
             logical: source.logical(),
             resolved,
@@ -736,7 +728,7 @@ where
     where
         R: CheckedGenericRigidSymbols<Scalar = f64>,
     {
-        self.tree_transform_structure_in::<CheckedGenericAdmissionMode, R, T>(
+        self.tree_transform_structure_in::<GenericFusion, R, T>(
             engine,
             logical,
             operation,
@@ -899,7 +891,7 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
-        <MultiplicityFreeAdmissionMode as PlanningAlgebra<R>>::tree_structure(
+        <MultiplicityFreeFusion as PlanningAlgebra<R>>::tree_structure(
             engine,
             self.planning(),
             rule,

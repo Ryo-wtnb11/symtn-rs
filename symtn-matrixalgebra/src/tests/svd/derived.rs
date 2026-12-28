@@ -9,7 +9,7 @@ fn pinv_adjoint_parent_uses_one_parent_svd_and_the_shared_global_cutoff() {
     // the final logical-adjoint orientation directly.
     let canonical = u1_block_endomorphism(&[(0, 1, vec![0.5_f64]), (1, 1, vec![1.0])]);
     let tensor = canonical;
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let bound = bound_tensor(Arc::clone(&provider), &tensor);
     let mut dense = ScriptedExecutor::<SvdCallSpy>::default();
     let compact_svd_copy_rec = crate::probe::record();
@@ -31,7 +31,7 @@ fn pinv_adjoint_parent_rejects_invalid_rcond_before_svd() {
     // What: the hidden seam owns the same validation precedence as ordinary
     // pinv, independently of either facade.
     let tensor = u1_block_endomorphism(&[(0, 1, vec![1.0_f64])]);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     for rcond in [-1.0, f64::NAN, f64::INFINITY] {
         let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
         assert!(matches!(
@@ -49,7 +49,7 @@ fn pinv_adjoint_parent_discards_unpublished_factors_on_late_svd_failure() {
     let canonical = u1_block_endomorphism(&[(0, 1, vec![2.0_f64]), (1, 1, vec![3.0])]);
     let tensor = canonical;
     let before = tensor.data().to_vec();
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let mut dense = ScriptedExecutor::<FailSecondSvd>::default();
     let compact_svd_copy_rec = crate::probe::record();
 
@@ -70,7 +70,7 @@ fn pinv_adjoint_parent_discards_unpublished_factors_on_late_svd_failure() {
 fn single_precision_svd_and_eig_work_end_to_end() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     use num_complex::Complex32;
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let sectors = [SectorId::new(0), SectorId::new(1)];
     let degeneracy = 2usize;
     let leg = || SectorLeg::new(sectors.iter().map(|&sector| (sector, degeneracy)), false);

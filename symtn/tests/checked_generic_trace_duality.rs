@@ -11,15 +11,13 @@ use std::sync::Arc;
 use crate::common::su_irrep;
 use report::cause;
 use symtn::error::OperationError;
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::{GenericFusion, Lie};
 use symtn::{GradedSpace, TensorMap};
 
 #[test]
 fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
     let engine = &mut symtn::CpuEngine::serial();
-    let rule = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 0]), 2)],
@@ -30,7 +28,7 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
         [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 1)],
     )
     .unwrap();
-    let rejects = |result: Result<TensorMap<LieGroupFusionRule, f64>, _>, what: &str| {
+    let rejects = |result: Result<TensorMap<Lie<GenericFusion>, f64>, _>, what: &str| {
         let error = result.expect_err(what);
         assert!(
             matches!(

@@ -9,10 +9,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::hint::black_box;
 use symtn::Engine;
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::numerics;
@@ -163,7 +160,7 @@ fn warm_output_axes_u1_costs_no_more_than_contract_then_permute() {
     let _serial = crate::counting_alloc::serial();
     assert_output_axes_cost!(
         engine,
-        U1FusionRule,
+        U1,
         centered(3).map(|charge| U1Irrep::new(charge).unwrap())
     );
 }
@@ -188,7 +185,7 @@ fn warm_output_axes_fz2_u1_costs_no_more_than_contract_then_permute() {
     };
     assert_output_axes_cost!(
         engine,
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         centered(3).map(|q| ProductSector::new(parity(q), U1Irrep::new(q).unwrap())),
     );
 }

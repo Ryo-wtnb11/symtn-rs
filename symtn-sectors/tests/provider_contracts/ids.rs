@@ -31,15 +31,15 @@ use super::s;
 #[test]
 fn parity_ids_are_the_parity() {
     for (label, id) in [(FermionParityIrrep::EVEN, 0), (FermionParityIrrep::ODD, 1)] {
-        assert_eq!(FermionParityFusionRule.encode_sector(&label), Ok(s(id)));
-        assert_eq!(FermionParityFusionRule.decode_sector(s(id)), Ok(label));
+        assert_eq!(FermionParity.encode_sector(&label), Ok(s(id)));
+        assert_eq!(FermionParity.decode_sector(s(id)), Ok(label));
     }
 }
 
 /// The one trivial sector is id 0; no other id names a sector.
 #[test]
 fn trivial_id_is_zero() {
-    let rule = TrivialFusionRule;
+    let rule = Trivial;
     assert_eq!(SectorId::from(TrivialIrrep), s(0));
     assert_eq!(rule.encode_sector(&TrivialIrrep), Ok(s(0)));
     assert_eq!(rule.decode_sector(s(0)), Ok(TrivialIrrep));
@@ -51,7 +51,7 @@ fn trivial_id_is_zero() {
 
 #[test]
 fn zn_ids_are_canonical_charges_below_the_modulus() {
-    let z5 = ZNFusionRule::new(5).unwrap();
+    let z5 = ZN::new(5).unwrap();
     for (charge, id) in [(0, 0), (4, 4), (-1, 4), (5, 0), (7, 2), (-6, 4)] {
         assert_eq!(
             z5.encode_sector(&ZNIrrep::new(charge, 5).unwrap()),
@@ -67,7 +67,7 @@ fn zn_ids_are_canonical_charges_below_the_modulus() {
         Err(FusionAlgebraError::InvalidSector { sector: s(5) })
     );
 
-    let widest = ZNFusionRule::new(u32::MAX).unwrap();
+    let widest = ZN::new(u32::MAX).unwrap();
     let last = s(u32::MAX as usize - 1);
     assert_eq!(widest.decode_sector(last).unwrap().charge(), u32::MAX - 1);
     assert_eq!(
@@ -78,9 +78,9 @@ fn zn_ids_are_canonical_charges_below_the_modulus() {
     );
 
     assert_eq!(
-        ZNFusionRule::new(0).unwrap_err(),
+        ZN::new(0).unwrap_err(),
         FusionAlgebraError::UnrepresentableSectorLabel {
-            rule: RuleIdentity::of_type::<ZNFusionRule>(),
+            rule: RuleIdentity::of_type::<ZN>(),
             label: "Z_N modulus must be nonzero".into(),
         }
     );
@@ -89,20 +89,14 @@ fn zn_ids_are_canonical_charges_below_the_modulus() {
 #[test]
 fn u1_small_charges_interleave_by_sign() {
     for (charge, id) in [(0, 0), (-1, 1), (1, 2), (-2, 3), (2, 4), (-3, 5)] {
-        assert_eq!(
-            U1FusionRule.encode_sector(&U1Irrep::new(charge).unwrap()),
-            Ok(s(id))
-        );
-        assert_eq!(
-            U1FusionRule.decode_sector(s(id)),
-            Ok(U1Irrep::new(charge).unwrap())
-        );
+        assert_eq!(U1.encode_sector(&U1Irrep::new(charge).unwrap()), Ok(s(id)));
+        assert_eq!(U1.decode_sector(s(id)), Ok(U1Irrep::new(charge).unwrap()));
     }
 }
 
 #[test]
 fn cu1_ids_place_the_two_zero_charge_sectors_first() {
-    let rule = CU1FusionRule;
+    let rule = CU1;
     for (label, id) in [
         (CU1Irrep::new(spin(0), 0).unwrap(), 0),
         (CU1Irrep::new(spin(0), 1).unwrap(), 1),
@@ -131,7 +125,7 @@ fn su2_ids_are_doubled_spins() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn lie_group_ids_are_graded_then_lexicographic_through_the_typed_path() {
-    let su4 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap();
+    let su4 = Lie::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap();
     for (labels, id) in [
         (vec![0, 0, 0], 0),
         (vec![0, 0, 1], 1),
@@ -148,7 +142,7 @@ fn lie_group_ids_are_graded_then_lexicographic_through_the_typed_path() {
         assert_eq!(su4.try_encode_label(&label).unwrap(), s(id), "{labels:?}");
         assert_eq!(su4.try_decode_label(s(id)).unwrap(), label);
     }
-    let su2 = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
+    let su2 = Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap();
     for twice_spin in [0, 1, 7] {
         assert_eq!(
             su2.try_encode_label(&su2.category().irrep(&[twice_spin]).unwrap())
@@ -184,15 +178,14 @@ fn table_encode_rejection_names_the_rule() {
 #[test]
 fn cantor_product_ids_nest_through_both_factors() {
     // Cantor(l, r) = (l + r)(l + r + 1) / 2 + l.
-    let fz2_u1 =
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fz2_u1 = symtn_sectors::Product::new(FermionParity, U1).unwrap();
     let odd_one = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     // (1, 2) -> 3 * 4 / 2 + 1.
     assert_eq!(fz2_u1.encode_sector(&odd_one), Ok(s(7)));
     assert_eq!(fz2_u1.decode_sector(s(7)), Ok(odd_one));
 
-    let nested = symtn_sectors::ProductFusionRule::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    let nested = symtn_sectors::Product::new(
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         su2_rule(),
     )
     .unwrap();
@@ -208,7 +201,7 @@ fn cantor_product_ids_nest_through_both_factors() {
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn cantor_product_rejects_the_first_unpairable_ids() {
-    let u1_u1 = symtn_sectors::ProductFusionRule::new(U1FusionRule, U1FusionRule).unwrap();
+    let u1_u1 = symtn_sectors::Product::new(U1, U1).unwrap();
     let widest = ProductSector::new(
         U1Irrep::new(i32::MAX).unwrap(),
         U1Irrep::new(i32::MAX).unwrap(),
@@ -267,7 +260,7 @@ fn cantor_product_rejects_the_first_unpairable_ids() {
 #[test]
 fn multiplicity_free_lie_ids_cover_every_codec_route() {
     use fusion_symbols::lie::GroupId;
-    let mf = |group| LieGroupFusionRule::multiplicity_free(group).unwrap();
+    let mf = |group| Lie::multiplicity_free(group).unwrap();
     let su2 = mf(GroupId::su(2).unwrap());
     for twice_spin in [0, 1, 2, 3, 254, 255, i64::from(u32::MAX)] {
         let label = su2.category().irrep(&[twice_spin]).unwrap();

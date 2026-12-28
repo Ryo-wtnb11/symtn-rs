@@ -8,10 +8,7 @@ use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
 use crate::common::bits;
 use crate::common::structure_cache_info;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, LegSelection, TensorMap};
 
 fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
@@ -76,7 +73,7 @@ fn warm_eager_calls_hit_complete_structure_cache() {
     warm_ops!(
         engine,
         "U1",
-        U1FusionRule,
+        U1,
         (-1..=1)
             .map(|charge| U1Irrep::new(charge).unwrap())
             .collect()
@@ -85,7 +82,7 @@ fn warm_eager_calls_hit_complete_structure_cache() {
     warm_ops!(
         engine,
         "fZ2xU1",
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         (-1..=1)
             .map(|q: i32| {
                 let parity = if q.rem_euclid(2) == 0 {

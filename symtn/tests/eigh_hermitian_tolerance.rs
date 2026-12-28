@@ -5,17 +5,17 @@
 
 use num_complex::Complex64;
 use symtn::error::{BatchError, MemberFault};
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
 
-fn leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap()
+fn leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), 2)]).unwrap()
 }
 
 /// `[[1, δ], [0, 2]]`: Hermitian to relative tolerance `tol` exactly when
 /// `|δ|/√2 ≤ tol·√(5 + δ²)` (independent hand calculation).
 /// The tests use the small-δ threshold `tol·√10` with a 3% margin.
-fn dense(delta: f64) -> TensorMap<U1FusionRule, f64> {
+fn dense(delta: f64) -> TensorMap<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| match index {
@@ -29,7 +29,7 @@ fn dense(delta: f64) -> TensorMap<U1FusionRule, f64> {
 
 /// `diag(1 + iδ, 2)`: Hermitian to `tol` when `|δ| ≤ tol·√(5 + δ²)`.
 /// The tests use the small-δ threshold `tol·√5` with a 3% margin.
-fn diagonal(delta: f64) -> TensorMap<U1FusionRule, Complex64> {
+fn diagonal(delta: f64) -> TensorMap<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     TensorMap::diagonal(
         engine,
@@ -42,7 +42,7 @@ fn diagonal(delta: f64) -> TensorMap<U1FusionRule, Complex64> {
     .unwrap()
 }
 
-fn admits<D>(t: &TensorMap<U1FusionRule, D>, tol: HermitianTol) -> bool
+fn admits<D>(t: &TensorMap<U1, D>, tol: HermitianTol) -> bool
 where
     D: symtn::bounds::FactorizationScalar,
 {

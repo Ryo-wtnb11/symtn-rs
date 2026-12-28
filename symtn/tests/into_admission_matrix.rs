@@ -21,7 +21,7 @@
 //!    source the reference-step oracle (`materialize`, then eager) is eager
 //!    itself;
 //! 2. multiplicity-free SU(2) (`MF Lie SU(2)`) == checked Generic SU(2)
-//!    (`LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`), two adapters to the same exact A1 provider on one input;
+//!    (`Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`), two adapters to the same exact A1 provider on one input;
 //! 3. the destination keeps its payload allocation and provider.
 //!
 //! 4. the reference-step oracle: eager on the materialized source equals
@@ -78,7 +78,7 @@ use symtn::sector::LieIrrep;
 use symtn::{Dest, Engine};
 
 use crate::tables::*;
-use symtn::sector::{charge, FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, U1Irrep, U1};
 use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -491,8 +491,8 @@ macro_rules! source {
     }};
 }
 
-fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let rule = Arc::new(U1FusionRule);
+fn u1_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
+    let rule = Arc::new(U1);
     (
         GradedSpace::new(
             Arc::clone(&rule),
@@ -511,20 +511,16 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 }
 
 #[cfg(feature = "cgc-gen")]
-fn sun2_leg() -> GradedSpace<symtn::sector::LieGroupFusionRule> {
+fn sun2_leg() -> GradedSpace<symtn::sector::Lie<symtn::sector::GenericFusion>> {
     GradedSpace::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         SU2_SECTORS.map(|(s, k)| (su_irrep(&[s as i64]), k)),
     )
     .unwrap()
 }
 
-fn fz2_legs() -> (
-    GradedSpace<FermionParityFusionRule>,
-    GradedSpace<FermionParityFusionRule>,
-) {
-    let rule = Arc::new(FermionParityFusionRule);
+fn fz2_legs() -> (GradedSpace<FermionParity>, GradedSpace<FermionParity>) {
+    let rule = Arc::new(FermionParity);
     (
         GradedSpace::new(
             Arc::clone(&rule),
@@ -829,8 +825,7 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
 
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
     let v = GradedSpace::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -841,8 +836,7 @@ fn checked_generic_transform_into_is_alpha_eager_plus_beta_destination_and_match
     both_lanes!(engine, v, v, debug_key::<LieIrrep>);
     // A non-self-dual SU(3) bond on a dual leg.
     let leg = GradedSpace::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
     .unwrap()
@@ -942,7 +936,7 @@ macro_rules! lazy_into_allocations {
 fn lazy_adjoint_transform_into_allocates_no_parent_sized_buffer() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [(charge(-1), 6), (charge(0), 8), (charge(1), 6)],
@@ -1136,8 +1130,7 @@ fn checked_trace_pairs_into_alpha_beta() {
 
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
     let v = GradedSpace::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -1167,7 +1160,7 @@ fn checked_trace_pairs_into_alpha_beta() {
 fn trace_pairs_into_allocates_no_result_parent_or_dense_compact_buffer() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [(charge(-1), 6), (charge(0), 8), (charge(1), 6)],
@@ -1238,10 +1231,7 @@ fn trace_pairs_into_allocates_no_result_parent_or_dense_compact_buffer() {
         lazy_trace!(engine, source!(engine, v, v, key));
         // A large untraced leg, so the result payload dominates the staging.
         let w = GradedSpace::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
             [
                 (su_irrep(&[0i64]), 24),
                 (su_irrep(&[1]), 24),
@@ -1644,8 +1634,7 @@ fn checked_generic_contract_into_is_alpha_eager_plus_beta_destination_and_matche
 
     // SU(3): `8 ⊗ 8 → 8` carries outer multiplicity two.
     let v = GradedSpace::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 1]), 2),
@@ -1844,17 +1833,14 @@ macro_rules! compact_contract_allocations {
 fn compact_contract_into_allocates_no_dense_compact_operand_in_both_modes() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(Arc::clone(&rule), [(charge(0), 4)]).unwrap();
     let b = GradedSpace::new(rule, [(charge(0), 128)]).unwrap();
     compact_contract_allocations!(engine, v, b, U1Irrep::new(0).unwrap());
     #[cfg(feature = "cgc-gen")]
     {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(2).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         );
         let v = GradedSpace::new(Arc::clone(&rule), [(su_irrep(&[0i64]), 4)]).unwrap();
         let b = GradedSpace::new(rule, [(su_irrep(&[0i64]), 128)]).unwrap();
@@ -1878,7 +1864,7 @@ use symtn::sector::{
 
 use crate::legs::su2_spin;
 
-/// `U1FusionRule` with every symbol embedded in `Complex64`: the same
+/// `U1` with every symbol embedded in `Complex64`: the same
 /// category, so its contractions equal the real-symbol lane's.
 #[derive(Clone, Copy)]
 struct ComplexU1;
@@ -1888,7 +1874,7 @@ impl symtn_core::testing::Provider for ComplexU1 {}
 impl symtn::sector::TypedSectorAdmission for ComplexU1 {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
     type Error = symtn::error::FusionAlgebraError;
-    type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
+    type Mode = symtn::sector::MultiplicityFreeFusion;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
     }
@@ -1917,25 +1903,25 @@ impl FusionRule for ComplexU1 {
         RuleIdentity::of_type::<Self>()
     }
     fn fusion_style(&self) -> FusionStyleKind {
-        U1FusionRule.fusion_style()
+        U1.fusion_style()
     }
     fn braiding_style(&self) -> BraidingStyleKind {
-        U1FusionRule.braiding_style()
+        U1.braiding_style()
     }
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
     fn dual(&self, sector: SectorId) -> SectorId {
-        U1FusionRule.dual(sector)
+        U1.dual(sector)
     }
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        U1FusionRule.fusion_channels(left, right)
+        U1.fusion_channels(left, right)
     }
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
-        U1FusionRule.nsymbol(left, right, coupled)
+        U1.nsymbol(left, right, coupled)
     }
     fn sector_order_key(&self, sector: SectorId) -> SectorOrderKey {
-        U1FusionRule.sector_order_key(sector)
+        U1.sector_order_key(sector)
     }
 }
 
@@ -1944,7 +1930,7 @@ impl MultiplicityFreeFusionRule for ComplexU1 {}
 impl MultiplicityFreeFusionSymbols for ComplexU1 {
     type Scalar = Complex64;
     fn has_trivial_associator_gauge(&self) -> bool {
-        U1FusionRule.has_trivial_associator_gauge()
+        U1.has_trivial_associator_gauge()
     }
     fn f_symbol_scalar(
         &self,
@@ -1955,44 +1941,44 @@ impl MultiplicityFreeFusionSymbols for ComplexU1 {
         e: SectorId,
         f: SectorId,
     ) -> Complex64 {
-        U1FusionRule.f_symbol_scalar(a, b, c, d, e, f).into()
+        U1.f_symbol_scalar(a, b, c, d, e, f).into()
     }
     fn r_symbol_scalar(&self, a: SectorId, b: SectorId, c: SectorId) -> Complex64 {
-        U1FusionRule.r_symbol_scalar(a, b, c).into()
+        U1.r_symbol_scalar(a, b, c).into()
     }
 }
 
 impl MultiplicityFreeRigidSymbols for ComplexU1 {
     fn dim_scalar(&self, s: SectorId) -> Complex64 {
-        U1FusionRule.dim_scalar(s).into()
+        U1.dim_scalar(s).into()
     }
     fn inv_dim_scalar(&self, s: SectorId) -> Complex64 {
-        U1FusionRule.inv_dim_scalar(s).into()
+        U1.inv_dim_scalar(s).into()
     }
     fn sqrt_dim_scalar(&self, s: SectorId) -> Complex64 {
-        U1FusionRule.sqrt_dim_scalar(s).into()
+        U1.sqrt_dim_scalar(s).into()
     }
     fn inv_sqrt_dim_scalar(&self, s: SectorId) -> Complex64 {
-        U1FusionRule.inv_sqrt_dim_scalar(s).into()
+        U1.inv_sqrt_dim_scalar(s).into()
     }
     fn twist_scalar(&self, s: SectorId) -> Complex64 {
-        U1FusionRule.twist_scalar(s).into()
+        U1.twist_scalar(s).into()
     }
     fn frobenius_schur_phase_scalar(&self, s: SectorId) -> Complex64 {
-        U1FusionRule.frobenius_schur_phase_scalar(s).into()
+        U1.frobenius_schur_phase_scalar(s).into()
     }
 }
 
 impl CheckedFusionAlgebra for ComplexU1 {
     fn try_dual_sector(&self, sector: SectorId) -> Result<SectorId, FusionAlgebraError> {
-        U1FusionRule.try_dual_sector(sector)
+        U1.try_dual_sector(sector)
     }
     fn try_fusion_channels(
         &self,
         left: SectorId,
         right: SectorId,
     ) -> Result<SectorVec, FusionAlgebraError> {
-        U1FusionRule.try_fusion_channels(left, right)
+        U1.try_fusion_channels(left, right)
     }
     fn try_nsymbol(
         &self,
@@ -2000,17 +1986,17 @@ impl CheckedFusionAlgebra for ComplexU1 {
         right: SectorId,
         coupled: SectorId,
     ) -> Result<usize, FusionAlgebraError> {
-        U1FusionRule.try_nsymbol(left, right, coupled)
+        U1.try_nsymbol(left, right, coupled)
     }
 }
 
 impl SectorCodec for ComplexU1 {
     type Sector = U1Irrep;
     fn encode_sector(&self, value: &U1Irrep) -> Result<SectorId, FusionAlgebraError> {
-        U1FusionRule.encode_sector(value)
+        U1.encode_sector(value)
     }
     fn decode_sector(&self, id: SectorId) -> Result<U1Irrep, FusionAlgebraError> {
-        U1FusionRule.decode_sector(id)
+        U1.decode_sector(id)
     }
 }
 
@@ -2048,7 +2034,7 @@ impl symtn_core::testing::Provider for AlternatingZ3Squared {}
 impl symtn::sector::TypedSectorAdmission for AlternatingZ3Squared {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
     type Error = symtn::error::FusionAlgebraError;
-    type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
+    type Mode = symtn::sector::MultiplicityFreeFusion;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
     }
@@ -2256,7 +2242,7 @@ fn symmetric_complex_symbol_contraction_equals_the_real_symbol_lane() {
         }};
     }
     let (lhs, rhs) = operands!(engine, ComplexU1);
-    let (real_lhs, real_rhs) = operands!(engine, U1FusionRule);
+    let (real_lhs, real_rhs) = operands!(engine, U1);
     let key = debug_key::<U1Irrep>;
     let mut rows: Rows = Vec::new();
     for (order, codomain, domain) in CONTRACT_ORDERS {
@@ -2530,7 +2516,7 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
     let twin = source!(engine, v, w, key);
     assert!(!std::ptr::eq(source.rule(), twin.rule()));
     let spec = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
-    let check = |what: &str, destination: &TensorMap<U1FusionRule, f64>, eager: Vec<Complex64>| {
+    let check = |what: &str, destination: &TensorMap<U1, f64>, eager: Vec<Complex64>| {
         let got = dense(destination);
         assert_eq!(got.len(), eager.len(), "{what}");
         for (i, (&got, &e)) in got.iter().zip(&eager).enumerate() {

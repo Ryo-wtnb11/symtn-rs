@@ -26,10 +26,7 @@ use symtn::{Dest, Engine};
 use crate::tables::*;
 use num_complex::Complex64;
 use symtn::error::OperationError;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{BlockFusionTrees, ContractSpec, Error, GradedSpace, TensorMap};
 
 use crate::table_fixture;
@@ -331,7 +328,7 @@ fn ordinary_contract_still_rejects_anyonic_rules() {
 #[test]
 fn malformed_specs_report_the_contract_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 1).unwrap();
     for spec in [
         ContractSpec::new(&[2], &[0, 1], &[0, 1], &[2, 3]),
@@ -388,11 +385,7 @@ macro_rules! bosonic_planar_is_contract {
 #[test]
 fn bosonic_planar_contract_is_contract() {
     let engine = &mut symtn::CpuEngine::serial();
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap();
     bosonic_planar_is_contract!(engine, &u1);
     // SU(2) with j = ½ legs (Frobenius–Schur indicator −1).
     let su2 = GradedSpace::new(
@@ -451,7 +444,7 @@ fn parity_entry(
 fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();
@@ -513,9 +506,9 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     );
 }
 
-fn fermionic_u1_space() -> GradedSpace<ProductFusionRule<FermionParityFusionRule, U1FusionRule>> {
+fn fermionic_u1_space() -> GradedSpace<Product<FermionParity, U1>> {
     GradedSpace::new(
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -607,7 +600,7 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
 fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
     )
     .unwrap();

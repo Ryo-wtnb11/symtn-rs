@@ -11,7 +11,7 @@ use crate::trace_cases::{
     u1_su2_cases,
 };
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1Irrep};
+use symtn::sector::{FermionParity, FermionParityIrrep, U1Irrep};
 use symtn::GradedSpace;
 
 /// `case` traced on `$backend`, downloaded; then its lazy adjoint traced on
@@ -131,7 +131,7 @@ on_each_engine! {
 macro_rules! supertrace {
     ($backend:ty, $device:ident, $engine:ident, $d:ty) => {{
         let space = GradedSpace::new(
-            FermionParityFusionRule,
+            FermionParity,
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap();

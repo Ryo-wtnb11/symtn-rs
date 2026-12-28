@@ -135,13 +135,13 @@ fn expert_storage_admission_is_symmetry_independent() {
     let su2_provider_rule = su2_rule();
     // What: the same exact custom-layout admission and categorical binding
     // succeeds for U(1), SU(2), fZ2, and their nested product.
-    assert_expert_storage_admission_for_rule(&U1FusionRule, u1(0));
+    assert_expert_storage_admission_for_rule(&U1, u1(0));
     assert_expert_storage_admission_for_rule(&su2_provider_rule, su2(0));
-    assert_expert_storage_admission_for_rule(&FermionParityFusionRule, z2_even());
+    assert_expert_storage_admission_for_rule(&FermionParity, z2_even());
 
-    type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type Triple = ProductFusionRule<Fz2U1, Su2Rule>;
-    let pair = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type Fz2U1 = Product<FermionParity, U1>;
+    type Triple = Product<Fz2U1, Su2Rule>;
+    let pair = Fz2U1::new(FermionParity, U1).unwrap();
     let pair_vacuum = pair.encode_component_ids(z2_even(), u1(0));
     let triple = Triple::new(pair, su2_provider_rule.clone()).unwrap();
     let vacuum = triple.encode_component_ids(pair_vacuum, su2(0));

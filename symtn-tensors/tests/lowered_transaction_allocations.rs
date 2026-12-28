@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use symtn_core::{FusionProductSpace, FusionTreeHomSpace, U1FusionRule};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, U1};
 use symtn_tensors::BoundDynamicFusionMapSpace;
 
 use crate::counting_alloc;
@@ -12,7 +12,7 @@ fn lowered_scratch_hit_matches_encoded_hit_allocation_and_identity() {
     // keeps encoded allocation cost and exact retained structure identity.
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let homspace =
         FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let cold = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(

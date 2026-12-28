@@ -57,7 +57,7 @@ use network_fixtures::{
     self as fx, heff_network, peps_network, Fz2U1, HEFF_OPERANDS, PEPS_OPERANDS,
 };
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{
     CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Device, GradedSpace, HeteroEngine, Pool,
     TensorMap,
@@ -120,7 +120,7 @@ fn parse_config() -> Config {
 struct Ctx {
     hx: HeteroEngine,
     /// One one-element tensor per GPU, the completion barrier's operand.
-    tiny: Vec<TensorMap<U1FusionRule, f64, CudaStorage<f64>>>,
+    tiny: Vec<TensorMap<U1, f64, CudaStorage<f64>>>,
 }
 
 impl Ctx {
@@ -134,10 +134,10 @@ impl Ctx {
             .map(|ordinal| CudaEngine::open(CudaDeviceId::from_ordinal(ordinal as u32)).unwrap())
             .collect();
         let mut hx = HeteroEngine::new(cpu, cuda).unwrap();
-        let leg = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
+        let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
         let tiny = (0..config.gpus)
             .map(|ordinal| {
-                TensorMap::<U1FusionRule, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
+                TensorMap::<U1, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
                     .unwrap()
                     .place(hx.cuda_mut(ordinal).unwrap())
                     .unwrap()
@@ -263,7 +263,7 @@ macro_rules! impl_blocks {
         }
     )*};
 }
-impl_blocks!(U1FusionRule, su2::Su2Rule, Fz2U1);
+impl_blocks!(U1, su2::Su2Rule, Fz2U1);
 
 /// The network's operands, `operands` indexing into `set`.
 fn operand_refs<'a, T>(set: &'a [T], operands: &[usize]) -> Vec<&'a T> {

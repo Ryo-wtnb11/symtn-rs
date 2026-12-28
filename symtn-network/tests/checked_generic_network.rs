@@ -9,7 +9,7 @@ use symtn::Engine;
 
 use symtn::bounds::TensorScalar;
 use symtn::error::CheckedGenericPlanError;
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::{GenericFusion, Lie};
 use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
 use symtn_network::{
     plan_cache, GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace,
@@ -62,8 +62,8 @@ fn marker(trees: &BlockFusionTrees<symtn_core::LieIrrep>, indices: &[usize]) -> 
 }
 
 fn assert_same<D: OracleScalar>(
-    actual: &TensorMap<LieGroupFusionRule, D>,
-    expected: &TensorMap<LieGroupFusionRule, D>,
+    actual: &TensorMap<Lie<GenericFusion>, D>,
+    expected: &TensorMap<Lie<GenericFusion>, D>,
 ) {
     assert_eq!(actual.codomain(), expected.codomain());
     assert_eq!(actual.domain(), expected.domain());
@@ -98,8 +98,8 @@ fn assert_same<D: OracleScalar>(
 
 fn authority_provider<D>(
     planned: &PlannedNetwork,
-    tensors: &[&TensorMap<LieGroupFusionRule, D>],
-) -> *const LieGroupFusionRule {
+    tensors: &[&TensorMap<Lie<GenericFusion>, D>],
+) -> *const Lie<GenericFusion> {
     let mut authorities = tensors
         .iter()
         .enumerate()
@@ -797,7 +797,7 @@ fn checked_warm_replay_matches_eager_chain_and_multiplicity_free_su2() {
         )
         .unwrap()
     };
-    let checked_tensors: Vec<TensorMap<LieGroupFusionRule, f64>> = degeneracies
+    let checked_tensors: Vec<TensorMap<Lie<GenericFusion>, f64>> = degeneracies
         .iter()
         .enumerate()
         .map(|(seed, &(rows, cols))| {
@@ -967,18 +967,18 @@ fn parked_checked_workspace_releases_and_reattaches_its_provider() {
     use symtn::__network;
     use symtn_network::plan_cache;
 
-    let chain = |engine: &mut dyn Engine, provider: &Arc<LieGroupFusionRule>, seed: u64| {
+    let chain = |engine: &mut dyn Engine, provider: &Arc<Lie<GenericFusion>>, seed: u64| {
         let leg = GradedSpace::new(
             Arc::clone(provider),
             [(provider.category().irrep(&[1]).unwrap(), 3)],
         )
         .unwrap();
-        let tensors: Vec<TensorMap<LieGroupFusionRule, f64>> = (0..3)
+        let tensors: Vec<TensorMap<Lie<GenericFusion>, f64>> = (0..3)
             .map(|index| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed + index).unwrap())
             .collect();
         tensors
     };
-    let contract = |engine: &mut dyn Engine, tensors: &[TensorMap<LieGroupFusionRule, f64>]| {
+    let contract = |engine: &mut dyn Engine, tensors: &[TensorMap<Lie<GenericFusion>, f64>]| {
         net(
             &[op(&["a"], &["b"]), op(&["b"], &["c"]), op(&["c"], &["d"])],
             &["a"],

@@ -12,9 +12,9 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
 #[cfg(feature = "cgc-gen")]
-use symtn_core::LieGroupFusionRule;
-use symtn_core::ZNFusionRule;
+use symtn_core::Lie;
 use symtn_core::ZNIrrep;
+use symtn_core::ZN;
 
 const RULE: &str = "operands use different fusion rules";
 const CODOMAIN: &str = "space mismatch: solve requires equal divisor and right-hand-side codomains";
@@ -188,7 +188,7 @@ fn differing(name: &str, actual: &[(&str, String)], expected: &[(&str, String)])
 #[test]
 fn misuse_reports_one_first_error_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let u1_leg = |pairs: &[(i32, usize)]| {
         GradedSpace::new(
             Arc::clone(&u1),
@@ -205,9 +205,7 @@ fn misuse_reports_one_first_error_in_both_modes() {
         .unwrap()
     };
     #[cfg(feature = "cgc-gen")]
-    let su3 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     #[cfg(feature = "cgc-gen")]
     let su3_leg = |pairs: &[(&[i64], usize)]| {
         GradedSpace::new(
@@ -323,8 +321,8 @@ macro_rules! rule_rows {
 #[test]
 fn rule_mismatch_is_the_first_error_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    let z2 = Arc::new(ZNFusionRule::new(2).unwrap());
-    let z3 = Arc::new(ZNFusionRule::new(3).unwrap());
+    let z2 = Arc::new(ZN::new(2).unwrap());
+    let z3 = Arc::new(ZN::new(3).unwrap());
     let za = GradedSpace::new(
         Arc::clone(&z2),
         [
@@ -343,12 +341,8 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
     assert_eq!(rule_rows!(engine, za, zb, Complex64), expected, "Z2/Z3 c64");
     #[cfg(feature = "cgc-gen")]
     {
-        let su3 = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
-        let su4 = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap(),
-        );
+        let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
+        let su4 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(4).unwrap()).unwrap());
         let sa = GradedSpace::new(
             Arc::clone(&su3),
             [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)],
@@ -371,10 +365,10 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
 #[test]
 fn compact_divisor_solve_lands_on_the_documented_spaces() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let v = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     // Row `a` of every sector divides by `1 + a`.
-    let by_row = |bond: &GradedSpace<U1FusionRule>, scale: f64| {
+    let by_row = |bond: &GradedSpace<U1>, scale: f64| {
         bond.sectors()
             .unwrap()
             .into_iter()
@@ -465,7 +459,7 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
 #[test]
 fn isomorphism_is_checked_per_coupled_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let leg = |pairs: &[(i32, usize)]| {
         GradedSpace::new(
             Arc::clone(&u1),

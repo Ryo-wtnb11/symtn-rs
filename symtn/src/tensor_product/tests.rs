@@ -11,7 +11,7 @@ use symtn_core::{
     CheckedGenericRigidSymbols, CoreError, FusionProductSpace, FusionRule, FusionStyleKind,
     FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey, GenericFArray, GenericRMatrix,
     MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    RuleIdentity, SectorId, SectorLeg, SectorVec, ZNFusionRule,
+    RuleIdentity, SectorId, SectorLeg, SectorVec, ZN,
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, FusionOperand, OutputAxisOrder, TreeTransformOperation,
@@ -145,15 +145,9 @@ fn checked_tensor_product_source(
 #[test]
 fn tensor_product_source_validator_rejects_a_later_malformed_key() {
     let sector = SectorId::new(0);
-    let tree = FusionTreeKey::try_new_for_rule(
-        &ZNFusionRule::new(2).unwrap(),
-        [sector],
-        sector,
-        [false],
-        [],
-        [],
-    )
-    .unwrap();
+    let tree =
+        FusionTreeKey::try_new_for_rule(&ZN::new(2).unwrap(), [sector], sector, [false], [], [])
+            .unwrap();
     let valid = BlockSpec::column_major_with_key(
         BlockKey::FusionTree(FusionTreePairKey::pair(tree.clone(), tree)),
         vec![1, 1],
@@ -161,8 +155,7 @@ fn tensor_product_source_validator_rejects_a_later_malformed_key() {
     )
     .unwrap();
     let rank_zero =
-        FusionTreeKey::try_new_for_rule(&ZNFusionRule::new(2).unwrap(), [], sector, [], [], [])
-            .unwrap();
+        FusionTreeKey::try_new_for_rule(&ZN::new(2).unwrap(), [], sector, [], [], []).unwrap();
     let malformed = BlockSpec::column_major_with_key(
         BlockKey::FusionTree(FusionTreePairKey::pair(rank_zero.clone(), rank_zero)),
         vec![1, 1],
@@ -286,23 +279,23 @@ impl<const R_SCALE: u8> FusionRule for ExternalZ2<R_SCALE> {
     }
 
     fn fusion_style(&self) -> FusionStyleKind {
-        ZNFusionRule::new(2).unwrap().fusion_style()
+        ZN::new(2).unwrap().fusion_style()
     }
 
     fn braiding_style(&self) -> BraidingStyleKind {
-        ZNFusionRule::new(2).unwrap().braiding_style()
+        ZN::new(2).unwrap().braiding_style()
     }
 
     fn vacuum(&self) -> SectorId {
-        ZNFusionRule::new(2).unwrap().vacuum()
+        ZN::new(2).unwrap().vacuum()
     }
 
     fn dual(&self, sector: SectorId) -> SectorId {
-        ZNFusionRule::new(2).unwrap().dual(sector)
+        ZN::new(2).unwrap().dual(sector)
     }
 
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        ZNFusionRule::new(2).unwrap().fusion_channels(left, right)
+        ZN::new(2).unwrap().fusion_channels(left, right)
     }
 }
 
@@ -312,7 +305,7 @@ impl<const R_SCALE: u8> MultiplicityFreeFusionSymbols for ExternalZ2<R_SCALE> {
     type Scalar = f64;
 
     fn has_trivial_associator_gauge(&self) -> bool {
-        ZNFusionRule::new(2).unwrap().has_trivial_associator_gauge()
+        ZN::new(2).unwrap().has_trivial_associator_gauge()
     }
 
     fn f_symbol_scalar(
@@ -324,7 +317,7 @@ impl<const R_SCALE: u8> MultiplicityFreeFusionSymbols for ExternalZ2<R_SCALE> {
         left_coupled: SectorId,
         right_coupled: SectorId,
     ) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().f_symbol_scalar(
+        ZN::new(2).unwrap().f_symbol_scalar(
             left,
             middle,
             right,
@@ -335,9 +328,7 @@ impl<const R_SCALE: u8> MultiplicityFreeFusionSymbols for ExternalZ2<R_SCALE> {
     }
 
     fn r_symbol_scalar(&self, left: SectorId, right: SectorId, coupled: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2)
-            .unwrap()
-            .r_symbol_scalar(left, right, coupled)
+        ZN::new(2).unwrap().r_symbol_scalar(left, right, coupled)
             * match R_SCALE {
                 1 => 1e-100,
                 2 => 1e100,
@@ -348,29 +339,27 @@ impl<const R_SCALE: u8> MultiplicityFreeFusionSymbols for ExternalZ2<R_SCALE> {
 
 impl<const R_SCALE: u8> MultiplicityFreeRigidSymbols for ExternalZ2<R_SCALE> {
     fn dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().dim_scalar(sector)
+        ZN::new(2).unwrap().dim_scalar(sector)
     }
 
     fn inv_dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().inv_dim_scalar(sector)
+        ZN::new(2).unwrap().inv_dim_scalar(sector)
     }
 
     fn sqrt_dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().sqrt_dim_scalar(sector)
+        ZN::new(2).unwrap().sqrt_dim_scalar(sector)
     }
 
     fn inv_sqrt_dim_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().inv_sqrt_dim_scalar(sector)
+        ZN::new(2).unwrap().inv_sqrt_dim_scalar(sector)
     }
 
     fn twist_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2).unwrap().twist_scalar(sector)
+        ZN::new(2).unwrap().twist_scalar(sector)
     }
 
     fn frobenius_schur_phase_scalar(&self, sector: SectorId) -> Self::Scalar {
-        ZNFusionRule::new(2)
-            .unwrap()
-            .frobenius_schur_phase_scalar(sector)
+        ZN::new(2).unwrap().frobenius_schur_phase_scalar(sector)
     }
 }
 
@@ -481,7 +470,7 @@ fn compact_braid_steps_along_each_destination_block_diagonal() {
     );
     assert!(!self_dual, "Z2 destinations keep their source ordinal");
     let reordered = check_compact_braid_diagonal!(
-        symtn_core::U1FusionRule,
+        symtn_core::U1,
         [
             (SectorId::from(symtn_core::U1Irrep::new(-1).unwrap()), 1),
             (SectorId::from(symtn_core::U1Irrep::new(1).unwrap()), 3),
@@ -653,9 +642,9 @@ fn external_multiplicity_free_provider_contracts_direct_with_output_order() {
 
 /// A rank-3 Z2 tensor map built through the typed facade, so the gate
 /// below measures the whole typed route, not this module in isolation.
-fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::TensorMap<ZNFusionRule, f64> {
+fn typed_z2_facade_tensor(engine: &mut dyn Engine) -> crate::TensorMap<ZN, f64> {
     let leg = crate::GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [
             (symtn_core::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn_core::ZNIrrep::new(1, 2).unwrap(), 3),

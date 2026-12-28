@@ -3,7 +3,7 @@ use super::{needs_replan, EngineWorkspaces, IdleWorkspace, ReplanPolicy};
 use crate::network::{NetworkExecutionWorkspace, PlannedNetwork};
 use crate::{Network, TemporaryLabel};
 use std::sync::Arc;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex64, ContractSpec, GradedSpace, TensorMap};
 
 /// Plan-cache state a metadata rejection must leave as it was: the process's
@@ -147,12 +147,10 @@ struct Rejections<T, P> {
 type ProbeMap<const ANYONIC: bool> =
     TensorMap<crate::braiding_probe::RealBraidingProbe<ANYONIC>, f64>;
 
-fn rejections(
-    engine: &mut dyn symtn::Engine,
-) -> Rejections<TensorMap<U1FusionRule, f64>, ProbeMap<true>> {
+fn rejections(engine: &mut dyn symtn::Engine) -> Rejections<TensorMap<U1, f64>, ProbeMap<true>> {
     use crate::braiding_probe::{ProbeSector, RealBraidingProbe};
     use symtn::sector::charge;
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let v = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1), (charge(1), 1)]).unwrap();
     let w = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let v_dual = v.dual().unwrap();
@@ -172,10 +170,10 @@ fn rejections(
     assert_eq!(x_flag.dim().unwrap(), x_dual.dim().unwrap());
     let p = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
     let u1 = |engine: &mut dyn symtn::Engine,
-              codomain: &[&GradedSpace<U1FusionRule>],
-              domain: &[&GradedSpace<U1FusionRule>],
+              codomain: &[&GradedSpace<U1>],
+              domain: &[&GradedSpace<U1>],
               seed| {
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(
+        TensorMap::<U1, f64>::rand_with_seed(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -401,7 +399,7 @@ fn device_metadata_rejections_leave_state_untouched() {
         h.probe_a.place(&mut *cuda).unwrap(),
         h.probe_b.place(&mut *cuda).unwrap(),
     );
-    let mut lift = |tensor: &TensorMap<U1FusionRule, f64>| tensor.place(&mut *cuda).unwrap();
+    let mut lift = |tensor: &TensorMap<U1, f64>| tensor.place(&mut *cuda).unwrap();
     let (a, b, b_sector, b_dual) = (lift(&h.a), lift(&h.b), lift(&h.b_sector), lift(&h.b_dual));
     let (cc_a, cc_b, cc_degeneracy, cc_flag) = (
         lift(&h.cc_a),
@@ -508,7 +506,7 @@ fn plans<const N: usize>() -> [Arc<PlannedNetwork>; N] {
     })
 }
 
-type Workspace<D> = NetworkExecutionWorkspace<U1FusionRule, D>;
+type Workspace<D> = NetworkExecutionWorkspace<U1, D>;
 
 fn idle<D: symtn::bounds::TensorScalar>(plan: &Arc<PlannedNetwork>, bytes: usize) -> IdleWorkspace {
     IdleWorkspace {

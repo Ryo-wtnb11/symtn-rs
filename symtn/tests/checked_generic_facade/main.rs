@@ -22,9 +22,9 @@ use symtn::__network::NetworkReuseClass;
 use symtn::bounds::TensorRule;
 use symtn::error::{CheckedGenericStructureError, CheckedGenericTensorProductError};
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericRigidSymbols, FusionStyleKind,
+    GenericFArray, GenericFusion, GenericRMatrix, RuleIdentity, SectorId, SectorVec,
+    TypedSectorAdmission,
 };
 use symtn::{
     Complex32, Complex64, Eig, Eigh, GradedSpace, LeftPolar, RightPolar, SectorSpectrum, Svd,
@@ -52,16 +52,16 @@ fn endomorphism_terms(payload_len: usize) -> usize {
 trait SunEigInput: symtn::bounds::AdvancedLinalgScalar<Eig = Complex64> + fmt::Debug {
     fn to_complex(
         engine: &mut dyn Engine,
-        source: &TensorMap<symtn::sector::LieGroupFusionRule, Self>,
-    ) -> TensorMap<symtn::sector::LieGroupFusionRule, Complex64>;
+        source: &TensorMap<symtn::sector::Lie<symtn::sector::GenericFusion>, Self>,
+    ) -> TensorMap<symtn::sector::Lie<symtn::sector::GenericFusion>, Complex64>;
 }
 
 #[cfg(feature = "cgc-gen")]
 impl SunEigInput for f64 {
     fn to_complex(
         engine: &mut dyn Engine,
-        source: &TensorMap<symtn::sector::LieGroupFusionRule, Self>,
-    ) -> TensorMap<symtn::sector::LieGroupFusionRule, Complex64> {
+        source: &TensorMap<symtn::sector::Lie<symtn::sector::GenericFusion>, Self>,
+    ) -> TensorMap<symtn::sector::Lie<symtn::sector::GenericFusion>, Complex64> {
         source.convert::<Complex64>(engine).unwrap()
     }
 }
@@ -70,8 +70,8 @@ impl SunEigInput for f64 {
 impl SunEigInput for Complex64 {
     fn to_complex(
         _engine: &mut dyn Engine,
-        source: &TensorMap<symtn::sector::LieGroupFusionRule, Self>,
-    ) -> TensorMap<symtn::sector::LieGroupFusionRule, Complex64> {
+        source: &TensorMap<symtn::sector::Lie<symtn::sector::GenericFusion>, Self>,
+    ) -> TensorMap<symtn::sector::Lie<symtn::sector::GenericFusion>, Complex64> {
         source.clone()
     }
 }

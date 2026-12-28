@@ -27,8 +27,8 @@ fn fermionic_typed_fill(
 /// legs" and "twist all contracted legs" would be the same statement, and the
 /// twist identity below would not be pinned to a leg set at all.
 fn fermionic_compose_pair() -> (
-    TensorMap<symtn::sector::FermionParityFusionRule, f64>,
-    TensorMap<symtn::sector::FermionParityFusionRule, f64>,
+    TensorMap<symtn::sector::FermionParity, f64>,
+    TensorMap<symtn::sector::FermionParity, f64>,
 ) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg_with(&[1, 2]);
@@ -43,11 +43,9 @@ fn fermionic_compose_pair() -> (
 }
 
 /// [`fermionic_leg`] with explicit `[even, odd]` degeneracies.
-fn fermionic_leg_with(
-    degeneracies: &[usize; 2],
-) -> GradedSpace<symtn::sector::FermionParityFusionRule> {
+fn fermionic_leg_with(degeneracies: &[usize; 2]) -> GradedSpace<symtn::sector::FermionParity> {
     GradedSpace::new(
-        symtn::sector::FermionParityFusionRule,
+        symtn::sector::FermionParity,
         [
             (symtn::sector::FermionParityIrrep::EVEN, degeneracies[0]),
             (symtn::sector::FermionParityIrrep::ODD, degeneracies[1]),
@@ -174,7 +172,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
 
     // Matching ranks, mismatched legs: the degeneracies differ, so the two do
     // not meet even though the shapes line up.
-    let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
+    let z2 = Arc::new(symtn::sector::ZN::new(2).unwrap());
     let narrow_leg = GradedSpace::new(
         Arc::clone(&z2),
         [

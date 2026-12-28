@@ -1,10 +1,10 @@
 use symtn_sectors::ZNIrrep;
 use symtn_sectors::{
-    BraidingStyleKind, CanonicalUnitFusionRule, CheckedFusionAlgebra, FermionParityFusionRule,
+    BraidingStyleKind, CanonicalUnitFusionRule, CheckedFusionAlgebra, FermionParity,
     FermionParityIrrep, FusionAlgebraError, FusionRule, FusionStyleKind, GenericFArray,
     GenericFusionSymbols, GenericRMatrix, MultiplicityFreeFusionRule,
     MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, RuleIdentity, SectorId, SectorVec,
-    U1FusionRule, U1Irrep, ZNFusionRule,
+    U1Irrep, U1, ZN,
 };
 
 #[derive(Clone, Copy)]
@@ -270,7 +270,7 @@ fn builtin_abelian_providers_keep_their_portable_symbol_contracts() {
     // importing the fusion-tree engine.
     let even = SectorId::from(ZNIrrep::new(0, 2).unwrap());
     let odd = SectorId::from(ZNIrrep::new(1, 2).unwrap());
-    let z2 = ZNFusionRule::new(2).unwrap();
+    let z2 = ZN::new(2).unwrap();
     assert_eq!(z2.dual(odd), odd);
     assert_eq!(z2.fusion_channels(odd, odd), [even].into());
     assert_eq!(z2.f_symbol_scalar(odd, odd, odd, odd, even, even), 1.0);
@@ -281,7 +281,7 @@ fn builtin_abelian_providers_keep_their_portable_symbol_contracts() {
 
     let even = SectorId::from(FermionParityIrrep::EVEN);
     let odd = SectorId::from(FermionParityIrrep::ODD);
-    let fermion = FermionParityFusionRule;
+    let fermion = FermionParity;
     assert_eq!(fermion.dual(odd), odd);
     assert_eq!(fermion.fusion_channels(odd, odd), [even].into());
     assert_eq!(fermion.f_symbol_scalar(odd, odd, odd, odd, even, even), 1.0);
@@ -297,7 +297,7 @@ fn builtin_abelian_providers_keep_their_portable_symbol_contracts() {
     let one = SectorId::from(U1Irrep::new(1).unwrap());
     let two = SectorId::from(U1Irrep::new(2).unwrap());
     let five = SectorId::from(U1Irrep::new(5).unwrap());
-    let u1 = U1FusionRule;
+    let u1 = U1;
     assert_eq!(
         u1.dual(minus_three),
         SectorId::from(U1Irrep::new(3).unwrap())

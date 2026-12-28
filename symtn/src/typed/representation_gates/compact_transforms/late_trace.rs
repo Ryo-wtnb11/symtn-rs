@@ -1,22 +1,22 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use symtn_core::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, LieGroupFusionRule,
-    LieGroupFusionRuleError, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix, Lie, LieRuleError, RuleIdentity,
+    SectorId, SectorVec, TypedSectorAdmission,
 };
 
 // Negative fixture: real SU(3) structural answers, with a typed error only at
 // the pivotal query. A distinct identity prevents hits under the real provider.
 struct RejectingTraceTwist {
-    inner: LieGroupFusionRule,
+    inner: Lie<GenericFusion>,
     twist_calls: AtomicUsize,
 }
 
 impl symtn_core::testing::Provider for RejectingTraceTwist {}
 
 impl CheckedGenericFusion for RejectingTraceTwist {
-    type Error = LieGroupFusionRuleError;
+    type Error = LieRuleError;
     fn rule_identity(&self) -> RuleIdentity {
         RuleIdentity::of_type::<Self>()
     }
@@ -86,7 +86,7 @@ impl CheckedGenericPivotal for RejectingTraceTwist {
     fn try_twist_scalar(&self, _sector: SectorId) -> Result<f64, Self::Error> {
         self.twist_calls.fetch_add(1, Ordering::Relaxed);
         // Sentinel capability is unavailable only in this synthetic fixture.
-        Err(LieGroupFusionRuleError::Provider(
+        Err(LieRuleError::Provider(
             fusion_symbols::lie::LieError::Unsupported {
                 requires: "synthetic trace twist",
             },
@@ -96,8 +96,8 @@ impl CheckedGenericPivotal for RejectingTraceTwist {
 
 impl TypedSectorAdmission for RejectingTraceTwist {
     type Sector = symtn_core::LieIrrep;
-    type Error = LieGroupFusionRuleError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Error = LieRuleError;
+    type Mode = GenericFusion;
     fn typed_rule_identity(&self) -> RuleIdentity {
         self.rule_identity()
     }
@@ -117,7 +117,7 @@ where
     D: TensorScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
     let provider = Arc::new(RejectingTraceTwist {
-        inner: LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        inner: Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         twist_calls: AtomicUsize::new(0),
     });
     let leg = GradedSpace::new(
@@ -146,7 +146,7 @@ where
     assert!(matches!(
         result,
         Err(error) if matches!(crate::test_errors::plan_cause(&error), Some(CheckedGenericPlanError::Provider(
-            LieGroupFusionRuleError::Provider(fusion_symbols::lie::LieError::Unsupported {
+            LieRuleError::Provider(fusion_symbols::lie::LieError::Unsupported {
                 requires: "synthetic trace twist"
             })
         )))

@@ -131,7 +131,7 @@ impl<R: symtn::sector::FusionRule> symtn::sector::CheckedGenericPivotal for Chec
 impl<R: symtn::sector::SectorCodec> TypedSectorAdmission for CheckedAbelian<R> {
     type Sector = R::Sector;
     type Error = ToyError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)
@@ -513,7 +513,7 @@ fn checked_compact_diagonal_qr_skips_the_provider() {
 #[test]
 fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_rules() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep};
+    use symtn::sector::{U1Irrep, ZNIrrep, U1, ZN};
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
@@ -525,7 +525,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     let real_values: [&[f64]; 2] = [&[-2.0, 0.0], &[5.0, -7.0, 1.0]];
 
     let z2 = GradedSpace::new(
-        CheckedAbelian(ZNFusionRule::new(2).unwrap()),
+        CheckedAbelian(ZN::new(2).unwrap()),
         [
             (ZNIrrep::new(0, 2).unwrap(), 2),
             (ZNIrrep::new(1, 2).unwrap(), 3),
@@ -542,7 +542,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     // TensorKit `dual(Rep[U1](1 => 2, 2 => 3))` carries physical sectors
     // -1 and -2 with the same degeneracies.
     let u1 = GradedSpace::new(
-        CheckedAbelian(U1FusionRule),
+        CheckedAbelian(U1),
         [(U1Irrep::new(1).unwrap(), 2), (U1Irrep::new(2).unwrap(), 3)],
     )
     .unwrap();

@@ -59,9 +59,7 @@ fn left_factor_publication_borrows_real_geometry_for_complex_output() {
         std::iter::empty::<usize>(),
     )
     .unwrap();
-    source_key
-        .validate_for_rule(&ZNFusionRule::new(2).unwrap())
-        .unwrap();
+    source_key.validate_for_rule(&ZN::new(2).unwrap()).unwrap();
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new([(x, 2)], false),
@@ -71,7 +69,7 @@ fn left_factor_publication_borrows_real_geometry_for_complex_output() {
         FusionProductSpace::new([SectorLeg::new([(x, 1)], false)]),
     );
     let authority = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
         homspace.clone(),
     )
     .unwrap();
@@ -147,7 +145,7 @@ fn left_factor_publication_borrows_real_geometry_for_complex_output() {
 fn mf_one_sided_pair_errors_precede_tree_traversal() {
     let (homspace, mut matrix) = z2_single_sector_matrix(1, 1);
     let authority = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
         homspace.clone(),
     )
     .unwrap();
@@ -193,7 +191,7 @@ fn mf_one_sided_many_tree_publication_is_canonical() {
     fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
         let fresh = || {
             two_leg_geometry::<_, D>(
-                Arc::new(symtn_core::ZNFusionRule::new(8).unwrap()),
+                Arc::new(symtn_core::ZN::new(8).unwrap()),
                 z8_many_tree_legs(),
             )
         };
@@ -304,14 +302,12 @@ where
     (authority, matrices)
 }
 
-fn z2_two_sector_geometry<D: FactorScalar>() -> (
-    BoundDynamicFusionMapSpace<ZNFusionRule>,
-    Vec<SectorMatricization<D>>,
-) {
+fn z2_two_sector_geometry<D: FactorScalar>(
+) -> (BoundDynamicFusionMapSpace<ZN>, Vec<SectorMatricization<D>>) {
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     two_leg_geometry(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
         [
             vec![(even, 2), (odd, 1)],
             vec![(even, 1), (odd, 3)],
@@ -493,7 +489,7 @@ fn mf_one_sided_refuses_non_canonical_records_and_keeps_buffers() {
 
 #[test]
 fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically() {
-    let rule = Arc::new(symtn_core::ZNFusionRule::new(3).unwrap());
+    let rule = Arc::new(symtn_core::ZN::new(3).unwrap());
     let sectors = [SectorId::new(0), SectorId::new(1), SectorId::new(2)];
     let [s0, s1, s2] = sectors;
     let (authority, matrices) = two_leg_geometry::<_, f64>(
@@ -540,7 +536,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
     assert_eq!(probe.canonical_publications, 1);
 
     let (_, mut without_middle) = two_leg_geometry::<_, f64>(
-        Arc::new(symtn_core::ZNFusionRule::new(3).unwrap()),
+        Arc::new(symtn_core::ZN::new(3).unwrap()),
         [
             vec![(s0, 1), (s1, 2), (s2, 1)],
             vec![(s0, 2), (s1, 1), (s2, 1)],
@@ -596,7 +592,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
     // length.
     for side_only in [1, 0] {
         let (_, mut populated) = two_leg_geometry::<_, f64>(
-            Arc::new(symtn_core::ZNFusionRule::new(3).unwrap()),
+            Arc::new(symtn_core::ZN::new(3).unwrap()),
             [
                 vec![(s0, 1), (s1, 2), (s2, 1)],
                 vec![(s0, 2), (s1, 1), (s2, 1)],
@@ -662,7 +658,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
 /// U(1) MPS site `(left x phys) <- right` with a codomain-only coupled
 /// charge 2 and a domain-only charge 3; charge 0 is square (full rank,
 /// omitted from both null spaces) and charge 1 is `6 x 4`.
-fn u1_mps_side_only_space() -> BoundDynamicFusionMapSpace<symtn_core::U1FusionRule> {
+fn u1_mps_side_only_space() -> BoundDynamicFusionMapSpace<symtn_core::U1> {
     let q = |charge| SectorId::from(symtn_core::U1Irrep::new(charge).unwrap());
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([
@@ -672,7 +668,7 @@ fn u1_mps_side_only_space() -> BoundDynamicFusionMapSpace<symtn_core::U1FusionRu
         FusionProductSpace::new([SectorLeg::new([(q(0), 3), (q(1), 4), (q(3), 2)], false)]),
     );
     BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(symtn_core::U1FusionRule),
+        Arc::new(symtn_core::U1),
         homspace,
     )
     .unwrap()
@@ -793,10 +789,8 @@ fn mf_one_sided_zero_bond_sector_between_populated_sectors() {
         ]
     };
     let [s0, s1, s2] = [SectorId::new(0), SectorId::new(1), SectorId::new(2)];
-    let (authority, matrices) = two_leg_geometry::<_, f64>(
-        Arc::new(symtn_core::ZNFusionRule::new(3).unwrap()),
-        legs(s0, s1, s2),
-    );
+    let (authority, matrices) =
+        two_leg_geometry::<_, f64>(Arc::new(symtn_core::ZN::new(3).unwrap()), legs(s0, s1, s2));
     assert_eq!(
         matrices
             .iter()

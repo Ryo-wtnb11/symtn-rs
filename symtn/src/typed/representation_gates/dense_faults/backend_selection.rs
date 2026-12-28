@@ -3,9 +3,9 @@
 
 use super::*;
 
-fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
+fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         entries.map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap()
@@ -62,7 +62,7 @@ fn compact_diagonal_exp_drives_no_dense_kernel() {
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&counts)));
 
     let v = u1_space([(-1, 3), (0, 4), (1, 3)]);
-    let t = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&v], [&v], 578).unwrap();
+    let t = TensorMap::<U1, f64>::rand_with_seed(engine, [&v], [&v], 578).unwrap();
     let s = t.svd_compact(engine, &[0], &[1]).unwrap().s;
     let (svd, ..) = read(&counts);
     assert!(svd > 0, "the fixture never reached the injected backend");

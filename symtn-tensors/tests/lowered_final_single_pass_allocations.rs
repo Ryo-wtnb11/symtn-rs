@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use symtn_core::{
-    FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
-};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1Irrep, U1};
 use symtn_tensors::BoundDynamicFusionMapSpace;
 
 use crate::counting_alloc;
@@ -22,7 +20,7 @@ fn cold_lowered_allocations(sector_count: i32) -> usize {
     symtn_core::clear_structure_caches();
     counting_alloc::start();
     let result = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace(sector_count),
     )
     .unwrap();
@@ -39,7 +37,7 @@ fn cold_encoded_allocations(sector_count: i32) -> usize {
     symtn_core::clear_structure_caches();
     counting_alloc::start();
     let result = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace(sector_count),
     )
     .unwrap();

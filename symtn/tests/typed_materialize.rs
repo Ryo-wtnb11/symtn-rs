@@ -20,9 +20,7 @@ use symtn::Dest;
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::__network::NetworkReuseClass;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, TensorMap};
 
 trait Scalar: Copy + std::fmt::Debug + PartialEq {
@@ -48,12 +46,8 @@ impl Scalar for Complex64 {
     }
 }
 
-fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-    )
-    .unwrap()
+fn u1_leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap()
 }
 
 fn su2_leg() -> GradedSpace<Su2Rule> {
@@ -67,7 +61,7 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 macro_rules! fz2_u1_leg {
     () => {
         GradedSpace::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+            symtn_sectors::Product::new(FermionParity, U1).unwrap(),
             [
                 (
                     ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -556,14 +550,13 @@ fn materialize_is_the_remedy_for_apis_that_reject_lazy_adjoints() {
 #[cfg(feature = "cgc-gen")]
 mod checked_generic {
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
     macro_rules! su3_case {
         ($engine:ident, $dtype:ty, $value:expr, $what:expr) => {{
             let (value, what): (fn(f64, f64) -> $dtype, &str) = ($value, $what);
-            let provider = Arc::new(
-                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-            );
+            let provider =
+                Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
             // The adjoint irrep 8 (Dynkin [1, 1]) couples 8 ⊗ 8 → 8 with multiplicity 2.
             let a = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 2)]).unwrap();
             let b = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 3)]).unwrap();

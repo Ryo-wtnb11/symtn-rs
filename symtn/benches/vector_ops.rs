@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 use su2::{su2_irrep, su2_rule};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{Complex64, Dest, GradedSpace, TensorMap};
 use symtn_core as sector_types;
 #[path = "../../tests/support/tables.rs"]
@@ -215,7 +215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 $engine,
                 &filter,
                 "U1",
-                U1FusionRule,
+                U1,
                 vec![
                     U1Irrep::new(0).unwrap(),
                     U1Irrep::new(1).unwrap(),

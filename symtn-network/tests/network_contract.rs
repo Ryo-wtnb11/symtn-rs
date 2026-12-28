@@ -7,7 +7,7 @@ use crate::errors::Rejection as _;
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule};
+use symtn::sector::{FermionParity, FermionParityIrrep, U1};
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
@@ -156,11 +156,7 @@ macro_rules! paths {
 
 paths!(
     u1_paths_agree,
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
-    )
-    .unwrap()
+    GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],).unwrap()
 );
 
 paths!(
@@ -175,14 +171,14 @@ paths!(
 paths!(
     fermionic_paths_agree,
     GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap()
 );
 
-fn u1_space(dim: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), dim), (charge(1), 1)]).unwrap()
+fn u1_space(dim: usize) -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), dim), (charge(1), 1)]).unwrap()
 }
 
 #[test]

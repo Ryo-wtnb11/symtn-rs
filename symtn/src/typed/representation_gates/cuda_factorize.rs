@@ -50,7 +50,7 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
         R: symtn_core::TypedSectorAdmission<
                 Sector = <R as symtn_core::SectorCodec>::Sector,
                 Error = symtn_core::FusionAlgebraError,
-                Mode = symtn_core::MultiplicityFreeAdmissionMode,
+                Mode = symtn_core::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec,
@@ -63,7 +63,7 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
         let left = plan.left_space(space).unwrap();
         let right = plan.right_space(space).unwrap();
         let bond = plan
-            .bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(space)
+            .bond_space::<symtn_core::MultiplicityFreeFusion, R>(space)
             .unwrap();
         for (host, device, what) in [
             (&q, &left, "qr q"),
@@ -104,10 +104,9 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
 
     // Multi-tree sectors, a dual codomain leg, sectors on one side only.
     let source = u1_lazy_fixture(cpu);
-    let plan = compact_factor_routes::<symtn_core::MultiplicityFreeAdmissionMode, _>(
-        source.logical_space(),
-    )
-    .unwrap();
+    let plan =
+        compact_factor_routes::<symtn_core::MultiplicityFreeFusion, _>(source.logical_space())
+            .unwrap();
     assert!(executed_routes(&plan).count() > 1);
     assert!(plan
         .source_regions()
@@ -118,20 +117,15 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
     // The device method itself, on a device-typed compact diagonal (a valid
     // device tensor that needs no allocation) over a multi-sector bond; its
     // dense Host twin has the same space.
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 3), (charge(2), 1)],
-    )
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(2), 1)]).unwrap();
+    let dense = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+        if index[0] == index[1] {
+            2.0 + index[0] as f64
+        } else {
+            0.25
+        }
+    })
     .unwrap();
-    let dense =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
-            if index[0] == index[1] {
-                2.0 + index[0] as f64
-            } else {
-                0.25
-            }
-        })
-        .unwrap();
     let spectrum = dense
         .svd_compact(cpu, &codomain_axes(&dense), &domain_axes(&dense))
         .unwrap()
@@ -231,7 +225,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_device_wo
 fn typed_cuda_factorizations_reject_lazy_adjoint_before_device_work() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
@@ -258,7 +252,7 @@ fn typed_cuda_factorizations_reject_lazy_adjoint_before_device_work() {
 fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda = &mut crate::typed::CudaEngine::open(crate::CudaDeviceId::from_ordinal(0)).unwrap();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 2), (charge(0), 3)]).unwrap();
     let source = TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, indices| {
         let (row, col) = (indices[0], indices[1]);
@@ -416,14 +410,8 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
     // copies its eigenvectors once, over multi-tree sectors, and every
     // column pairs with its value
     // (`t v = v d`).
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
-    )
-    .unwrap();
-    let source =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 11)
-            .unwrap();
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)]).unwrap();
+    let source = TensorMap::<U1, f64>::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 11).unwrap();
     let adjoint = source.adjoint(cpu).unwrap();
     let source = source.axpby(cpu, 1.0, &adjoint, 1.0).unwrap();
     let device = source.place(cuda).unwrap();
@@ -634,7 +622,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     ));
     assert_eq!(factor_counts(&recording), (0, 0, 0, 0, 0));
 
-    let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
+    let zn3 = Arc::new(ZN::new(3).unwrap());
     let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 1)],
@@ -678,7 +666,7 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         // payload's cap; diagonally dominant, so well conditioned.
         let leg = |dims: [usize; 3]| {
             GradedSpace::new(
-                U1FusionRule,
+                U1,
                 (0..3).map(|charge| (crate::sector::charge(charge), dims[charge as usize])),
             )
             .unwrap()
@@ -848,10 +836,10 @@ fn downloaded_values_are_decoded_per_block_and_member() {
 
 /// A Hermitian `n`-block per U(1) charge with entries of `D`: diagonally
 /// dominant, with an imaginary part on complex payloads.
-fn eigh_fixture<D: NonfiniteFixture>(dims: &[usize]) -> TensorMap<U1FusionRule, D> {
+fn eigh_fixture<D: NonfiniteFixture>(dims: &[usize]) -> TensorMap<U1, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = GradedSpace::new(
-        U1FusionRule,
+        U1,
         dims.iter()
             .enumerate()
             .map(|(q, &dim)| (charge(q as i64), dim)),
@@ -973,11 +961,11 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
 /// A U(1) tensor of one `rows[c] × cols[c]` block per charge `c` with
 /// entries of `D`: diagonally dominant where square, with an imaginary part
 /// on complex payloads.
-fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> TensorMap<U1FusionRule, D> {
+fn svd_fixture<D: NonfiniteFixture>(rows: &[usize], cols: &[usize]) -> TensorMap<U1, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = |dims: &[usize]| {
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             dims.iter()
                 .enumerate()
                 .map(|(q, &dim)| (charge(q as i64), dim)),
@@ -1052,7 +1040,7 @@ fn typed_cuda_svd_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                 after.h2d_calls - before.h2d_calls,
                 after.d2h_calls - before.d2h_calls,
             ));
-            let to_host = |t: &TensorMap<U1FusionRule, D, CudaStorage<D>>| {
+            let to_host = |t: &TensorMap<U1, D, CudaStorage<D>>| {
                 t.place(&mut crate::typed::CpuEngine::serial()).unwrap()
             };
             let (u, vh) = (to_host(&actual.u), to_host(&actual.vh));
@@ -1175,7 +1163,7 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
     // as the mirrored lower triangle on both device routes; the oracle is
     // the Host on the explicitly mirrored lower triangle.
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 6)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 6)]).unwrap();
     let entry = |i: usize, j: usize| {
         let (lo, hi) = (i.min(j), i.max(j));
         let base = if lo == hi {
@@ -1186,7 +1174,7 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
         Complex64::new(base, 0.1 * (i as f64 - j as f64))
     };
     let perturbed =
-        TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+        TensorMap::<U1, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
             let (i, j) = (index[0], index[1]);
             entry(i, j)
                 + if i < j {
@@ -1196,11 +1184,10 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
                 }
         })
         .unwrap();
-    let mirrored =
-        TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
-            entry(index[0], index[1])
-        })
-        .unwrap();
+    let mirrored = TensorMap::<U1, Complex64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+        entry(index[0], index[1])
+    })
+    .unwrap();
     let tol = HermitianTol::relative(1e-6);
     let expected = mirrored.eigh_full(cpu, &[0], &[1], tol).unwrap();
     for route in [
@@ -1259,15 +1246,14 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
         })
         .unwrap();
     let mut tensor = |dim: usize| {
-        let leg = GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap();
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&leg], [&leg], 5)
+        let leg = GradedSpace::new(U1, [(charge(0), dim)]).unwrap();
+        TensorMap::<U1, f64>::rand_with_seed(cpu, [&leg], [&leg], 5)
             .unwrap()
             .place(cuda)
             .unwrap()
     };
     let (over, fits) = (tensor(side), tensor(4));
-    let qr = |cuda: &mut crate::typed::CudaEngine,
-              t: &TensorMap<U1FusionRule, f64, CudaStorage>| {
+    let qr = |cuda: &mut crate::typed::CudaEngine, t: &TensorMap<U1, f64, CudaStorage>| {
         t.qr_compact(cuda, &codomain_axes(t), &domain_axes(t))
             .unwrap()
             .pair();
@@ -1405,7 +1391,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1466,7 +1452,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1490,7 +1476,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1648,18 +1634,14 @@ fn typed_cuda_svd_follows_the_host_gauge_with_and_without_degenerate_spectra() {
     // What: the three-part consistency contract against the Host SVD
     // over U(1) and SU(2), f64 and c64, generic and exactly degenerate
     // spectra.
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
     fn cases<R>(leg: &GradedSpace<R>) -> usize
     where
         R: symtn_core::TypedSectorAdmission<
                 Sector = <R as symtn_core::SectorCodec>::Sector,
                 Error = symtn_core::FusionAlgebraError,
-                Mode = symtn_core::MultiplicityFreeAdmissionMode,
+                Mode = symtn_core::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec,
@@ -1699,16 +1681,15 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
         symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK,
     ] {
         let cuda = &mut cuda_engine_on(route);
-        let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
-        let host =
-            TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
-                if index[0] == index[1] {
-                    1.0
-                } else {
-                    -1.0
-                }
-            })
-            .unwrap();
+        let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
+        let host = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, index| {
+            if index[0] == index[1] {
+                1.0
+            } else {
+                -1.0
+            }
+        })
+        .unwrap();
         let Svd { u, s, vh } = host
             .place(cuda)
             .unwrap()
@@ -1757,17 +1738,12 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
     // What: the rustdoc's cost of the gauge. One launch per nonempty route
     // for `u` and `vh` together; nothing is uploaded (no per-route identity
     // selectors, no gauge operands) or downloaded.
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
-    )
-    .unwrap();
-    fn check<D: CudaFactorizationPayload>(leg: &GradedSpace<U1FusionRule>, seed: u64) {
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)]).unwrap();
+    fn check<D: CudaFactorizationPayload>(leg: &GradedSpace<U1>, seed: u64) {
         let cpu = &mut crate::typed::CpuEngine::serial();
         // The per-block route's gauge launches.
         let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
-        let host =
-            TensorMap::<U1FusionRule, D>::rand_with_seed(cpu, [leg, leg], [leg], seed).unwrap();
+        let host = TensorMap::<U1, D>::rand_with_seed(cpu, [leg, leg], [leg], seed).unwrap();
         let device = host.place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
@@ -1793,7 +1769,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1814,7 +1790,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1867,7 +1843,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1891,7 +1867,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -2017,18 +1993,14 @@ fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() 
     // What: the three-part consistency contract against the Host EIGH over
     // U(1) and SU(2), every device payload, generic and exactly degenerate
     // spectra.
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap();
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
     fn cases<R, D>(leg: &GradedSpace<R>) -> usize
     where
         R: symtn_core::TypedSectorAdmission<
                 Sector = <R as symtn_core::SectorCodec>::Sector,
                 Error = symtn_core::FusionAlgebraError,
-                Mode = symtn_core::MultiplicityFreeAdmissionMode,
+                Mode = symtn_core::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec,
@@ -2057,17 +2029,11 @@ fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() 
 fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
     // What: the rustdoc's cost of the eigenvector gauge: one launch per
     // nonempty route.
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 2)],
-    )
-    .unwrap();
-    fn check<D: CudaFactorizationPayload>(leg: &GradedSpace<U1FusionRule>) {
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)]).unwrap();
+    fn check<D: CudaFactorizationPayload>(leg: &GradedSpace<U1>) {
         // The per-block route, whose gauge launches this pins.
         let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
-        let device = hermitian_fixture::<U1FusionRule, D>(leg, 43)
-            .place(cuda)
-            .unwrap();
+        let device = hermitian_fixture::<U1, D>(leg, 43).place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
         let before = symtn_dense::cuda_transfer_stats();
@@ -2144,7 +2110,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -2215,7 +2181,7 @@ fn assert_device_svd_diagonal_every_dtype<R>(
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -2285,7 +2251,7 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
     // the same solver's downloaded spectra, across symmetries, dtypes,
     // multi-tree sectors and an empty coupled sector.
 
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let u1_leg = |charges: &[(i32, usize)]| {
         GradedSpace::new(
             Arc::clone(&u1),
@@ -2304,7 +2270,7 @@ fn typed_cuda_svd_diagonal_written_on_device_equals_the_downloaded_diagonal_bitw
     // Spin 3/2 occurs in the codomain only.
     assert_device_svd_diagonal_every_dtype(&[&su2_leg, &su2_leg, &su2_leg], &[&su2_leg]);
 
-    let fermion = Arc::new(ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap());
+    let fermion = Arc::new(Product::new(U1, FermionParity).unwrap());
     let fermion_leg = GradedSpace::new(
         Arc::clone(&fermion),
         [
@@ -2369,11 +2335,11 @@ fn finite_input_fixture<D: NonfiniteFixture>(
     rows: usize,
     cols: usize,
     entry: Option<(f64, f64)>,
-) -> TensorMap<U1FusionRule, D> {
+) -> TensorMap<U1, D> {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let leg = |dim: usize| {
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             (0..3).map(|charge| (crate::sector::charge(charge), dim)),
         )
         .unwrap()
@@ -2406,12 +2372,12 @@ enum FiniteInputOp {
 /// Runs `op` on the current split; the error is rendered for comparison.
 fn run_finite_input_op<D, S>(
     engine: &mut dyn Engine,
-    tensor: &TensorMap<U1FusionRule, D, S>,
+    tensor: &TensorMap<U1, D, S>,
     op: FiniteInputOp,
 ) -> Result<(), String>
 where
     D: FactorizationScalar,
-    S: FactorExec<U1FusionRule, D>,
+    S: FactorExec<U1, D>,
 {
     let (rows, cols) = (codomain_axes(tensor), domain_axes(tensor));
     match op {

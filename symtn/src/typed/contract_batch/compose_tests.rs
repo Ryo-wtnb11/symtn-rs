@@ -7,15 +7,13 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 
 use super::*;
-use crate::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use crate::sector::{charge, FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use crate::typed::GradedSpace;
 #[cfg(feature = "cuda")]
 use std::collections::HashSet;
 
-fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let rule = Arc::new(U1FusionRule);
+fn u1_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
+    let rule = Arc::new(U1);
     (
         GradedSpace::new(
             Arc::clone(&rule),
@@ -63,9 +61,7 @@ fn composition_resolves_to_the_unswapped_unit_core() {
     let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 2).unwrap();
     assert_unit_unswapped_core("U1", &route(engine, &lhs, &rhs, None).0);
 
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
     let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
@@ -161,7 +157,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -209,7 +205,7 @@ fn assert_regions_cover<R, D>(
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -248,7 +244,7 @@ where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -277,9 +273,7 @@ where
 fn cuda_zero_regions_match_the_hand_derivation() {
     regions_match_hand_derivation("U1", u1_legs());
     regions_match_hand_derivation("SU2", su2_legs());
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
     let fz2u1 = (

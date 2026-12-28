@@ -32,9 +32,7 @@ use crate::common::subblock_fill::complex_fill;
 use crate::common::subblock_fill::real_fill;
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, TensorMap};
 
 trait Payload: TensorScalar + Copy + PartialEq + std::fmt::Debug {
@@ -174,9 +172,7 @@ fn device_twist_matches_the_host_for_product_providers() {
     let engine = &mut symtn::CpuEngine::serial();
 
     // fZ2 x U(1): fermionic signs on top of a charge grading.
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -212,9 +208,7 @@ fn device_twist_matches_the_host_for_product_providers() {
     }
 
     // fZ2 (x) SU(2): fermionic signs with non-Abelian degeneracies.
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&rule),
         [

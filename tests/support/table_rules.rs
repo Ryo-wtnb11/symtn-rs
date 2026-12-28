@@ -3,10 +3,9 @@
 #![allow(dead_code)]
 
 pub use crate::sector_types::TableCategory;
-use crate::sector_types::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode};
+use crate::sector_types::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion};
 
-pub type TableCategoryRule =
-    CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+pub type TableCategoryRule = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
 
 pub fn table_rule(category: TableCategory) -> TableCategoryRule {
     CategoryRule::try_new(category, EnumeratedCodec::new()).unwrap()

@@ -20,10 +20,10 @@ use num_complex::Complex64;
 use symtn::bounds::{CudaPayload, FactorScalar, TensorScalar};
 use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    BraidingStyleKind, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    FusionRule, FusionStyleKind, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
+    BraidingStyleKind, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, FusionRule,
+    FusionStyleKind, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
     MultiplicityFreeRigidSymbols, ProductSector, RuleIdentity, SectorCodec, SectorId, SectorVec,
-    U1FusionRule, U1Irrep, ZNFusionRule,
+    U1Irrep, U1, ZN,
 };
 use symtn::{
     BlockFusionTrees, ContractSpec, CudaStorage, Eigh, GradedSpace, Qr, Svd, TensorMap, Truncation,
@@ -57,7 +57,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -114,7 +114,7 @@ impl symtn_core::testing::Provider for ReentrantDimensionRule {}
 impl symtn::sector::TypedSectorAdmission for ReentrantDimensionRule {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
     type Error = symtn::error::FusionAlgebraError;
-    type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
+    type Mode = symtn::sector::MultiplicityFreeFusion;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
     }
@@ -255,7 +255,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -292,7 +292,7 @@ fn assert_typed_cuda_svd_matches_host<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -334,7 +334,7 @@ fn assert_cuda_svd_result<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -452,7 +452,7 @@ fn assert_c64_svd_matches_host<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,

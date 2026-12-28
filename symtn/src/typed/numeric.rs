@@ -565,10 +565,10 @@ const SUM_BLOCK: usize = 1024;
 pub(crate) fn multiplicity_free_dim<R>(rule: &R, sector: SectorId) -> Result<f64, Error>
 where
     R: MultiplicityFreeRigidSymbols,
-    symtn_core::MultiplicityFreeAdmissionMode: symtn_tensors::RigidCoefficientAlgebra<R>
+    symtn_core::MultiplicityFreeFusion: symtn_tensors::RigidCoefficientAlgebra<R>
         + symtn_tensors::CoefficientAlgebra<R, Error = symtn_tensors::OperationError>,
 {
-    <symtn_core::MultiplicityFreeAdmissionMode as symtn_tensors::RigidCoefficientAlgebra<R>>::dim(
+    <symtn_core::MultiplicityFreeFusion as symtn_tensors::RigidCoefficientAlgebra<R>>::dim(
         rule, sector,
     )
     .map_err(Error::from)

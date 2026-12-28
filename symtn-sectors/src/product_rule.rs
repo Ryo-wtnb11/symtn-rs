@@ -2,18 +2,17 @@ use core::marker::PhantomData;
 use core::ops::Mul;
 
 use fusion_symbols::category::FusionCategory;
-use fusion_symbols::product::Product;
+use fusion_symbols::product;
 
 use crate::category_rule::{forward, require_braiding_or_panic, violated, AdapterAccess};
 use crate::{
     BraidingStyleKind, CanonicalUnitFusionRule, CategoricalScalar, CategoryCodec, CategoryFailure,
-    CategoryProvider, CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra,
-    CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionAlgebraError, FusionRule, FusionStyleKind, GenericFArray,
-    GenericRMatrix, MultiplicityFreeAdmissionMode, MultiplicityFreeFusionRule,
-    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, ProductSector,
-    ProductSectorCodecError, RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec,
-    TensorKitProductCodec, TypedSectorAdmission,
+    CategoryProvider, CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra, CheckedGenericFusion,
+    CheckedGenericPivotal, CheckedGenericRigidSymbols, FusionAlgebraError, FusionRule,
+    FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix, MultiplicityFreeFusion,
+    MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
+    ProductSector, ProductSectorCodecError, RuleIdentity, SectorCodec, SectorId, SectorOrderKey,
+    SectorVec, TensorKitProductCodec, TypedSectorAdmission,
 };
 
 mod sealed {
@@ -22,8 +21,8 @@ mod sealed {
 
 /// Selects a product's admission mode and error from its factors' modes.
 ///
-/// Implemented for the four pairs of [`MultiplicityFreeAdmissionMode`] and
-/// [`CheckedGenericAdmissionMode`]; sealed.
+/// Implemented for the four pairs of [`MultiplicityFreeFusion`] and
+/// [`GenericFusion`]; sealed.
 pub trait ProductAdmission<LeftError, RightError> {
     /// The product's admission mode.
     type Mode;
@@ -43,8 +42,8 @@ pub trait ProductAdmission<LeftError, RightError> {
     ) -> Self::Error;
 }
 
-type MF = MultiplicityFreeAdmissionMode;
-type CG = CheckedGenericAdmissionMode;
+type MF = MultiplicityFreeFusion;
+type CG = GenericFusion;
 
 impl ProductAdmission<FusionAlgebraError, FusionAlgebraError> for (MF, MF) {
     type Mode = MF;
@@ -74,21 +73,21 @@ macro_rules! generic_pair {
             R: std::error::Error + Send + Sync + 'static,
         {
             type Mode = CG;
-            type Error = ProductFusionRuleError<L, R>;
+            type Error = ProductRuleError<L, R>;
             fn __sealed(_: sealed::Token) {}
-            fn left(error: L) -> Self::Error { ProductFusionRuleError::Left(error) }
-            fn right(error: R) -> Self::Error { ProductFusionRuleError::Right(error) }
-            fn codec(error: ProductSectorCodecError) -> Self::Error { ProductFusionRuleError::Codec(error) }
+            fn left(error: L) -> Self::Error { ProductRuleError::Left(error) }
+            fn right(error: R) -> Self::Error { ProductRuleError::Right(error) }
+            fn codec(error: ProductSectorCodecError) -> Self::Error { ProductRuleError::Codec(error) }
             fn adapter<E: std::error::Error + Send + Sync + 'static>(
                 error: crate::CategoryAdapterError<E>,
             ) -> Self::Error {
                 use crate::CategoryAdapterError as A;
                 match error {
                     A::DimensionNotRepresentable { sector } => {
-                        ProductFusionRuleError::DimensionNotRepresentable { sector }
+                        ProductRuleError::DimensionNotRepresentable { sector }
                     }
-                    A::Provider(error) => ProductFusionRuleError::Category(CategoryFailure::new(error)),
-                    other => ProductFusionRuleError::Category(CategoryFailure::new(other)),
+                    A::Provider(error) => ProductRuleError::Category(CategoryFailure::new(error)),
+                    other => ProductRuleError::Category(CategoryFailure::new(other)),
                 }
             }
         }
@@ -102,7 +101,7 @@ generic_pair!((MF, CG), (CG, MF), (CG, CG));
 /// `f64` dimensions. Product-category failures retain their original source.
 #[derive(Debug)]
 #[non_exhaustive]
-pub enum ProductFusionRuleError<LeftError, RightError> {
+pub enum ProductRuleError<LeftError, RightError> {
     /// The left factor rejected its component.
     Left(LeftError),
     /// The right factor rejected its component.
@@ -115,9 +114,7 @@ pub enum ProductFusionRuleError<LeftError, RightError> {
     Category(CategoryFailure),
 }
 
-impl<L: std::error::Error, R: std::error::Error> core::fmt::Display
-    for ProductFusionRuleError<L, R>
-{
+impl<L: std::error::Error, R: std::error::Error> core::fmt::Display for ProductRuleError<L, R> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Left(_) => f.write_str("the left factor rejected its component"),
@@ -134,7 +131,7 @@ impl<L: std::error::Error, R: std::error::Error> core::fmt::Display
     }
 }
 
-impl<L, R> std::error::Error for ProductFusionRuleError<L, R>
+impl<L, R> std::error::Error for ProductRuleError<L, R>
 where
     L: std::error::Error + 'static,
     R: std::error::Error + 'static,
@@ -170,7 +167,7 @@ type Pair<L, R> = (
     <L as TypedSectorAdmission>::Mode,
     <R as TypedSectorAdmission>::Mode,
 );
-pub(crate) type ProductCategory<L, R> = Product<(
+pub(crate) type ProductCategory<L, R> = product::Product<(
     <L as CategoryProvider>::Category,
     <R as CategoryProvider>::Category,
 )>;
@@ -394,7 +391,7 @@ fn components<P: crate::ProductSectorCodec>(inputs: &[SectorId], factor: usize) 
 /// [`crate::ProductSectorCodec`] changes the rule identity, not its mathematics.
 /// Factor order and nesting remain explicit in the Rust type and rule identity.
 #[derive(Clone)]
-pub struct ProductFusionRule<L, R, P = TensorKitProductCodec>
+pub struct Product<L, R, P = TensorKitProductCodec>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -405,7 +402,7 @@ where
     vacuum: SectorId,
 }
 
-impl<L, R, P> ProductFusionRule<L, R, P>
+impl<L, R, P> Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -444,7 +441,7 @@ where
     }
 }
 
-impl<L, R, P> ProductFusionRule<L, R, P>
+impl<L, R, P> Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -456,9 +453,9 @@ where
     P: crate::ProductSectorCodec + 'static,
 {
     /// The Deligne product of `left` and `right` under the sector-id codec
-    /// `codec`; [`ProductFusionRule::new`] is the default-codec form.
+    /// `codec`; [`Product::new`] is the default-codec form.
     ///
-    /// Fails as [`ProductFusionRule::new`] does, and with `Codec` when
+    /// Fails as [`Product::new`] does, and with `Codec` when
     /// `codec` cannot encode the product's unit.
     pub fn with_codec(
         left: L,
@@ -476,7 +473,7 @@ where
         left: L,
         right: R,
     ) -> Result<Self, crate::CategoryAdmissionError<ErrorOf<L, R>>> {
-        let category = std::sync::Arc::new(Product::new((
+        let category = std::sync::Arc::new(product::Product::new((
             left.category().clone(),
             right.category().clone(),
         )));
@@ -509,7 +506,7 @@ where
     }
 }
 
-impl<L, R> ProductFusionRule<L, R>
+impl<L, R> Product<L, R>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -532,7 +529,7 @@ where
     }
 }
 
-impl<L, R, P> crate::seal::Provider for ProductFusionRule<L, R, P>
+impl<L, R, P> crate::seal::Provider for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -546,7 +543,7 @@ where
 }
 
 // Private adapter access; braiding and associator gauge come from fs Product.
-impl<L, R, P> AdapterAccess for ProductFusionRule<L, R, P>
+impl<L, R, P> AdapterAccess for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -601,7 +598,7 @@ where
     }
 }
 
-impl<L, R, P> core::fmt::Debug for ProductFusionRule<L, R, P>
+impl<L, R, P> core::fmt::Debug for Product<L, R, P>
 where
     L: CategoryProvider + core::fmt::Debug,
     R: CategoryProvider + core::fmt::Debug,
@@ -613,7 +610,7 @@ where
     P: crate::ProductSectorCodec + 'static,
 {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("ProductFusionRule")
+        f.debug_struct("Product")
             .field("left", &self.codec.left)
             .field("right", &self.codec.right)
             .field("identity", &self.identity)
@@ -621,7 +618,7 @@ where
     }
 }
 
-impl<L, R, P> TypedSectorAdmission for ProductFusionRule<L, R, P>
+impl<L, R, P> TypedSectorAdmission for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -656,7 +653,7 @@ where
 
 /// A product label written as the pair of its factors' inputs, nesting for a
 /// product of products.
-impl<L, R, P, X, Y, MX, MY> crate::IntoSector<ProductFusionRule<L, R, P>, (MX, MY)> for (X, Y)
+impl<L, R, P, X, Y, MX, MY> crate::IntoSector<Product<L, R, P>, (MX, MY)> for (X, Y)
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -671,7 +668,7 @@ where
 {
     fn into_sector(
         self,
-        rule: &ProductFusionRule<L, R, P>,
+        rule: &Product<L, R, P>,
     ) -> Result<ProductSector<L::Sector, R::Sector>, ErrorOf<L, R>> {
         let (left, right) = self;
         Ok(ProductSector::new(
@@ -684,7 +681,7 @@ where
     }
 }
 
-impl<L, R, P> FusionRule for ProductFusionRule<L, R, P>
+impl<L, R, P> FusionRule for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -728,7 +725,7 @@ where
     }
 }
 
-impl<L, R, P> CheckedFusionAlgebra for ProductFusionRule<L, R, P>
+impl<L, R, P> CheckedFusionAlgebra for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -761,7 +758,7 @@ where
     }
 }
 
-impl<L, R, P> SectorCodec for ProductFusionRule<L, R, P>
+impl<L, R, P> SectorCodec for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -783,7 +780,7 @@ where
     }
 }
 
-impl<L, R, P> MultiplicityFreeFusionRule for ProductFusionRule<L, R, P>
+impl<L, R, P> MultiplicityFreeFusionRule for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -796,7 +793,7 @@ where
 {
 }
 
-impl<L, R, P> MultiplicityFreeFusionSymbols for ProductFusionRule<L, R, P>
+impl<L, R, P> MultiplicityFreeFusionSymbols for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -841,7 +838,7 @@ where
     }
 }
 
-impl<L, R, P> MultiplicityFreeRigidSymbols for ProductFusionRule<L, R, P>
+impl<L, R, P> MultiplicityFreeRigidSymbols for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -920,7 +917,7 @@ where
     }
 }
 
-impl<L, R, P> CanonicalUnitFusionRule for ProductFusionRule<L, R, P>
+impl<L, R, P> CanonicalUnitFusionRule for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -933,7 +930,7 @@ where
 {
 }
 
-impl<L, R, P> CheckedGenericFusion for ProductFusionRule<L, R, P>
+impl<L, R, P> CheckedGenericFusion for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -1000,7 +997,7 @@ where
     }
 }
 
-impl<L, R, P> CheckedGenericRigidSymbols for ProductFusionRule<L, R, P>
+impl<L, R, P> CheckedGenericRigidSymbols for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -1073,7 +1070,7 @@ where
     }
 }
 
-impl<L, R, P> CheckedGenericPivotal for ProductFusionRule<L, R, P>
+impl<L, R, P> CheckedGenericPivotal for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -1090,7 +1087,7 @@ where
     }
 }
 
-impl<L, R, P> CheckedCanonicalUnitFusionRule for ProductFusionRule<L, R, P>
+impl<L, R, P> CheckedCanonicalUnitFusionRule for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,
@@ -1104,7 +1101,7 @@ where
 }
 
 // Nesting: a product is itself category-backed.
-impl<L, R, P> CategoryProvider for ProductFusionRule<L, R, P>
+impl<L, R, P> CategoryProvider for Product<L, R, P>
 where
     L: CategoryProvider,
     R: CategoryProvider,

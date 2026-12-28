@@ -13,8 +13,8 @@ use std::cmp::Ordering;
 use symtn::bounds::{AdvancedLinalgScalar, FactorScalar};
 use symtn::error::{BatchError, FusionAlgebraError, MemberFault, OperationError};
 use symtn::sector::{
-    charge, CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
-    SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep,
+    charge, CheckedFusionAlgebra, MultiplicityFreeFusion, MultiplicityFreeRigidSymbols,
+    SectorCodec, TypedSectorAdmission, U1Irrep, U1,
 };
 #[cfg(feature = "cuda")]
 use symtn::{expert::cuda_transfer_stats, CudaEngine};
@@ -32,7 +32,7 @@ trait Rule:
     TypedSectorAdmission<
         Sector = <Self as SectorCodec>::Sector,
         Error = FusionAlgebraError,
-        Mode = MultiplicityFreeAdmissionMode,
+        Mode = MultiplicityFreeFusion,
     > + MultiplicityFreeRigidSymbols<Scalar = f64>
     + CheckedFusionAlgebra
     + SectorCodec
@@ -42,7 +42,7 @@ impl<R> Rule for R where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -535,7 +535,7 @@ macro_rules! for_each_group {
             }
         }
         let u1 = |legs: &[(i64, usize)]| {
-            GradedSpace::new(U1FusionRule, legs.iter().map(|&(q, n)| (charge(q), n))).unwrap()
+            GradedSpace::new(U1, legs.iter().map(|&(q, n)| (charge(q), n))).unwrap()
         };
         run::<_, f64>($($cuda,)? "u1", u1_legs());
         run::<_, Complex64>($($cuda,)? "u1", u1_legs());
@@ -845,8 +845,8 @@ fn cuda_solve() {
 }
 
 /// `[a b; c d]` on one leg of charge 0, next to a sector `[1]`.
-fn square(engine: &mut CpuEngine, [a, b, c, d]: [f64; 4]) -> TensorMap<U1FusionRule, f64> {
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+fn square(engine: &mut CpuEngine, [a, b, c, d]: [f64; 4]) -> TensorMap<U1, f64> {
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
         if *trees.coupled() == U1Irrep::new(1).unwrap() {
             1.0
@@ -1029,7 +1029,7 @@ fn cuda_solves_on_both_lu_routes() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
     let (rows, cols): Split = (&[0], &[1]);
     let orders = [4, 128];
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 4), (charge(1), 128)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 4), (charge(1), 128)]).unwrap();
     // Nearly a cyclic shift, so that every pivot is off the diagonal, but for
     // what `change` replaces, by sector, row and column.
     let mut tensor = |seed: usize, change: &dyn Fn(usize, usize, usize) -> Option<f64>| {
@@ -1169,7 +1169,7 @@ fn cuda_inverses_refuse_a_lazy_adjoint() {
 #[ignore = "requires a real CUDA device"]
 fn cuda_solve_refuses_what_does_not_fit() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
-    let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     // The extents of the divisors and right-hand sides, the members of each,
     // and the divisor's rows.
     let cases = [
@@ -1206,11 +1206,11 @@ fn cuda_solve_refuses_what_does_not_fit() {
 /// The refusals of the tensor form, and different member counts.
 #[test]
 fn stacked_solve_refuses_what_does_not_fit() {
-    use symtn::sector::{ZNFusionRule, ZNIrrep};
+    use symtn::sector::{ZNIrrep, ZN};
     let engine = &mut CpuEngine::serial();
     let split: Split = (&[0], &[1]);
     let mut check = |case: &str, legs: [usize; 4]| {
-        let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+        let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
         let [a, b] = [[legs[0], legs[1]], [legs[2], legs[3]]].map(|[m, n]| {
             TensorMap::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
         });
@@ -1236,7 +1236,7 @@ fn stacked_solve_refuses_what_does_not_fit() {
     ));
 
     let [a, b] = [2, 3].map(|order| {
-        let rule = ZNFusionRule::new(order).unwrap();
+        let rule = ZN::new(order).unwrap();
         let leg = GradedSpace::new(rule, [(ZNIrrep::new(0, order).unwrap(), 1)]).unwrap();
         let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
         StackedTensorMap::pack(&[t]).unwrap()
@@ -1306,7 +1306,7 @@ fn stacked_exp_of_hermitian_and_other_members() {
 
 /// Members whose exponential overflows in the block of charge 0, between two
 /// whose does not.
-fn overflowing(engine: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 5] {
+fn overflowing(engine: &mut CpuEngine) -> [TensorMap<U1, f64>; 5] {
     [
         [0.1, 0.2, 0.3, 0.4],
         [800.0, 1.0, 0.0, 1.0],
@@ -1320,8 +1320,8 @@ fn overflowing(engine: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 5] {
 /// An overflow reaches no other block and no other member of `exp`.
 fn overflow_stays_in_its_block(
     engine: &mut CpuEngine,
-    members: &[TensorMap<U1FusionRule, f64>; 5],
-    exp: &StackedTensorMap<U1FusionRule, f64>,
+    members: &[TensorMap<U1, f64>; 5],
+    exp: &StackedTensorMap<U1, f64>,
 ) {
     for (i, t) in members.iter().enumerate() {
         let what = format!("overflow, member {i}");
@@ -1341,11 +1341,7 @@ fn overflow_stays_in_its_block(
 /// eigenvalue of 710 is exact to some `710 eps`, and so is the logarithm of the
 /// entries of its exponential.
 #[cfg(feature = "cuda")]
-fn near(
-    what: &str,
-    actual: &TensorMap<U1FusionRule, f64>,
-    expected: &TensorMap<U1FusionRule, f64>,
-) {
+fn near(what: &str, actual: &TensorMap<U1, f64>, expected: &TensorMap<U1, f64>) {
     let [actual, expected] = [actual, expected].map(|t| t.dense_data().unwrap());
     let largest = expected.iter().fold(0.0_f64, |max, x| max.max(x.abs()));
     for (x, y) in actual.iter().zip(expected) {
@@ -1354,8 +1350,8 @@ fn near(
 }
 
 /// Two blocks of order 2, `[a b; c d]` each, of charges 0 and 1.
-fn two_squares(engine: &mut CpuEngine, blocks: [[f64; 4]; 2]) -> TensorMap<U1FusionRule, f64> {
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 2)]).unwrap();
+fn two_squares(engine: &mut CpuEngine, blocks: [[f64; 4]; 2]) -> TensorMap<U1, f64> {
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 2)]).unwrap();
     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
         let block = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
         blocks[block][2 * at[0] + at[1]]
@@ -1411,7 +1407,7 @@ fn cuda_exp_of_blocks_with_different_squarings() {
 
 /// Members with a non-finite entry, a 1-norm that overflows or both, one of
 /// them last, and whether each has a non-finite entry.
-fn exp_faults(engine: &mut CpuEngine) -> [(TensorMap<U1FusionRule, f64>, bool); 3] {
+fn exp_faults(engine: &mut CpuEngine) -> [(TensorMap<U1, f64>, bool); 3] {
     let (zero, nan) = ([0.0; 4], [f64::NAN, 1.0, 0.0, 1.0]);
     let over = [f64::MAX, f64::MAX / 2.0, 0.0, f64::MAX];
     [
@@ -1688,7 +1684,7 @@ fn cuda_stack_routes_by_its_member_count() {
     // The prices of `f64`.
     set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::SM80_QR[1]));
     let engine = &mut CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 64)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 64)]).unwrap();
     let members: Vec<TensorMap<_, f64>> = (1..=16)
         .map(|seed| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
         .collect();
@@ -1970,7 +1966,7 @@ fn stacked_svd_trunc_members() {
 #[test]
 fn common_bond_of_tied_spectra() {
     let engine = &mut CpuEngine::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 3)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 3)]).unwrap();
     let mut diagonal = |values: [[f64; 3]; 2]| -> TensorMap<_, f64> {
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
             let sector = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
@@ -1996,7 +1992,7 @@ fn common_bond_of_tied_spectra() {
         .unwrap();
     let states = |zero, one| {
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             [(charge(0), zero), (charge(1), one)]
                 .into_iter()
                 .filter(|&(_, n)| n > 0),
@@ -2309,7 +2305,7 @@ fn stack_with_a_non_finite_member_fails_as_that_member() {
 #[test]
 fn stacked_polar_refuses_the_other_direction() {
     let engine = &mut CpuEngine::serial();
-    let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (split_rows, split_cols) = (&[0], &[1]);
     let mut stack = |rows, cols| {
         let t: TensorMap<_, f64> =
@@ -2336,7 +2332,7 @@ fn stacked_polar_refuses_the_other_direction() {
 #[ignore = "requires a real CUDA device"]
 fn cuda_polar_refuses_the_other_direction_before_any_launch() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
-    let leg = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (split_rows, split_cols) = (&[0], &[1]);
     let mut pair = |rows, cols| {
         let t: TensorMap<_, f64> =

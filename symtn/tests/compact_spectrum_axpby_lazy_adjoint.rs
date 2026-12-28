@@ -5,13 +5,10 @@
 //! carries off-diagonal weight, so a wrong sector pairing in the spectrum
 //! scatter changes the result.
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{Complex64, GradedSpace, TensorMap};
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
 
 /// Pinned over a bond: compact vs dense-twin `axpby(alpha, lazy, beta)`, for a
 /// scalar built by `scalar(re, im)`.
@@ -113,30 +110,18 @@ fn fz2_u1() -> Vec<<Fz2U1Rule as symtn::sector::TypedSectorAdmission>::Sector> {
         .collect()
 }
 
-pin!(
-    u1_wide_f64,
-    U1FusionRule,
-    u1_wide(),
-    f64,
-    |re: f64, _im: f64| re
-);
-pin!(
-    u1_wide_c64,
-    U1FusionRule,
-    u1_wide(),
-    Complex64,
-    Complex64::new
-);
+pin!(u1_wide_f64, U1, u1_wide(), f64, |re: f64, _im: f64| re);
+pin!(u1_wide_c64, U1, u1_wide(), Complex64, Complex64::new);
 pin!(
     product_f64,
-    Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    Fz2U1Rule::new(FermionParity, U1).unwrap(),
     fz2_u1(),
     f64,
     |re: f64, _im: f64| re
 );
 pin!(
     product_c64,
-    Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+    Fz2U1Rule::new(FermionParity, U1).unwrap(),
     fz2_u1(),
     Complex64,
     Complex64::new

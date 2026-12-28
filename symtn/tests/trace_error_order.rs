@@ -184,11 +184,9 @@ fn multiplicity_free_device_trace_reports_the_host_error_per_misuse() {
 #[test]
 fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
     let engine = &mut symtn::CpuEngine::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let rule = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [

@@ -1,5 +1,5 @@
 use super::*;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 
 #[test]
 fn permute_moves_legs_of_a_multi_block_external_provider_tensor() {
@@ -144,7 +144,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
     let _serial = crate::counting_alloc::serial();
     // What: the typed direct sum preserves the changed leg's duality, sector
     // union, degeneracies, and lhs-then-rhs slab order directly.
-    let provider = Arc::new(symtn::sector::FermionParityFusionRule);
+    let provider = Arc::new(symtn::sector::FermionParity);
     let lw = GradedSpace::new(
         Arc::clone(&provider),
         [
@@ -177,7 +177,7 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
     };
     let typed_lhs = build(&[(0, 2)]);
     let typed_rhs = build(&[(0, 1), (1, 2)]);
-    let typed_joined: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+    let typed_joined: TensorMap<symtn::sector::FermionParity, f64> =
         typed_lhs.cat(engine, &typed_rhs, Side::Domain).unwrap();
     let changed = &typed_joined.domain()[0];
     assert!(changed.is_dual());
@@ -203,31 +203,29 @@ fn typed_cat_pins_the_slab_order_by_value() {
     // catdomain and adjacent
     // row slabs for catcodomain — so the slab order is pinned by value, not
     // only by structural parity.
-    let provider = Arc::new(symtn::sector::U1FusionRule);
+    let provider = Arc::new(symtn::sector::U1);
     let w = u1_leg(&provider, &[(0, 2)]);
     let v1 = u1_leg(&provider, &[(0, 1)]);
     let v2 = u1_leg(&provider, &[(0, 2)]);
 
-    let a: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let a: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&w], [&v1], |_, i| (i[0] + 1) as f64).unwrap();
-    let b: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let b: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&w], [&v2], |_, i| (i[0] + 2 * i[1] + 3) as f64)
             .unwrap();
-    let joined: TensorMap<symtn::sector::U1FusionRule, f64> =
-        a.cat(engine, &b, Side::Domain).unwrap();
+    let joined: TensorMap<symtn::sector::U1, f64> = a.cat(engine, &b, Side::Domain).unwrap();
     // Column-major: lhs column [1, 2], then rhs columns [3, 4] and [5, 6].
     assert_eq!(
         joined.dense_data().unwrap(),
         &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     );
 
-    let at: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let at: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&v1], [&w], |_, i| (i[1] + 1) as f64).unwrap();
-    let bt: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let bt: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&v2], [&w], |_, i| (i[0] + 2 * i[1] + 3) as f64)
             .unwrap();
-    let stacked: TensorMap<symtn::sector::U1FusionRule, f64> =
-        at.cat(engine, &bt, Side::Codomain).unwrap();
+    let stacked: TensorMap<symtn::sector::U1, f64> = at.cat(engine, &bt, Side::Codomain).unwrap();
     // Row slabs: lhs row first within each column.
     assert_eq!(
         stacked.dense_data().unwrap(),
@@ -242,15 +240,15 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
     // What: absorb's common-prefix semantics against a hand-computed
     // payload. Destination block is 2x3, source block is 3x2; the shared
     // prefix is 2x2, so exactly those four column-major entries change.
-    let provider = Arc::new(symtn::sector::U1FusionRule);
-    let destination: TensorMap<symtn::sector::U1FusionRule, f64> = TensorMap::from_subblock_fn(
+    let provider = Arc::new(symtn::sector::U1);
+    let destination: TensorMap<symtn::sector::U1, f64> = TensorMap::from_subblock_fn(
         engine,
         [&u1_leg(&provider, &[(0, 2)])],
         [&u1_leg(&provider, &[(0, 3)])],
         |_, i| (10 * (i[0] + 1) + i[1] + 1) as f64,
     )
     .unwrap();
-    let source: TensorMap<symtn::sector::U1FusionRule, f64> = TensorMap::from_subblock_fn(
+    let source: TensorMap<symtn::sector::U1, f64> = TensorMap::from_subblock_fn(
         engine,
         [&u1_leg(&provider, &[(0, 3)])],
         [&u1_leg(&provider, &[(0, 2)])],
@@ -259,8 +257,7 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
     .unwrap();
     // destination (column-major 2x3): [11, 21, 12, 22, 13, 23]
     // source (column-major 3x2): [-11, -21, -31, -12, -22, -32]
-    let absorbed: TensorMap<symtn::sector::U1FusionRule, f64> =
-        destination.absorb(engine, &source).unwrap();
+    let absorbed: TensorMap<symtn::sector::U1, f64> = destination.absorb(engine, &source).unwrap();
     assert_eq!(
         absorbed.dense_data().unwrap(),
         &[-11.0, -21.0, -12.0, -22.0, 13.0, 23.0]
@@ -271,13 +268,13 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
 fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(symtn::sector::U1FusionRule);
+    let provider = Arc::new(symtn::sector::U1);
     let zero = u1_leg(&provider, &[(0, 2)]);
     let one = u1_leg(&provider, &[(1, 3)]);
-    let destination: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let destination: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&zero], [&zero], |_, i| (i[0] + 10 * i[1]) as f64)
             .unwrap();
-    let disjoint: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let disjoint: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&one], [&one], |_, _| 7.0).unwrap();
     assert_eq!(
         destination
@@ -289,7 +286,7 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
     );
 
     let zero_extent = u1_leg(&provider, &[(0, 0)]);
-    let empty: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let empty: TensorMap<symtn::sector::U1, f64> =
         TensorMap::zeros(engine, [&zero_extent], [&zero_extent]).unwrap();
     assert!(empty
         .absorb(engine, &destination)
@@ -298,13 +295,13 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
         .unwrap()
         .is_empty());
 
-    let vector: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let vector: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&zero], [], |_, _| 2.0).unwrap();
-    let covector: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let covector: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [], [&zero], |_, _| 3.0).unwrap();
-    let source_vector: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let source_vector: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [&zero], [], |_, _| 5.0).unwrap();
-    let source_covector: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let source_covector: TensorMap<symtn::sector::U1, f64> =
         TensorMap::from_subblock_fn(engine, [], [&zero], |_, _| 7.0).unwrap();
     let scalar_destination = covector.compose(engine, &vector).unwrap();
     let scalar_source = source_covector.compose(engine, &source_vector).unwrap();
@@ -464,8 +461,8 @@ fn catcodomain_oracle<D: Copy>(lhs: &[D], lhs_rows: usize, rhs: &[D], rhs_rows: 
 fn compact_cat_ignores_zero_degeneracy_bond_sectors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let leg = u1_leg(&Arc::new(U1FusionRule), &[(0, 0), (1, 2)]);
-    let diagonal: TensorMap<U1FusionRule, f64> =
+    let leg = u1_leg(&Arc::new(U1), &[(0, 0), (1, 2)]);
+    let diagonal: TensorMap<U1, f64> =
         TensorMap::diagonal(engine, &leg, [(charge(1), vec![2.0, 3.0])]).unwrap();
     let actual = diagonal.cat(engine, &diagonal, Side::Domain).unwrap();
     let dense = diagonal.materialize(engine).unwrap();
@@ -477,18 +474,18 @@ fn compact_cat_ignores_zero_degeneracy_bond_sectors() {
 fn typed_lazy_adjoint_cat_matches_column_major_oracles_in_every_orientation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let common = u1_leg(&provider, &[(0, 3)]);
     let left = u1_leg(&provider, &[(0, 2)]);
     let right = u1_leg(&provider, &[(0, 4)]);
 
-    let lhs_parent: TensorMap<U1FusionRule, Complex64> =
+    let lhs_parent: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&left], [&common], 773_001).unwrap();
-    let rhs_parent: TensorMap<U1FusionRule, Complex64> =
+    let rhs_parent: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&right], [&common], 773_002).unwrap();
-    let lhs_owned: TensorMap<U1FusionRule, Complex64> =
+    let lhs_owned: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&common], [&left], 773_003).unwrap();
-    let rhs_owned: TensorMap<U1FusionRule, Complex64> =
+    let rhs_owned: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&common], [&right], 773_004).unwrap();
 
     let lhs_adjoint = lhs_parent.adjoint(engine).unwrap();
@@ -561,13 +558,13 @@ fn typed_lazy_adjoint_cat_matches_column_major_oracles_in_every_orientation() {
         );
     }
 
-    let upper_parent: TensorMap<U1FusionRule, Complex64> =
+    let upper_parent: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&common], [&left], 773_005).unwrap();
-    let lower_parent: TensorMap<U1FusionRule, Complex64> =
+    let lower_parent: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&common], [&right], 773_006).unwrap();
-    let upper_owned: TensorMap<U1FusionRule, Complex64> =
+    let upper_owned: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&left], [&common], 773_007).unwrap();
-    let lower_owned: TensorMap<U1FusionRule, Complex64> =
+    let lower_owned: TensorMap<U1, Complex64> =
         TensorMap::rand_with_seed(engine, [&right], [&common], 773_008).unwrap();
     let upper_adjoint = upper_parent.adjoint(engine).unwrap();
     let lower_adjoint = lower_parent.adjoint(engine).unwrap();

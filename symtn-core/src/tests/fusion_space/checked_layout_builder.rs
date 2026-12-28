@@ -29,13 +29,13 @@ fn checked_builder_matches_encoded_oracle_for_builtin_ranks_and_products() {
     // What: every persistent key field and key order stays identical for
     // ranks 0 through 6 across all built-in multiplicity-free algebras.
     for rank in 0..=6 {
-        assert_checked_keys_match_encoded_oracle(&U1FusionRule, &singleton_rank_hom(u1(1), rank));
+        assert_checked_keys_match_encoded_oracle(&U1, &singleton_rank_hom(u1(1), rank));
         assert_checked_keys_match_encoded_oracle(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             &singleton_rank_hom(z2_odd(), rank),
         );
         assert_checked_keys_match_encoded_oracle(
-            &FermionParityFusionRule,
+            &FermionParity,
             &singleton_rank_hom(z2_odd(), rank),
         );
         assert_checked_keys_match_encoded_oracle(
@@ -53,14 +53,14 @@ fn checked_builder_matches_encoded_oracle_for_builtin_ranks_and_products() {
         &FusionTreeHomSpace::new(su2_dual_leg.clone(), su2_dual_leg),
     );
 
-    type U1Fz2Rule = ProductFusionRule<U1FusionRule, FermionParityFusionRule>;
-    let pair_rule = U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap();
+    type U1Fz2Rule = Product<U1, FermionParity>;
+    let pair_rule = U1Fz2Rule::new(U1, FermionParity).unwrap();
     let pair_sector = TensorKitProductCodec::encode(u1(1), z2_odd());
 
-    type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+    type Fz2U1Rule = Product<FermionParity, U1>;
+    type TripleRule = Product<Fz2U1Rule, Su2Rule>;
     let triple_rule = TripleRule::new(
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1Rule::new(FermionParity, U1).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -297,12 +297,8 @@ fn warm_multiplicity_free_permute_looks_up_its_sector_structure_once() {
         ]),
     );
     let permute = || {
-        let destination = source
-            .try_permute_checked(&U1FusionRule, &[1, 2], &[3, 0])
-            .unwrap();
-        let prepared = destination
-            .prepare_fusion_tree_layout_checked(&U1FusionRule)
-            .unwrap();
+        let destination = source.try_permute_checked(&U1, &[1, 2], &[3, 0]).unwrap();
+        let prepared = destination.prepare_fusion_tree_layout_checked(&U1).unwrap();
         let (_, structure) = prepared
             .build_complete_homspace_from_leg_degeneracies(destination)
             .unwrap();
@@ -498,11 +494,11 @@ fn complete_structure_hit_skips_extent_walk_until_evicted() {
         FusionProductSpace::new([leg.clone(), leg.clone()]),
         FusionProductSpace::new([leg.clone(), leg]),
     );
-    let walk = one_walk_side_derivations(&U1FusionRule, &hom);
+    let walk = one_walk_side_derivations(&U1, &hom);
     assert!(walk > 2);
 
     let recording = crate::probe::record();
-    let first = finalize_complete(&U1FusionRule, &hom).unwrap();
+    let first = finalize_complete(&U1, &hom).unwrap();
     assert_eq!(
         recording.get(crate::probe::Event::CoupledGridSideDerivation),
         walk
@@ -511,7 +507,7 @@ fn complete_structure_hit_skips_extent_walk_until_evicted() {
     assert_eq!((after_miss.misses(), after_miss.admissions()), (1, 1));
 
     let recording = crate::probe::record();
-    let second = finalize_complete(&U1FusionRule, &hom).unwrap();
+    let second = finalize_complete(&U1, &hom).unwrap();
     assert_eq!(
         recording.get(crate::probe::Event::CoupledGridSideDerivation),
         0
@@ -530,7 +526,7 @@ fn complete_structure_hit_skips_extent_walk_until_evicted() {
     let evicted = structure_cache_info(StructureCacheKind::DegeneracyStructure);
     assert_eq!(evicted.entries(), 0);
     let recording = crate::probe::record();
-    finalize_complete(&U1FusionRule, &hom).unwrap();
+    finalize_complete(&U1, &hom).unwrap();
     assert_eq!(
         recording.get(crate::probe::Event::CoupledGridSideDerivation),
         walk
@@ -568,9 +564,9 @@ fn complete_structure_split_and_fermionic_rule_force_misses() {
             FusionProductSpace::new(legs[nout..].iter().cloned()),
         )
     };
-    let two_one = finalize_complete(&U1FusionRule, &split(2)).unwrap();
+    let two_one = finalize_complete(&U1, &split(2)).unwrap();
     let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
-    let one_two = finalize_complete(&U1FusionRule, &split(1)).unwrap();
+    let one_two = finalize_complete(&U1, &split(1)).unwrap();
     let after = structure_cache_info(StructureCacheKind::DegeneracyStructure);
     assert_ne!(two_one.content_id(), one_two.content_id());
     assert_eq!(after.misses(), before.misses() + 1);
@@ -582,10 +578,10 @@ fn complete_structure_split_and_fermionic_rule_force_misses() {
         FusionProductSpace::new([parity_leg.clone(), parity_leg.clone()]),
         FusionProductSpace::new([parity_leg]),
     );
-    let bosonic = finalize_complete(&ZNFusionRule::new(2).unwrap(), &parity_hom).unwrap();
+    let bosonic = finalize_complete(&ZN::new(2).unwrap(), &parity_hom).unwrap();
     let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
     let recording = crate::probe::record();
-    let fermionic = finalize_complete(&FermionParityFusionRule, &parity_hom).unwrap();
+    let fermionic = finalize_complete(&FermionParity, &parity_hom).unwrap();
     let after = structure_cache_info(StructureCacheKind::DegeneracyStructure);
     // The geometry is equal, but distinct rule keys own distinct complete
     // entries and therefore distinct monotonic operation ids.
@@ -627,11 +623,11 @@ fn complete_structure_overflow_is_rejected_beside_cached_neighbour() {
         )
     };
     let neighbour = hom(3);
-    let cached = finalize_complete(&U1FusionRule, &neighbour).unwrap();
+    let cached = finalize_complete(&U1, &neighbour).unwrap();
     let overflow = hom(usize::MAX);
     let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
 
-    let error = finalize_complete(&U1FusionRule, &overflow).unwrap_err();
+    let error = finalize_complete(&U1, &overflow).unwrap_err();
     assert_eq!(error, CoreError::ElementCountOverflow);
     assert_eq!(
         structure_cache_info(StructureCacheKind::DegeneracyStructure),
@@ -639,7 +635,7 @@ fn complete_structure_overflow_is_rejected_beside_cached_neighbour() {
     );
 
     let recording = crate::probe::record();
-    let hit = finalize_complete(&U1FusionRule, &neighbour).unwrap();
+    let hit = finalize_complete(&U1, &neighbour).unwrap();
     assert!(Arc::ptr_eq(&cached, &hit));
     assert_eq!(
         recording.get(crate::probe::Event::CoupledGridSideDerivation),
@@ -664,9 +660,7 @@ fn prepared_lowered_final_structure_checks_signature_but_reads_target_degeneraci
         FusionProductSpace::new([SectorLeg::new([(u1(1), 2)], false)]),
         FusionProductSpace::new([SectorLeg::new([(u1(1), 3)], true)]),
     );
-    let prepared = source
-        .prepare_fusion_tree_layout_checked(&U1FusionRule)
-        .unwrap();
+    let prepared = source.prepare_fusion_tree_layout_checked(&U1).unwrap();
     let recording = crate::probe::record();
     let mismatched = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(2), 2)], false)]),
@@ -777,14 +771,10 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     let su2_provider_rule = su2_rule();
     // What: custom decode stays a codec error, while U(1), SU(2), and
     // recursive product closure failures retain exact causes.
-    type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let custom = ProductFusionRule::with_codec(
-        U1FusionRule,
-        FermionParityFusionRule,
-        crate::product_codec::ParityProductCodec,
-    )
-    .unwrap();
+    type Rule = Product<FermionParity, U1>;
+    let rule = Rule::new(FermionParity, U1).unwrap();
+    let custom =
+        Product::with_codec(U1, FermionParity, crate::product_codec::ParityProductCodec).unwrap();
     let malformed = singleton_rank_hom(SectorId::new(5), 1);
     let error = malformed
         .prepare_fusion_tree_layout_checked(&custom)
@@ -795,7 +785,7 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
     );
 
     let invalid_z2 = singleton_rank_hom(SectorId::new(2), 1)
-        .prepare_fusion_tree_layout_checked(&ZNFusionRule::new(2).unwrap())
+        .prepare_fusion_tree_layout_checked(&ZN::new(2).unwrap())
         .unwrap_err();
     assert_eq!(
         invalid_z2,
@@ -812,7 +802,7 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
     );
     let error = u1_overflow
-        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .try_fusion_tree_layout_data_uncached_checked(&U1)
         .unwrap_err();
     assert_eq!(
         error,
@@ -831,7 +821,7 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
     );
     let error = invalid_u1_label
-        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .try_fusion_tree_layout_data_uncached_checked(&U1)
         .unwrap_err();
     assert_eq!(
         error,
@@ -878,11 +868,11 @@ fn checked_builder_reports_malformed_ids_and_algebra_closure_without_panicking()
             right: u1(1),
         }
     );
-    type Fz2Su2Rule = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
-    type TripleRule = ProductFusionRule<Fz2Su2Rule, U1FusionRule>;
+    type Fz2Su2Rule = Product<FermionParity, Su2Rule>;
+    type TripleRule = Product<Fz2Su2Rule, U1>;
     let triple_rule = TripleRule::new(
-        Fz2Su2Rule::new(FermionParityFusionRule, su2_provider_rule.clone()).unwrap(),
-        U1FusionRule,
+        Fz2Su2Rule::new(FermionParity, su2_provider_rule.clone()).unwrap(),
+        U1,
     )
     .unwrap();
     // Keep the overflowing U1 factor at the outer pairing.
@@ -944,7 +934,7 @@ fn failed_checked_algebra_builds_publish_no_identity_or_intern_state() {
         FusionProductSpace::new([]),
     );
     assert_failed_checked_build_is_transactional(
-        &U1FusionRule,
+        &U1,
         &u1_overflow,
         FusionAlgebraError::FusionNotRepresentable {
             left: u1(i32::MAX),
@@ -968,8 +958,8 @@ fn failed_checked_algebra_builds_publish_no_identity_or_intern_state() {
         },
     );
 
-    type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let product_rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type Rule = Product<FermionParity, U1>;
+    let product_rule = Rule::new(FermionParity, U1).unwrap();
     let product_overflow = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new(
@@ -1002,7 +992,7 @@ fn empty_lowered_leg_short_circuits_before_other_leg_decode() {
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
     );
     let layout = hom
-        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .try_fusion_tree_layout_data_uncached_checked(&U1)
         .unwrap();
     assert!(layout.keys.is_empty());
 }

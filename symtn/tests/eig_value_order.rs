@@ -11,7 +11,7 @@
 //! diagonal route, values-only and full, for every factorization dtype.
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
 
 trait Payload: Copy {
@@ -21,7 +21,7 @@ trait Payload: Copy {
     fn lift(value: Complex64) -> Self;
     fn widen(self) -> Complex64;
     fn widen_eig(value: Self::Eig) -> Complex64;
-    fn to_eig(t: &TensorMap<U1FusionRule, Self>) -> TensorMap<U1FusionRule, Self::Eig>;
+    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Self::Eig>;
 }
 
 impl Payload for f32 {
@@ -37,7 +37,7 @@ impl Payload for f32 {
     fn widen_eig(value: Complex32) -> Complex64 {
         Complex64::new(value.re.into(), value.im.into())
     }
-    fn to_eig(t: &TensorMap<U1FusionRule, Self>) -> TensorMap<U1FusionRule, Complex32> {
+    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex32> {
         t.convert(&mut symtn_dense::CpuEngine::serial()).unwrap()
     }
 }
@@ -55,7 +55,7 @@ impl Payload for f64 {
     fn widen_eig(value: Complex64) -> Complex64 {
         value
     }
-    fn to_eig(t: &TensorMap<U1FusionRule, Self>) -> TensorMap<U1FusionRule, Complex64> {
+    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex64> {
         t.convert(&mut symtn_dense::CpuEngine::serial()).unwrap()
     }
 }
@@ -73,7 +73,7 @@ impl Payload for Complex32 {
     fn widen_eig(value: Complex32) -> Complex64 {
         value.widen()
     }
-    fn to_eig(t: &TensorMap<U1FusionRule, Self>) -> TensorMap<U1FusionRule, Complex32> {
+    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex32> {
         t.clone()
     }
 }
@@ -91,7 +91,7 @@ impl Payload for Complex64 {
     fn widen_eig(value: Complex64) -> Complex64 {
         value
     }
-    fn to_eig(t: &TensorMap<U1FusionRule, Self>) -> TensorMap<U1FusionRule, Complex64> {
+    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex64> {
         t.clone()
     }
 }
@@ -100,9 +100,9 @@ fn charge(sector: &U1Irrep) -> i32 {
     i32::from(*sector != U1Irrep::new(0).unwrap())
 }
 
-fn leg(dims: [usize; 2]) -> GradedSpace<U1FusionRule> {
+fn leg(dims: [usize; 2]) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         [
             (symtn::sector::charge(0), dims[0]),
             (symtn::sector::charge(1), dims[1]),

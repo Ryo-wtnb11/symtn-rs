@@ -255,7 +255,7 @@ pub(super) fn f64_eigh_outputs(order: usize) -> Vec<DenseTensor> {
 }
 
 pub(super) fn rectangular_svd_tensor(rows: usize, cols: usize) -> TestTensor<f64> {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let even = SectorId::new(0);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(even, rows)], false)]),
@@ -275,7 +275,7 @@ pub(super) fn mixed_rectangular_tensor(
     even_shape: (usize, usize),
     odd_shape: (usize, usize),
 ) -> TestTensor<f64> {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let homspace = FusionTreeHomSpace::new(
@@ -317,7 +317,7 @@ pub(super) fn transposed_rectangular_tensor(
 }
 
 pub(super) fn mixed_rectangular_c32_tensor() -> TestTensor<Complex32> {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let homspace = FusionTreeHomSpace::new(
@@ -676,7 +676,7 @@ pub(super) fn assert_eigh_preflight_at<D: FactorScalar + std::fmt::Debug>(
     let error = eigh_full_dyn(
         engine,
         &mut dense,
-        &bound_tensor_ref!(Arc::new(ZNFusionRule::new(2).unwrap()), tensor).dynamic(),
+        &bound_tensor_ref!(Arc::new(ZN::new(2).unwrap()), tensor).dynamic(),
         hermitian_tol,
     )
     .map(drop)
@@ -698,7 +698,7 @@ pub(super) fn one_sector_rectangular_matrix<D: Clone>(
     rows: usize,
     cols: usize,
 ) -> TestTensor<D> {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let codomain = SectorLeg::new([(SectorId::new(0), rows)], false);
     let domain = SectorLeg::new([(SectorId::new(0), cols)], false);
     let homspace = FusionTreeHomSpace::new(
@@ -750,7 +750,7 @@ pub(super) fn u1_cross_space_map<D: FactorScalar>(
         FusionProductSpace::new([codomain_leg.clone()]),
         FusionProductSpace::new([domain_leg.clone()]),
     );
-    let space = DynamicFusionMapSpace::from_final_homspace(&U1FusionRule, homspace).unwrap();
+    let space = DynamicFusionMapSpace::from_final_homspace(&U1, homspace).unwrap();
     TestTensor::from_block_fn_with_fusion_space(space, D::zero(), |_, indices| {
         if indices[0] == indices[1] {
             D::one()
@@ -775,7 +775,7 @@ where
             )
         })
         .collect::<Vec<_>>();
-    block_endomorphism(&U1FusionRule, &blocks)
+    block_endomorphism(&U1, &blocks)
 }
 
 /// `1 <- 1` endomorphism with one fusion tree per coupled sector, on any rule.

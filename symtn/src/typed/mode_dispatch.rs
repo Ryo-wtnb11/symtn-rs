@@ -1,12 +1,12 @@
 use super::*;
 
-impl<R> TypedSpaceModeDispatch<R> for MultiplicityFreeAdmissionMode
+impl<R> TypedSpaceModeDispatch<R> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
-    MultiplicityFreeAdmissionMode: symtn_tensors::RigidCoefficientAlgebra<R>
+    MultiplicityFreeFusion: symtn_tensors::RigidCoefficientAlgebra<R>
         + symtn_tensors::CoefficientAlgebra<R, Error = symtn_tensors::OperationError>,
 {
     fn vacuum(_: ExecToken, provider: &R) -> SectorId {
@@ -19,12 +19,10 @@ where
     }
 }
 
-impl<R> TypedSpaceModeDispatch<R> for CheckedGenericAdmissionMode
+impl<R> TypedSpaceModeDispatch<R> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericRigidSymbols<Scalar = f64>,
 {
     fn vacuum(_: ExecToken, provider: &R) -> SectorId {
         CheckedGenericFusion::vacuum(provider)
@@ -42,12 +40,12 @@ where
     }
 }
 
-impl<R> TypedTruncationDispatch<R> for MultiplicityFreeAdmissionMode
+impl<R> TypedTruncationDispatch<R> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra,
-    MultiplicityFreeAdmissionMode: symtn_tensors::RigidCoefficientAlgebra<R>
+    MultiplicityFreeFusion: symtn_tensors::RigidCoefficientAlgebra<R>
         + symtn_tensors::CoefficientAlgebra<R, Error = symtn_tensors::OperationError>,
 {
     fn decide_bond_truncation<V>(
@@ -73,12 +71,10 @@ where
     }
 }
 
-impl<R> TypedTruncationDispatch<R> for CheckedGenericAdmissionMode
+impl<R> TypedTruncationDispatch<R> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericRigidSymbols<Scalar = f64>,
 {
     fn decide_bond_truncation<V>(
         _: ExecToken,
@@ -102,9 +98,9 @@ where
     }
 }
 
-impl<R> TypedTensorModeDispatch<R> for MultiplicityFreeAdmissionMode
+impl<R> TypedTensorModeDispatch<R> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + CheckedFusionAlgebra,
 {
     fn map_provider_error(_: ExecToken, error: <R as TypedSectorAdmission>::Error) -> Error {
@@ -152,9 +148,9 @@ where
     }
 }
 
-impl<R> TypedTensorRootDispatch<R> for MultiplicityFreeAdmissionMode
+impl<R> TypedTensorRootDispatch<R> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -182,9 +178,9 @@ where
     }
 }
 
-impl<R, D> TypedTensorConstructionDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorConstructionDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -205,12 +201,10 @@ where
     }
 }
 
-impl<R> TypedTensorModeDispatch<R> for CheckedGenericAdmissionMode
+impl<R> TypedTensorModeDispatch<R> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericFusion,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericFusion,
 {
     fn map_provider_error(_: ExecToken, error: <R as TypedSectorAdmission>::Error) -> Error {
         Error::CheckedGenericStructure(CheckedGenericStructureError::Provider(error).into())
@@ -257,12 +251,10 @@ where
     }
 }
 
-impl<R> TypedTensorRootDispatch<R> for CheckedGenericAdmissionMode
+impl<R> TypedTensorRootDispatch<R> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericFusion,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericFusion,
 {
     fn build_root(
         _: ExecToken,
@@ -285,12 +277,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorConstructionDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorConstructionDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericFusion,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericFusion,
     D: TensorScalar,
 {
     fn build_construction_root(
@@ -303,9 +293,9 @@ where
     }
 }
 
-impl<R, D> TypedTensorTransformDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorTransformDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -395,12 +385,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorTransformDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorTransformDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericRigidSymbols<Scalar = f64>,
     D: TensorScalar,
 {
     fn transform_bond_spectrum(
@@ -571,10 +559,8 @@ fn tree_transform_onto_checked_generic<R, D, S, X, T>(
     kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>, X) -> Result<T, TransformExecError>,
 ) -> Result<T, Error>
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericRigidSymbols<Scalar = f64>,
     D: TensorScalar,
     S: TransformExec<R, D>,
 {
@@ -614,10 +600,8 @@ fn tree_transform_checked_generic<R, D, S, T>(
     kernel: impl FnOnce(&mut Engines<'_>, TreeReplay<'_, D, f64>) -> Result<T, TransformExecError>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericRigidSymbols<Scalar = f64>,
     D: TensorScalar,
     S: TransformExec<R, D>,
 {
@@ -641,14 +625,14 @@ where
     })
 }
 
-impl<R, D> TypedTensorTwistDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorTwistDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
     R::Scalar: TwistCoefficient<D>,
-    MultiplicityFreeAdmissionMode: symtn_tensors::RigidCoefficientAlgebra<R>
+    MultiplicityFreeFusion: symtn_tensors::RigidCoefficientAlgebra<R>
         + symtn_tensors::CoefficientAlgebra<R, Error = symtn_tensors::OperationError>,
     D: TensorScalar,
 {
@@ -668,12 +652,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorTwistDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorTwistDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
 {
     type Coeff = f64;
@@ -711,9 +693,9 @@ where
     }
 }
 
-impl<R, D> TypedTensorFlipDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorFlipDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -746,12 +728,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorFlipDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorFlipDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
 {
     type Coeff = f64;
@@ -806,9 +786,9 @@ where
     }
 }
 
-impl<R, D> TypedTensorProductDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorProductDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec
@@ -832,12 +812,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorProductDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorProductDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericRigidSymbols<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericRigidSymbols<Scalar = f64>,
     D: TensorScalar,
 {
     fn product(
@@ -853,15 +831,15 @@ where
     }
 }
 
-impl<R, D> TypedTensorContractDispatch<R, D> for MultiplicityFreeAdmissionMode
+impl<R, D> TypedTensorContractDispatch<R, D> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
     <R as MultiplicityFreeFusionSymbols>::Scalar:
         CategoricalScalar + symtn_tensors::DenseRecouplingScalar + TwistCoefficient<D>,
-    MultiplicityFreeAdmissionMode: symtn_tensors::RigidCoefficientAlgebra<R>
+    MultiplicityFreeFusion: symtn_tensors::RigidCoefficientAlgebra<R>
         + symtn_tensors::CoefficientAlgebra<R, Error = symtn_tensors::OperationError>,
     D: TensorScalar + MultiplicityFreeContractExecution<R> + MultiplicityFreeTransformExecution<R>,
 {
@@ -926,12 +904,10 @@ where
     }
 }
 
-impl<R, D> TypedTensorContractDispatch<R, D> for CheckedGenericAdmissionMode
+impl<R, D> TypedTensorContractDispatch<R, D> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
 {
     fn contract<S: ContractExec<R, D>>(
@@ -1078,18 +1054,16 @@ fn contract_staged_checked_generic<'a, R, D, S, X, T>(
     ) -> Result<T, TransformExecError>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, T), Error>
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
     S: ContractExec<R, D>,
 {
     #[cfg(test)]
     super::probe::hit(super::probe::Event::CheckedContractStaged);
     let adjoints = [
-        lhs.lazy_adjoint::<CheckedGenericAdmissionMode>()?,
-        rhs.lazy_adjoint::<CheckedGenericAdmissionMode>()?,
+        lhs.lazy_adjoint::<GenericFusion>()?,
+        rhs.lazy_adjoint::<GenericFusion>()?,
     ];
     let mut staged = symtn_tensors::StagedContract::checked_generic(
         lhs.staged(&adjoints[0]),
@@ -1125,10 +1099,8 @@ fn checked_generic_contract_owned<'a, R, D, S>(
     request: symtn_tensors::ContractRequest<'a>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericPivotal<Scalar = f64>,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
     S: ContractExec<R, D>,
 {

@@ -16,7 +16,7 @@ use crate::{
 };
 #[cfg(test)]
 use crate::{DenseRecouplingScalar, RecouplingCoefficientAction, TreeTransformBackend};
-use symtn_core::MultiplicityFreeAdmissionMode;
+use symtn_core::MultiplicityFreeFusion;
 use symtn_operations::fusion_replay::{FusionBlockContractPlan, MatrixOp};
 
 #[cfg(test)]

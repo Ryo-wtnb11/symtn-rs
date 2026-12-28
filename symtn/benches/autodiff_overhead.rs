@@ -50,7 +50,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use su2::{su2_irrep, su2_rule};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{
     AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
     HermitianTol, TensorMap, Truncation,
@@ -324,7 +324,7 @@ fn main() -> Result<(), Error> {
     let ad = AdRuntime::new()?;
     for (name, degeneracy) in [("small", 2), ("medium", 24)] {
         let leg = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
         )?;
         let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 1)?;
@@ -368,7 +368,7 @@ fn main() -> Result<(), Error> {
     }
     for n in [2, 8, 32] {
         let u1 = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (-2..=2).map(|charge| (symtn::sector::charge(charge), n)),
         )?;
         let su2 = GradedSpace::new(su2_rule(), (0..=2).map(|doubled| (su2_irrep(doubled), n)))?;
@@ -380,7 +380,7 @@ fn main() -> Result<(), Error> {
         // `leg`, so a truncation space of `keep` per sector keeps exactly that.
         let keep_u1 = |keep: usize| {
             GradedSpace::new(
-                U1FusionRule,
+                U1,
                 (-2..=2).map(|charge| (symtn::sector::charge(charge), keep)),
             )
             .map(|space| Truncation::space(space.truncspace()))

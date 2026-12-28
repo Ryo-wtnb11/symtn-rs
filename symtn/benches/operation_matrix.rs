@@ -16,7 +16,7 @@ use symtn::{Dest, Engine};
 use symtn_core as sector_types;
 
 use symtn::bounds::TensorScalar;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex64, ContractSpec, CpuEngine, Eig, Error, GradedSpace, Pool, TensorMap};
 
 use symtn::bounds::FactorScalar;
@@ -594,17 +594,17 @@ fn bench_public_shape<T: OrientedScalar>(
 }
 
 struct PublicFixture<T: TensorScalar> {
-    lhs: TensorMap<U1FusionRule, T>,
-    lhs_adjoint: TensorMap<U1FusionRule, T>,
-    rhs: TensorMap<U1FusionRule, T>,
-    expected_direct: TensorMap<U1FusionRule, T>,
-    expected_adjoint: TensorMap<U1FusionRule, T>,
+    lhs: TensorMap<U1, T>,
+    lhs_adjoint: TensorMap<U1, T>,
+    rhs: TensorMap<U1, T>,
+    expected_direct: TensorMap<U1, T>,
+    expected_adjoint: TensorMap<U1, T>,
 }
 
 struct PublicInputs<T: TensorScalar> {
-    lhs: TensorMap<U1FusionRule, T>,
-    lhs_adjoint: TensorMap<U1FusionRule, T>,
-    rhs: TensorMap<U1FusionRule, T>,
+    lhs: TensorMap<U1, T>,
+    lhs_adjoint: TensorMap<U1, T>,
+    rhs: TensorMap<U1, T>,
 }
 
 fn discard_public_oracles<T: OrientedScalar>(
@@ -643,7 +643,7 @@ fn public_fixture<T: OrientedScalar>(
     degeneracy: usize,
 ) -> Result<PublicFixture<T>, Error> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(
         provider,
         (0..sectors).map(|q| (charge(q as i64), degeneracy)),
@@ -691,8 +691,8 @@ fn public_fixture<T: OrientedScalar>(
 }
 
 fn assert_public_fixture<T: OrientedScalar>(
-    actual: &TensorMap<U1FusionRule, T>,
-    expected: &TensorMap<U1FusionRule, T>,
+    actual: &TensorMap<U1, T>,
+    expected: &TensorMap<U1, T>,
 ) -> Result<(), Error> {
     assert_eq!(actual.codomain(), expected.codomain());
     assert_eq!(actual.domain(), expected.domain());
@@ -1693,9 +1693,9 @@ fn assert_checked_eig<D: HarnessScalar<Eig = Complex64>>(
 
 fn assert_mf_eig<D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<U1FusionRule, D>,
-    d: &TensorMap<U1FusionRule, Complex64>,
-    v: &TensorMap<U1FusionRule, Complex64>,
+    source: &TensorMap<U1, D>,
+    d: &TensorMap<U1, Complex64>,
+    v: &TensorMap<U1, Complex64>,
     sector_count: usize,
 ) -> Result<(), Error>
 where
@@ -1885,10 +1885,10 @@ where
 {
     let mut make = |d| -> Result<_, Box<dyn std::error::Error>> {
         let space = GradedSpace::new(
-            U1FusionRule,
+            U1,
             (0..sector_count).map(|sector| (charge(sector as i64), d)),
         )?;
-        Ok(TensorMap::<U1FusionRule, D>::from_subblock_fn(
+        Ok(TensorMap::<U1, D>::from_subblock_fn(
             engine,
             [&space],
             [&space],
@@ -2578,13 +2578,13 @@ macro_rules! run_provider {
 fn run_checked_sun(
     engine: &mut dyn Engine,
     symmetry: &str,
-    provider: std::sync::Arc<symtn::sector::LieGroupFusionRule>,
+    provider: std::sync::Arc<symtn::sector::Lie<symtn::sector::GenericFusion>>,
     label: LieIrrep,
     degeneracy: usize,
     min_time: Duration,
     qr_only: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
     use symtn::Qr;
 
     let space = GradedSpace::new(provider, [(label, degeneracy)])?;
@@ -2595,7 +2595,7 @@ fn run_checked_sun(
         if qr_only || !operation_enabled(operation) || !form_enabled("owned") {
             continue;
         }
-        let source = TensorMap::<LieGroupFusionRule, f64>::rand_with_seed(
+        let source = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(
             engine,
             [&space, &space],
             [&space],
@@ -2628,13 +2628,13 @@ fn run_checked_sun(
         println!("# {symmetry}: trace rows not measured: this matrix has no checked-Generic trace row; checked trace is exercised by the trace test suites");
     }
 
-    let lhs = TensorMap::<LieGroupFusionRule, f64>::rand_with_seed(
+    let lhs = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(
         engine,
         [&space, &space],
         [&space, &space],
         725,
     )?;
-    let rhs = TensorMap::<LieGroupFusionRule, f64>::rand_with_seed(
+    let rhs = TensorMap::<Lie<GenericFusion>, f64>::rand_with_seed(
         engine,
         [&space, &space],
         [&space, &space],
@@ -2944,7 +2944,7 @@ fn run_adapter_shape_cycle<T: OrientedScalar>(
     Ok(())
 }
 
-fn observe_owned<T: OrientedScalar>(output: TensorMap<U1FusionRule, T>) -> (usize, T, usize) {
+fn observe_owned<T: OrientedScalar>(output: TensorMap<U1, T>) -> (usize, T, usize) {
     let marker = (
         0,
         output.dense_data().unwrap()[0],
@@ -3333,9 +3333,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_provider!(
         engine,
         "U1",
-        U1FusionRule,
+        U1,
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             [
                 (charge(-1), degeneracy),
                 (charge(0), degeneracy),
@@ -3361,14 +3361,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "cgc-gen")]
     {
         use std::sync::Arc;
-        use symtn::sector::LieGroupFusionRule;
+        use symtn::sector::Lie;
 
         run_checked_sun(
             engine,
             "SU3[0;0]",
-            Arc::new(LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )?),
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap())?),
             su_irrep(&[0, 0]),
             degeneracy,
             min_time,
@@ -3377,9 +3375,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_checked_sun(
             engine,
             "SU3[1;1]",
-            Arc::new(LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )?),
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap())?),
             su_irrep(&[1, 1]),
             degeneracy,
             min_time,
@@ -3388,9 +3384,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_checked_sun(
             engine,
             "SU4[1;0;1]",
-            Arc::new(LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(4).unwrap(),
-            )?),
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(4).unwrap())?),
             su_irrep(&[1, 0, 1]),
             degeneracy,
             min_time,
@@ -3459,7 +3453,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    factor::<symtn::sector::CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<symtn::sector::GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::QrCompact,
@@ -3478,7 +3472,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    factor::<symtn::sector::CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<symtn::sector::GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::QrFull,
@@ -3497,7 +3491,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    factor::<symtn::sector::CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<symtn::sector::GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::LqCompact,
@@ -3516,7 +3510,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    factor::<symtn::sector::CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<symtn::sector::GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::LqFull,
@@ -3537,7 +3531,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    factor::<symtn::sector::CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<symtn::sector::GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::SvdCompact,
@@ -3555,7 +3549,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    factor::<symtn::sector::CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<symtn::sector::GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::EigFull,

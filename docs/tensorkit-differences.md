@@ -89,13 +89,13 @@ this page records intentional differences.
   Why: a product rule is itself a category-backed provider, so it is a valid
   factor of another product, and factor order and nesting are part of its rule
   identity.
-- **No absorption of `Trivial`.** `ProductFusionRule<TrivialFusionRule, X>`
+- **No absorption of `Trivial`.** `Product<Trivial, X>`
   is a rule distinct from `X`, with `ProductSector` labels; TensorKit's
   `Trivial ⊠ X == X`. Why: `⊠` in TensorKit is a function on types, while
   symtn's product is a type constructor, and an absorbing one would need a
   second return type. The product stores the same blocks as `X`, so nothing
   structural is lost; tensors over the two rules do not mix.
-- **Trivial spaces.** `ℂ^n` is `GradedSpace::new(TrivialFusionRule,
+- **Trivial spaces.** `ℂ^n` is `GradedSpace::new(Trivial,
   n)`, the space of the pair `[(TrivialIrrep, n)]`; there is no separate `ℂ^n`
   constructor and no `CartesianSpace` (`ℝ^n`), and the categorical scalar is
   `f64` (TensorKit: `Int`), as for every built-in Abelian rule. Why: every

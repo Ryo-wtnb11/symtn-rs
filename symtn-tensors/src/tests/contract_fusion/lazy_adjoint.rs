@@ -55,12 +55,12 @@ fn lazy_adjoint_contract() {
     ];
     for (conjugate, expected) in cases {
         assert_eq!(
-            lazy_adjoint_matrix_contract(&ZNFusionRule::new(2).unwrap(), conjugate),
+            lazy_adjoint_matrix_contract(&ZN::new(2).unwrap(), conjugate),
             expected,
             "Z2 {conjugate:?}"
         );
         assert_eq!(
-            lazy_adjoint_matrix_contract(&FermionParityFusionRule, conjugate),
+            lazy_adjoint_matrix_contract(&FermionParity, conjugate),
             expected,
             "fermion parity {conjugate:?}"
         );
@@ -144,7 +144,7 @@ where
 #[test]
 fn tensorproduct_fusion_lowers_lhs_adjoint_through_source_transform() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let sector = SectorId::new(0);
     let lhs_space = DynamicFusionMapSpace::from_final_homspace(
         &rule,
@@ -223,7 +223,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     use num_complex::Complex64;
-    let rule = U1FusionRule;
+    let rule = U1;
     let c = |q: i32| SectorId::from(U1Irrep::new(q).unwrap());
     // Non-self-dual charges: +1 and -1 are distinct duals of each other.
     let leg = || SectorLeg::new([(c(-1), 2), (c(1), 2)], false);

@@ -249,7 +249,7 @@ fn isometry_and_posdef_see_their_positive_cases() {
     // that separates `>` from `>=` — `eigh` on it returns that zero exactly, so
     // the comparison is not floating-point weather.
     let semidefinite_leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),

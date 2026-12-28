@@ -7,7 +7,7 @@ use symtn_dense::Engine;
 
 use symtn_core::{
     Device, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, StructureCacheKind,
-    U1FusionRule, U1Irrep,
+    U1Irrep, U1,
 };
 use symtn_tensors::{
     tree_transform_subset, BoundDynamicFusionMapSpace, RegionDevices,
@@ -38,7 +38,7 @@ fn leg(reach: i32) -> SectorLeg {
 /// read few source regions; a swap keeps each coupled sector, so it reads one.
 fn stage(engine: &mut dyn Engine) -> (TreeTransformStructure<f64>, usize, usize) {
     let source = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([leg(8), leg(8)]),
             FusionProductSpace::new([leg(8)]),

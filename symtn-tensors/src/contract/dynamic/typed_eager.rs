@@ -62,7 +62,7 @@ where
         lhs_borrowed,
         rhs_borrowed,
         twist_lhs,
-    } = resolve_source_borrowing::<MultiplicityFreeAdmissionMode, R>(
+    } = resolve_source_borrowing::<MultiplicityFreeFusion, R>(
         rule,
         encoded_layout_primer::<R>,
         plan,

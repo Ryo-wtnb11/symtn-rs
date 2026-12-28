@@ -101,7 +101,7 @@ fn independently_allocated_hom_space_ids_remain_semantic() {
 
 #[test]
 fn eager_hom_space_derivation_does_not_touch_lazy_id_interner() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = SectorLeg::new([(u1(-1), 2), (u1(2), 1)], false);
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg.clone(), leg.clone()]),
@@ -133,7 +133,7 @@ fn eager_hom_space_derivation_does_not_touch_lazy_id_interner() {
 
 #[test]
 fn concurrent_eager_hom_space_derivation_does_not_touch_lazy_id_interner() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = SectorLeg::new([(u1(-1), 2), (u1(2), 1)], false);
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg.clone(), leg.clone()]),

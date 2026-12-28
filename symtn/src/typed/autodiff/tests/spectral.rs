@@ -1272,7 +1272,7 @@ fn diagonal_pow_derivatives() {
 /// truncation keeping 20 of 49 values.
 #[test]
 fn diagonal_pow_through_svd() {
-    type T = TensorMap<crate::sector::U1FusionRule, f64, Tracked>;
+    type T = TensorMap<crate::sector::U1, f64, Tracked>;
     let engine = &mut CpuEngine::serial();
     let leg = u1_leg_2_3_2();
     let [x, c, delta] = [21, 22, 23].map(|seed| {
@@ -1378,7 +1378,7 @@ fn in_session<T>(
 fn two_by_two<D: FactorizationScalar>(
     engine: &mut CpuEngine,
     seed: u64,
-) -> TensorMap<crate::sector::U1FusionRule, D> {
+) -> TensorMap<crate::sector::U1, D> {
     let leg = crate::legs::u1_leg(&[(0, 2)]);
     TensorMap::rand_with_seed(engine, vec![&leg], vec![&leg], seed).unwrap()
 }

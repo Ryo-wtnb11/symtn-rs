@@ -1,5 +1,5 @@
 use super::*;
-use symtn_core::{TrivialFusionRule, TrivialIrrep};
+use symtn_core::{Trivial, TrivialIrrep};
 
 /// A symmetry-graded vector space bound to one fusion-rule provider.
 ///
@@ -11,12 +11,12 @@ use symtn_core::{TrivialFusionRule, TrivialIrrep};
 /// its source. No partial result is returned.
 ///
 /// ```
-/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::sector::{charge, U1};
 /// use symtn::{Error, GradedSpace};
 ///
 /// # fn main() -> Result<(), Error> {
-/// let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
-/// let w = GradedSpace::new(U1FusionRule, [(charge(-1), 1)])?;
+/// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
+/// let w = GradedSpace::new(U1, [(charge(-1), 1)])?;
 ///
 /// let fused = v.fuse(&w)?;
 /// assert_eq!(fused.degeneracy(charge(-1))?, 2);
@@ -93,7 +93,7 @@ where
     R::Mode: TypedTensorModeDispatch<R>,
 {
     /// Creates a nondual space from `(sector label, degeneracy)` pairs, or
-    /// from its dimension alone when the rule is [`TrivialFusionRule`].
+    /// from its dimension alone when the rule is [`Trivial`].
     ///
     /// Each pair reads label first, degeneracy second: `(charge(1), 3)` is
     /// three copies of the charge-1 sector. A label is any value the rule
@@ -111,10 +111,10 @@ where
     /// `ℂ^n`, the same space as the pair `[(TrivialIrrep, n)]`:
     ///
     /// ```
-    /// use symtn::sector::TrivialFusionRule;
+    /// use symtn::sector::Trivial;
     /// use symtn::{Error, GradedSpace};
     ///
-    /// let c3 = GradedSpace::new(TrivialFusionRule, 3)?;
+    /// let c3 = GradedSpace::new(Trivial, 3)?;
     /// assert_eq!(c3.degeneracies(), [3]);
     /// # Ok::<(), Error>(())
     /// ```
@@ -123,10 +123,10 @@ where
     /// and does not compile:
     ///
     /// ```compile_fail,E0277
-    /// use symtn::sector::U1FusionRule;
+    /// use symtn::sector::U1;
     /// use symtn::GradedSpace;
     ///
-    /// let _ = GradedSpace::new(U1FusionRule, 3);
+    /// let _ = GradedSpace::new(U1, 3);
     /// ```
     ///
     /// The space retains `rule`, given by value or as an [`Arc`]. For a
@@ -137,14 +137,14 @@ where
     ///
     /// ```
     /// use std::sync::Arc;
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{Error, GradedSpace};
     ///
-    /// let rule = Arc::new(U1FusionRule);
+    /// let rule = Arc::new(U1);
     /// let physical = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)])?;
     /// let bond = GradedSpace::new(rule, [(charge(1), 3)])?;
     /// assert_eq!(physical.fuse(&bond)?.dim()?, 6.0);
-    /// let alone = GradedSpace::new(U1FusionRule, [(charge(0), 1)])?;
+    /// let alone = GradedSpace::new(U1, [(charge(0), 1)])?;
     /// assert_eq!(alone.dim()?, 1.0);
     /// # Ok::<(), Error>(())
     /// ```
@@ -511,11 +511,11 @@ where
     /// recipe truncates the `d` and `v` of `eigh_full` and `eig_full`.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)])?;
+    /// let v = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)])?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v, &v], [&v], 6)?;
     ///
     /// let Svd { u, s, vh } = t.svd_compact(engine, &[0, 1], &[2])?;
@@ -722,7 +722,7 @@ impl<R: TypedSectorAdmission> IntoRuleArc<R> for Arc<R> {
 ///
 /// Every rule accepts an iterator of `(label, degeneracy)` pairs, each label
 /// a value the rule accepts as one ([`IntoSector`]).
-/// [`TrivialFusionRule`], which has one sector, also accepts that sector's
+/// [`Trivial`], which has one sector, also accepts that sector's
 /// degeneracy as a `usize`.
 ///
 /// `M` only lets inference tell the impls apart; callers never name it.
@@ -731,8 +731,8 @@ impl<R: TypedSectorAdmission> IntoRuleArc<R> for Arc<R> {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not give the sectors of a space over `{R}`",
     label = "expected `(label, degeneracy)` pairs",
-    note = "write the pairs, as in `GradedSpace::new(U1FusionRule, [(charge(0), 3)])`",
-    note = "only `TrivialFusionRule`, which has one sector, accepts a `usize` dimension alone"
+    note = "write the pairs, as in `GradedSpace::new(U1, [(charge(0), 3)])`",
+    note = "only `Trivial`, which has one sector, accepts a `usize` dimension alone"
 )]
 pub trait IntoDegeneracies<R: TypedSectorAdmission, M> {
     /// The `(label, degeneracy)` pairs this value names under `rule`.
@@ -756,12 +756,11 @@ where
     }
 }
 
-impl IntoDegeneracies<TrivialFusionRule, ()> for usize {
+impl IntoDegeneracies<Trivial, ()> for usize {
     fn into_degeneracies(
         self,
-        _: &TrivialFusionRule,
-    ) -> Result<Vec<(TrivialIrrep, usize)>, <TrivialFusionRule as TypedSectorAdmission>::Error>
-    {
+        _: &Trivial,
+    ) -> Result<Vec<(TrivialIrrep, usize)>, <Trivial as TypedSectorAdmission>::Error> {
         Ok(vec![(TrivialIrrep, self)])
     }
 }

@@ -21,12 +21,12 @@ admission mode. A codec contains no symbol formula.
 For an enumerable category, use `EnumeratedCodec`:
 
 ```rust
-use fusion_symbols::finite::ZN;
-use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode};
+use fusion_symbols::finite;
+use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion};
 
 let z3 = CategoryRule::try_new(
-    ZN::new(3)?,
-    EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
+    finite::ZN::new(3)?,
+    EnumeratedCodec::<MultiplicityFreeFusion>::new(),
 )?;
 ```
 
@@ -51,8 +51,8 @@ The codec's type parameters select the admission:
 
 | codec selector | provider traits of the rule |
 | --- | --- |
-| `Mode = MultiplicityFreeAdmissionMode`, `Error = FusionAlgebraError` | `FusionRule`, `CheckedFusionAlgebra`, `SectorCodec`, `MultiplicityFreeFusionRule`, `MultiplicityFreeFusionSymbols`, `MultiplicityFreeRigidSymbols` |
-| `Mode = CheckedGenericAdmissionMode` | `CheckedGenericFusion` (always reporting `Generic` fusion), `CheckedGenericRigidSymbols`, `CheckedGenericPivotal` |
+| `Mode = MultiplicityFreeFusion`, `Error = FusionAlgebraError` | `FusionRule`, `CheckedFusionAlgebra`, `SectorCodec`, `MultiplicityFreeFusionRule`, `MultiplicityFreeFusionSymbols`, `MultiplicityFreeRigidSymbols` |
+| `Mode = GenericFusion` | `CheckedGenericFusion` (always reporting `Generic` fusion), `CheckedGenericRigidSymbols`, `CheckedGenericPivotal` |
 | `Unit = CanonicalUnitAdmission` | additionally `CanonicalUnitFusionRule` or `CheckedCanonicalUnitFusionRule` |
 
 `EnumeratedCodec<M, U = CanonicalUnitAdmission>` takes the mode and the unit
@@ -67,15 +67,15 @@ combination does not compile.
 
 The provider traits are sealed: they are the bounds generic code names, not
 an extension point. Z_N and the AnyonWiki tables are `CategoryRule`s
-(`ZNFusionRule` names the multiplicity-free `EnumeratedCodec` instantiation;
+(`ZN` names the multiplicity-free `EnumeratedCodec` instantiation;
 a table is `CategoryRule<TableCategory, EnumeratedCodec<_>>`). Fermion parity
-and CU(1) carry no data, so `FermionParityFusionRule` and `CU1FusionRule` are
+and CU(1) carry no data, so `FermionParity` and `CU1` are
 unit structs that implement the traits through the same category adapter and
-the same codec. U(1) and `LieGroupFusionRule` do so with private codecs that
+the same codec. U(1) and `Lie` do so with private codecs that
 keep their labels, ids, identities and checked errors; so does the unit
-struct `TrivialFusionRule`, fusion-symbols' `ZN::new(1)` (Rep(Z_1),
+struct `Trivial`, fusion-symbols' `ZN::new(1)` (Rep(Z_1),
 TensorKit's `Trivial`) labelled by symtn's `TrivialIrrep`.
-`ProductFusionRule` uses the same adapter over
+`Product` uses the same adapter over
 fusion-symbols' `Product`. Native implementations remain under `testing` for
 fixtures that implement
 `symtn_sectors::testing::Provider` (re-exported as
@@ -87,8 +87,8 @@ fixtures that implement
 
 | Mode | Capabilities |
 | --- | --- |
-| `MultiplicityFreeAdmissionMode` | Infallible `FusionRule`, fallible `CheckedFusionAlgebra`, `SectorCodec` and multiplicity-free symbol/rigidity traits; label and error types must agree |
-| `CheckedGenericAdmissionMode` | Checked fusion, rigidity, pivotal and symbol traits required by the operation; CUDA for transforms, twist, contraction, trace, elementwise, inner/norm, materialize and the compact factorizations |
+| `MultiplicityFreeFusion` | Infallible `FusionRule`, fallible `CheckedFusionAlgebra`, `SectorCodec` and multiplicity-free symbol/rigidity traits; label and error types must agree |
+| `GenericFusion` | Checked fusion, rigidity, pivotal and symbol traits required by the operation; CUDA for transforms, twist, contraction, trace, elementwise, inner/norm, materialize and the compact factorizations |
 
 Each operation adds its coefficient and payload bounds. Outer multiplicity
 (`N_ab^c > 1`) requires the checked Generic path.
@@ -104,14 +104,14 @@ modulus is `rule.category().modulus()`), `FermionParityIrrep::{EVEN, ODD}` and
 `j > 0`, written `spin(1) / 2`, `spin(1)`, ... with `symtn::sector::spin`). Checked queries validate
 ids in argument order (for `N`: left, right, then coupled). A CU(1) fusion
 channel past fusion-symbols' `u32` twice charge is `FusionNotRepresentable`;
-`N` is the exact category value there, as in TensorKit. `U1FusionRule` keeps
+`N` is the exact category value there, as in TensorKit. `U1` keeps
 its own type over the shared adapter, with fusion-symbols' `U1Irrep` as the
 label (`U1Irrep::new(charge)`, `SectorId::from(label)`); a U(1) sum outside
 `i32` is `FusionNotRepresentable` for fusion and, stricter than TensorKit's
-`0`, for `N`. `TrivialFusionRule` is the rule of tensors without
+`0`, for `N`. `Trivial` is the rule of tensors without
 symmetry: one sector, `TrivialIrrep`, id `0`, every symbol `1`, so a tensor
 is one dense block and its spaces are TensorKit's `ℂ^n`
-(`GradedSpace::new(TrivialFusionRule, n)`; no other rule accepts a dimension
+(`GradedSpace::new(Trivial, n)`; no other rule accepts a dimension
 without labels). Space and tensor entries
 that take a label (`GradedSpace::new`, `degeneracy`, `LegSelection::new`,
 `positions`, `TensorMap::block`, `TensorMap::diagonal`) accept any
@@ -137,10 +137,10 @@ category's `frobenius_schur_phase`.
 
 | Lie wrapper | symtn codec and admission | mathematical authority |
 | --- | --- | --- |
-| `LieGroupFusionRule<M>` | graded-lexicographic ids over Dynkin labels then zigzag torus charges, TensorKit `ProductSector` order keys per factor, channels sorted by encoded id, fusion-symbols' `LieIrrep` as the typed label, labels as representable as fusion-symbols makes them; `M` = checked `Generic` at every rank (the default) or multiplicity-free for a `Unique`/`Simple` group; in multiplicity-free mode, physical indices are the Kronecker product of the rank-one factors' descending-`m` carriers in Dynkin-label order (first factor most significant, as TensorKit's `ProductSector` `fusiontensor`), tori one-dimensional, and a doubled spin beyond `i32` or a carrier dimension beyond `u32::MAX` is `PhysicalBasisError::Unsupported` | every `GroupId` that `LieGroup::new` executes (every simple type A–G, semisimple products, tori, U(n) and central quotients), with full character-lattice admission; exact A1/B1/C1 symbols; each physical entry is read from fusion-symbols' CGC block of the group (`GroupRepresentations::cgc`; a composite group's entries are the exact products of its factors' entries, rounded once), after validating admission, multiplicity and carrier indices |
+| `Lie<M>` | graded-lexicographic ids over Dynkin labels then zigzag torus charges, TensorKit `ProductSector` order keys per factor, channels sorted by encoded id, fusion-symbols' `LieIrrep` as the typed label, labels as representable as fusion-symbols makes them; `M` = checked `Generic` at every rank or multiplicity-free for a `Unique`/`Simple` group; in multiplicity-free mode, physical indices are the Kronecker product of the rank-one factors' descending-`m` carriers in Dynkin-label order (first factor most significant, as TensorKit's `ProductSector` `fusiontensor`), tori one-dimensional, and a doubled spin beyond `i32` or a carrier dimension beyond `u32::MAX` is `PhysicalBasisError::Unsupported` | every `GroupId` that `LieGroup::new` executes (every simple type A–G, semisimple products, tori, U(n) and central quotients), with full character-lattice admission; exact A1/B1/C1 symbols; each physical entry is read from fusion-symbols' CGC block of the group (`GroupRepresentations::cgc`; a composite group's entries are the exact products of its factors' entries, rounded once), after validating admission, multiplicity and carrier indices |
 
 The rule keeps its identity, sector order, typed errors and validation order.
-`LieGroupFusionRule` keeps shaped empty F/R blocks for absent channels and rejects
+`Lie` keeps shaped empty F/R blocks for absent channels and rejects
 nonfinite dimensions. It constructs the category eagerly, so unsupported
 groups fail at construction. A group with one coordinate (a rank-one simple
 factor or a rank-one torus) has no interner: fusion-symbols stores its irrep
@@ -158,23 +158,25 @@ again. Provider generation and returned symbol/channel
 storage have their own allocation costs; Generic blocks copy provider data.
 Labels that fusion-symbols cannot represent (for example a rank-one doubled
 spin above `u32::MAX` or a torus charge beyond `±i32::MAX`), and labels whose id
-overflows `usize`, return `LieGroupFusionRuleError::UnrepresentableLabel`, both
+overflows `usize`, return `LieRuleError::UnrepresentableLabel`, both
 on encoding and when a fusion produces them; a fusion overflow names the
 coordinate-wise sum of its inputs, the product's highest weight.
 
-Construct it with `LieGroupFusionRule::generic(group)` (mode
-`CheckedGenericAdmissionMode`) or `LieGroupFusionRule::multiplicity_free(group)`
-(mode `MultiplicityFreeAdmissionMode`), where `group` is a fusion-symbols
+`Lie::su2()` (multiplicity-free) and `Lie::su(n)?` (checked Generic, `n >= 3`)
+build SU(N); `Lie::su(2)` is `LieRuleError::Su2IsMultiplicityFree`.
+For any group, construct the rule with `Lie::generic(group)` (mode
+`GenericFusion`) or `Lie::multiplicity_free(group)`
+(mode `MultiplicityFreeFusion`), where `group` is a fusion-symbols
 `GroupId` (re-exported by `symtn_sectors`, `symtn_core` and `symtn::sector`);
 `group_id()` borrows that complete metadata
 and `category()` the `LieGroup`. Checked Generic mode reports `Generic`
-fusion and `LieGroupFusionRuleError`. Multiplicity-free mode admits a group
+fusion and `LieRuleError`. Multiplicity-free mode admits a group
 whose fusion-symbols `fusion_style()` is `Unique` or `Simple` (tori, SU(2),
 SO(3), Sp(2), D2, U(2) and their products), reports that style, answers the
 multiplicity-free traits with `FusionAlgebraError` (an id outside the domain
 is `InvalidSector`, a label without an id `UnrepresentableSectorLabel`, an
 unrepresentable fusion outcome `FusionNotRepresentable`), and refuses any other
-group with `LieGroupFusionRuleError::IncompatibleFusionStyle`. Over SU(2),
+group with `LieRuleError::IncompatibleFusionStyle`. Over SU(2),
 labels extend to `u32::MAX`.
 Supported families are SU(n), Sp(m), Spin(n), SO(n), their adjoint forms and
 fs's supported central quotients, including half-spin forms, and the
@@ -182,11 +184,11 @@ exceptional groups G2, F4, E6, E7 and E8, so every simple type, A–G, is
 executed. Sp's argument is the even matrix dimension. D2 forms (Spin(4), SO(4),
 PSO(4)), semisimple products, tori, U(n) and semisimple×torus quotients are
 admitted wherever fusion-symbols executes them; a group it rejects returns its
-`LieError` as `LieGroupFusionRuleError::Provider` at construction.
+`LieError` as `LieRuleError::Provider` at construction.
 Every build provides the rule. Without `cgc-gen`, fusion-symbols executes
 only groups whose simple factors are A1, B1, C1 or D2 (SU(2), SO(3), Sp(2),
 Spin(4), U(2), tori and their products and quotients); any other group returns
-`Provider(LieError::Unsupported { requires: "lie-generated" })`. `cgc-gen`
+`LieRuleError::MissingFeature { feature: "cgc-gen" }`. `cgc-gen`
 enables fusion-symbols' `lie-generated` for the rest.
 
 The typed label is fusion-symbols' `LieIrrep`, built with
@@ -202,18 +204,18 @@ then lexicographically, so a single simple factor keeps its Dynkin-only ids.
 `sector_order_key` does not use that rank: it lists one TensorKit position per
 `GroupId` factor (a simple factor's own Dynkin rank, two SU(2) labels for D2,
 and each charge's `U1Irrep` `findindex - 1`), so the rule orders sectors as
-TensorKit orders the matching `ProductSector` and as a `ProductFusionRule` of
+TensorKit orders the matching `ProductSector` and as a `Product` of
 the same factors does. A warm key reads the interned irrep and allocates
 nothing up to four positions, the key's inline capacity.
 A cover such as `GroupId::cover(&[A(1), A(2)], 0)` gives bitwise-identical
 channels, N, dimensions, duals, FS phases and F/R blocks (including the
-multiplicity axis order) to the `ProductFusionRule` of its factor rules, with
-`U1FusionRule` for each torus factor, but the two rules have distinct identities.
+multiplicity axis order) to the `Product` of its factor rules, with
+`U1` for each torus factor, but the two rules have distinct identities.
 Global-form restrictions, including torus congruences such as U(n)'s, leave
 holes in that numbering: encoding or decoding an excluded label returns
-`LieGroupFusionRuleError::Provider(LieError::NotAdmissible)`, unless the
+`LieRuleError::Provider(LieError::NotAdmissible)`, unless the
 label's id already overflows, which returns
-`LieGroupFusionRuleError::UnrepresentableLabel`. Object conversion
+`LieRuleError::UnrepresentableLabel`. Object conversion
 checks the complete category membership before using an interned label.
 The identity is the `GroupId` value under the rule type, mode included: codec, admission and
 scalar conventions are fixed by the type, and the category data by the group
@@ -254,7 +256,7 @@ construction must establish representability first.
 **Styles are claims the engine acts on.** `Unique` means every product has
 exactly one channel; `Simple` means several channels but no multiplicity;
 `Generic` admits multiplicity and may also be selected conservatively, as
-a checked Generic `LieGroupFusionRule` over `GroupId::su(2)` does. Declaring `Unique` when a product has two channels
+a checked Generic `Lie` over `GroupId::su(2)` does. Declaring `Unique` when a product has two channels
 selects a lowering that silently drops terms. `Bosonic`/`Fermionic` assert
 symmetric braiding; `Anyonic` and
 `NoBraiding` do not, so ordinary `contract` (and network contraction) rejects
@@ -377,7 +379,7 @@ providers that still qualify.
 If `N_ab^c` can exceed 1, the provider implements `CheckedGenericFusion`,
 `CheckedGenericRigidSymbols`, the checked pivotal/symbol capabilities needed by
 the operations, and `TypedSectorAdmission` with
-`Mode = CheckedGenericAdmissionMode`; a `CategoryRule` does so when its codec
+`Mode = GenericFusion`; a `CategoryRule` does so when its codec
 selects that mode. These traits are deliberately independent of `FusionRule`
 so that a provider with a finite generated catalog can use the checked path
 while reporting unavailable data as an error. F, R, A, and B become dense
@@ -386,19 +388,19 @@ The sectors adapter validates returned F/R/A/B storage against logical axes
 from checked N symbols on both admission paths. Wrong lengths produce
 `CategoryAdapterError::MalformedSymbolData`; equal-volume wrong axes produce
 `CategoryAdapterError::MalformedSymbolAxes { expected, actual }`. The codec
-maps these to the provider's error type; `LieGroupFusionRule` exposes the corresponding
-`LieGroupFusionRuleError` variants. An absent vertex may use empty storage or a
+maps these to the provider's error type; `Lie` exposes the corresponding
+`LieRuleError` variants. An absent vertex may use empty storage or a
 single zero, which becomes scalar zero or an empty Generic block. Empty
 storage for a live vertex and nonzero storage for an absent vertex are errors.
 Successful multiplicity-free validation borrows the block without allocating.
 
-`LieGroupFusionRule` preserves its absent-channel admission before requiring a
+`Lie` preserves its absent-channel admission before requiring a
 finite dimension or an encoded derived dual. The tensor engine consumes the
 category authority's A/B blocks through `try_a_symbol_generic` and
 `try_b_symbol_generic`; it retains the dimension and Frobenius–Schur factors
 of tree bends and folds. Production A/B accessors delegate directly to the
 provider, whose admission owns error precedence and whose errors propagate
-without core N, dual, F or rigidity queries. `LieGroupFusionRule` reuses its interned dual for
+without core N, dual, F or rigidity queries. `Lie` reuses its interned dual for
 the column N; all-Lie-group product admission retains the factors' derived dual
 objects for that query. A custom `CategoryCodec::admit` override still runs unchanged;
 its returned inputs require a separate dual calculation. Adapters own
@@ -408,7 +410,7 @@ categorical shape check, so failures in that prefix take precedence for
 native synthetic providers that can bypass adapters. Public tree and index
 guards always apply.
 `CheckedGenericRigidSymbols::try_dim_scalar` defaults to
-`try_sqrt_dim_scalar²`; override it when `dim` is known exactly (`LieGroupFusionRule` does),
+`try_sqrt_dim_scalar²`; override it when `dim` is known exactly (`Lie` does),
 because truncation budgets and quantum-dimension-weighted norms compare
 `dim(c)` exactly, as TensorKit's integer dimensions do.
 
@@ -420,7 +422,7 @@ would change the tensor space.
 to the checked interface. Under `testing`, its rigid-symbol implementation
 uses `GenericRigidSymbols::dim_scalar` for `try_dim_scalar`, which likewise
 defaults to `sqrt_dim_scalar²`: override it for any integer dimension that is
-not a perfect square. `LieGroupFusionRule` instead implements the checked Generic
+not a perfect square. `Lie` instead implements the checked Generic
 traits directly; its bounded interner falls back to per-call conversion when
 full.
 
@@ -433,10 +435,10 @@ contraction. See
 
 ## Products
 
-`ProductFusionRule<Left, Right, Codec>` adapts
+`Product<Left, Right, Codec>` adapts
 `fusion_symbols::product::Product<(Left::Category, Right::Category)>`.
-Construct it with `ProductFusionRule::new(left, right)`, or
-`ProductFusionRule::with_codec(left, right, codec)` for a custom
+Construct it with `Product::new(left, right)`, or
+`Product::with_codec(left, right, codec)` for a custom
 `ProductSectorCodec`; construction
 requires the category's canonical-unit certificate and fusion and braiding
 styles symtn knows. Every built-in rule,
@@ -446,7 +448,7 @@ so products nest. Factor access and component-id packing remain in symtn.
 One codec handles all four admission-mode pairs. `ProductAdmission` selects
 multiplicity-free admission and `FusionAlgebraError` for two multiplicity-free
 factors; any checked-Generic factor selects checked-Generic admission and
-`ProductFusionRuleError`. Outer ids are decoded before the left factor's
+`ProductRuleError`. Outer ids are decoded before the left factor's
 operation-specific admission, then the right factor's. Generic errors retain
 left/right factor errors and their sources, codec errors and unrepresentable
 dimensions. Product category failures retain the original fusion-symbols

@@ -58,14 +58,14 @@ use super::*;
 /// `zeros`/`isomorphism`/`rand_with_seed`:
 ///
 /// ```
-/// use symtn::sector::{charge, U1FusionRule};
+/// use symtn::sector::{charge, U1};
 /// use symtn::{GradedSpace, TensorMap};
 ///
 /// # fn main() -> Result<(), symtn::Error> {
 /// let engine = &mut symtn::CpuEngine::serial();
-/// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+/// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
 /// // Annotated, so the literals have a type to be.
-/// let t: TensorMap<U1FusionRule, f64> = TensorMap::diagonal(
+/// let t: TensorMap<U1, f64> = TensorMap::diagonal(
 ///     engine,
 ///     &leg,
 ///     [(charge(0), vec![2.0, 3.0])],
@@ -100,14 +100,14 @@ use super::*;
 #[cfg_attr(
     feature = "cuda",
     doc = "```
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::TensorMap;
 
-fn single_precision_upload(engine: &mut symtn::CudaEngine, tensor: &TensorMap<U1FusionRule, f32>) {
+fn single_precision_upload(engine: &mut symtn::CudaEngine, tensor: &TensorMap<U1, f32>) {
     let _ = tensor.place(engine);
 }
 
-fn double_precision_upload(engine: &mut symtn::CudaEngine, tensor: &TensorMap<U1FusionRule, f64>) {
+fn double_precision_upload(engine: &mut symtn::CudaEngine, tensor: &TensorMap<U1, f64>) {
     let _ = tensor.place(engine);
 }
 ```"
@@ -234,11 +234,11 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 /// A caller generic over the base marker cannot reach a factorization:
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::TensorScalar;
 ///
-/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -247,11 +247,11 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 /// shows the rejection above is the bound and not an unrelated mistake:
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -259,21 +259,21 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 /// The same pair for `qr_compact`:
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::TensorScalar;
 ///
-/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -286,24 +286,24 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 #[cfg_attr(
     feature = "cuda",
     doc = "```
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{CudaStorage, TensorMap};
 
-fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, f32, CudaStorage<f32>>) {
+fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f32, CudaStorage<f32>>) {
     let _ = tensor.svd_compact(engine, &[0], &[1]);
 }
 
-fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, f64, CudaStorage<f64>>) {
+fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f64, CudaStorage<f64>>) {
     let _ = tensor.svd_compact(engine, &[0], &[1]);
 }
 ```
 
 ```
 use num_complex::Complex32;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{CudaStorage, TensorMap};
 
-fn c32_device_qr(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, Complex32, CudaStorage<Complex32>>) {
+fn c32_device_qr(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, Complex32, CudaStorage<Complex32>>) {
     let _ = tensor.qr_compact(engine, &[0], &[1]);
 }
 ```"
@@ -350,21 +350,21 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// function:
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::TensorScalar;
 ///
-/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.exp(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.exp(engine, &[0], &[1]);
 /// }
 /// ```
@@ -372,11 +372,11 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// This marker does:
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::AdvancedLinalgScalar;
 ///
-/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.exp(engine, &[0], &[1]);
 ///     let _ = tensor.inv(engine, &[0], &[1]);
 ///     let _ = tensor.solve(engine, &[0], &[1], tensor, &[0], &[1]);
@@ -386,21 +386,21 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// [`TensorMap::inv`] on its own, so the pair above cannot pass on `exp` alone:
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.inv(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::AdvancedLinalgScalar;
 ///
-/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>) {
+/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
 ///     let _ = tensor.inv(engine, &[0], &[1]);
 /// }
 /// ```
@@ -409,11 +409,11 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// held constant across the pair so that only the marker differs:
 ///
 /// ```compile_fail
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::{FactorizationScalar, TensorScalar};
 ///
-/// fn factorizing_only<D>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>)
+/// fn factorizing_only<D>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>)
 /// where
 ///     D: FactorizationScalar,
 ///     D::Eig: TensorScalar,
@@ -423,11 +423,11 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// ```
 ///
 /// ```
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 /// use symtn::TensorMap;
 /// use symtn::bounds::{AdvancedLinalgScalar, TensorScalar};
 ///
-/// fn advanced<D>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1FusionRule, D>)
+/// fn advanced<D>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>)
 /// where
 ///     D: AdvancedLinalgScalar,
 ///     D::Eig: TensorScalar,
@@ -566,12 +566,12 @@ where
     /// axis permutation of this array.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{Error, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let v = GradedSpace::new(U1FusionRule, [-1, 0, 1].map(|q| (charge(q), 1)))?;
-    /// let id = TensorMap::<U1FusionRule, f64>::isomorphism(engine, [&v], [&v])?;
+    /// let v = GradedSpace::new(U1, [-1, 0, 1].map(|q| (charge(q), 1)))?;
+    /// let id = TensorMap::<U1, f64>::isomorphism(engine, [&v], [&v])?;
     ///
     /// // `V <- V`.
     /// let matrix = id.to_physical_dense(engine).expect("U(1) has a physical basis");
@@ -584,17 +584,17 @@ where
     /// # Ok::<(), Error>(())
     /// ```
     ///
-    /// For [`crate::sector::TrivialFusionRule`] the physical array is the
+    /// For [`crate::sector::Trivial`] the physical array is the
     /// one block, [`Self::dense_data`], as an owned copy with its shape.
     ///
     /// Providers opt in at compile time by implementing
     /// [`PhysicalFusionBasis`]:
     ///
     /// ```compile_fail
-    /// use symtn::sector::ZNFusionRule;
+    /// use symtn::sector::ZN;
     /// use symtn::TensorMap;
     ///
-    /// fn unsupported(engine: &mut dyn symtn::Engine, tensor: &TensorMap<ZNFusionRule, f64>) {
+    /// fn unsupported(engine: &mut dyn symtn::Engine, tensor: &TensorMap<ZN, f64>) {
     ///     let _ = tensor.to_physical_dense(engine);
     /// }
     /// ```

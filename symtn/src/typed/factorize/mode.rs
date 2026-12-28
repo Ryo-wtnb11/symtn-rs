@@ -121,9 +121,9 @@ pub enum AdjointRule {
     AdjointSeam,
 }
 
-impl<R> FusionMode<R> for MultiplicityFreeAdmissionMode
+impl<R> FusionMode<R> for MultiplicityFreeFusion
 where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -148,12 +148,10 @@ where
     }
 }
 
-impl<R> FusionMode<R> for CheckedGenericAdmissionMode
+impl<R> FusionMode<R> for GenericFusion
 where
-    R: TypedSectorAdmission<
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + CheckedGenericFusion,
+    R: TypedSectorAdmission<Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + CheckedGenericFusion,
 {
     fn map_factor_error(
         _: ExecToken,

@@ -4,13 +4,13 @@
 //!
 //! Run with `cargo run -p symtn --example threads`.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{
     CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Error, GradedSpace, PinStrategy, Pool, TensorMap,
 };
 
 fn main() -> Result<(), Error> {
-    let v = GradedSpace::new(U1FusionRule, (-2..=2).map(|q| (charge(q), 16)))?;
+    let v = GradedSpace::new(U1, (-2..=2).map(|q| (charge(q), 16)))?;
     let serial = &mut CpuEngine::serial();
     let a = TensorMap::<_, f64>::rand_with_seed(serial, [&v, &v], [&v], 1)?;
     let b = TensorMap::<_, f64>::rand_with_seed(serial, [&v], [&v, &v], 2)?;

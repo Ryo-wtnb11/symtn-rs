@@ -3,9 +3,9 @@ use symtn_dense::Engine;
 
 use num_traits::Zero;
 use symtn_core::{
-    BlockStructure, BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
-    CheckedGenericPivotal, CheckedGenericRigidSymbols, CoreError, FusionTreeHomSpace,
-    PermutedMemoTicket, SectorId, StructurallyValidatedFusionTreeSubset,
+    BlockStructure, BraidingStyleKind, CheckedGenericFusion, CheckedGenericPivotal,
+    CheckedGenericRigidSymbols, CoreError, FusionTreeHomSpace, GenericFusion, PermutedMemoTicket,
+    SectorId, StructurallyValidatedFusionTreeSubset,
 };
 #[cfg(test)]
 use symtn_operations::OutputAxisOrder;
@@ -303,7 +303,7 @@ where
 /// validation, pair admission, the contraction's braiding check, then the
 /// staged destination, whose producer derives the HomSpace from the
 /// logical spaces.
-impl<P> ContractStaging<P> for CheckedGenericAdmissionMode
+impl<P> ContractStaging<P> for GenericFusion
 where
     P: CheckedGenericPivotal<Scalar = f64>,
 {
@@ -428,7 +428,7 @@ impl<'a, P> ContractStageParts<'a, P> for CheckedContractStage<'a, P>
 where
     P: CheckedGenericPivotal<Scalar = f64> + 'a,
 {
-    type M = CheckedGenericAdmissionMode;
+    type M = GenericFusion;
     fn wrap(parts: StageParts<'a, P, Self::M>) -> Self {
         Self(parts)
     }

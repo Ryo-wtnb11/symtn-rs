@@ -5,9 +5,8 @@
 use crate::counting_alloc;
 
 use symtn_sectors::{
-    spin, CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt,
-    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1FusionRule, U1Irrep, ZNFusionRule,
-    ZNIrrep,
+    spin, CU1Irrep, FermionParity, FermionParityIrrep, HalfInt, MultiplicityFreeRigidSymbols,
+    SectorCodec, SectorId, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };
 
 /// Every symbol over every tuple of `ids`, summed so nothing is optimized out.
@@ -48,8 +47,8 @@ fn assert_no_allocation<R: MultiplicityFreeRigidSymbols<Scalar = f64>>(rule: &R,
 fn symbols_do_not_allocate() {
     let _serial = crate::counting_alloc::serial();
     let parity = [FermionParityIrrep::EVEN, FermionParityIrrep::ODD].map(SectorId::from);
-    assert_no_allocation(&FermionParityFusionRule, &parity);
-    let zn = ZNFusionRule::new(3).unwrap();
+    assert_no_allocation(&FermionParity, &parity);
+    let zn = ZN::new(3).unwrap();
     let zn_ids: Vec<SectorId> = (0..3)
         .map(|q| SectorId::from(ZNIrrep::new(q, 3).unwrap()))
         .collect();
@@ -57,8 +56,8 @@ fn symbols_do_not_allocate() {
     let u1: Vec<SectorId> = (-1..=1)
         .map(|q| SectorId::from(U1Irrep::new(q).unwrap()))
         .collect();
-    assert_no_allocation(&U1FusionRule, &u1);
-    let cu1_rule = CU1FusionRule;
+    assert_no_allocation(&U1, &u1);
+    let cu1_rule = CU1;
     let cu1: Vec<SectorId> = [
         CU1Irrep::new(spin(0), 0).unwrap(),
         CU1Irrep::new(spin(0), 1).unwrap(),

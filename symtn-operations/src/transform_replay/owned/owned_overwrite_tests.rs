@@ -3,7 +3,7 @@ use crate::block_structures::single_block_structure;
 use crate::test_numerics::numerics::nan_folded_bits;
 use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
 use num_complex::Complex64;
-use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNFusionRule, ZNIrrep};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNIrrep, ZN};
 
 fn canonical_structure(offset: usize) -> Arc<BlockStructure> {
     Arc::new(single_block_structure(2, 3, offset))
@@ -169,7 +169,7 @@ fn owned_writer_multi_matches_direct_matrix_oracle() {
             false,
         )]),
     )
-    .coupled_subblock_structure(&ZNFusionRule::new(2).unwrap(), 1, [vec![1, 1], vec![1, 1]])
+    .coupled_subblock_structure(&ZN::new(2).unwrap(), 1, [vec![1, 1], vec![1, 1]])
     .unwrap();
     let structure = Arc::clone(&space);
     let transform = TreeTransformStructure::compile_structures(
@@ -277,7 +277,7 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
             FusionProductSpace::new([z2_leg(WIDE_COLS, WIDE_COLS)]),
         )
         .coupled_subblock_structure(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             1,
             [vec![WIDE_ROWS, WIDE_COLS], vec![WIDE_ROWS, WIDE_COLS]],
         )
@@ -342,7 +342,7 @@ fn owned_writer_covers_canonical_interleaved_blocks() {
         FusionProductSpace::new([z2_leg(1, 1), z2_leg(1, 1)]),
         FusionProductSpace::new([z2_leg(2, 2)]),
     )
-    .coupled_subblock_structure_from_leg_degeneracies(&ZNFusionRule::new(2).unwrap())
+    .coupled_subblock_structure_from_leg_degeneracies(&ZN::new(2).unwrap())
     .unwrap();
     assert_eq!(structure.block_count(), 4);
     let inactive = structure.block(3).unwrap();
@@ -424,7 +424,7 @@ fn mixed_fixture() -> (Arc<BlockStructure>, TreeTransformStructure<f64>, Vec<f64
         FusionProductSpace::new([z2_leg(3, 3)]),
         FusionProductSpace::new([z2_leg(2, 2), z2_leg(2, 2), z2_leg(2, 2)]),
     )
-    .coupled_subblock_structure(&ZNFusionRule::new(2).unwrap(), 1, vec![vec![3, 2, 2, 2]; 8])
+    .coupled_subblock_structure(&ZN::new(2).unwrap(), 1, vec![vec![3, 2, 2, 2]; 8])
     .unwrap();
     let structure = Arc::clone(&space);
     assert_eq!(structure.block_count(), 8);
@@ -590,12 +590,12 @@ fn owned_overwrite_of_only_inactive_blocks_returns_zeros() {
     // `[2, 3]` block has no active spec returns six zeros at one and at
     // three workers: the inactive role's rank sizes the traversal
     // scratch even though no active role has one.
-    use symtn_core::{U1FusionRule, U1Irrep};
+    use symtn_core::{U1Irrep, U1};
     let structure = FusionTreeHomSpace::from_sectors(
         [(U1Irrep::new(0).unwrap(), 2)],
         [(U1Irrep::new(0).unwrap(), 3)],
     )
-    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .coupled_subblock_structure_from_leg_degeneracies(&U1)
     .unwrap();
     let transform =
         TreeTransformStructure::<f64>::compile_structures(&structure, &structure, &[]).unwrap();

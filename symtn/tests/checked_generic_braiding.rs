@@ -12,9 +12,9 @@ use crate::numerics;
 use symtn::bounds::TensorScalar;
 use symtn::error::{BatchError, CheckedGenericPlanError, OperationError};
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix, RuleIdentity, SectorId,
+    SectorVec, TypedSectorAdmission,
 };
 use symtn::{Complex64, Error, GradedSpace, StackedTensorMap, TensorMap};
 
@@ -307,7 +307,7 @@ impl CheckedGenericPivotal for CheckedPivotalToy {
 impl TypedSectorAdmission for CheckedPivotalToy {
     type Sector = Label;
     type Error = PivotalError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)
@@ -863,11 +863,9 @@ fn assert_sun_identity_case<D>(
 ) where
     D: TensorScalar + fmt::Debug + PartialEq,
 {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let legs = [2, 1, 2].map(|degeneracy| {
         GradedSpace::new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
     });
@@ -928,11 +926,9 @@ fn assert_sun_flip_case<D>(
 ) where
     D: TensorScalar + fmt::Debug + PartialEq,
 {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let legs = [2, 1, 2].map(|degeneracy| {
         GradedSpace::new(Arc::clone(&provider), [(label.clone(), degeneracy)]).unwrap()
     });

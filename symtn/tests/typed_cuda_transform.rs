@@ -47,8 +47,8 @@ use std::sync::Arc;
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::sector::{
-    CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols,
+    ProductSector, SectorCodec, U1Irrep, U1,
 };
 use symtn::{GradedSpace, TensorMap};
 
@@ -90,7 +90,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -232,10 +232,8 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
 
     // The multiplicity-free Lie rule over SU(2) takes the same device path.
     let lie = Arc::new(
-        symtn::sector::LieGroupFusionRule::multiplicity_free(
-            fusion_symbols::lie::GroupId::su(2).unwrap(),
-        )
-        .unwrap(),
+        symtn::sector::Lie::multiplicity_free(fusion_symbols::lie::GroupId::su(2).unwrap())
+            .unwrap(),
     );
     let label = |dj: i64| lie.category().irrep(&[dj]).unwrap();
     let lie_leg = GradedSpace::new(
@@ -355,9 +353,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
     let engine = &mut symtn::CpuEngine::serial();
 
     // fZ2 x U(1): fermionic signs on top of a charge grading.
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -405,9 +401,7 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
         .repartition(e, 1));
 
     // fZ2 (x) SU(2): fermionic signs *and* recoupling in one provider.
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -547,7 +541,7 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -662,7 +656,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -984,9 +978,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
     );
 
     // fZ2 x U(1): fermionic signs on a charge grading.
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -1055,9 +1047,7 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
     }
 
     // fZ2 (x) SU(2): fermionic signs *and* recoupling, complex payload.
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&rule),
         [
@@ -1328,7 +1318,7 @@ fn assert_lazy_into_matches_host<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,

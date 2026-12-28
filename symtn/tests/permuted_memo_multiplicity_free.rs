@@ -4,7 +4,7 @@
 
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::cache::StructureCacheKind;
-use symtn::sector::{charge, U1FusionRule, ZNFusionRule, ZNIrrep};
+use symtn::sector::{charge, ZNIrrep, U1, ZN};
 use symtn::{Engine, GradedSpace, TensorMap};
 
 fn sector_lookups() -> u64 {
@@ -66,9 +66,9 @@ macro_rules! assert_memoized {
 fn warm_multiplicity_free_permute_reuses_the_memoized_destination() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let u1 = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
+    let u1 = GradedSpace::new(U1, (-1..=1).map(|q| (charge(q), 2))).unwrap();
     assert_memoized!(engine, "U1", u1);
-    let z3 = ZNFusionRule::new(3).unwrap();
+    let z3 = ZN::new(3).unwrap();
     let z3_leg = GradedSpace::new(
         z3.clone(),
         (0..3).map(|q| {

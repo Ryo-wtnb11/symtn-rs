@@ -152,7 +152,7 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
     // space genuinely differs from `wide`'s rather than merely being a second
     // allocation of the same one.
     let narrow_leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 1),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 1),
@@ -281,7 +281,7 @@ fn compact_contract_identity_output_does_not_publish_a_transform_cache_entry() {
         return;
     }
     let _guard = cache_lock();
-    let provider = Arc::new(symtn::sector::U1FusionRule);
+    let provider = Arc::new(symtn::sector::U1);
     let leg = u1_leg(&provider, &[(-1, 1), (0, 2), (1, 1)]);
     let tensor: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 592_302).unwrap();
@@ -392,7 +392,7 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
     exercise!(
         engine,
         "Z2",
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 1),
@@ -401,7 +401,7 @@ fn diagonal_contract_preserves_left_provider_authority_on_every_compact_arm() {
     exercise!(
         engine,
         "U1",
-        symtn::sector::U1FusionRule,
+        symtn::sector::U1,
         [
             (symtn::sector::U1Irrep::new(0).unwrap(), 2),
             (symtn::sector::U1Irrep::new(1).unwrap(), 1),
@@ -530,7 +530,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     // is inadmissible, and the error is the expert layer's, not a scaled tensor
     // on a made-up space.
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -568,7 +568,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
     // the comparison earns its keep: nothing about the axis pattern is wrong, so
     // only the legs themselves say this is not a contraction.
     let narrow = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 2),
@@ -629,7 +629,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
 /// duality flag, which is exactly what the `D · D` output-order guard refuses.
 #[allow(clippy::type_complexity)]
 fn space_shape(
-    t: &TensorMap<symtn::sector::ZNFusionRule, f64>,
+    t: &TensorMap<symtn::sector::ZN, f64>,
 ) -> (usize, Vec<(Vec<symtn::sector::ZNIrrep>, Vec<usize>, bool)>) {
     let legs = t
         .codomain()
@@ -846,7 +846,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -933,7 +933,7 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
         }
 
         let leg = GradedSpace::new(
-            symtn::sector::FermionParityFusionRule,
+            symtn::sector::FermionParity,
             [
                 (symtn::sector::FermionParityIrrep::EVEN, 2),
                 (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -970,10 +970,10 @@ fn compact_rank_one_swaps_match_the_dense_route_for_dual_and_fermionic_legs() {
 /// A compact bond factor whose spectrum is exactly `values` per sector, built
 /// by rescaling a singular-value factor: `scale` stays compact, so the fixture
 /// never leaves compact storage on its way to the assertion.
-fn z2_spectrum_fixture(rank_deficient: bool) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_spectrum_fixture(rank_deficient: bool) -> TensorMap<symtn::sector::ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -1132,7 +1132,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1161,7 +1161,7 @@ fn assert_compact_trace_matches_forced_dense<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1200,7 +1200,7 @@ fn sweep_compact_trace_variants<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1235,8 +1235,8 @@ fn compact_full_trace_matches_the_forced_dense_route() {
 
     for is_dual in [false, true] {
         // U(1).
-        let mut typed_leg: GradedSpace<symtn::sector::U1FusionRule> = GradedSpace::new(
-            symtn::sector::U1FusionRule,
+        let mut typed_leg: GradedSpace<symtn::sector::U1> = GradedSpace::new(
+            symtn::sector::U1,
             [
                 (symtn::sector::U1Irrep::new(-1).unwrap(), 2),
                 (symtn::sector::U1Irrep::new(0).unwrap(), 3),
@@ -1266,8 +1266,8 @@ fn compact_full_trace_matches_the_forced_dense_route() {
 
         // fZ2: the twist is -1 on the odd sector, so this is where the
         // supertrace coefficient and its orientation live.
-        let mut typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::new(
-            symtn::sector::FermionParityFusionRule,
+        let mut typed_leg: GradedSpace<symtn::sector::FermionParity> = GradedSpace::new(
+            symtn::sector::FermionParity,
             [
                 (symtn::sector::FermionParityIrrep::EVEN, 2),
                 (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1292,11 +1292,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
             )
         };
         let mut typed_leg: GradedSpace<U1Fz2Rule> = GradedSpace::new(
-            U1Fz2Rule::new(
-                symtn::sector::U1FusionRule,
-                symtn::sector::FermionParityFusionRule,
-            )
-            .unwrap(),
+            U1Fz2Rule::new(symtn::sector::U1, symtn::sector::FermionParity).unwrap(),
             [(product_label(0, 0), 2), (product_label(1, 1), 3)],
         )
         .unwrap();
@@ -1317,8 +1313,8 @@ fn compact_full_trace_matches_the_forced_dense_route() {
     // the adjoint variant only conjugates): a compact complex rotation stays
     // compact, and the forced-dense oracle covers it on the rule where the
     // twist could interact with the phase.
-    let typed_leg: GradedSpace<symtn::sector::FermionParityFusionRule> = GradedSpace::new(
-        symtn::sector::FermionParityFusionRule,
+    let typed_leg: GradedSpace<symtn::sector::FermionParity> = GradedSpace::new(
+        symtn::sector::FermionParity,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1326,7 +1322,7 @@ fn compact_full_trace_matches_the_forced_dense_route() {
     )
     .unwrap();
     let typed_s = compact_bond_trace(&typed_leg, complex);
-    let rotated: TensorMap<symtn::sector::FermionParityFusionRule, Complex64> =
+    let rotated: TensorMap<symtn::sector::FermionParity, Complex64> =
         typed_s.scale(engine, Complex64::new(0.8, -0.6)).unwrap();
     assert_compact_trace_matches_forced_dense("fz2 rotated c64", &rotated, widen_complex);
     assert_compact_trace_matches_forced_dense(
@@ -1353,7 +1349,7 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
         |engine: &mut dyn Engine,
          name: &str,
          sign: f64,
-         s: &TensorMap<symtn::sector::FermionParityFusionRule, f64>| {
+         s: &TensorMap<symtn::sector::FermionParity, f64>| {
             let positive: f64 = s.tr(engine).unwrap();
             let traced: f64 = s
                 .trace_pairs(engine, &[(0, 1)])
@@ -1361,7 +1357,7 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
                 .scalar(engine)
                 .unwrap();
             assert_eq!(traced, sign * positive, "{name}");
-            let transposed: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+            let transposed: TensorMap<symtn::sector::FermionParity, f64> =
                 full_transpose!(engine, s).unwrap();
             let transposed_positive: f64 = transposed.tr(engine).unwrap();
             let transposed_traced: f64 = transposed
@@ -1376,36 +1372,35 @@ fn compact_full_trace_is_the_supertrace_and_the_transpose_flips_it() {
         ("fz2 even", symtn::sector::FermionParityIrrep::EVEN, 1.0),
         ("fz2 odd", symtn::sector::FermionParityIrrep::ODD, -1.0),
     ] {
-        let leg: GradedSpace<symtn::sector::FermionParityFusionRule> =
-            GradedSpace::new(symtn::sector::FermionParityFusionRule, [(parity, 3)]).unwrap();
+        let leg: GradedSpace<symtn::sector::FermionParity> =
+            GradedSpace::new(symtn::sector::FermionParity, [(parity, 3)]).unwrap();
         let mut next: f64 = 0.0;
-        let source: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+        let source: TensorMap<symtn::sector::FermionParity, f64> =
             TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
                 next += 1.0;
                 next
             })
             .unwrap();
-        let s: TensorMap<symtn::sector::FermionParityFusionRule, f64> =
+        let s: TensorMap<symtn::sector::FermionParity, f64> =
             source.svd_compact(engine, &[0], &[1]).unwrap().s;
         assert_supertrace(engine, name, sign, &s);
     }
 
     // The bosonic twin of the odd fixture: same parity label, twist +1, so the
     // supertrace *is* the positive trace here.
-    let leg: GradedSpace<symtn::sector::ZNFusionRule> = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+    let leg: GradedSpace<symtn::sector::ZN> = GradedSpace::new(
+        symtn::sector::ZN::new(2).unwrap(),
         [(symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3)],
     )
     .unwrap();
     let mut next: f64 = 0.0;
-    let source: TensorMap<symtn::sector::ZNFusionRule, f64> =
+    let source: TensorMap<symtn::sector::ZN, f64> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
             next += 1.0;
             next
         })
         .unwrap();
-    let s: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        source.svd_compact(engine, &[0], &[1]).unwrap().s;
+    let s: TensorMap<symtn::sector::ZN, f64> = source.svd_compact(engine, &[0], &[1]).unwrap().s;
     let positive: f64 = s.tr(engine).unwrap();
     let traced: f64 = s
         .trace_pairs(engine, &[(0, 1)])
@@ -1427,8 +1422,7 @@ fn compact_trace_of_no_pairs_returns_the_source_and_malformed_pairs_fail_first()
     // `trace_pairs` tests above.
     let s = z2_bond();
 
-    let untouched: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        s.trace_pairs(engine, &[]).unwrap();
+    let untouched: TensorMap<symtn::sector::ZN, f64> = s.trace_pairs(engine, &[]).unwrap();
     assert_eq!(
         untouched.materialize(engine).unwrap().dense_data().unwrap(),
         s.materialize(engine).unwrap().dense_data().unwrap()

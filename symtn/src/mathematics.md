@@ -79,7 +79,7 @@ So an SU(2) `GradedSpace` with degeneracy two in twice-spin sectors 0 and 1 has 
 </div>
 
 The user layer accepts built-in rules and `fusion_symbols` categories adapted
-through `CategoryRule`, including nested `ProductFusionRule` values, subject to
+through `CategoryRule`, including nested `Product` values, subject to
 each operation's capability bounds. Product-sector quantum dimensions come from
 fusion-symbols and multiply componentwise.
 

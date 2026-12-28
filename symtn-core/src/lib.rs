@@ -28,27 +28,26 @@ mod tables;
 use num_complex::Complex64;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
-pub use symtn_sectors::CheckedGenericAdmissionMode;
+pub use symtn_sectors::GenericFusion;
 pub use symtn_sectors::{charge, spin, Charge};
 pub use symtn_sectors::{
-    BraidingStyle, CU1Error, FusionCategory, FusionStyle, GroupError, GroupId, HalfIntError,
-    LieError, LieGroup, LieGroupFusionRule, LieGroupFusionRuleError, LieIrrep, U1Error, ZNError,
+    BraidingStyle, CU1Error, FusionCategory, FusionStyle, GroupError, GroupId, HalfIntError, Lie,
+    LieError, LieGroup, LieIrrep, LieRuleError, U1Error, ZNError,
 };
 pub use symtn_sectors::{
-    BraidingStyleKind, CU1FusionRule, CU1Irrep, CanonicalUnitAdmission, CanonicalUnitFusionRule,
+    BraidingStyleKind, CU1Irrep, CanonicalUnitAdmission, CanonicalUnitFusionRule,
     CategoricalScalar, CategoryAdapterError, CategoryAdmissionError, CategoryCodec,
     CategoryFailure, CategoryOperation, CategoryProvider, CategoryRule,
     CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra, CheckedGenericFusion,
     CheckedGenericPivotal, CheckedGenericRigidSymbols, CoupledSectorFold, CoupledSectorFoldBuilder,
-    EnumeratedCodec, FermionParityFusionRule, FermionParityIrrep, FusionAlgebraError, FusionRule,
+    EnumeratedCodec, FermionParity, FermionParityIrrep, FusionAlgebraError, FusionRule,
     FusionStyleKind, GenericFArray, GenericRMatrix, HalfInt, InfallibleGeneric, IntoSector,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, PhysicalBasisError, PhysicalFusionBasis, ProductAdmission,
-    ProductFusionRule, ProductFusionRuleError, ProductSector, ProductSectorCodec,
-    ProductSectorCodecError, ProductSectorComponent, RuleIdentity, SectorCodec, SectorId,
-    SectorOrderKey, SectorVec, SymbolShapeError, TableCategory, TableError, TableObject,
-    TensorKitProductCodec, TrivialFusionRule, TrivialIrrep, TypedSectorAdmission, U1FusionRule,
-    U1Irrep, UncertifiedUnitAdmission, ZNFusionRule, ZNIrrep,
+    MultiplicityFreeFusion, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
+    MultiplicityFreeRigidSymbols, PhysicalBasisError, PhysicalFusionBasis, Product,
+    ProductAdmission, ProductRuleError, ProductSector, ProductSectorCodec, ProductSectorCodecError,
+    ProductSectorComponent, RuleIdentity, SectorCodec, SectorId, SectorOrderKey, SectorVec,
+    SymbolShapeError, TableCategory, TableError, TableObject, TensorKitProductCodec, Trivial,
+    TrivialIrrep, TypedSectorAdmission, U1Irrep, UncertifiedUnitAdmission, ZNIrrep, CU1, U1, ZN,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use symtn_sectors::{GenericFusionSymbols, GenericRigidSymbols};

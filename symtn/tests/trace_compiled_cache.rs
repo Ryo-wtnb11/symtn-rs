@@ -19,13 +19,10 @@ use crate::common::structure_cache_info as info;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use symtn::cache::StructureCacheKind;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{Complex64, GradedSpace, TensorMap};
 
-type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = Product<FermionParity, U1>;
 
 const CALLS: u64 = 5;
 const PAIRS: &[(usize, usize)] = &[(0, 2)];
@@ -75,10 +72,10 @@ fn without_compiled_traces<T>(body: impl FnOnce() -> T) -> T {
     out
 }
 
-fn u1_leg(leg: usize, sectors: usize) -> GradedSpace<U1FusionRule> {
+fn u1_leg(leg: usize, sectors: usize) -> GradedSpace<U1> {
     let low = -((sectors as i32 - 1) / 2);
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         (0..sectors).map(|s| (charge((low + s as i32).into()), 2 + (leg + s) % 3)),
     )
     .unwrap()
@@ -103,23 +100,21 @@ fn fz2u1_leg(leg: usize, sectors: usize) -> GradedSpace<Fz2U1> {
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
     GradedSpace::new(
-        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1::new(FermionParity, U1).unwrap(),
         (0..sectors).map(|s| (sector(low + s as i32), 2 + (leg + s) % 3)),
     )
     .unwrap()
 }
 
 #[cfg(feature = "cgc-gen")]
-fn su3_leg(leg: usize, sectors: usize) -> GradedSpace<symtn::sector::LieGroupFusionRule> {
+fn su3_leg(
+    leg: usize,
+    sectors: usize,
+) -> GradedSpace<symtn::sector::Lie<symtn::sector::GenericFusion>> {
     use std::sync::OnceLock;
-    static RULE: OnceLock<Arc<symtn::sector::LieGroupFusionRule>> = OnceLock::new();
+    static RULE: OnceLock<Arc<symtn::sector::Lie<symtn::sector::GenericFusion>>> = OnceLock::new();
     let rule = RULE.get_or_init(|| {
-        Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
-        )
+        Arc::new(symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap())
     });
     let labels: [[i64; 2]; 6] = [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [0, 2]];
     GradedSpace::new(

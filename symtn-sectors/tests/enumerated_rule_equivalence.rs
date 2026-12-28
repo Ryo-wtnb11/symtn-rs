@@ -10,9 +10,8 @@
 //! as well.
 
 use symtn_sectors::{
-    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
-    FermionParityIrrep, FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId,
-    ZNFusionRule, ZNIrrep,
+    spin, CU1Irrep, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, FusionRule, HalfInt,
+    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, ZNIrrep, CU1, ZN,
 };
 
 /// FNV-1a 64 over a stream of words.
@@ -109,8 +108,8 @@ fn transcript<R: Rule>(name: &str, rule: &R, ids: &[usize]) -> [String; 3] {
     ]
 }
 
-/// The previous rules' transcripts over the fixture domain: Z2 (the former
-/// `Z2FusionRule`) and Z_N for N = 2, 3, 5 and `u32::MAX`, fermion parity,
+/// The previous rules' transcripts over the fixture domain: Z2 (`z2`, now
+/// `ZN::new(2)`) and `ZN` for N = 2, 3, 5 and `u32::MAX`, fermion parity,
 /// CU(1) through `2j = 5`, and the wide CU(1) charges `2j = 2^31` and
 /// `2j = u32::MAX - 1`.
 const RECORDED: &str = r#"
@@ -142,8 +141,8 @@ cu1wide channels |2147483648x2147483648=[0, 1, 4294967295]
 #[test]
 fn enumerated_rules_reproduce_the_recorded_answers_bitwise() {
     let max = u32::MAX as usize;
-    let cu1 = CU1FusionRule;
-    let zn = |modulus| ZNFusionRule::new(modulus).unwrap();
+    let cu1 = CU1;
+    let zn = |modulus| ZN::new(modulus).unwrap();
     let half = (max - 1) / 2;
     let mut lines: Vec<String> = [
         transcript("z2", &zn(2), &[0, 1]),
@@ -151,7 +150,7 @@ fn enumerated_rules_reproduce_the_recorded_answers_bitwise() {
         transcript("zn3", &zn(3), &[0, 1, 2]),
         transcript("zn5", &zn(5), &[0, 1, 2, 3, 4]),
         transcript("znmax", &zn(u32::MAX), &[0, 1, max - 1]),
-        transcript("fz2", &FermionParityFusionRule, &[0, 1]),
+        transcript("fz2", &FermionParity, &[0, 1]),
         transcript("cu1", &cu1, &[0, 1, 2, 3, 4, 5, 6]),
     ]
     .into_iter()
@@ -172,12 +171,12 @@ fn enumerated_rules_reproduce_the_recorded_answers_bitwise() {
 #[test]
 fn fusion_symbols_labels_encode_to_the_recorded_ids() {
     let s = SectorId::new;
-    let z5 = ZNFusionRule::new(5).unwrap();
+    let z5 = ZN::new(5).unwrap();
     assert_eq!(z5.encode_sector(&ZNIrrep::new(-1, 5).unwrap()), Ok(s(4)));
-    let fz2 = FermionParityFusionRule;
+    let fz2 = FermionParity;
     assert_eq!(fz2.encode_sector(&FermionParityIrrep::EVEN), Ok(s(0)));
     assert_eq!(fz2.encode_sector(&FermionParityIrrep::ODD), Ok(s(1)));
-    let cu1 = CU1FusionRule;
+    let cu1 = CU1;
     for (label, id) in [
         (CU1Irrep::new(spin(0), 0).unwrap(), 0),
         (CU1Irrep::new(spin(0), 1).unwrap(), 1),

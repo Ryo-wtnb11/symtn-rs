@@ -183,18 +183,18 @@ fn complex_symbol_zeros_like_keeps_space_and_form() {
 #[cfg(feature = "cgc-gen")]
 mod checked {
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
-    fn sun_leg(n: usize, sectors: &[(LieIrrep, usize)]) -> GradedSpace<LieGroupFusionRule> {
+    fn sun_leg(n: usize, sectors: &[(LieIrrep, usize)]) -> GradedSpace<Lie<GenericFusion>> {
         GradedSpace::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
+            Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
             sectors.to_vec(),
         )
         .unwrap()
     }
 
     /// The `su2_leg` sectors as checked Generic SU(2) labels `[2j]`.
-    fn checked_su2_leg() -> GradedSpace<LieGroupFusionRule> {
+    fn checked_su2_leg() -> GradedSpace<Lie<GenericFusion>> {
         sun_leg(
             2,
             &[
@@ -206,7 +206,7 @@ mod checked {
     }
 
     /// `8 ⊗ 8 ∋ 8` twice: the dense fixture has outer multiplicity.
-    fn su3_leg() -> GradedSpace<LieGroupFusionRule> {
+    fn su3_leg() -> GradedSpace<Lie<GenericFusion>> {
         sun_leg(3, &[(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)])
     }
 

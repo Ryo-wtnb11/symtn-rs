@@ -37,7 +37,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -128,7 +128,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -169,13 +169,7 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
     // codomain is a dual leg. `compose` is TensorKit `mul!` (no twist);
     // `contract` over the same legs and output carries the supertrace sign: every block is
     // the composition's up to a sign, and the odd blocks flip.
-    let rule = Arc::new(
-        Fz2U1Rule::new(
-            symtn::sector::FermionParityFusionRule,
-            symtn::sector::U1FusionRule,
-        )
-        .unwrap(),
-    );
+    let rule = Arc::new(Fz2U1Rule::new(symtn::sector::FermionParity, symtn::sector::U1).unwrap());
     let even = |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
     let odd = |charge| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(charge).unwrap());
     let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();

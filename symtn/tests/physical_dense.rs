@@ -1,6 +1,6 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::error::{OperationError, PhysicalDenseError};
-use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1Irrep, U1};
 use symtn::{BlockFusionTrees, Complex64, GradedSpace, PhysicalDense, TensorMap};
 
 fn su2_multitree<D: symtn::bounds::TensorScalar>(
@@ -182,11 +182,7 @@ fn su2_spin_one_singlet_projects_to_explicit_doubled_u1_charges() {
         shape: vec![3, 3],
         data: permute_each_axis(&su2_physical, &target_to_source),
     };
-    let u1_leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(0), 1), (charge(-2), 1), (charge(2), 1)],
-    )
-    .unwrap();
+    let u1_leg = GradedSpace::new(U1, [(charge(0), 1), (charge(-2), 1), (charge(2), 1)]).unwrap();
     let target: TensorMap<_, f64> = TensorMap::zeros(engine, [&u1_leg, &u1_leg], []).unwrap();
     let projected = target.project_physical_dense(engine, &u1_physical).unwrap();
 
@@ -441,24 +437,18 @@ fn u1_expected(complex: bool) -> Vec<Complex64> {
 #[test]
 fn u1_dense_order_matches_tensorkit_for_dual_and_bent_legs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 1), (charge(0), 2), (charge(1), 1)],
-    )
-    .unwrap();
+    let v = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 1)]).unwrap();
     let dual = v.dual().unwrap();
     let label = |q: &U1Irrep| f64::from(q.charge());
-    let real = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-        engine,
-        [&v, &dual],
-        [&dual, &v],
-        |trees, index| fixture_value(trees, index, label, |re, _| re),
-    )
-    .unwrap();
+    let real =
+        TensorMap::<U1, f64>::from_subblock_fn(engine, [&v, &dual], [&dual, &v], |trees, index| {
+            fixture_value(trees, index, label, |re, _| re)
+        })
+        .unwrap();
     let (shape, actual) = checked_physical_dense!(engine, real, |x| Complex64::new(x, 0.0));
     assert_eq!(shape, [4, 4, 4, 4]);
     assert_complex_close(&actual, &u1_expected(false));
-    let complex = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
+    let complex = TensorMap::<U1, Complex64>::from_subblock_fn(
         engine,
         [&v, &dual],
         [&dual, &v],

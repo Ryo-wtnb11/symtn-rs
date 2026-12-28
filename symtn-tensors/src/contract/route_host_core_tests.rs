@@ -13,8 +13,8 @@ use crate::tests::close;
 
 /// A U(1) fixture of each Core / CopyC shape: unswapped Core with an
 /// inactive block, swapped Core, and CopyC in both orientations.
-fn core_fixtures() -> Vec<(&'static str, Case<U1FusionRule>, RouteKind)> {
-    let u1 = Arc::new(U1FusionRule);
+fn core_fixtures() -> Vec<(&'static str, Case<U1>, RouteKind)> {
+    let u1 = Arc::new(U1);
     let u1_v = || u1_leg(false);
     let (_, core, _) = overwrite_cases().remove(0);
     let fixtures = vec![
@@ -369,9 +369,7 @@ where
 /// The uniform-twist fZ2×U(1) `mul!` form: its twist rides the Core GEMMs
 /// as ±1 per-job alpha.
 fn fermionic_core_fixture() -> Case<FermionU1> {
-    let fu1 = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let fu1 = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let case = Case {
         lhs: space(
             &fu1,
@@ -397,8 +395,7 @@ fn fermionic_core_fixture() -> Case<FermionU1> {
 /// destination block is `θ_c · Σ_Y A[X, Y] B[Y, Z]` with `θ_c = -1` for odd
 /// fermion parity, matched by fusion-tree key and degeneracy index.
 fn fermionic_core_oracle(case: &Case<FermionU1>, lhs: &[f64], rhs: &[f64]) -> Vec<f64> {
-    let rule =
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = symtn_sectors::Product::new(FermionParity, U1).unwrap();
     let odd =
         [1, -1].map(|q| rule.encode_component_ids(ODD, SectorId::from(U1Irrep::new(q).unwrap())));
     let tree = |key: &symtn_core::BlockKey| match key {

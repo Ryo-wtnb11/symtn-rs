@@ -6,13 +6,13 @@ include!("common/predicate_chain_coefficients.rs");
 
 use std::sync::Arc;
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, TensorMap};
 
 #[test]
 fn direct_and_lazy_adjoint_disjoint_null_spaces_match_tensorkit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let codomain = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)]).unwrap();
     let domain = GradedSpace::new(rule, [(charge(1), 3)]).unwrap();
     let source: TensorMap<_, f64> = TensorMap::zeros(engine, [&codomain], [&domain]).unwrap();

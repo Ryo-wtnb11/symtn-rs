@@ -1,9 +1,9 @@
-use super::{u1_charge_from_zigzag_u32, u1_charge_to_zigzag_u32, u1_irrep, U1FusionRule, U1Irrep};
+use super::{u1_charge_from_zigzag_u32, u1_charge_to_zigzag_u32, u1_irrep, U1Irrep, U1};
 use crate::{
     CanonicalUnitFusionRule, CheckedFusionAlgebra, FusionAlgebraError, FusionRule,
     MultiplicityFreeFusionSymbols, PhysicalBasisError, PhysicalFusionBasis, SectorCodec, SectorId,
 };
-use crate::{FermionParityFusionRule, FermionParityIrrep, ZNFusionRule};
+use crate::{FermionParity, FermionParityIrrep, ZN};
 
 fn assert_canonical_unit<R>(rule: &R, sector: SectorId)
 where
@@ -35,21 +35,17 @@ where
 fn abelian_providers_have_canonical_unit_channels_and_associators() {
     // What: certified abelian providers keep the vacuum as a unique,
     // self-dual identity with an exact unit F-symbol.
-    assert_canonical_unit(&ZNFusionRule::new(2).unwrap(), SectorId::new(1));
-    assert_canonical_unit(&FermionParityFusionRule, FermionParityIrrep::ODD.into());
-    assert_canonical_unit(&U1FusionRule, U1Irrep::new(-17).unwrap().into());
+    assert_canonical_unit(&ZN::new(2).unwrap(), SectorId::new(1));
+    assert_canonical_unit(&FermionParity, FermionParityIrrep::ODD.into());
+    assert_canonical_unit(&U1, U1Irrep::new(-17).unwrap().into());
     let u1_boundary: SectorId = U1Irrep::new(i32::MAX).unwrap().into();
-    let u1_vacuum = U1FusionRule.vacuum();
+    let u1_vacuum = U1.vacuum();
     assert_eq!(
-        U1FusionRule
-            .fusion_channels(u1_vacuum, u1_boundary)
-            .as_slice(),
+        U1.fusion_channels(u1_vacuum, u1_boundary).as_slice(),
         &[u1_boundary]
     );
     assert_eq!(
-        U1FusionRule
-            .fusion_channels(u1_boundary, u1_vacuum)
-            .as_slice(),
+        U1.fusion_channels(u1_boundary, u1_vacuum).as_slice(),
         &[u1_boundary]
     );
 }
@@ -82,19 +78,18 @@ fn u1_label_boundary_rejects_only_i32_min() {
     assert!(U1Irrep::new(i32::MIN).is_err());
     assert_eq!(u1_irrep(invalid), None);
     assert_eq!(
-        U1FusionRule.decode_sector(invalid),
+        U1.decode_sector(invalid),
         Err(FusionAlgebraError::InvalidSector { sector: invalid })
     );
 
     for charge in [i32::MIN + 1, i32::MAX] {
         let irrep = U1Irrep::new(charge).unwrap();
         let sector = SectorId::from(irrep);
-        assert_eq!(U1FusionRule.encode_sector(&irrep), Ok(sector));
+        assert_eq!(U1.encode_sector(&irrep), Ok(sector));
         assert_eq!(u1_irrep(sector), Some(irrep));
         assert_eq!(
-            U1FusionRule
-                .try_dual_sector(sector)
-                .and_then(|dual| U1FusionRule.try_dual_sector(dual)),
+            U1.try_dual_sector(sector)
+                .and_then(|dual| U1.try_dual_sector(dual)),
             Ok(sector)
         );
     }
@@ -104,7 +99,7 @@ fn u1_label_boundary_rejects_only_i32_min() {
 fn u1_physical_basis_is_the_checked_one_dimensional_embedding() {
     // What: U(1) exposes exactly one carrier state and one unit CGC for an
     // allowed charge sum, while invalid physical indices remain typed.
-    let rule = U1FusionRule;
+    let rule = U1;
     let left: SectorId = U1Irrep::new(2).unwrap().into();
     let right: SectorId = U1Irrep::new(-1).unwrap().into();
     let coupled: SectorId = U1Irrep::new(1).unwrap().into();
@@ -151,7 +146,7 @@ fn u1_physical_coefficient_is_the_fusion_symbols_cgc() {
         let expected = lie::U1.cgc(&fs(left), &fs(right), &fs(coupled)).unwrap();
         assert_eq!(expected, 1.0);
         assert_eq!(
-            U1FusionRule.try_fusion_tensor_element(
+            U1.try_fusion_tensor_element(
                 U1Irrep::new(left).unwrap().into(),
                 U1Irrep::new(right).unwrap().into(),
                 U1Irrep::new(coupled).unwrap().into(),

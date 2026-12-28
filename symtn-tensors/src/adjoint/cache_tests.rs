@@ -3,13 +3,12 @@ use num_complex::Complex64;
 use std::cell::Cell;
 use std::ops::{Add, Mul};
 use symtn_core::{
-    FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, FusionTreePairKey,
-    ProductFusionRule, ProductSectorCodec, SectorId, SectorLeg, TensorKitProductCodec,
-    U1FusionRule, U1Irrep,
+    FermionParity, FermionParityIrrep, FusionProductSpace, FusionTreePairKey, Product,
+    ProductSectorCodec, SectorId, SectorLeg, TensorKitProductCodec, U1Irrep, U1,
 };
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
+type TripleRule = Product<Fz2U1Rule, Su2Rule>;
 
 thread_local! {
     static LOWERED_PRIMER_CALLS: Cell<usize> = const { Cell::new(0) };
@@ -64,11 +63,7 @@ use super::generic_toy_fusion::ToyGenericRule;
 use crate::tests::TestTensor;
 
 fn triple_rule() -> TripleRule {
-    TripleRule::new(
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap()
+    TripleRule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap()
 }
 
 fn triple_sector(parity: u8, charge: i32, twice_spin: usize) -> SectorId {
@@ -107,7 +102,7 @@ fn counting_primer(
 
 // Single-charge U(1) source: one coupled sector, block shape [deg, deg].
 fn u1_source(charge: i32, deg: usize) -> DynamicFusionMapSpace {
-    let rule = U1FusionRule;
+    let rule = U1;
     let sid = SectorId::from(U1Irrep::new(charge).unwrap());
     let leg = || FusionProductSpace::new([SectorLeg::new([(sid, deg)], false)]);
     let hom = FusionTreeHomSpace::new(leg(), leg());
@@ -133,7 +128,7 @@ fn toy_generic_bound<const ID: u8>() -> BoundDynamicFusionMapSpace<ToyGenericRul
 }
 
 fn u1_tensor() -> TestTensor<OutputObservedValue> {
-    let rule = U1FusionRule;
+    let rule = U1;
     let one = SectorId::from(U1Irrep::new(1).unwrap());
     let leg = || FusionProductSpace::new([SectorLeg::new([(one, 2)], false)]);
     let homspace = FusionTreeHomSpace::new(leg(), leg());
@@ -259,7 +254,7 @@ fn final_homspace_is_the_adjoint_layout_authority_for_rank_one_rules() {
     // dynamic daggers preserve the complete layout and conjugate
     // transpose numbers without a pivotal or fermionic phase.
     assert_rank_one_final_layout(
-        &U1FusionRule,
+        &U1,
         SectorId::from(U1Irrep::new(1).unwrap()),
         2,
         3,
@@ -275,7 +270,7 @@ fn final_homspace_is_the_adjoint_layout_authority_for_rank_one_rules() {
         true,
     );
     assert_rank_one_final_layout(
-        &FermionParityFusionRule,
+        &FermionParity,
         SectorId::from(FermionParityIrrep::ODD),
         2,
         3,
@@ -423,7 +418,7 @@ fn eager_adjoint_accepts_exact_storage() {
     let exact = u1_tensor();
     let expected = exact.structure().required_len();
     OUTPUT_ZERO_CALLS.with(|calls| calls.set(0));
-    let output = exact.adjoint(&U1FusionRule).unwrap();
+    let output = exact.adjoint(&U1).unwrap();
     assert_eq!(output.data().len(), expected);
     // The canonical output tiles its storage, so no element is
     // zero-filled before its block overwrites it.
@@ -437,7 +432,7 @@ fn repeated_metadata_calls_ignore_global_operation_cache_reset() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let src = u1_source(1, 2);
     let first = adjoint_space_dyn(&rule, &src).unwrap();
     let second = adjoint_space_dyn(&rule, &src).unwrap();

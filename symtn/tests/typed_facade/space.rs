@@ -21,13 +21,13 @@ fn labels(sectors: &[TableObject]) -> Vec<u16> {
 /// engine id, to its degeneracy, in stored order.
 #[test]
 fn space_debug_shows_labels() {
-    let rule = Arc::new(symtn::sector::U1FusionRule);
+    let rule = Arc::new(symtn::sector::U1);
     let charge = |q| symtn::sector::U1Irrep::new(q).unwrap();
     let space = GradedSpace::new(rule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
 
     assert_eq!(
         format!("{space:?}"),
-        "GradedSpace { rule: U1FusionRule, sectors: {U1Irrep { charge: 0 }: 2, \
+        "GradedSpace { rule: U1, sectors: {U1Irrep { charge: 0 }: 2, \
          U1Irrep { charge: -1 }: 1}, dual: false }"
     );
 }
@@ -543,8 +543,8 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         space.dim().ok().unwrap()
     }
 
-    let ordinary = GradedSpace::<symtn::sector::U1FusionRule>::new(
-        symtn::sector::U1FusionRule,
+    let ordinary = GradedSpace::<symtn::sector::U1>::new(
+        symtn::sector::U1,
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
     .unwrap();
@@ -553,7 +553,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         [symtn::sector::U1Irrep::new(0).unwrap()]
     );
 
-    let provider = Arc::new(symtn::sector::U1FusionRule);
+    let provider = Arc::new(symtn::sector::U1);
     let shared = GradedSpace::new(
         Arc::clone(&provider),
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
@@ -689,7 +689,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     assert_eq!(su2_fused.degeneracy(&su2_irrep(0)).unwrap(), 6);
     assert_eq!(su2_fused.degeneracy(&su2_irrep(2)).unwrap(), 6);
 
-    let z2_provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
+    let z2_provider = Arc::new(symtn::sector::ZN::new(2).unwrap());
     let z2_dual = GradedSpace::new(
         z2_provider,
         [(symtn::sector::ZNIrrep::new(1, 2).unwrap(), 1)],
@@ -703,11 +703,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
     assert!(z2_dual.is_dual());
 
     let product_provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(
-            symtn::sector::U1FusionRule,
-            symtn::sector::FermionParityFusionRule,
-        )
-        .unwrap(),
+        symtn_sectors::Product::new(symtn::sector::U1, symtn::sector::FermionParity).unwrap(),
     );
     let product_left = GradedSpace::new(
         Arc::clone(&product_provider),
@@ -893,11 +889,11 @@ fn graded_space_reports_labels_in_provider_sector_id_order() {
 /// next to the typed label it names.
 #[test]
 fn plain_labels_reach_every_label_entry() {
-    use symtn::sector::{charge, U1FusionRule};
+    use symtn::sector::{charge, U1};
     use symtn::{CpuEngine, LegSelection};
 
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(-1), 3)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(-1), 3)]).unwrap();
     assert_eq!(v.degeneracy(charge(-1)).unwrap(), 3);
     assert_eq!(v.degeneracy(charge(0)).unwrap(), 2);
     assert_eq!(v.degeneracy(charge(5)).unwrap(), 0);
@@ -923,7 +919,7 @@ fn plain_labels_reach_every_label_entry() {
 /// rule's label error, which names the value.
 #[test]
 fn rejected_plain_label_is_the_rule_error() {
-    use symtn::sector::U1FusionRule;
+    use symtn::sector::U1;
 
     let rejected = |result: Result<_, symtn::Error>| match result {
         Err(symtn::Error::FusionAlgebra(error)) => match *error {
@@ -933,10 +929,10 @@ fn rejected_plain_label_is_the_rule_error() {
         other => panic!("expected a label error, got {other:?}"),
     };
     assert_eq!(
-        rejected(GradedSpace::new(U1FusionRule, [(charge(i32::MIN.into()), 1)]).map(|_| ())),
+        rejected(GradedSpace::new(U1, [(charge(i32::MIN.into()), 1)]).map(|_| ())),
         "-2147483648"
     );
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 1)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
     assert_eq!(
         rejected(v.degeneracy(charge(i32::MIN.into())).map(|_| ())),
         "-2147483648"

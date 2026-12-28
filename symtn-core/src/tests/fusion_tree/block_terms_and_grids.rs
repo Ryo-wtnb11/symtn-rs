@@ -325,7 +325,7 @@ fn assert_literal_binary_choice_sector_grids<R>(
 fn canonical_coupled_grid_has_literal_nonabelian_and_product_metadata() {
     let su2_provider_rule = su2_rule();
     assert_literal_binary_choice_sector_grids(
-        &FermionParityFusionRule,
+        &FermionParity,
         z2_even(),
         z2_odd(),
         vec![
@@ -347,11 +347,11 @@ fn canonical_coupled_grid_has_literal_nonabelian_and_product_metadata() {
         ],
     );
 
-    type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+    type Fz2U1Rule = Product<FermionParity, U1>;
+    type TripleRule = Product<Fz2U1Rule, Su2Rule>;
 
     let triple_rule = TripleRule::new(
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1Rule::new(FermionParity, U1).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -474,8 +474,7 @@ fn compact_repartition_preserves_source_major_error_precedence() {
     // What: the public categorical boundary rejects source 0's malformed
     // tree before compact bend-local validation can inspect later sources.
     assert_eq!(
-        multiplicity_free_permute_tree_pair_block(&U1FusionRule, &sources, &[0, 1], &[4, 3, 2],)
-            .unwrap_err(),
+        multiplicity_free_permute_tree_pair_block(&U1, &sources, &[0, 1], &[4, 3, 2],).unwrap_err(),
         CoreError::MalformedFusionTree {
             message: "fusion tree has an invalid number of innerlines",
         }

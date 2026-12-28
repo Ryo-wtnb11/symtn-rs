@@ -245,9 +245,7 @@ fn coupled() -> std::sync::Arc<BlockStructure> {
 
 /// [`coupled`] with degeneracy `top` for the charge-1 sector.
 fn coupled_with(top: usize) -> std::sync::Arc<BlockStructure> {
-    use symtn_core::{
-        FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
-    };
+    use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1Irrep, U1};
     let leg = || {
         SectorLeg::new(
             [
@@ -260,7 +258,7 @@ fn coupled_with(top: usize) -> std::sync::Arc<BlockStructure> {
     };
     let product = || FusionProductSpace::new([leg(), leg()]);
     FusionTreeHomSpace::new(product(), product())
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap()
 }
 

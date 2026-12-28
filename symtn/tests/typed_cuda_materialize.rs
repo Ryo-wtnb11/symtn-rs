@@ -20,9 +20,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::__network::NetworkReuseClass;
 use symtn::bounds::TensorScalar;
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, TensorMap};
 
 /// Value classes compared exactly: each real or imaginary part is its bit
@@ -94,7 +92,7 @@ fn check<R, D>(
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeAdmissionMode>
+        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeFusion>
         + std::fmt::Debug,
     D: Bits + symtn::bounds::CudaPayload,
 {
@@ -246,7 +244,7 @@ fn fixtures<R, D>(
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeAdmissionMode>
+        + symtn::bounds::TensorRule<D, Mode = symtn::sector::MultiplicityFreeFusion>
         + std::fmt::Debug,
     D: Bits + symtn::bounds::CudaPayload,
 {
@@ -265,18 +263,14 @@ fn fixtures<R, D>(
 fn device_materialize_matches_host_with_one_fresh_payload() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-    )
-    .unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap();
     let su2 = GradedSpace::new(
         su2_rule(),
         [(su2_irrep(0), 2), (su2_irrep(1), 1), (su2_irrep(2), 2)],
     )
     .unwrap();
     let fz2_u1 = GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -377,7 +371,7 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
 fn adjoint_upload<D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    host: &TensorMap<U1FusionRule, D>,
+    host: &TensorMap<U1, D>,
     what: &str,
 ) -> u64
 where
@@ -404,7 +398,7 @@ fn adjoint_upload_independent_of_size() {
     let cuda = &mut crate::common::cuda_engine();
     let leg = |dims: [usize; 3]| {
         GradedSpace::new(
-            U1FusionRule,
+            U1,
             [
                 (charge(-1), dims[0]),
                 (charge(0), dims[1]),
@@ -414,11 +408,11 @@ fn adjoint_upload_independent_of_size() {
         .unwrap()
     };
     let (small, large) = (leg([32, 33, 34]), leg([64, 65, 70]));
-    let real = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::CpuEngine| {
+    let real = |leg: &GradedSpace<U1>, engine: &mut symtn::CpuEngine| {
         TensorMap::<_, f64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1547)
             .unwrap()
     };
-    let complex = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::CpuEngine| {
+    let complex = |leg: &GradedSpace<U1>, engine: &mut symtn::CpuEngine| {
         TensorMap::<_, Complex64>::rand_with_seed(engine, [leg], [&leg.dual().unwrap(), leg], 1548)
             .unwrap()
     };

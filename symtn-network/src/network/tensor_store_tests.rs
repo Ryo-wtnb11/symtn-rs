@@ -4,15 +4,14 @@
 
 use symtn::bounds::{FactorizationScalar, TensorRule, TensorStore};
 use symtn::sector::{
-    charge, CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory,
-    U1FusionRule,
+    charge, CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory, U1,
 };
 use symtn::{Complex64, CpuEngine, ExecContext, Svd, Truncation};
 
 use super::*;
 use crate::contract;
 
-type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
 
 fn normalize<R, D, S>(
     cx: &mut (impl ExecContext + ?Sized),
@@ -69,11 +68,11 @@ where
     Ok([u, rest, apply(cx, h, a)?])
 }
 
-type Host = TensorMap<U1FusionRule, f64>;
+type Host = TensorMap<U1, f64>;
 
 /// The operands of [`sweep`], and its results by the concrete Host calls.
 pub(super) fn fixture(engine: &mut CpuEngine) -> ([Host; 3], [Host; 3]) {
-    let v = &GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let v = &GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let a = Host::rand_with_seed(engine, [v, v], [v], 1).unwrap();
     let b = Host::rand_with_seed(engine, [v], [v, v], 2).unwrap();
     let h = Host::rand_with_seed(engine, [v], [v], 3).unwrap();
@@ -112,7 +111,7 @@ fn generic_sweep_on_host() {
 #[cfg(feature = "cuda")]
 #[test]
 fn generic_sweep_type_checks_on_devices() {
-    type On<S> = TensorMap<U1FusionRule, f64, S>;
+    type On<S> = TensorMap<U1, f64, S>;
     let _ = |cx: &mut symtn::CudaEngine, t: [&On<CudaStorage<f64>>; 3]| sweep(cx, t);
     let _ = |cx: &mut symtn::HeteroEngine, t: [&On<Mixed<f64>>; 3]| sweep(cx, t);
 }

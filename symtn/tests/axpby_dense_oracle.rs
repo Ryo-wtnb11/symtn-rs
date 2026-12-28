@@ -13,10 +13,7 @@ use std::collections::HashMap;
 use symtn::sector::charge;
 
 use num_complex::Complex64;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{CpuEngine, Engine, GradedSpace, TensorMap};
 
 use crate::numerics;
@@ -101,12 +98,8 @@ macro_rules! block_case {
     }};
 }
 
-fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let v = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-    )
-    .unwrap();
+fn u1_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
+    let v = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap();
     let w = v.dual().unwrap();
     (v, w)
 }
@@ -121,7 +114,7 @@ fn su2_legs() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
     (v, w)
 }
 
-type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = Product<FermionParity, U1>;
 
 fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
     let sector = |q: i32| {
@@ -133,7 +126,7 @@ fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
     let v = GradedSpace::new(
-        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1::new(FermionParity, U1).unwrap(),
         [(-1, 2), (0, 1), (1, 2), (2, 1)].map(|(q, n)| (sector(q), n)),
     )
     .unwrap();

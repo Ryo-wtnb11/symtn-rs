@@ -4,8 +4,7 @@ use symtn_dense::Engine;
 #[cfg(test)]
 use symtn_core::Placement;
 use symtn_core::{
-    BlockStructure, CheckedFusionAlgebra, MultiplicityFreeAdmissionMode,
-    MultiplicityFreeRigidSymbols,
+    BlockStructure, CheckedFusionAlgebra, MultiplicityFreeFusion, MultiplicityFreeRigidSymbols,
 };
 
 use crate::mode::{
@@ -382,7 +381,7 @@ where
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         let output_axes = spec_output_axes(axes, dst_space.rank());
-        self.tensorcontract_planned_raw_into::<MultiplicityFreeAdmissionMode, R>(
+        self.tensorcontract_planned_raw_into::<MultiplicityFreeFusion, R>(
             engine,
             &mut (),
             PlanTarget {
@@ -501,7 +500,7 @@ where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
-        self.tensorcontract_planned_raw_into::<MultiplicityFreeAdmissionMode, R>(
+        self.tensorcontract_planned_raw_into::<MultiplicityFreeFusion, R>(
             engine,
             &mut (),
             PlanTarget::bound(dst_space),
@@ -590,7 +589,7 @@ where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
-        self.tensorcontract_planned_raw_into::<MultiplicityFreeAdmissionMode, R>(
+        self.tensorcontract_planned_raw_into::<MultiplicityFreeFusion, R>(
             engine,
             &mut (),
             PlanTarget::bound(dst_space),
@@ -715,7 +714,7 @@ where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
-        plan_contract_in::<MultiplicityFreeAdmissionMode, R>(
+        plan_contract_in::<MultiplicityFreeFusion, R>(
             engine,
             self.tree_context.planning(),
             target,
@@ -785,7 +784,7 @@ where
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         let target = PlanTarget::bound(dst_space);
-        compile_dynamic_tree_in::<MultiplicityFreeAdmissionMode, R>(
+        compile_dynamic_tree_in::<MultiplicityFreeFusion, R>(
             engine,
             self.tree_context.planning(),
             target,
@@ -1060,7 +1059,7 @@ where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + 'a,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
-    type M = MultiplicityFreeAdmissionMode;
+    type M = MultiplicityFreeFusion;
     fn wrap(parts: StageParts<'a, R, Self::M>) -> Self {
         Self(parts)
     }
@@ -1470,7 +1469,7 @@ where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
 {
-    try_compile_core_route::<MultiplicityFreeAdmissionMode, R>(
+    try_compile_core_route::<MultiplicityFreeFusion, R>(
         PlanTarget::bound(dst_space),
         lhs,
         rhs,
@@ -1490,7 +1489,7 @@ where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
 {
-    plan_compose_in::<MultiplicityFreeAdmissionMode, R>(PlanTarget::bound(dst_space), lhs, rhs)
+    plan_compose_in::<MultiplicityFreeFusion, R>(PlanTarget::bound(dst_space), lhs, rhs)
 }
 
 /// The planner for a composition, TensorKit 0.17.0 (cfaa073) `mul!(C, A, B)`
@@ -1975,8 +1974,8 @@ where
     DRhs: symtn_core::TensorStorage<D>,
 {
     let target = PlanTarget::bound(dst_space);
-    validate_raw_contract_request::<MultiplicityFreeAdmissionMode, R>(target, lhs, rhs)?;
-    let plan = try_compile_oriented_storage_contract_plan::<MultiplicityFreeAdmissionMode, R>(
+    validate_raw_contract_request::<MultiplicityFreeFusion, R>(target, lhs, rhs)?;
+    let plan = try_compile_oriented_storage_contract_plan::<MultiplicityFreeFusion, R>(
         target,
         lhs,
         rhs,

@@ -6,4 +6,4 @@ transform plan types, and backend traits; ordinary code should use
 `symtn::TensorMap` methods.
 
 `cuda` enables device seams and `cgc-gen` forwards fusion-symbols'
-`lie-generated`, which `LieGroupFusionRule` needs beyond A1/B1/C1/D2 factors. User examples live in the `symtn` crate.
+`lie-generated`, which `Lie` needs beyond A1/B1/C1/D2 factors. User examples live in the `symtn` crate.

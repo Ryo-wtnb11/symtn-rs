@@ -160,11 +160,9 @@ fn sun_checked_generic_polar_and_pinv_accept_facade_layouts_of_rank_three_and_fo
     // outer multiplicity satisfy A = WP / PW, W isometric, and P Hermitian
     // PSD with P^2 = A^H A / A A^H (which fixes P uniquely), and the
     // Moore-Penrose laws for pinv.
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)],
@@ -385,11 +383,9 @@ fn assert_sun_checked_generic_pinv<D>(
 ) where
     D: symtn::bounds::AdvancedLinalgScalar + fmt::Debug + PartialEq,
 {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
     let source: TensorMap<_, D> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, index| {

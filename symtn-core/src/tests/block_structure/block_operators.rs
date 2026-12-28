@@ -210,8 +210,8 @@ fn fibonacci_braid_then_inverse_braid_is_identity() {
 
 #[test]
 fn tree_pair_block_apis_reject_mixed_product_sector_components() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    let rule = FpU1Rule::new(FermionParity, U1).unwrap();
     let sector_a = rule.encode_component_ids(z2_even(), u1(2)).id();
     let sector_b = rule.encode_component_ids(z2_even(), u1(3)).id();
     let coupled_a = rule.encode_component_ids(z2_even(), u1(4)).id();
@@ -493,14 +493,10 @@ fn split_only_nested_product_braid_matches_composition_oracle() {
     // What: a non-Abelian fZ2 x U(1) x SU(2) tree preserves the product
     // bend sign and duality bookkeeping of the all-codomain reference route in
     // both split directions.
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = ProductRule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type ProductRule = Product<FpU1Rule, Su2Rule>;
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = ProductRule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let coupled =
         rule.encode_component_ids(left_rule.encode_component_ids(z2_even(), u1(0)), su2(1));
     let domain_left =
@@ -570,15 +566,8 @@ fn identity_braid_rows_are_exact_for_supported_symmetry_families_and_rank_zero()
 
     let fz2_source = pair(z2_odd());
     assert_eq!(
-        multiplicity_free_braid_tree_pair(
-            &FermionParityFusionRule,
-            &fz2_source,
-            &[0],
-            &[1],
-            &[41],
-            &[2],
-        )
-        .unwrap(),
+        multiplicity_free_braid_tree_pair(&FermionParity, &fz2_source, &[0], &[1], &[41], &[2],)
+            .unwrap(),
         vec![(fz2_source, 1.0)]
     );
 
@@ -589,11 +578,11 @@ fn identity_braid_rows_are_exact_for_supported_symmetry_families_and_rank_zero()
         vec![(su2_source, 1.0)]
     );
 
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type FpU1Su2Rule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type FpU1Su2Rule = Product<FpU1Rule, Su2Rule>;
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
     let product_rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        FpU1Rule::new(FermionParity, U1).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -620,7 +609,7 @@ fn identity_braid_rows_are_exact_for_supported_symmetry_families_and_rank_zero()
     .unwrap();
     assert_eq!(
         multiplicity_free_braid_tree_pair(
-            &ZNFusionRule::new(2).unwrap(),
+            &ZN::new(2).unwrap(),
             &scalar_source,
             &[],
             &[],
@@ -641,7 +630,7 @@ fn borrowed_unique_schedule_derivation_uses_quadratic_position_queries() {
     let permutation = (0..rank).rev().collect::<Vec<_>>();
     let raw_axis_positions = (0..rank).rev().collect::<Vec<_>>();
     let prepared = PreparedTreePairOperation::prepare_permute_with_raw_axis_positions(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         rank,
         0,
         &permutation,

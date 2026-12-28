@@ -14,9 +14,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use symtn::sector::{
-    BraidingStyleKind, CheckedCanonicalUnitFusionRule, CheckedGenericAdmissionMode,
-    CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols, FusionStyleKind,
-    GenericFArray, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedCanonicalUnitFusionRule, CheckedGenericFusion, CheckedGenericPivotal,
+    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix,
+    RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -194,7 +194,7 @@ impl CheckedGenericPivotal for GenericToy {
 impl TypedSectorAdmission for GenericToy {
     type Sector = GenericLabel;
     type Error = GenericError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)

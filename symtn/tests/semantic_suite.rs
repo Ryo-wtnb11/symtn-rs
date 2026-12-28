@@ -12,18 +12,15 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::{ContractSpec, Direction, Engine};
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep, ZNFusionRule,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1, ZN};
 use symtn::{Complex64, GradedSpace, Qr, Svd, TensorMap, Truncation};
 
 use crate::fixtures;
 
 use fixtures::{codomain_axes, domain_axes};
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
+type Fz2U1Su2Rule = Product<Fz2U1Rule, Su2Rule>;
 
 use crate::numerics;
 use symtn::sector::ZNIrrep;
@@ -68,7 +65,7 @@ macro_rules! for_each_space {
         $case!(
             $engine,
             "Z2",
-            Arc::new(ZNFusionRule::new(2).unwrap()),
+            Arc::new(ZN::new(2).unwrap()),
             [
                 (ZNIrrep::new(0, 2).unwrap(), 2),
                 (ZNIrrep::new(1, 2).unwrap(), 2)
@@ -78,7 +75,7 @@ macro_rules! for_each_space {
         $case!(
             $engine,
             "U1",
-            Arc::new(U1FusionRule),
+            Arc::new(U1),
             [
                 (U1Irrep::new(-1).unwrap(), 2),
                 (U1Irrep::new(0).unwrap(), 2),
@@ -96,7 +93,7 @@ macro_rules! for_each_space {
         $case!(
             $engine,
             "fZ2",
-            Arc::new(FermionParityFusionRule),
+            Arc::new(FermionParity),
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 2)],
             true
         );
@@ -104,11 +101,7 @@ macro_rules! for_each_space {
             $engine,
             "fZ2xU1xSU2",
             Arc::new(
-                Fz2U1Su2Rule::new(
-                    Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-                    su2_rule(),
-                )
-                .unwrap()
+                Fz2U1Su2Rule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule(),).unwrap()
             ),
             [
                 (
@@ -741,7 +734,7 @@ fn su2_nonuniform_degeneracy_crossed_contract() {
 #[test]
 fn fz2_decreasing_degeneracy_boundary_crossing_contract() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = Arc::new(FermionParityFusionRule);
+    let rule = Arc::new(FermionParity);
     let v = GradedSpace::new(
         rule,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
@@ -779,11 +772,7 @@ fn fz2_decreasing_degeneracy_boundary_crossing_contract() {
 fn triple_product_nonuniform_degeneracy_crossed_contract() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = Arc::new(
-        Fz2U1Su2Rule::new(
-            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-            su2_rule(),
-        )
-        .unwrap(),
+        Fz2U1Su2Rule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap(),
     );
     let label = |parity, charge, spin| {
         ProductSector::new(
@@ -902,21 +891,21 @@ fn svd_qr_reconstruction_random_spaces() {
     case!(
         engine,
         "Z2",
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
         ZNIrrep::new(0, 2).unwrap(),
         [ZNIrrep::new(1, 2).unwrap()]
     );
     case!(
         engine,
         "fZ2",
-        Arc::new(FermionParityFusionRule),
+        Arc::new(FermionParity),
         FermionParityIrrep::EVEN,
         [FermionParityIrrep::ODD]
     );
     case!(
         engine,
         "U1",
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         U1Irrep::new(0).unwrap(),
         [
             U1Irrep::new(-2).unwrap(),
@@ -933,11 +922,7 @@ fn svd_qr_reconstruction_random_spaces() {
         [su2_irrep(1), su2_irrep(2),]
     );
     let triple = Arc::new(
-        Fz2U1Su2Rule::new(
-            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-            su2_rule(),
-        )
-        .unwrap(),
+        Fz2U1Su2Rule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap(),
     );
     let label = |parity, charge, spin| {
         ProductSector::new(
@@ -1051,7 +1036,7 @@ fn weighted_rank_truncation_matches_tensorkit() {
 
     case!(
         engine,
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         [
             (U1Irrep::new(-1).unwrap(), 2),
             (U1Irrep::new(0).unwrap(), 3),

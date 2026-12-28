@@ -108,7 +108,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
     }
 
     run_case(
-        &U1FusionRule,
+        &U1,
         &[
             SectorId::from(U1Irrep::new(-1).unwrap()),
             SectorId::from(U1Irrep::new(0).unwrap()),
@@ -116,11 +116,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
         ],
         3,
     );
-    run_case(
-        &FermionParityFusionRule,
-        &[SectorId::new(0), SectorId::new(1)],
-        3,
-    );
+    run_case(&FermionParity, &[SectorId::new(0), SectorId::new(1)], 3);
     run_case(
         &su2_provider_rule,
         &[
@@ -130,9 +126,9 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
         ],
         3,
     );
-    let left_rule = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let left_rule = FpU1Rule::new(FermionParity, U1).unwrap();
     let product_rule = FpU1Su2Rule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        FpU1Rule::new(FermionParity, U1).unwrap(),
         su2_provider_rule.clone(),
     )
     .unwrap();
@@ -161,7 +157,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
 /// run through a threads=4 context against the TensorKit crosscheck values.
 #[test]
 fn tensorcontract_fusion_parallel_replay_keeps_fermion_twist_reference() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let space = |codomain_dual: bool, domain_dual: bool| {

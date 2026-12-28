@@ -11,8 +11,8 @@ use super::*;
 use crate::transform_structure::{LaneCosts, TreeTransformLaneGeometry};
 use num_complex::Complex64;
 use symtn_core::{
-    FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, FusionTreeHomSpace,
-    MultiplicityFreeFusionRule, ProductFusionRule, SectorId, SectorLeg, U1FusionRule, U1Irrep,
+    FermionParity, FermionParityIrrep, FusionProductSpace, FusionTreeHomSpace,
+    MultiplicityFreeFusionRule, Product, SectorId, SectorLeg, U1Irrep, U1,
 };
 use tenferro_cpu::CpuBatchStrategy;
 
@@ -202,7 +202,7 @@ pub(super) fn cases() -> Vec<Case> {
     let su2_leg = |spins: &[(usize, usize)]| {
         SectorLeg::new(spins.iter().map(|&(twice, dim)| (su2(twice), dim)), false)
     };
-    let u1su2 = ProductFusionRule::new(U1FusionRule, crate::su2::su2_rule()).unwrap();
+    let u1su2 = Product::new(U1, crate::su2::su2_rule()).unwrap();
     let u1su2_leg = |pairs: &[(i32, usize, usize)], dual: bool| {
         SectorLeg::new(
             pairs
@@ -211,7 +211,7 @@ pub(super) fn cases() -> Vec<Case> {
             dual,
         )
     };
-    let fz2u1 = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fz2u1 = Product::new(FermionParity, U1).unwrap();
     let fz2u1_leg = |charges: core::ops::RangeInclusive<i32>, dim: usize, dual: bool| {
         SectorLeg::new(
             charges.map(|q| {
@@ -229,19 +229,19 @@ pub(super) fn cases() -> Vec<Case> {
     vec![
         case(
             "U(1) rank 3",
-            &U1FusionRule,
+            &U1,
             vec![u1_leg(-1..=2, 3), u1_leg(0..=1, 1)],
             vec![u1_leg(-1..=3, 2)],
         ),
         case(
             "U(1) rank 5",
-            &U1FusionRule,
+            &U1,
             vec![u1_leg(-2..=2, 2), u1_leg(-1..=1, 1), u1_leg(-1..=1, 1)],
             vec![u1_leg(-2..=2, 3), u1_leg(-1..=1, 2)],
         ),
         case(
             "U(1) rank 4, one heavy column tree beside light ones",
-            &U1FusionRule,
+            &U1,
             vec![u1_leg(0..=1, 2), u1_leg(0..=1, 2)],
             vec![
                 SectorLeg::new([(u1(0), 12), (u1(1), 1), (u1(2), 1)], false),
@@ -322,7 +322,7 @@ pub(super) fn cases() -> Vec<Case> {
         },
         restricted_case(
             "U(1) rank 3, restricted part",
-            &U1FusionRule,
+            &U1,
             vec![u1_leg(-1..=2, 3), u1_leg(0..=1, 1)],
             vec![u1_leg(-1..=3, 2)],
         ),
@@ -349,7 +349,7 @@ fn rank_nine_case() -> Case {
             leg(0..=0, last),
         ]),
     )
-    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .coupled_subblock_structure_from_leg_degeneracies(&U1)
     .unwrap();
     case_of("U(1) rank 9, no axes fuse", 4, dst, reversed(9))
 }

@@ -13,7 +13,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -50,7 +50,7 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -146,7 +146,7 @@ fn assert_typed_cuda_svd_trunc_matches_host<R>(
 fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let tall = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 1)]).unwrap();
     let wide = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let rectangular = TensorMap::from_subblock_fn(engine, [&tall], [&wide], |_, indices| {
@@ -194,7 +194,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         .all(|value| *value == 0.0));
     assert_typed_cuda_svd_matches_host(engine, cuda, &all_zero);
 
-    let fermion = Arc::new(FermionParityFusionRule);
+    let fermion = Arc::new(FermionParity);
     let fermion_leg = GradedSpace::new(
         Arc::clone(&fermion),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
@@ -207,9 +207,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         .unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &fermion_tensor);
 
-    let product = Arc::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-    );
+    let product = Arc::new(symtn_sectors::Product::new(U1, FermionParity).unwrap());
     let product_leg = GradedSpace::new(
         Arc::clone(&product),
         [
@@ -231,7 +229,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         .unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &product_tensor);
 
-    let zn3 = Arc::new(ZNFusionRule::new(3).unwrap());
+    let zn3 = Arc::new(ZN::new(3).unwrap());
     let charge0 = GradedSpace::new(
         Arc::clone(&zn3),
         [(ZNIrrep::new(0, zn3.category().modulus()).unwrap(), 2)],
@@ -291,7 +289,7 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
 fn typed_cuda_svd_compact_handles_large_wide_sector() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 8)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1025)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, indices| {
@@ -310,7 +308,7 @@ fn typed_cuda_svd_trunc_handles_large_wide_sector() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // What: the 8 x 1025 cuSOLVER path with a kept prefix.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 8)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&provider), [(charge(0), 1025)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, indices| {
@@ -330,7 +328,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
     let cuda = &mut crate::common::cuda_engine();
     // What: all truncation policies and supported provider families match the
     // Host semantic oracle without comparing backend-dependent U/Vh gauges.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let rows = GradedSpace::new(Arc::clone(&provider), [(charge(0), 3), (charge(1), 2)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(2), 1)]).unwrap();
     let mixed = TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, indices| {
@@ -341,8 +339,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         }
     })
     .unwrap();
-    let same_identity_space =
-        GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    let same_identity_space = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let policies = [
         Truncation::full(),
         Truncation::rank(0),
@@ -403,7 +400,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &multi_tree, &Truncation::rank(3));
 
-    let fermion = Arc::new(FermionParityFusionRule);
+    let fermion = Arc::new(FermionParity);
     let fermion_leg = GradedSpace::new(
         Arc::clone(&fermion),
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
@@ -416,9 +413,7 @@ fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
         .unwrap();
     assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &fermion_tensor, &Truncation::rank(2));
 
-    let product = Arc::new(
-        symtn_sectors::ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
-    );
+    let product = Arc::new(symtn_sectors::Product::new(U1, FermionParity).unwrap());
     let product_leg = GradedSpace::new(
         Arc::clone(&product),
         [
@@ -469,7 +464,7 @@ fn assert_c64_svd_trunc_matches_host<R>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -554,7 +549,7 @@ fn assert_c64_svd_trunc_matches_host<R>(
 fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let rows = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 2)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let rectangular =
@@ -572,7 +567,7 @@ fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
     .unwrap();
     assert_c64_svd_matches_host(engine, cuda, &su2_tensor);
 
-    let unmatched_space = GradedSpace::new(U1FusionRule, [(charge(0), 1), (charge(1), 1)]).unwrap();
+    let unmatched_space = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
     let policies = [
         // Full, discard-all, and mixed keep/drop decisions.
         Truncation::full(),
@@ -631,7 +626,7 @@ fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
 fn assert_svd_trunc_downloads_only_the_spectrum<D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    source: &TensorMap<U1FusionRule, D>,
+    source: &TensorMap<U1, D>,
 ) where
     D: symtn::bounds::CudaFactorizationPayload
         + symtn::bounds::FactorizationScalar
@@ -672,7 +667,7 @@ fn assert_svd_trunc_downloads_only_the_spectrum<D>(
 fn typed_cuda_svd_trunc_downloads_only_the_spectrum() {
     let engine = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let rows = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 2)]).unwrap();
     let cols = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let complex =

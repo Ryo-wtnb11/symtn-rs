@@ -44,16 +44,16 @@ pub mod testing {
 
     /// Constructs an SU(N) Lie rule for downstream provider tests.
     #[cfg(feature = "cgc-gen")]
-    pub fn su_lie_rule(n: usize) -> crate::LieGroupFusionRule {
-        crate::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap()
+    pub fn su_lie_rule(n: usize) -> crate::Lie<crate::GenericFusion> {
+        crate::Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap()
     }
 }
 
 mod abelian;
-pub use abelian::{TrivialFusionRule, TrivialIrrep, U1FusionRule};
+pub use abelian::{Trivial, TrivialIrrep, U1};
 
 mod enumerated;
-pub use enumerated::{CU1FusionRule, FermionParityFusionRule, ZNFusionRule};
+pub use enumerated::{FermionParity, CU1, ZN};
 pub use fusion_symbols::{
     category::{BraidingStyle, FusionCategory, FusionStyle},
     fermion::FermionParityIrrep,
@@ -69,10 +69,10 @@ mod into_sector;
 pub use into_sector::{charge, Charge, IntoSector};
 
 mod lie;
-pub use lie::{LieGroupFusionRule, LieGroupFusionRuleError};
+pub use lie::{Lie, LieRuleError};
 
 mod product_rule;
-pub use product_rule::{ProductAdmission, ProductFusionRule, ProductFusionRuleError};
+pub use product_rule::{Product, ProductAdmission, ProductRuleError};
 
 mod persisted;
 pub use persisted::{PersistedRule, PersistedRuleError};

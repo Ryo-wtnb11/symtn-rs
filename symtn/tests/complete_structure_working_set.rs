@@ -6,7 +6,7 @@ use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use symtn::sector::charge;
 
 use crate::common::structure_cache_info;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 /// Activity between two snapshots: (hits, misses, admissions, evictions, bypasses).
@@ -41,7 +41,7 @@ fn warm_working_sets_never_evict() {
     // Op ledger: several ops back to back without a reset, as the rows of
     // `benches/eager_overhead_ledger.rs` run, so their structures share the
     // cache.
-    let leg = GradedSpace::new(U1FusionRule, (-1..=1).map(|q| (charge(q), 2))).unwrap();
+    let leg = GradedSpace::new(U1, (-1..=1).map(|q| (charge(q), 2))).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
     let square =
         TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 2).unwrap();
@@ -72,11 +72,11 @@ fn warm_working_sets_never_evict() {
     // Sweep-like loop: an open chain `[vL, p] <- [vR]` with a distinct space
     // on every bond, contracted pairwise and repartitioned left to right.
     // One sweep touches more structures than the old 5-entry cap held.
-    let physical = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(1), 1)]).unwrap();
+    let physical = GradedSpace::new(U1, [(charge(-1), 1), (charge(1), 1)]).unwrap();
     let bonds: Vec<_> = (0..9)
         .map(|b| {
             GradedSpace::new(
-                U1FusionRule,
+                U1,
                 [(charge(-1), b + 1), (charge(0), b + 2), (charge(1), b + 1)],
             )
             .unwrap()

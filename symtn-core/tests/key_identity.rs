@@ -22,7 +22,7 @@ use symtn_core::{
     BlockKey, BlockStructure, BraidingStyleKind, CoreError, FusionProductSpace, FusionRule,
     FusionStyleKind, FusionTreeGroupKey, FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey,
     FusionTreeRef, RuleIdentity, SectorId, SectorLeg, SectorStructure, SectorVec,
-    StructureCacheEquivalent, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    StructureCacheEquivalent, U1Irrep, ZNIrrep, U1, ZN,
 };
 
 fn fx<T: Hash + ?Sized>(value: &T) -> u64 {
@@ -477,7 +477,7 @@ fn real_structures() -> Vec<(&'static str, Arc<BlockStructure>)> {
                 &[leg(&u1_leg, false), leg(&u1_leg, true)],
                 &[leg(&u1_leg, false), leg(&u1_leg, false)],
             )
-            .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+            .coupled_subblock_structure_from_leg_degeneracies(&U1)
             .unwrap(),
         ),
         (
@@ -486,7 +486,7 @@ fn real_structures() -> Vec<(&'static str, Arc<BlockStructure>)> {
                 &[leg(&u1_leg, false), leg(&u1_leg, false), leg(&u1_leg, true)],
                 &[],
             )
-            .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+            .coupled_subblock_structure_from_leg_degeneracies(&U1)
             .unwrap(),
         ),
         (
@@ -495,7 +495,7 @@ fn real_structures() -> Vec<(&'static str, Arc<BlockStructure>)> {
                 &[leg(&z2, false), leg(&z2, true), leg(&z2, false)],
                 &[leg(&z2, false), leg(&z2, true)],
             )
-            .coupled_subblock_structure_from_leg_degeneracies(&ZNFusionRule::new(2).unwrap())
+            .coupled_subblock_structure_from_leg_degeneracies(&ZN::new(2).unwrap())
             .unwrap(),
         ),
         // Identical codomain and domain legs: swapped pairs built from the

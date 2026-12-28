@@ -40,7 +40,7 @@ fn warm_lie_group_channel_coordinate_encoding_does_not_allocate() {
         category::FusionCategory,
         lie::{GroupId, LieGroup},
     };
-    use symtn_sectors::LieGroupFusionRule;
+    use symtn_sectors::Lie;
 
     use fusion_symbols::lie::RootSystem;
     let su2_su3_u1 = GroupId::cover(&[RootSystem::A(1), RootSystem::A(2)], 1).unwrap();
@@ -50,7 +50,7 @@ fn warm_lie_group_channel_coordinate_encoding_does_not_allocate() {
         (GroupId::u(2).unwrap(), &[1][..], &[-3][..]),
         (su2_su3_u1, &[1, 1, 1][..], &[2][..]),
     ] {
-        let rule = LieGroupFusionRule::generic(group.clone()).unwrap();
+        let rule = Lie::generic(group.clone()).unwrap();
         let category = LieGroup::new(group).unwrap();
         let adjoint = category.irrep_with_charges(dynkin, charges).unwrap();
         let channel_labels: Vec<_> = category
@@ -87,15 +87,14 @@ fn warm_lie_group_channel_coordinate_encoding_does_not_allocate() {
 fn lie_group_reverse_cache_miss_allocates_only_the_interned_entry() {
     let _serial = crate::counting_alloc::serial();
     use fusion_symbols::lie::{GroupId, LieGroup};
-    use symtn_sectors::{CategoryProvider, LieGroupFusionRule};
+    use symtn_sectors::{CategoryProvider, Lie};
 
     for (n, labels) in [(3, &[1, 1][..]), (4, &[1, 0, 1][..])] {
-        let rule =
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap();
+        let rule = Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap();
         let category = LieGroup::new(GroupId::su(n).unwrap()).unwrap();
         let object = category.irrep(labels).unwrap();
         // A separate rule: encoding interns, and this rule's table must stay cold.
-        let expected = LieGroupFusionRule::generic(GroupId::su(n).unwrap())
+        let expected = Lie::generic(GroupId::su(n).unwrap())
             .unwrap()
             .encode_irrep_with_charges(labels, &[])
             .unwrap();
@@ -116,7 +115,7 @@ fn lie_group_reverse_cache_miss_allocates_only_the_interned_entry() {
 fn warm_lie_group_order_key_does_not_allocate() {
     let _serial = crate::counting_alloc::serial();
     use fusion_symbols::lie::{GroupId, RootSystem};
-    use symtn_sectors::{CheckedGenericFusion, LieGroupFusionRule};
+    use symtn_sectors::{CheckedGenericFusion, Lie};
 
     // Up to four factor positions fit the key's inline storage.
     let su2_su3_u1 = GroupId::cover(&[RootSystem::A(1), RootSystem::A(2)], 1).unwrap();
@@ -126,7 +125,7 @@ fn warm_lie_group_order_key_does_not_allocate() {
         (GroupId::spin(4).unwrap(), &[2, 1][..], &[][..], 2),
         (su2_su3_u1, &[1, 1, 1][..], &[2][..], 3),
     ] {
-        let rule = LieGroupFusionRule::generic(group).unwrap();
+        let rule = Lie::generic(group).unwrap();
         let sector = rule.encode_irrep_with_charges(dynkin, charges).unwrap();
         let (key, allocs) =
             counting_alloc::measure(|| CheckedGenericFusion::sector_order_key(&rule, sector));

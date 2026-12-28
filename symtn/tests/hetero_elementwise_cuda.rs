@@ -17,15 +17,15 @@
 #![cfg(feature = "cuda")]
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{BlockShape, CpuEngine, Dest, Device, Error, GradedSpace, Mixed, TensorMap};
 
 use crate::fixtures::{alternating as odd_on_device, block_bytes, device_parts, hetero, G, H};
 use crate::legs::u1_leg;
 use crate::numerics::assert_slices_close;
 
-type Host = TensorMap<U1FusionRule, f64>;
-type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
+type Host = TensorMap<U1, f64>;
+type Split = TensorMap<U1, f64, Mixed<f64>>;
 
 fn fixture(cpu: &mut CpuEngine, seed: u64) -> Host {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
@@ -193,7 +193,7 @@ fn split_single_precision_norm() {
 
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
     for value in [1e20f32, 1e-25] {
-        let constant: TensorMap<U1FusionRule, f32> =
+        let constant: TensorMap<U1, f32> =
             TensorMap::from_subblock_fn(cpu, [&leg], [&leg], |_, _| value).unwrap();
         let n = constant.dense_data().unwrap().len();
         let norm = constant

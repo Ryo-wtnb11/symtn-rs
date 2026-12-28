@@ -13,7 +13,7 @@
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::network_support;
@@ -119,11 +119,8 @@ macro_rules! network_suite {
             #[test]
             fn u1_chain_matches_the_widened_oracle() {
                 let engine = &mut symtn::CpuEngine::serial();
-                let leg = GradedSpace::new(
-                    U1FusionRule,
-                    [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
-                )
-                .unwrap();
+                let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)])
+                    .unwrap();
                 let (a, wa) = twin!(engine, $narrow, $wide, [&leg], [&leg], 7_001);
                 let (b, wb) = twin!(engine, $narrow, $wide, [&leg], [&leg], 7_002);
                 let (c, wc) = twin!(engine, $narrow, $wide, [&leg], [&leg], 7_003);

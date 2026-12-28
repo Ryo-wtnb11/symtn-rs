@@ -9,7 +9,7 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
 #[cfg(feature = "cgc-gen")]
-use symtn_core::LieGroupFusionRule;
+use symtn_core::Lie;
 
 /// What `f` did on this thread: whether it succeeded, its dense executors,
 /// and its adjoint materializations and compact densifications.
@@ -240,7 +240,7 @@ fn check(case: &str, rows: Vec<(String, Probe)>) {
 #[test]
 fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let u1_leg = |pairs: &[(i32, usize)]| {
         GradedSpace::new(
             Arc::clone(&u1),
@@ -264,9 +264,7 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
         check("SU2 f64", lease_rows!(engine, v, w, f64));
         #[cfg(feature = "cgc-gen")]
         {
-            let su3 = Arc::new(
-                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-            );
+            let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
             let leg = |pairs: &[(&[i64], usize)]| {
                 GradedSpace::new(
                     Arc::clone(&su3),
@@ -287,9 +285,7 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
 #[test]
 fn checked_compact_trace_reads_the_spectrum_without_materializing() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    let su3 = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let v = GradedSpace::new(
         Arc::clone(&su3),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],

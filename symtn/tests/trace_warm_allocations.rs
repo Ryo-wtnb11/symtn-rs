@@ -4,22 +4,15 @@ use std::hint::black_box;
 use symtn::sector::charge;
 use symtn::Dest;
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
-type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = Product<FermionParity, U1>;
 
-fn u1_leg(charges: i32) -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        (-charges..=charges).map(|q| (charge(q.into()), 2)),
-    )
-    .unwrap()
+fn u1_leg(charges: i32) -> GradedSpace<U1> {
+    GradedSpace::new(U1, (-charges..=charges).map(|q| (charge(q.into()), 2))).unwrap()
 }
 
 fn fz2u1_leg(charges: i32) -> GradedSpace<Fz2U1> {
@@ -32,7 +25,7 @@ fn fz2u1_leg(charges: i32) -> GradedSpace<Fz2U1> {
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
     GradedSpace::new(
-        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1::new(FermionParity, U1).unwrap(),
         (-charges..=charges).map(|q| (sector(q), 2)),
     )
     .unwrap()

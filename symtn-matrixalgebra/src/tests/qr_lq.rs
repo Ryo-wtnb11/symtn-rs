@@ -24,7 +24,7 @@ fn generic_compact_qr_lq_paths_do_not_call_qr_into() {
 fn compact_qr_error_preserves_borrowed_input_and_publishes_no_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: a QR backend failure leaves borrowed storage unchanged and returns no factor pair.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let before = tensor.data().to_vec();
     let mut dense = ScriptedExecutor::<FailAfterObservingQrInput>::default();
@@ -47,7 +47,7 @@ fn compact_qr_error_preserves_borrowed_input_and_publishes_no_factors() {
 #[test]
 fn compact_qr_uses_owned_executor_outputs_not_qr_into() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense = ScriptedExecutor::new(FailAfterObservingQrInput {
         qr_succeeds: true,
@@ -66,7 +66,7 @@ fn compact_qr_uses_owned_executor_outputs_not_qr_into() {
 fn compact_lq_error_preserves_borrowed_input_and_publishes_no_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: an LQ backend failure leaves borrowed storage unchanged and returns no factor pair.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let before = tensor.data().to_vec();
     let mut dense = ScriptedExecutor::<FailAfterObservingQrInput>::default();
@@ -84,7 +84,7 @@ fn compact_lq_error_preserves_borrowed_input_and_publishes_no_factors() {
 
 fn assert_rectangular_direct_qr(rows: usize, cols: usize) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = rectangular_svd_tensor(rows, cols);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let Qr { q, r } = qr_compact(
@@ -131,7 +131,7 @@ fn compact_qr_zero_only_input_normalizes_to_an_empty_factorization_result() {
 
 fn assert_rectangular_direct_lq(rows: usize, cols: usize) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = rectangular_svd_tensor(rows, cols);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let Lq { l: left, q: right } = lq_compact(
@@ -175,7 +175,7 @@ fn compact_qr_c64_reconstructs_mixed_tall_and_wide_sectors_without_copies() {
     use num_complex::Complex64;
 
     // What: one complex QR call reconstructs mixed rectangular sectors in final storage.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let source = mixed_rectangular_c32_tensor();
     let tensor = TestTensor::<Complex64>::from_vec_with_fusion_space(
         source
@@ -236,7 +236,7 @@ fn compact_lq_c64_reconstructs_mixed_tall_and_wide_sectors() {
     use num_complex::Complex64;
 
     // What: one complex LQ call reconstructs mixed rectangular sectors in place, without general pack/scatter.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let source = mixed_rectangular_c32_tensor();
     let tensor = TestTensor::<Complex64>::from_vec_with_fusion_space(
         source
@@ -318,26 +318,22 @@ where
 fn compact_qr_reconstructs_u1_fermion_parity_and_product_rules() {
     // What: direct Q/R routes preserve abelian, fermionic, and encoded product sector labels.
     assert_compact_qr_reconstructs_rule(
-        &U1FusionRule,
+        &U1,
         &[
             SectorId::from(U1Irrep::new(-1).unwrap()),
             SectorId::from(U1Irrep::new(0).unwrap()),
             SectorId::from(U1Irrep::new(1).unwrap()),
         ],
     );
-    assert_compact_qr_reconstructs_rule(
-        &FermionParityFusionRule,
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-    let product =
-        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    assert_compact_qr_reconstructs_rule(&FermionParity, &[SectorId::new(0), SectorId::new(1)]);
+    let product = symtn_core::Product::new(FermionParity, U1).unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
     ];
     assert_compact_qr_reconstructs_rule(&product, &product_sectors);
 
-    let nested = symtn_core::ProductFusionRule::new(product, su2_rule()).unwrap();
+    let nested = symtn_core::Product::new(product, su2_rule()).unwrap();
     let nested_sectors = [
         nested.encode_component_ids(product_sectors[0], symtn_core::SectorId::new(0)),
         nested.encode_component_ids(product_sectors[1], symtn_core::SectorId::new(1)),
@@ -369,7 +365,7 @@ fn compact_lq_reconstructs_u1_fermion_parity_and_product_rules() {
     let su2_provider_rule = su2_rule();
     // What: direct LQ routes preserve non-Abelian, abelian, fermionic, and nested product sector labels.
     assert_compact_lq_reconstructs_rule(
-        &U1FusionRule,
+        &U1,
         &[
             SectorId::from(U1Irrep::new(-1).unwrap()),
             SectorId::from(U1Irrep::new(0).unwrap()),
@@ -380,19 +376,15 @@ fn compact_lq_reconstructs_u1_fermion_parity_and_product_rules() {
         &su2_provider_rule,
         &[symtn_core::SectorId::new(0), symtn_core::SectorId::new(1)],
     );
-    assert_compact_lq_reconstructs_rule(
-        &FermionParityFusionRule,
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-    let product =
-        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    assert_compact_lq_reconstructs_rule(&FermionParity, &[SectorId::new(0), SectorId::new(1)]);
+    let product = symtn_core::Product::new(FermionParity, U1).unwrap();
     let product_sectors = [
         product.encode_component_ids(SectorId::new(0), SectorId::from(U1Irrep::new(0).unwrap())),
         product.encode_component_ids(SectorId::new(1), SectorId::from(U1Irrep::new(1).unwrap())),
     ];
     assert_compact_lq_reconstructs_rule(&product, &product_sectors);
 
-    let nested = symtn_core::ProductFusionRule::new(product, su2_provider_rule.clone()).unwrap();
+    let nested = symtn_core::Product::new(product, su2_provider_rule.clone()).unwrap();
     let nested_sectors = [
         nested.encode_component_ids(product_sectors[0], symtn_core::SectorId::new(0)),
         nested.encode_component_ids(product_sectors[1], symtn_core::SectorId::new(1)),
@@ -477,7 +469,7 @@ fn transpose_complex(input: &[Complex64], rows: usize, cols: usize) -> Vec<Compl
 #[test]
 fn full_qr_and_lq_pass_the_original_input_to_the_destination_batch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = mixed_rectangular_tensor((2, 4), (3, 1));
     let matrices = dense_sector_matrices(1, &tensor);
     let input = bound_tensor(Arc::new(rule), &tensor);
@@ -581,7 +573,7 @@ fn full_and_compact_qr_lq_match_for_rank_deficient_no_completion_shapes() {
     // What: with no completion columns the full and compact factorizations
     // agree (path agreement under the workspace rule, 3 = the long side), and
     // the full factors are orthonormal and reconstruct the input.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let wide_space = rectangular_svd_tensor(2, 3).fusion_space().clone();
     let wide =
         TestTensor::from_vec_with_fusion_space(vec![1.0, 2.0, 2.0, 4.0, 3.0, 6.0], wide_space)
@@ -644,7 +636,7 @@ fn qr_full_gives_square_unitary_and_reconstructs() {
 #[test]
 fn lq_full_reconstructs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
     let Lq { l, q } = lq_full(
@@ -664,7 +656,7 @@ fn null_qr_failure_preserves_input_and_builds_no_factor() {
         let tensor =
             one_sector_rectangular_matrix(vec![1.0_f64, 0.0, 0.0, 0.0, 0.0, 0.0], rows, cols);
         let before = tensor.data().to_vec();
-        let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
+        let input = bound_tensor(Arc::new(ZN::new(2).unwrap()), &tensor);
         let mut dense = ScriptedExecutor::<FailNullQr>::default();
 
         let buffer_builds_rec = crate::probe::record();
@@ -693,7 +685,7 @@ fn qr_compact_positive_gauge_idempotent_on_isometry() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     for rule_case in [0usize, 1usize] {
         if rule_case == 0 {
-            let rule = ZNFusionRule::new(2).unwrap();
+            let rule = ZN::new(2).unwrap();
             let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
             let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
             let input = bound_tensor(Arc::new(rule), &tensor);
@@ -720,7 +712,7 @@ fn qr_compact_positive_gauge_idempotent_on_isometry() {
 #[test]
 fn lq_compact_positive_gauge_idempotent_on_isometry() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let mut dense_executor = symtn_dense::DefaultDenseExecutor::new();
     let input = bound_tensor(Arc::new(rule), &tensor);
@@ -744,22 +736,22 @@ impl FusionRule for U1AsGeneric {
         FusionStyleKind::Generic
     }
     fn braiding_style(&self) -> BraidingStyleKind {
-        U1FusionRule.braiding_style()
+        U1.braiding_style()
     }
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
     fn dual(&self, sector: SectorId) -> SectorId {
-        U1FusionRule.dual(sector)
+        U1.dual(sector)
     }
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        U1FusionRule.fusion_channels(left, right)
+        U1.fusion_channels(left, right)
     }
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
-        U1FusionRule.nsymbol(left, right, coupled)
+        U1.nsymbol(left, right, coupled)
     }
     fn sector_order_key(&self, sector: SectorId) -> symtn_core::SectorOrderKey {
-        U1FusionRule.sector_order_key(sector)
+        U1.sector_order_key(sector)
     }
 }
 
@@ -780,7 +772,7 @@ fn checked_lq_excess_calls<D: FactorScalar>(m: i32) -> [i64; 2] {
         FusionProductSpace::new([leg(1), leg(1)]),
     );
     let mf = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace.clone(),
     )
     .unwrap();
@@ -794,12 +786,11 @@ fn checked_lq_excess_calls<D: FactorScalar>(m: i32) -> [i64; 2] {
         .collect::<Vec<_>>();
     let mf_input = BoundDynamicTensorRef::try_new(&mf, &data).unwrap();
     let checked_input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
-    let mf_adjoint =
-        <symtn_core::MultiplicityFreeAdmissionMode as symtn_tensors::CoefficientAlgebra<
-            U1FusionRule,
-        >>::adjoint_space(mf_input.space())
-        .unwrap();
-    let checked_adjoint = <CheckedGenericAdmissionMode as symtn_tensors::CoefficientAlgebra<
+    let mf_adjoint = <symtn_core::MultiplicityFreeFusion as symtn_tensors::CoefficientAlgebra<
+        U1,
+    >>::adjoint_space(mf_input.space())
+    .unwrap();
+    let checked_adjoint = <GenericFusion as symtn_tensors::CoefficientAlgebra<
         InfallibleGeneric<'static, U1AsGeneric>,
     >>::adjoint_space(checked_input.space())
     .unwrap();
@@ -871,7 +862,7 @@ fn lazy_adjoint_compact_lq_is_the_gauged_parent_qr_adjointed() {
         FusionProductSpace::new([leg(1), leg(1)]),
     );
     let mf = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace.clone(),
     )
     .unwrap();
@@ -888,12 +879,11 @@ fn lazy_adjoint_compact_lq_is_the_gauged_parent_qr_adjointed() {
         .collect::<Vec<_>>();
     let mf_input = BoundDynamicTensorRef::try_new(&mf, &data).unwrap();
     let checked_input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
-    let mf_adjoint =
-        <symtn_core::MultiplicityFreeAdmissionMode as symtn_tensors::CoefficientAlgebra<
-            U1FusionRule,
-        >>::adjoint_space(mf_input.space())
-        .unwrap();
-    let checked_adjoint = <CheckedGenericAdmissionMode as symtn_tensors::CoefficientAlgebra<
+    let mf_adjoint = <symtn_core::MultiplicityFreeFusion as symtn_tensors::CoefficientAlgebra<
+        U1,
+    >>::adjoint_space(mf_input.space())
+    .unwrap();
+    let checked_adjoint = <GenericFusion as symtn_tensors::CoefficientAlgebra<
         InfallibleGeneric<'static, U1AsGeneric>,
     >>::adjoint_space(checked_input.space())
     .unwrap();
@@ -1027,7 +1017,7 @@ fn lazy_adjoint_lq_publishes_on_the_parents_swapped_sides() {
         |pairs: Vec<(SectorId, usize)>| FusionProductSpace::new([SectorLeg::new(pairs, false)]);
     let domain = side(vec![(q(0), 1), (q(1), 1)]);
     let parent = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(side(vec![(q(0), 1)]), domain.clone()),
     )
     .unwrap();
@@ -1038,14 +1028,14 @@ fn lazy_adjoint_lq_publishes_on_the_parents_swapped_sides() {
         };
         let mut dense = symtn_dense::DefaultDenseExecutor::new();
         let Lq { l, q: qf } = if full {
-            factor::<symtn_core::MultiplicityFreeAdmissionMode, _, _, _, _>(
+            factor::<symtn_core::MultiplicityFreeFusion, _, _, _, _>(
                 engine,
                 &mut dense,
                 op::LqFull,
                 source,
             )
         } else {
-            factor::<symtn_core::MultiplicityFreeAdmissionMode, _, _, _, _>(
+            factor::<symtn_core::MultiplicityFreeFusion, _, _, _, _>(
                 engine,
                 &mut dense,
                 op::LqCompact,
@@ -1073,7 +1063,7 @@ fn compact_lq_runs_in_one_scope_whose_refusal_wins() {
     // inside the executor's linear-algebra scope: a scope that refuses at
     // exit fails an otherwise successful call, and its refusal takes
     // precedence over a solver failure inside it.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = tsvd_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
     let bound = bound_tensor(Arc::new(rule), &tensor);
     let bound = bound.as_ref();
@@ -1174,7 +1164,7 @@ fn unequal_sector_tensor<D: FactorScalar>() -> TestTensor<D> {
         FusionProductSpace::new([codomain]),
         FusionProductSpace::new([domain]),
     );
-    let space = DynamicFusionMapSpace::from_final_homspace(&U1FusionRule, homspace).unwrap();
+    let space = DynamicFusionMapSpace::from_final_homspace(&U1, homspace).unwrap();
     let mut k = 0.0_f64;
     TestTensor::from_block_fn_with_fusion_space(space, D::zero(), |_, _| {
         k += 1.0;
@@ -1194,7 +1184,7 @@ fn full_lq_and_right_null_lane_case<D: FactorScalar>() {
         &mut symtn_dense::CpuEngine::new(symtn_dense::Pool::builder().threads(4).build().unwrap());
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let tensor = unequal_sector_tensor::<D>();
-    let input = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let input = bound_tensor(Arc::new(U1), &tensor);
     let input_ref = input.as_ref();
     let input = input_ref.dynamic();
     let x = sector_matrices_c64(tensor.structure(), 1, tensor.data());
@@ -1317,7 +1307,7 @@ fn full_lq_and_right_null_each_submit_one_transposed_destination_batch() {
     // per-matrix QR.
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = unequal_sector_tensor::<f64>();
-    let input = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let input = bound_tensor(Arc::new(U1), &tensor);
     let input_ref = input.as_ref();
     let input = input_ref.dynamic();
     let sectors = sector_matrices_c64(tensor.structure(), 1, tensor.data());

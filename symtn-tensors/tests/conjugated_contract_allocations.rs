@@ -6,9 +6,9 @@ use std::sync::Arc;
 use symtn_dense::Engine;
 
 use symtn_core::{
-    CheckedFusionAlgebra, FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace,
-    MultiplicityFreeRigidSymbols, ProductFusionRule, ProductSectorCodec, SectorId, SectorLeg,
-    TensorKitProductCodec, U1FusionRule, U1Irrep,
+    CheckedFusionAlgebra, FermionParity, FusionProductSpace, FusionTreeHomSpace,
+    MultiplicityFreeRigidSymbols, Product, ProductSectorCodec, SectorId, SectorLeg,
+    TensorKitProductCodec, U1Irrep, U1,
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand, OutputAxisOrder,
@@ -114,13 +114,10 @@ fn warm_conjugated_contract_allocations_do_not_grow_with_degeneracy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     symtn_core::clear_structure_caches();
-    let fz2_u1_rule = || ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fz2_u1_rule = || Product::new(FermionParity, U1).unwrap();
     let mut rows = |deg| {
         [
-            (
-                "U1",
-                warm_conjugated_contract(engine, U1FusionRule, &u1(deg)),
-            ),
+            ("U1", warm_conjugated_contract(engine, U1, &u1(deg))),
             (
                 "SU2",
                 warm_conjugated_contract(engine, su2_rule(), &su2(deg)),

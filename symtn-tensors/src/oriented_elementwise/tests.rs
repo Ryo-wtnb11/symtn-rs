@@ -1,9 +1,7 @@
 use super::*;
 use crate::DynamicFusionMapSpace;
 use num_complex::Complex64;
-use symtn_core::{
-    BlockStructure, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, ZNFusionRule,
-};
+use symtn_core::{BlockStructure, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, ZN};
 
 /// A rectangular Z2 parent, its logical adjoint space and a direct
 /// payload on that logical space; the parent payload is the canonical
@@ -14,7 +12,7 @@ fn adjoint_fixture() -> (
     Vec<Complex64>,
     Vec<Complex64>,
 ) {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let vacuum = SectorId::new(0);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(vacuum, 2)], false)]),
@@ -50,7 +48,7 @@ fn sliced_both_sectors() -> [(SectorId, SelectedRuns); 2] {
 }
 
 fn two_key_destination() -> BlockStructure {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let homspace = FusionTreeHomSpace::new(
@@ -67,7 +65,7 @@ fn two_key_destination() -> BlockStructure {
 /// The canonical single-leg Z2 space whose even and odd blocks have
 /// `shapes`.
 fn source_with_shapes(shapes: &[Vec<usize>]) -> crate::DynamicFusionMapSpace {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
     let homspace = FusionTreeHomSpace::new(

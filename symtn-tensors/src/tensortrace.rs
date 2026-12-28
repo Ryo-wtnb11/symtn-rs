@@ -40,7 +40,7 @@ mod restrict;
 pub use cuda::tensortrace_fusion_structure_into_on_cuda;
 use pipeline::{build_trace_terms, trace_preflight};
 pub use restrict::TraceSubset;
-use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
+use symtn_core::{GenericFusion, MultiplicityFreeFusion};
 
 /// A compiled fusion-aware trace whose valid terms retain global source order.
 ///
@@ -143,7 +143,7 @@ impl<C> TensorTraceFusionStructure<C> {
         if let Some(core) = lookup_trace::<TraceCore<C>>(&key) {
             return Ok(Self::bind(core, dst_structure, src));
         }
-        let (terms, pending) = build_trace_terms::<MultiplicityFreeAdmissionMode, R>(
+        let (terms, pending) = build_trace_terms::<MultiplicityFreeFusion, R>(
             rule,
             &dst_structure,
             src,
@@ -867,7 +867,7 @@ pub(crate) fn tensortrace_fusion_dyn_preflight_generic_checked<R>(
 where
     R: CheckedGenericFusion,
 {
-    trace_preflight::<CheckedGenericAdmissionMode, R>(src, axes, dst_nout)
+    trace_preflight::<GenericFusion, R>(src, axes, dst_nout)
 }
 
 /// The one checked Generic trace compile, over a destination selected from
@@ -900,7 +900,7 @@ where
             source,
         ));
     }
-    let (terms, built) = build_trace_terms::<CheckedGenericAdmissionMode, R>(
+    let (terms, built) = build_trace_terms::<GenericFusion, R>(
         src_space.provider(),
         &dst_structure,
         source,
@@ -992,7 +992,7 @@ pub(crate) trait TraceStaging<R>: crate::CoefficientAlgebra<R> {
     ) -> Result<BoundDynamicFusionMapSpace<R>, Self::Error>;
 }
 
-impl<R> TraceStaging<R> for MultiplicityFreeAdmissionMode
+impl<R> TraceStaging<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
     R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
@@ -1064,7 +1064,7 @@ where
     }
 }
 
-impl<R> TraceStaging<R> for CheckedGenericAdmissionMode
+impl<R> TraceStaging<R> for GenericFusion
 where
     R: CheckedGenericPivotal<Scalar = f64>,
 {
@@ -1347,7 +1347,7 @@ where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
     R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
-    MultiplicityFreeAdmissionMode::stage_trace(src, axes, dst_nout)
+    MultiplicityFreeFusion::stage_trace(src, axes, dst_nout)
 }
 
 /// Stages a checked Generic trace destination, prepared and unpublished;
@@ -1364,7 +1364,7 @@ pub fn tensortrace_stage_checked_generic<'a, R>(
 where
     R: CheckedGenericPivotal<Scalar = f64>,
 {
-    CheckedGenericAdmissionMode::stage_trace(src, axes, dst_nout)
+    GenericFusion::stage_trace(src, axes, dst_nout)
 }
 
 /// The owned multiplicity-free trace into a
@@ -1383,7 +1383,7 @@ where
     R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
     E: From<OperationError>,
 {
-    trace_staged_in::<MultiplicityFreeAdmissionMode, R, D, T, E>(stage, read, execute)
+    trace_staged_in::<MultiplicityFreeFusion, R, D, T, E>(stage, read, execute)
 }
 
 /// [`tensortrace_multiplicity_free_with`] for a
@@ -1399,7 +1399,7 @@ where
     R: CheckedGenericPivotal<Scalar = f64>,
     E: From<CheckedGenericPlanError<R::Error>>,
 {
-    trace_staged_in::<CheckedGenericAdmissionMode, R, D, T, E>(stage, read, execute)
+    trace_staged_in::<GenericFusion, R, D, T, E>(stage, read, execute)
 }
 
 /// The multiplicity-free trace into an existing destination on any storage:
@@ -1422,7 +1422,7 @@ where
     R::Scalar: Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
     E: From<OperationError>,
 {
-    trace_into_staged_in::<MultiplicityFreeAdmissionMode, R, D, X, T, E>(
+    trace_into_staged_in::<MultiplicityFreeFusion, R, D, X, T, E>(
         src, read, axes, dst_nout, dst_space, dst, execute,
     )
 }
@@ -1444,7 +1444,7 @@ where
     R: CheckedGenericPivotal<Scalar = f64>,
     E: From<CheckedGenericPlanError<R::Error>> + From<OperationError>,
 {
-    trace_into_staged_in::<CheckedGenericAdmissionMode, R, D, X, T, E>(
+    trace_into_staged_in::<GenericFusion, R, D, X, T, E>(
         src, read, axes, dst_nout, dst_space, dst, execute,
     )
 }
@@ -1709,7 +1709,7 @@ pub(crate) fn tensortrace_fusion_dyn_preflight_checked<R>(
 where
     R: FusionRule + CheckedFusionAlgebra,
 {
-    trace_preflight::<MultiplicityFreeAdmissionMode, R>(src, axes, dst_nout)
+    trace_preflight::<MultiplicityFreeFusion, R>(src, axes, dst_nout)
 }
 
 fn validate_trace_data_extents(

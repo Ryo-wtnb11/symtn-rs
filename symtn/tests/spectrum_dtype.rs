@@ -8,7 +8,7 @@
 //! --ignored` on a CUDA host.
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{CpuEngine, HermitianTol, Svd, TensorMap, Truncation};
 
 use crate::legs::u1_leg;
@@ -28,7 +28,7 @@ macro_rules! corners {
     ($cpu:ident, $d:ty, $values:expr) => {{
         let leg = u1_leg(&[(0, 2), (1, 2)]);
         let values: [($d, $d); 2] = $values;
-        let t: TensorMap<U1FusionRule, $d> =
+        let t: TensorMap<U1, $d> =
             TensorMap::from_subblock_fn($cpu, [&leg], [&leg], |trees, index| {
                 let (upper, lower) =
                     values[usize::from(*trees.coupled() == U1Irrep::new(1).unwrap())];
@@ -92,9 +92,9 @@ fn host_spectra_are_real_at_every_payload_dtype() {
             let cpu = &mut CpuEngine::serial();
             let a = general!(cpu, $d, $phase);
             let sigma: [&[$real]; 2] = [&[4.0, 3.0], &[2.0, 1.0]];
-            let s: TensorMap<U1FusionRule, $real> = a.svd_compact(cpu, &[0], &[1]).unwrap().s;
+            let s: TensorMap<U1, $real> = a.svd_compact(cpu, &[0], &[1]).unwrap().s;
             assert_spectra!("svd_compact", s.diagview(cpu).unwrap(), $real, sigma);
-            let s: TensorMap<U1FusionRule, $real> = a.svd_full(cpu, &[0], &[1]).unwrap().s;
+            let s: TensorMap<U1, $real> = a.svd_full(cpu, &[0], &[1]).unwrap().s;
             assert_spectra!("svd_full", s.diagview(cpu).unwrap(), $real, sigma);
             assert_spectra!(
                 "svd_vals",
@@ -104,7 +104,7 @@ fn host_spectra_are_real_at_every_payload_dtype() {
             );
             let (Svd { s, .. }, found) =
                 a.svd_trunc(cpu, &[0], &[1], &Truncation::rank(3)).unwrap();
-            let s: TensorMap<U1FusionRule, $real> = s;
+            let s: TensorMap<U1, $real> = s;
             assert_spectra!(
                 "svd_trunc",
                 s.diagview(cpu).unwrap(),
@@ -116,7 +116,7 @@ fn host_spectra_are_real_at_every_payload_dtype() {
             let h = hermitian!(cpu, $d, $phase);
             let lambda: [&[$real]; 2] = [&[-2.0, 2.0], &[-1.0, 1.0]];
             let tol = HermitianTol::DEFAULT;
-            let d: TensorMap<U1FusionRule, $real> = h.eigh_full(cpu, &[0], &[1], tol).unwrap().d;
+            let d: TensorMap<U1, $real> = h.eigh_full(cpu, &[0], &[1], tol).unwrap().d;
             assert_spectra!("eigh_full", d.diagview(cpu).unwrap(), $real, lambda);
             assert_spectra!(
                 "eigh_vals",
@@ -146,7 +146,7 @@ mod cuda {
             let a = general!(cpu, $d, <$d>::I);
             let on = a.place($target).unwrap();
             let Svd { u, s, vh } = on.svd_compact($cx, &[0], &[1]).unwrap();
-            let s: TensorMap<U1FusionRule, $real, $storage<$real>> = s;
+            let s: TensorMap<U1, $real, $storage<$real>> = s;
             let host_s = s.place(cpu).unwrap();
             assert_spectra!(
                 "svd_compact",
@@ -168,7 +168,7 @@ mod cuda {
             let Eigh { d, v } = on
                 .eigh_full($cx, &[0], &[1], HermitianTol::DEFAULT)
                 .unwrap();
-            let d: TensorMap<U1FusionRule, $real, $storage<$real>> = d;
+            let d: TensorMap<U1, $real, $storage<$real>> = d;
             let host_d = d.place(cpu).unwrap();
             assert_spectra!(
                 "eigh_full",

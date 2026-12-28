@@ -187,12 +187,11 @@ fn checked_generic_diagonal_rejects_before_layout_and_preserves_error_precedence
 fn sun_checked_generic_diagonal_constructs_standalone_compact_blocks() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
     for (n, adjoint) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
         let adjoint_id = provider
             .encode_irrep_with_charges(&adjoint.dynkin().collect::<Vec<_>>(), &[])
             .unwrap();
@@ -578,11 +577,8 @@ where
 /// operand; `isometry` satisfies `w† ∘ w = isomorphism(domain, domain)`.
 fn check_generic_structural_constructors<R>(leg: &GradedSpace<R>, operand: impl Fn(&[usize]) -> f64)
 where
-    R: TensorRule<
-            f64,
-            Error = <R as CheckedGenericFusion>::Error,
-            Mode = CheckedGenericAdmissionMode,
-        > + TensorRule<Complex64>
+    R: TensorRule<f64, Error = <R as CheckedGenericFusion>::Error, Mode = GenericFusion>
+        + TensorRule<Complex64>
         + symtn::sector::CheckedGenericPivotal<Scalar = f64>
         + std::fmt::Debug,
 {
@@ -668,8 +664,7 @@ fn su3_isomorphism_is_the_equal_tree_identity_with_multiplicity() {
     let _serial = crate::counting_alloc::serial();
     // 8 ⊗ 8 contains 8 twice.
     let provider = Arc::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     let leg = GradedSpace::new(provider, [(su_irrep(&[1, 1]), 2), (su_irrep(&[0, 0]), 1)]).unwrap();
     check_generic_structural_constructors(&leg, |ij| {
@@ -684,7 +679,7 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
     let _serial = crate::counting_alloc::serial();
     use std::collections::BTreeMap;
 
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     use symtn::MultiplicityIndex;
 
     type TreePlacement = (
@@ -696,9 +691,8 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
     );
 
     for (n, label) in [(3, su_irrep(&[1, 1])), (4, su_irrep(&[1, 0, 1]))] {
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
         let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
         let source: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| 0.0).unwrap();

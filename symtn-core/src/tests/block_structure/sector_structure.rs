@@ -16,7 +16,7 @@ fn canonical_coupled_grid_matches_literal_u1_sector_matrices() {
     );
 
     let structure = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     let expected = [
         (
@@ -203,8 +203,8 @@ fn canonical_su2_innerline_grid_matches_literal_sector_matrices() {
 fn expert_cantor_product_keeps_the_encoded_fallback() {
     // What: custom-codec/expert product construction remains available via
     // the encoded public entry and keeps its Cantor-pairing IDs.
-    type Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type Rule = Product<FermionParity, U1>;
+    let rule = Rule::new(FermionParity, U1).unwrap();
     let sector = TensorKitProductCodec::encode(z2_odd(), u1(2));
     let hom = singleton_rank_hom(sector, 3);
     assert_eq!(
@@ -225,7 +225,7 @@ fn fusion_layout_lookup_and_reset_are_concurrent_safe() {
     let workers = (0..4)
         .map(|worker| {
             std::thread::spawn(move || {
-                let rule = U1FusionRule;
+                let rule = U1;
                 for iteration in 0..64 {
                     if worker == 0 && iteration % 8 == 0 {
                         clear_structure_caches();
@@ -424,14 +424,10 @@ fn compact_block_operators_match_su2_cohort_oracles() {
 
 #[test]
 fn compact_block_operators_match_fermionic_product_cohort_oracles() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = ProductRule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type ProductRule = Product<FpU1Rule, Su2Rule>;
+    let left = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = ProductRule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let external = rule.encode_component_ids(left.encode_component_ids(z2_odd(), u1(0)), su2(2));
     let coupled = rule.encode_component_ids(left.encode_component_ids(z2_even(), u1(0)), su2(2));
     let sources = compact_operator_cohort_fixture(&rule, external, coupled);
@@ -491,14 +487,10 @@ fn all_codomain_compact_block_matches_su2_cohorts() {
 
 #[test]
 fn all_codomain_compact_block_matches_fermionic_product_cohorts() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = ProductRule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type ProductRule = Product<FpU1Rule, Su2Rule>;
+    let left = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = ProductRule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let external = rule.encode_component_ids(left.encode_component_ids(z2_odd(), u1(0)), su2(2));
     let coupled = rule.encode_component_ids(left.encode_component_ids(z2_even(), u1(0)), su2(2));
     let sources = compact_operator_cohort_fixture(&rule, external, coupled)
@@ -742,14 +734,10 @@ fn domainless_block_braid_matches_per_pair() {
 
 #[test]
 fn transpose_tree_pair_block_matches_full_key_fermionic_product_cycle() {
-    type FpU1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type ProductRule = ProductFusionRule<FpU1Rule, Su2Rule>;
-    let left = FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let rule = ProductRule::new(
-        FpU1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    type FpU1Rule = Product<FermionParity, U1>;
+    type ProductRule = Product<FpU1Rule, Su2Rule>;
+    let left = FpU1Rule::new(FermionParity, U1).unwrap();
+    let rule = ProductRule::new(FpU1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let coupled = rule.encode_component_ids(left.encode_component_ids(z2_even(), u1(0)), su2(1));
     let odd_half = rule.encode_component_ids(left.encode_component_ids(z2_odd(), u1(1)), su2(1));
     let odd_one = rule.encode_component_ids(left.encode_component_ids(z2_odd(), u1(-1)), su2(2));
@@ -776,21 +764,21 @@ fn transpose_tree_pair_block_matches_low_rank_and_nonselfdual_u1_oracles() {
     let empty = FusionTreeKey::new([], u1(0), [], [], []);
     let rank_zero = [FusionTreePairKey::pair(empty.clone(), empty)];
     // What: scalar transpose remains the symbol-free identity operation.
-    assert_compact_transpose_matches_full_key_oracle(&U1FusionRule, &rank_zero, &[], &[], false);
+    assert_compact_transpose_matches_full_key_oracle(&U1, &rank_zero, &[], &[], false);
 
     let rank_one_hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(0), 1)], false)]),
         FusionProductSpace::new([]),
     );
-    let rank_one = rank_one_hom.fusion_tree_keys(&U1FusionRule);
+    let rank_one = rank_one_hom.fusion_tree_keys(&U1);
     assert_eq!(rank_one.len(), 1);
     // What: moving one vacuum leg across the partition uses only the final
     // full-key reconstruction boundary.
-    assert_compact_transpose_matches_full_key_oracle(&U1FusionRule, &rank_one, &[], &[0], false);
+    assert_compact_transpose_matches_full_key_oracle(&U1, &rank_one, &[], &[0], false);
 
     // What: a non-self-dual U1 cycle preserves sector dualization and flags.
     assert_compact_transpose_matches_full_key_oracle(
-        &U1FusionRule,
+        &U1,
         &[u1_nonselfdual_tree_pair_fixture()],
         &[1, 2],
         &[0],
@@ -1069,7 +1057,7 @@ fn side_symmetric_u1_keys() -> Arc<[FusionTreePairKey]> {
         FusionProductSpace::new([leg(), leg()]),
         FusionProductSpace::new([leg(), leg()]),
     )
-    .fusion_tree_keys(&U1FusionRule)
+    .fusion_tree_keys(&U1)
 }
 
 fn tree_arena_of(structure: &SectorStructure, index: usize) -> Arc<TreeArena> {
@@ -1218,7 +1206,7 @@ fn trees_of_one_external_tuple_store_their_externals_once() {
 
 fn u1_raw_tree(uncoupled: &[usize], innerlines: &[usize], coupled: usize) -> FusionTreeKey {
     FusionTreeKey::try_from_sector_ids_for_rule(
-        &U1FusionRule,
+        &U1,
         uncoupled.iter().copied(),
         coupled,
         uncoupled.iter().map(|_| false),

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::Engine;
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{GradedSpace, TensorMap};
 
 #[cfg(feature = "cgc-gen")]
@@ -25,10 +25,10 @@ fn measure_peak(f: impl FnOnce()) -> (u64, u64, u64) {
 fn tensor(
     sectors: impl IntoIterator<Item = (i32, usize)>,
     rank: usize,
-) -> TensorMap<U1FusionRule, num_complex::Complex64> {
+) -> TensorMap<U1, num_complex::Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     assert_eq!(rank % 2, 0);
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = GradedSpace::new(
         provider,
         sectors
@@ -133,7 +133,7 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
     let _serial = crate::counting_alloc::serial();
     // What: compact and full SVD of a lazy adjoint factor the parent directly
     // and never hide a receiver-sized logical-adjoint allocation around it.
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let left = GradedSpace::new(Arc::clone(&provider), (-2..=2).map(|q| (charge(q), 24))).unwrap();
     let right = GradedSpace::new(provider, (-2..=2).map(|q| (charge(q), 16))).unwrap();
     let parent: TensorMap<_, num_complex::Complex64> =
@@ -141,15 +141,14 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
     black_box(parent.svd_compact(engine, &[0], &[1]).unwrap());
     black_box(parent.svd_full(engine, &[0], &[1]).unwrap());
 
-    let operation = |engine: &mut dyn Engine,
-                     tensor: &TensorMap<U1FusionRule, num_complex::Complex64>,
-                     full| {
-        if full {
-            tensor.svd_full(engine, &[0], &[1])
-        } else {
-            tensor.svd_compact(engine, &[0], &[1])
-        }
-    };
+    let operation =
+        |engine: &mut dyn Engine, tensor: &TensorMap<U1, num_complex::Complex64>, full| {
+            if full {
+                tensor.svd_full(engine, &[0], &[1])
+            } else {
+                tensor.svd_compact(engine, &[0], &[1])
+            }
+        };
     for full in [false, true] {
         let name = if full { "full" } else { "compact" };
         let optimized = parent.adjoint(engine).unwrap();
@@ -179,7 +178,7 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
 fn lazy_scale_and_add_allocate_only_one_input_sized_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = GradedSpace::new(provider, (-4..=4).map(|q| (charge(q), 8))).unwrap();
     let parent: TensorMap<_, num_complex::Complex64> =
         TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_401).unwrap();
@@ -379,7 +378,7 @@ fn measure_eager_lazy_core_compose(
     seed: u64,
 ) -> u64 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let make_space = |sectors: &[(i32, usize)]| {
         GradedSpace::new(
             Arc::clone(&provider),
@@ -461,10 +460,8 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
     // a constant number of header allocations, independent of how many fusion
     // trees the HomSpace enumerates. Re-enumerating the adjoint trees with
     // provider queries cost 810 and 1407 calls for the two spaces below.
-    use symtn::sector::LieGroupFusionRule;
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    use symtn::sector::{GenericFusion, Lie};
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let space = |sectors: &[(LieIrrep, usize)]| {
         GradedSpace::new(Arc::clone(&provider), sectors.iter().cloned()).unwrap()
     };
@@ -481,7 +478,7 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
     ]);
     let mut costs = Vec::new();
     for leg in [&small, &wide] {
-        let tensor: TensorMap<LieGroupFusionRule, f64> =
+        let tensor: TensorMap<Lie<GenericFusion>, f64> =
             TensorMap::rand_with_seed(engine, [leg, leg], [leg, leg], 1942).unwrap();
         black_box(tensor.adjoint(engine).unwrap());
         let (calls, _) = measure(|| {

@@ -5,7 +5,7 @@
 //! (`src/factorizations/truncation.jl:187,239`), an `Int` for SU(N), so its
 //! budgets and cross-sector ties compare exactly. The oracles here are the
 //! Weyl dimension formula and SU(2) as both a multiplicity-free
-//! (`MF Lie SU(2)`) and a checked Generic (`LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`) provider:
+//! (`MF Lie SU(2)`) and a checked Generic (`Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap())`) provider:
 //! the same spectra must take the same decision in either mode.
 
 #![cfg(feature = "cgc-gen")]
@@ -17,7 +17,7 @@ use symtn::sector::LieIrrep;
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::bounds::SpectrumMagnitude;
-use symtn::sector::LieGroupFusionRule;
+use symtn::sector::Lie;
 use symtn::{GradedSpace, SectorSpectrum, Truncation};
 
 /// Weyl dimension of the SU(3) irrep with Dynkin labels `(p, q)`.
@@ -36,9 +36,7 @@ macro_rules! kept {
 fn su3_quantum_dimension_is_exact() {
     // What: a weighted dimension is the Weyl dimension, not `sqrt(dim)^2`
     // (`sqrt(8)^2 = 8.000000000000002`).
-    let rule = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     for p in 0..4 {
         for q in 0..4 {
             let leg = GradedSpace::new(Arc::clone(&rule), [(su_irrep(&[p, q]), 2)]).unwrap();
@@ -68,9 +66,7 @@ fn su3_exact_dimension_tie_breaks_in_tensorkit_order() {
     // to SUNRepresentations' `isless` order, `(0, 1)` before `(1, 0)`: kept
     // first by a rank budget, discarded first by an error budget, whatever
     // order the caller lists the spectra in.
-    let rule = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let (three, three_bar) = (su_irrep(&[1, 0]), su_irrep(&[0, 1]));
     let leg = GradedSpace::new(
         Arc::clone(&rule),
@@ -152,7 +148,7 @@ fn assert_modes_agree<V: SpectrumMagnitude + Clone>(to_value: impl Fn(f64) -> V)
     )
     .unwrap();
     let checked_leg = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         spectra
             .iter()
             .map(|(twice, v)| (su_irrep(&[*twice as i64]), v.len())),

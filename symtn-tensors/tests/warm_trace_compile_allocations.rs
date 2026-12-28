@@ -101,10 +101,8 @@ fn warm_multiplicity_free_trace_compile_replays_from_cache() {
 #[test]
 fn warm_checked_generic_trace_compile_replays_from_cache() {
     let _serial = crate::counting_alloc::serial();
-    use symtn_core::LieGroupFusionRule;
-    let rule = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    use symtn_core::Lie;
+    let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let sectors = [[0, 0], [1, 0], [1, 1]]
         .map(|dynkin| rule.encode_irrep_with_charges(&dynkin, &[]).unwrap());
     let sizes = [1, 3].map(|degeneracy| {

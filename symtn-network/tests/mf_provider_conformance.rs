@@ -10,9 +10,9 @@ use symtn::{ContractSpec, Engine};
 
 use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
-    FermionParityIrrep, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector,
-    SectorCodec, TypedSectorAdmission, U1FusionRule, U1Irrep, ZNFusionRule,
+    spin, CU1Irrep, CheckedFusionAlgebra, FermionParity, FermionParityIrrep,
+    MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
+    TypedSectorAdmission, U1Irrep, CU1, U1, ZN,
 };
 use symtn::{GradedSpace, TensorMap};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
@@ -32,7 +32,7 @@ fn assert_same<R>(
     provider: &R,
     terms: usize,
 ) where
-    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+    R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -67,7 +67,7 @@ fn ordinary_network_and_workspace_reuse<R>(
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -117,7 +117,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     let engine = &mut symtn::CpuEngine::serial();
 
     let z2 = GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [
             (ZNIrrep::new(0, 2).unwrap(), 2),
             (ZNIrrep::new(1, 2).unwrap(), 1),
@@ -126,7 +126,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     .unwrap();
     ordinary_network_and_workspace_reuse(engine, &z2, 1002);
 
-    let z3_provider = Arc::new(ZNFusionRule::new(3).unwrap());
+    let z3_provider = Arc::new(ZN::new(3).unwrap());
     let z3 = GradedSpace::new(
         Arc::clone(&z3_provider),
         [
@@ -150,7 +150,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     // A charged CU(1) leg exercises the nontrivial pseudo-scalar provider,
     // rather than a vacuum-only dense block.
     let cu1 = GradedSpace::new(
-        CU1FusionRule,
+        CU1,
         [
             (CU1Irrep::new(spin(0), 0).unwrap(), 1),
             (CU1Irrep::new(spin(0), 1).unwrap(), 2),
@@ -160,9 +160,7 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     .unwrap();
     ordinary_network_and_workspace_reuse(engine, &cu1, 1004);
 
-    let product_rule = Arc::new(
-        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let product_rule = Arc::new(symtn_core::Product::new(FermionParity, U1).unwrap());
     let product = GradedSpace::new(
         Arc::clone(&product_rule),
         [
@@ -204,8 +202,8 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     );
 
     let nested_rule = Arc::new(
-        symtn_core::ProductFusionRule::new(
-            symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_core::Product::new(
+            symtn_core::Product::new(FermionParity, U1).unwrap(),
             su2_rule(),
         )
         .unwrap(),

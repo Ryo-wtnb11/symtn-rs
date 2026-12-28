@@ -1167,7 +1167,7 @@ fn a_declined_staged_space_is_not_published() {
         .unwrap();
     let preview = destination.preview();
     let mut txn = CheckedContractTxn::new();
-    let resolution = plan_contract_in::<CheckedGenericAdmissionMode, _>(
+    let resolution = plan_contract_in::<GenericFusion, _>(
         engine,
         &mut txn,
         PlanTarget::checked(authority, &preview),
@@ -1229,8 +1229,7 @@ fn lazy_and_owned_adjoint(
     SpySpace,
     Vec<f64>,
 ) {
-    let logical =
-        crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(parent.clone()).unwrap();
+    let logical = crate::LazyAdjointSpace::new::<GenericFusion>(parent.clone()).unwrap();
     let (nout, rank) = (
         logical.logical().space().nout(),
         logical.logical().space().rank(),
@@ -1404,8 +1403,7 @@ fn checked_adjoint_operand_failure_publishes_nothing_and_a_warm_repeat_builds_no
         let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
         let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
         symtn_core::clear_structure_caches();
-        let logical =
-            crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(lhs.clone()).unwrap();
+        let logical = crate::LazyAdjointSpace::new::<GenericFusion>(lhs.clone()).unwrap();
         let axes = || fixture_axes(lhs_axes, rhs_axes, output);
         let mut run = |context: &mut FailingContext| {
             context.tensorcontract_checked_generic_in(
@@ -1709,9 +1707,8 @@ fn warm_checked_transform_asks_no_algebra() {
             symtn_core::clear_structure_caches();
             let (provider, parent, _, _) = bound_pair(2, 2);
             let data = ramp(parent.space().required_len(), 0.5, -1.0);
-            let lazy = adjoint.then(|| {
-                crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(parent.clone()).unwrap()
-            });
+            let lazy = adjoint
+                .then(|| crate::LazyAdjointSpace::new::<GenericFusion>(parent.clone()).unwrap());
             let source = match &lazy {
                 Some(lazy) => FusionSource::Adjoint(lazy),
                 None => FusionSource::Direct(&parent),
@@ -1845,9 +1842,8 @@ fn warm_checked_contraction_derives_no_staged_operand() {
             let (left, lhs, right, rhs) = bound_pair(*n, *n);
             let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
             let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
-            let logical = adjoint.then(|| {
-                crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(lhs.clone()).unwrap()
-            });
+            let logical = adjoint
+                .then(|| crate::LazyAdjointSpace::new::<GenericFusion>(lhs.clone()).unwrap());
             let lhs_side = match &logical {
                 Some(logical) => (FusionSource::Adjoint(logical), &lhs_data[..]),
                 None => direct_side(&lhs, &lhs_data),

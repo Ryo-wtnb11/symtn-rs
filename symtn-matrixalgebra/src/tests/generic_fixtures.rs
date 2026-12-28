@@ -516,11 +516,11 @@ pub(super) fn checked_enumeration_calls<D: FactorScalar>(
 /// `8 ⊗ 8` contains `8` twice, so its trees carry an outer multiplicity.
 #[cfg(feature = "cgc-gen")]
 pub(super) fn su3_checked_input<D: FactorScalar>(
-    provider: &Arc<symtn_core::LieGroupFusionRule>,
+    provider: &Arc<symtn_core::Lie<symtn_core::GenericFusion>>,
     nin: usize,
     seed: usize,
 ) -> (
-    BoundDynamicFusionMapSpace<symtn_core::LieGroupFusionRule>,
+    BoundDynamicFusionMapSpace<symtn_core::Lie<symtn_core::GenericFusion>>,
     Vec<D>,
 ) {
     let adjoint = provider.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
@@ -566,7 +566,7 @@ pub(super) fn su3_checked_input<D: FactorScalar>(
 
 #[cfg(feature = "cgc-gen")]
 pub(super) fn hermitian_regions_copy<D: FactorScalar>(
-    space: &BoundDynamicFusionMapSpace<symtn_core::LieGroupFusionRule>,
+    space: &BoundDynamicFusionMapSpace<symtn_core::Lie<symtn_core::GenericFusion>>,
     data: &[D],
 ) -> Vec<D> {
     let mut hermitian = data.to_vec();

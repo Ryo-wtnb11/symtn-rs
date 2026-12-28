@@ -33,8 +33,8 @@ use num_complex::Complex64;
 use symtn::bounds::{CudaPayload, TensorScalar};
 use symtn::error::{BraidingOp, CheckedGenericPlanError, CoreError, OperationError};
 use symtn::sector::{
-    BraidingStyleKind, CategoryRule, CheckedGenericAdmissionMode, EnumeratedCodec, TableCategory,
-    TableError, TableObject,
+    BraidingStyleKind, CategoryRule, EnumeratedCodec, GenericFusion, TableCategory, TableError,
+    TableObject,
 };
 use symtn::{ContractSpec, Engine, Error, GradedSpace, TensorMap};
 
@@ -159,7 +159,7 @@ impl FusionCategory for RealFibonacci {
     }
 }
 
-type Fib = CategoryRule<RealFibonacci, EnumeratedCodec<CheckedGenericAdmissionMode>>;
+type Fib = CategoryRule<RealFibonacci, EnumeratedCodec<GenericFusion>>;
 type Host<D> = TensorMap<Fib, D>;
 
 trait Payload: TensorScalar + CudaPayload + Numeric {}

@@ -12,7 +12,7 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::sector::charge;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Error, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::common::fill;
@@ -44,7 +44,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
@@ -58,9 +58,9 @@ where
     ))
 }
 
-fn typed_u1_leg(entries: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+fn typed_u1_leg(entries: &[(i32, usize)]) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         entries
             .iter()
             .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
@@ -91,10 +91,8 @@ fn typed_truncspace_clamps_a_request_longer_than_the_spectrum() {
 fn typed_truncspace_follows_stored_sectors_not_the_dual_flag() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_u1_leg(&[(-1, 3), (0, 3), (1, 3)]);
-    let source =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&leg], [&leg], 0x5eed_6000)
-            .unwrap();
-    let bond = |space: &GradedSpace<U1FusionRule>| {
+    let source = TensorMap::<U1, f64>::rand_with_seed(engine, [&leg], [&leg], 0x5eed_6000).unwrap();
+    let bond = |space: &GradedSpace<U1>| {
         truncated_svd(&source, &Truncation::space(space.truncspace()))
             .unwrap()
             .0

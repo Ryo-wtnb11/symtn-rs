@@ -77,12 +77,14 @@ fn enumerated_rules_share_identity_by_category_value() {
     // What: a fusion-symbols category under `EnumeratedCodec` is identified by
     // its value. Two separately built Z3 rules mix, and Z3 and Z5 are a rule
     // mismatch.
-    use fusion_symbols::finite::{ZNIrrep, ZN};
+    use fusion_symbols::finite::{self, ZNIrrep};
     use symtn::sector::EnumeratedCodec;
 
-    type ZnRule = CategoryRule<ZN, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+    type ZnRule = CategoryRule<finite::ZN, EnumeratedCodec<MultiplicityFreeFusion>>;
     let rule = |modulus| {
-        Arc::new(ZnRule::try_new(ZN::new(modulus).unwrap(), EnumeratedCodec::new()).unwrap())
+        Arc::new(
+            ZnRule::try_new(finite::ZN::new(modulus).unwrap(), EnumeratedCodec::new()).unwrap(),
+        )
     };
     let leg = |rule: &Arc<ZnRule>, modulus| {
         GradedSpace::new(
@@ -113,23 +115,23 @@ fn a_composed_codec_identity_never_shares_a_layout_across_categories() {
     // any rule resolves it must still separate Z3 from Z5. Charges (2, 2)
     // fuse to 1 in Z3 and to 4 in Z5, so the [2, 2] <- [1] layout has one
     // block for Z3 and none for Z5, whichever was built first.
-    use fusion_symbols::finite::{ZNIrrep, ZN};
+    use fusion_symbols::finite::{self, ZNIrrep};
     use symtn::sector::EnumeratedCodec;
 
-    type Enumerated = EnumeratedCodec<MultiplicityFreeAdmissionMode>;
+    type Enumerated = EnumeratedCodec<MultiplicityFreeFusion>;
 
     #[derive(Clone, Copy, Debug)]
     struct Wrapped;
 
-    impl CategoryCodec<ZN> for Wrapped {
+    impl CategoryCodec<finite::ZN> for Wrapped {
         type Sector = ZNIrrep;
         type Error = FusionAlgebraError;
-        type Mode = MultiplicityFreeAdmissionMode;
+        type Mode = MultiplicityFreeFusion;
         type Unit = CanonicalUnitAdmission;
 
         fn encode_label<'a>(
             &self,
-            category: impl Fn() -> &'a ZN + Copy,
+            category: impl Fn() -> &'a finite::ZN + Copy,
             rule: &RuleIdentity,
             label: &ZNIrrep,
         ) -> Result<SectorId, FusionAlgebraError> {
@@ -137,27 +139,27 @@ fn a_composed_codec_identity_never_shares_a_layout_across_categories() {
         }
         fn decode_label<'a>(
             &self,
-            category: impl Fn() -> &'a ZN + Copy,
+            category: impl Fn() -> &'a finite::ZN + Copy,
             id: SectorId,
         ) -> Result<ZNIrrep, FusionAlgebraError> {
             Enumerated::new().decode_label(category, id)
         }
         fn object<'a>(
             &self,
-            category: impl Fn() -> &'a ZN + Copy,
+            category: impl Fn() -> &'a finite::ZN + Copy,
             id: SectorId,
         ) -> Result<ZNIrrep, FusionAlgebraError> {
             Enumerated::new().object(category, id)
         }
         fn sector_id<'a>(
             &self,
-            category: impl Fn() -> &'a ZN + Copy,
+            category: impl Fn() -> &'a finite::ZN + Copy,
             rule: &RuleIdentity,
             object: &ZNIrrep,
         ) -> Result<SectorId, FusionAlgebraError> {
             Enumerated::new().sector_id(category, rule, object)
         }
-        fn rule_identity(&self, category: &ZN) -> Option<RuleIdentity> {
+        fn rule_identity(&self, category: &finite::ZN) -> Option<RuleIdentity> {
             Some(RuleIdentity::compose_with_codec::<Self>(
                 Enumerated::new().rule_identity(category)?,
                 RuleIdentity::of_type::<Self>(),
@@ -168,13 +170,14 @@ fn a_composed_codec_identity_never_shares_a_layout_across_categories() {
             inputs: &[SectorId],
             error: CategoryAdapterError<core::convert::Infallible>,
         ) -> FusionAlgebraError {
-            <Enumerated as CategoryCodec<ZN>>::map_error(&Enumerated::new(), inputs, error)
+            <Enumerated as CategoryCodec<finite::ZN>>::map_error(&Enumerated::new(), inputs, error)
         }
     }
 
-    type WrappedRule = CategoryRule<ZN, Wrapped>;
+    type WrappedRule = CategoryRule<finite::ZN, Wrapped>;
     let mut blocks = |modulus: u32| {
-        let rule = Arc::new(WrappedRule::try_new(ZN::new(modulus).unwrap(), Wrapped).unwrap());
+        let rule =
+            Arc::new(WrappedRule::try_new(finite::ZN::new(modulus).unwrap(), Wrapped).unwrap());
         let leg = |charge| {
             GradedSpace::new(
                 Arc::clone(&rule),
@@ -311,7 +314,7 @@ fn labelled_subblocks_borrow_u1_and_su2_values_in_canonical_order() {
     let su2_provider_rule = su2_rule();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let provider = Arc::new(symtn::sector::U1FusionRule);
+    let provider = Arc::new(symtn::sector::U1);
     let leg = GradedSpace::new(
         provider,
         [
@@ -481,7 +484,7 @@ fn typed_block_fill_preserves_tree_and_storage_order() {
     // What: each typed block exposes the same tree and column-major indices
     // that drove its fill closure, without borrowing the retired facade as an
     // oracle.
-    let provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(symtn::sector::ZN::new(2).unwrap());
     let leg = GradedSpace::new(
         provider,
         [
@@ -490,7 +493,7 @@ fn typed_block_fill_preserves_tree_and_storage_order() {
         ],
     )
     .unwrap();
-    let typed: TensorMap<symtn::sector::ZNFusionRule, f64> =
+    let typed: TensorMap<symtn::sector::ZN, f64> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], typed_fill_value).unwrap();
 
     assert!(typed.subblock_count() > 1);
@@ -606,7 +609,7 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
     let _serial = crate::counting_alloc::serial();
     // What: the norm-fuser shape carries an asymmetric dual arrangement and
     // still satisfies the defining isomorphism law.
-    let provider = Arc::new(symtn::sector::U1FusionRule);
+    let provider = Arc::new(symtn::sector::U1);
     let typed_v = GradedSpace::new(
         Arc::clone(&provider),
         [
@@ -626,9 +629,9 @@ fn typed_isomorphism_is_unitary_on_the_norm_fuser_shape() {
         ],
     )
     .unwrap();
-    let typed: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let typed: TensorMap<symtn::sector::U1, f64> =
         TensorMap::isomorphism(engine, [&typed_fused], [&typed_dual, &typed_v]).unwrap();
-    let identity: TensorMap<symtn::sector::U1FusionRule, f64> =
+    let identity: TensorMap<symtn::sector::U1, f64> =
         TensorMap::isomorphism(engine, [&typed_dual, &typed_v], [&typed_dual, &typed_v]).unwrap();
 
     assert_eq!(
@@ -649,9 +652,9 @@ fn typed_c64_unitary_satisfies_the_identity_law() {
     let _serial = crate::counting_alloc::serial();
     let leg = fz2_typed_leg();
     let leg_dual = leg.dual().unwrap();
-    let typed: TensorMap<symtn::sector::FermionParityFusionRule, Complex64> =
+    let typed: TensorMap<symtn::sector::FermionParity, Complex64> =
         TensorMap::isomorphism(engine, [&leg, &leg_dual], [&leg_dual, &leg]).unwrap();
-    let identity: TensorMap<symtn::sector::FermionParityFusionRule, Complex64> =
+    let identity: TensorMap<symtn::sector::FermionParity, Complex64> =
         TensorMap::isomorphism(engine, [&leg_dual, &leg], [&leg_dual, &leg]).unwrap();
 
     assert_eq!(
@@ -722,14 +725,14 @@ fn typed_scalar_reads_a_complex_full_contraction() {
     // A complex endomorphism traced to rank 0.
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
         ],
     )
     .unwrap();
-    let typed: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
+    let typed: TensorMap<symtn::sector::ZN, Complex64> =
         TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, indices| {
             complex(typed_fill_value(sectors, indices))
         })
@@ -761,7 +764,7 @@ fn typed_to_c64_widens_dense_and_compact_values_exactly() {
     // compact diagonal payloads.
     let typed = z2_tensor();
 
-    let typed_wide: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
+    let typed_wide: TensorMap<symtn::sector::ZN, Complex64> =
         typed.convert::<Complex64>(engine).unwrap();
     assert!(typed_wide
         .dense_data()
@@ -770,9 +773,9 @@ fn typed_to_c64_widens_dense_and_compact_values_exactly() {
         .zip(typed.dense_data().unwrap())
         .all(|(&wide, &real)| wide == Complex64::new(real, 0.0)));
 
-    let typed_s: TensorMap<symtn::sector::ZNFusionRule, f64> =
+    let typed_s: TensorMap<symtn::sector::ZN, f64> =
         typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s;
-    let typed_s_wide: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
+    let typed_s_wide: TensorMap<symtn::sector::ZN, Complex64> =
         typed_s.convert::<Complex64>(engine).unwrap();
     assert!(typed_s_wide
         .materialize(engine)
@@ -794,13 +797,11 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
     // zeros_like(x)`, byte-exactly.
     let complex_typed = z2_complex_tensor();
 
-    let real_part: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        complex_typed.real(engine).unwrap();
-    let imag_part: TensorMap<symtn::sector::ZNFusionRule, f64> =
-        complex_typed.imag(engine).unwrap();
+    let real_part: TensorMap<symtn::sector::ZN, f64> = complex_typed.real(engine).unwrap();
+    let imag_part: TensorMap<symtn::sector::ZN, f64> = complex_typed.imag(engine).unwrap();
     let operand = Complex64::new(0.0, 1.0);
     let imag_part_c64 = imag_part.convert::<Complex64>(engine).unwrap();
-    let rebuilt: TensorMap<symtn::sector::ZNFusionRule, Complex64> = real_part
+    let rebuilt: TensorMap<symtn::sector::ZN, Complex64> = real_part
         .convert::<Complex64>(engine)
         .unwrap()
         .axpby(engine, Complex64::new(1.0, 0.0), &imag_part_c64, operand)
@@ -811,7 +812,7 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
     );
 
     let real_typed = z2_tensor();
-    let round_trip: TensorMap<symtn::sector::ZNFusionRule, f64> = real_typed
+    let round_trip: TensorMap<symtn::sector::ZN, f64> = real_typed
         .convert::<Complex64>(engine)
         .unwrap()
         .real(engine)
@@ -820,7 +821,7 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
         round_trip.dense_data().unwrap(),
         real_typed.dense_data().unwrap()
     );
-    let vanished: TensorMap<symtn::sector::ZNFusionRule, f64> = real_typed
+    let vanished: TensorMap<symtn::sector::ZN, f64> = real_typed
         .convert::<Complex64>(engine)
         .unwrap()
         .imag(engine)
@@ -837,12 +838,12 @@ fn typed_re_im_reconstruct_the_complex_tensor_byte_exactly() {
 fn complex32_parts() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    let complex: TensorMap<symtn::sector::ZNFusionRule, Complex32> =
+    let complex: TensorMap<symtn::sector::ZN, Complex32> =
         z2_complex_tensor().convert(engine).unwrap();
     let elements = complex.dense_data().unwrap();
 
-    let real: TensorMap<symtn::sector::ZNFusionRule, f32> = complex.real(engine).unwrap();
-    let imag: TensorMap<symtn::sector::ZNFusionRule, f32> = complex.imag(engine).unwrap();
+    let real: TensorMap<symtn::sector::ZN, f32> = complex.real(engine).unwrap();
+    let imag: TensorMap<symtn::sector::ZN, f32> = complex.imag(engine).unwrap();
     assert_same_legs(&real.codomain(), &complex.codomain());
     assert_same_legs(&imag.domain(), &complex.domain());
     let expected_re: Vec<f32> = elements.iter().map(|value| value.re).collect();
@@ -859,17 +860,17 @@ fn typed_re_im_keep_a_compact_spectrum_on_its_bond_space() {
     // map spectrum-to-spectrum, and the law `re + i*im == t` holds on the
     // materialized payloads.
     let complex_typed = z2_complex_tensor();
-    let s: TensorMap<symtn::sector::ZNFusionRule, Complex64> =
+    let s: TensorMap<symtn::sector::ZN, Complex64> =
         (complex_typed.svd_compact(engine, &[0, 1], &[2]).unwrap().s)
             .convert(engine)
             .unwrap();
 
-    let real_part: TensorMap<symtn::sector::ZNFusionRule, f64> = s.real(engine).unwrap();
-    let imag_part: TensorMap<symtn::sector::ZNFusionRule, f64> = s.imag(engine).unwrap();
+    let real_part: TensorMap<symtn::sector::ZN, f64> = s.real(engine).unwrap();
+    let imag_part: TensorMap<symtn::sector::ZN, f64> = s.imag(engine).unwrap();
     assert_same_legs(&real_part.codomain(), &s.codomain());
     let operand = Complex64::new(0.0, 1.0);
     let imag_part_c64 = imag_part.convert::<Complex64>(engine).unwrap();
-    let rebuilt: TensorMap<symtn::sector::ZNFusionRule, Complex64> = real_part
+    let rebuilt: TensorMap<symtn::sector::ZN, Complex64> = real_part
         .convert::<Complex64>(engine)
         .unwrap()
         .axpby(engine, Complex64::new(1.0, 0.0), &imag_part_c64, operand)
@@ -888,7 +889,7 @@ fn typed_leg_dims_route_each_axis_to_its_own_leg() {
     // dimensions, so a leg_dims that reads the wrong leg (e.g. domain[0] for
     // the last codomain axis) still passes them. Three pairwise-distinct
     // dimensions in a 2 <- 1 split make any misrouting visible, per axis.
-    let provider = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(symtn::sector::ZN::new(2).unwrap());
     let z2_pairs = |even: usize, odd: usize| {
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), even),
@@ -898,7 +899,7 @@ fn typed_leg_dims_route_each_axis_to_its_own_leg() {
     let a = GradedSpace::new(Arc::clone(&provider), z2_pairs(2, 3)).unwrap();
     let b = GradedSpace::new(Arc::clone(&provider), z2_pairs(1, 1)).unwrap();
     let c = GradedSpace::new(Arc::clone(&provider), z2_pairs(3, 4)).unwrap();
-    let typed: TensorMap<symtn::sector::ZNFusionRule, f64> =
+    let typed: TensorMap<symtn::sector::ZN, f64> =
         TensorMap::zeros(engine, [&a, &b], [&c]).unwrap();
     assert_eq!(typed.leg_dims().unwrap(), vec![5, 2, 7]);
 }
@@ -932,7 +933,7 @@ fn id_writes_the_nonuniform_fused_diagonal() {
     // What: the identity on a leg list whose per-sector degeneracies differ
     // from leg to leg — the case where the
     // diagonal offsets inside a coupled-sector block are not all the same.
-    let z2 = Arc::new(symtn::sector::ZNFusionRule::new(2).unwrap());
+    let z2 = Arc::new(symtn::sector::ZN::new(2).unwrap());
     let typed_leg = |even, odd| {
         GradedSpace::new(
             Arc::clone(&z2),

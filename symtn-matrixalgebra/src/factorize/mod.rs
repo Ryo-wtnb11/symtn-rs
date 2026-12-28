@@ -20,7 +20,7 @@ use symtn_dense::{
     DestinationOutput, FactorDest, FactorFailure, FactorGauge, FactorPlacement,
 };
 
-use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
+use symtn_core::{GenericFusion, MultiplicityFreeFusion};
 pub use symtn_tensors::BoundDynamicTensorRef;
 use symtn_tensors::{
     zeroed_payload, BoundDynamicFusionMapSpace, CoefficientAlgebra, DenseBlockScalar,

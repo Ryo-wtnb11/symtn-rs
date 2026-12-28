@@ -7,11 +7,11 @@ use symtn_core::testing::{
 };
 use symtn_core::{
     multiplicity_free_permute_tree_pair_block_indexed, BlockKey, BlockSpec, BlockStructure,
-    BraidingStyleKind, FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, FusionRule,
+    BraidingStyleKind, FermionParity, FermionParityIrrep, FusionProductSpace, FusionRule,
     FusionStyleKind, FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey,
     FusionTreePairOrientation, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, MultiplicityIndex, PreparedTreePairOperation, ProductFusionRule,
-    RuleIdentity, SectorId, SectorLeg, SectorVec, ZNFusionRule, ZNIrrep,
+    MultiplicityFreeRigidSymbols, MultiplicityIndex, PreparedTreePairOperation, Product,
+    RuleIdentity, SectorId, SectorLeg, SectorVec, ZNIrrep, ZN,
 };
 
 use crate::counting_alloc;
@@ -98,8 +98,7 @@ impl MultiplicityFreeRigidSymbols for AllocationAnyonicRule {
 
 // The rule lives for the whole binary, so building it stays outside every
 // measured region.
-static Z2: std::sync::LazyLock<ZNFusionRule> =
-    std::sync::LazyLock::new(|| ZNFusionRule::new(2).unwrap());
+static Z2: std::sync::LazyLock<ZN> = std::sync::LazyLock::new(|| ZN::new(2).unwrap());
 
 #[test]
 fn unique_identity_permute_does_not_allocate() {
@@ -418,8 +417,7 @@ fn compact_block_warm_allocations_do_not_grow_with_sources() {
     let su2_provider_rule = su2_rule();
     let _serial = crate::counting_alloc::serial();
     let spin = |twice| symtn_core::SectorId::new(twice);
-    let fermionic_su2 =
-        ProductFusionRule::new(FermionParityFusionRule, su2_provider_rule.clone()).unwrap();
+    let fermionic_su2 = Product::new(FermionParity, su2_provider_rule.clone()).unwrap();
     let odd_half =
         fermionic_su2.encode_component_ids(SectorId::from(FermionParityIrrep::ODD), spin(1));
     let even_one =
@@ -554,7 +552,7 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
     let even = SectorId::from(FermionParityIrrep::EVEN);
     let tree = || {
         FusionTreeKey::try_new_for_rule(
-            &FermionParityFusionRule,
+            &FermionParity,
             [odd, odd],
             even,
             [false, true],
@@ -566,16 +564,10 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
     let source = FusionTreePairKey::pair(tree(), tree());
     let single = [source.clone()];
     let cohort = std::iter::repeat_n(source, 16).collect::<Vec<_>>();
-    let permute = PreparedTreePairOperation::prepare_permute(
-        &FermionParityFusionRule,
-        2,
-        2,
-        &[3, 0],
-        &[1, 2],
-    )
-    .unwrap();
+    let permute =
+        PreparedTreePairOperation::prepare_permute(&FermionParity, 2, 2, &[3, 0], &[1, 2]).unwrap();
     let braid = PreparedTreePairOperation::prepare_braid(
-        &FermionParityFusionRule,
+        &FermionParity,
         2,
         2,
         &[3, 0],
@@ -588,18 +580,12 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
 
     let preparations: [fn() -> PreparedTreePairOperation<'static>; 3] = [
         || {
-            PreparedTreePairOperation::prepare_permute(
-                &FermionParityFusionRule,
-                2,
-                2,
-                &[3, 0],
-                &[1, 2],
-            )
-            .unwrap()
+            PreparedTreePairOperation::prepare_permute(&FermionParity, 2, 2, &[3, 0], &[1, 2])
+                .unwrap()
         },
         || {
             PreparedTreePairOperation::prepare_braid(
-                &FermionParityFusionRule,
+                &FermionParity,
                 2,
                 2,
                 &[3, 0],
@@ -623,7 +609,7 @@ fn prepared_nonidentity_unique_operations_have_zero_prepare_and_stable_execute_a
             for source in sources {
                 black_box(
                     prepared
-                        .execute_unique_rigid(&FermionParityFusionRule, source)
+                        .execute_unique_rigid(&FermionParity, source)
                         .unwrap(),
                 );
             }

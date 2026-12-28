@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use symtn::error::OperationError;
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, RuleIdentity,
-    SectorId, SectorVec, TypedSectorAdmission, ZNFusionRule, ZNIrrep,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericRigidSymbols, FusionStyleKind,
+    GenericFArray, GenericFusion, GenericRMatrix, RuleIdentity, SectorId, SectorVec,
+    TypedSectorAdmission, ZNIrrep, ZN,
 };
 use symtn::{Complex64, GradedSpace, TensorMap};
 
@@ -24,8 +24,8 @@ include!("../common/checked_only_toy.rs");
 struct Mf;
 
 impl Mf {
-    fn provider() -> Arc<ZNFusionRule> {
-        Arc::new(ZNFusionRule::new(2).unwrap())
+    fn provider() -> Arc<ZN> {
+        Arc::new(ZN::new(2).unwrap())
     }
     fn unit() -> ZNIrrep {
         ZNIrrep::new(0, 2).unwrap()
@@ -35,8 +35,8 @@ impl Mf {
     }
     /// A built-in rule has no query counter; the checked mode observes the
     /// "before provider work" half of a cell.
-    fn reset_queries(_: &ZNFusionRule) {}
-    fn assert_no_queries(_: &ZNFusionRule) {}
+    fn reset_queries(_: &ZN) {}
+    fn assert_no_queries(_: &ZN) {}
     /// Every Z2 sector has quantum dimension 1.
     fn dim(_: ZNIrrep) -> f64 {
         1.0

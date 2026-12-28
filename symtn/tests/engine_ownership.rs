@@ -13,7 +13,7 @@ use std::sync::{Arc, Barrier};
 use symtn::sector::charge;
 use symtn::Dest;
 
-use symtn::sector::{ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{ProductSector, U1Irrep, U1};
 use symtn::{
     ContractSpec, CpuEngine, Direction, Engine, ExecContext, GradedSpace, HermitianTol, LeftPolar,
     Pool, TensorMap,
@@ -22,7 +22,7 @@ use symtn::{
 use crate::common::ErrorKind as _;
 use crate::numerics;
 
-type U1Su2 = symtn::sector::ProductFusionRule<U1FusionRule, Su2Rule>;
+type U1Su2 = symtn::sector::Product<U1, Su2Rule>;
 
 /// U(1) x SU(2) with degeneracies large enough that a threaded engine has
 /// real work to split in the recoupling replay, the contraction and the
@@ -32,7 +32,7 @@ fn space() -> GradedSpace<U1Su2> {
 }
 
 fn space_with(degeneracies: [usize; 4]) -> GradedSpace<U1Su2> {
-    let provider = Arc::new(U1Su2::new(U1FusionRule, su2_rule()).unwrap());
+    let provider = Arc::new(U1Su2::new(U1, su2_rule()).unwrap());
     let sector =
         |q, twice_spin| ProductSector::new(U1Irrep::new(q).unwrap(), su2_irrep(twice_spin));
     GradedSpace::new(
@@ -451,11 +451,7 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
 #[test]
 fn physical_conversions_refuse_a_broken_engine() {
     let _serial = crate::counting_alloc::serial();
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap();
     let good = &mut CpuEngine::serial();
     let t: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&leg, &leg], [&leg], 5).unwrap();
     let physical = t.to_physical_dense(good).unwrap();
@@ -493,7 +489,7 @@ fn physical_conversions_refuse_a_broken_engine() {
 #[test]
 fn compact_arms_refuse_a_broken_engine_before_any_write() {
     let _serial = crate::counting_alloc::serial();
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let good = &mut CpuEngine::serial();
     let a = TensorMap::<_, f64>::from_subblock_fn(good, [&leg], [&leg], |_, i| {
         (i[0] + 2 * i[1] + 1) as f64
@@ -564,7 +560,7 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
 fn stacked_empty_product_accumulate_refuses_a_broken_engine() {
     let _serial = crate::counting_alloc::serial();
     let good = &mut CpuEngine::serial();
-    let u1 = |q| GradedSpace::new(U1FusionRule, [(charge(q), 2)]).unwrap();
+    let u1 = |q| GradedSpace::new(U1, [(charge(q), 2)]).unwrap();
     let (q0, q1) = (u1(0), u1(1));
     let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q0], [&q1], 7).unwrap();
     let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q1], [&q0], 8).unwrap();

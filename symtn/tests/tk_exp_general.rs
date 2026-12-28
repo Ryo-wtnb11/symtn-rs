@@ -44,7 +44,7 @@
 //! The entrywise oracle for the same fixture lives one layer down, in
 //! `symtn-matrixalgebra`'s `exp_of_a_multisector_u1_endomorphism_matches_the_series`.
 
-use symtn::sector::{charge, U1FusionRule, U1Irrep};
+use symtn::sector::{charge, U1Irrep, U1};
 use symtn::{BlockFusionTrees, Complex64, GradedSpace, TensorMap};
 
 /// Floating terms per norm: one per stored entry of the fixtures (13). The
@@ -65,11 +65,11 @@ fn imaginary_fill(indices: &[usize], scale: f64) -> f64 {
     scale * (0.125 * indices[0] as f64 + 0.375 * indices[1] as f64 - 0.25)
 }
 
-fn typed_space() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap()
+fn typed_space() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap()
 }
 
-fn typed_real(scale: f64) -> TensorMap<U1FusionRule, f64> {
+fn typed_real(scale: f64) -> TensorMap<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_space();
     TensorMap::from_subblock_fn(
@@ -83,7 +83,7 @@ fn typed_real(scale: f64) -> TensorMap<U1FusionRule, f64> {
     .unwrap()
 }
 
-fn typed_complex(scale: f64) -> TensorMap<U1FusionRule, Complex64> {
+fn typed_complex(scale: f64) -> TensorMap<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_space();
     TensorMap::from_subblock_fn(
@@ -158,7 +158,7 @@ fn general_exp_balances_a_badly_scaled_block_like_julia() {
     // approximant's error; balanced, its norm is ~1.11 and the approximant is
     // evaluated directly. The exact answer is the same either way, so only the
     // balancing shows up in the values.
-    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let tensor = TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         BALANCE_FIXTURE[indices[0] + 2 * indices[1]]
     })

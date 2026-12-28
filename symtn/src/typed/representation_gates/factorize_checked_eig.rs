@@ -4,13 +4,11 @@ use super::*;
 #[test]
 fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
@@ -159,11 +157,9 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
 #[test]
 fn checked_compact_diagonal_eigh_vals_rejects_inconsistent_spectrum_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::{GenericFusion, Lie};
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
@@ -177,7 +173,7 @@ fn checked_compact_diagonal_eigh_vals_rejects_inconsistent_spectrum_admission() 
     let spectrum = input.spectrum().unwrap();
     // A spectrum that does not cover the bond is misuse: a typed error.
     let mut admit = |entries: &[symtn_matrixalgebra::SectorSpectrum<f64>]| {
-        symtn_matrixalgebra::seam::factor::<CheckedGenericAdmissionMode, _, _, _, _>(
+        symtn_matrixalgebra::seam::factor::<GenericFusion, _, _, _, _>(
             engine,
             &mut symtn_dense::DefaultDenseExecutor::new(),
             symtn_matrixalgebra::seam::op::EighVals {
@@ -212,13 +208,11 @@ fn checked_compact_diagonal_eigh_vals_rejects_inconsistent_spectrum_admission() 
 #[test]
 fn checked_compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_directly() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1)]).unwrap();
     let near: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
@@ -270,13 +264,11 @@ fn assert_same_complex_multisets<S: PartialEq + std::fmt::Debug>(
 #[test]
 fn checked_compact_diagonal_eig_vals_reads_stored_complex_spectrum() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
@@ -362,13 +354,11 @@ fn checked_compact_diagonal_eig_vals_reads_stored_complex_spectrum() {
 #[test]
 fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 2)],
@@ -481,13 +471,11 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
 #[test]
 fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let c = |re: f64, im: f64| Complex64::new(re, im);
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 4)]).unwrap();
     let ties: TensorMap<_, Complex64> = TensorMap::diagonal(
@@ -555,11 +543,9 @@ fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
 #[test]
 fn checked_compact_diagonal_eig_vals_rejects_inconsistent_spectrum_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::{GenericFusion, Lie};
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
@@ -576,7 +562,7 @@ fn checked_compact_diagonal_eig_vals_rejects_inconsistent_spectrum_admission() {
     let spectrum = input.spectrum().unwrap();
     // A spectrum that does not cover the bond is misuse: a typed error.
     let mut admit = |entries: &[symtn_matrixalgebra::SectorSpectrum<Complex64>]| {
-        symtn_matrixalgebra::seam::factor::<CheckedGenericAdmissionMode, _, _, _, _>(
+        symtn_matrixalgebra::seam::factor::<GenericFusion, _, _, _, _>(
             engine,
             &mut symtn_dense::DefaultDenseExecutor::new(),
             symtn_matrixalgebra::seam::op::EigVals,
@@ -609,13 +595,11 @@ fn checked_compact_diagonal_eig_vals_rejects_inconsistent_spectrum_admission() {
 #[test]
 fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_vals_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 1)]).unwrap();
     let bad = Complex64::new(f64::MAX, f64::MAX);
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
@@ -636,12 +620,10 @@ fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
     assert_eq!(calls.total(), 0);
     let operation = match &error {
         Error::Operation(error) => Some(&**error),
-        error => {
-            match crate::test_errors::plan_cause::<crate::sector::LieGroupFusionRuleError>(error) {
-                Some(CheckedGenericPlanError::Operation(error)) => Some(error),
-                _ => None,
-            }
-        }
+        error => match crate::test_errors::plan_cause::<crate::sector::LieRuleError>(error) {
+            Some(CheckedGenericPlanError::Operation(error)) => Some(error),
+            _ => None,
+        },
     };
     assert!(
         matches!(
@@ -658,13 +640,11 @@ fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
 #[test]
 fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_full_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
@@ -734,11 +714,9 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
 #[test]
 fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
@@ -936,14 +914,12 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
 #[test]
 fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let svd_vals_calls = Arc::clone(&calls);
     let _dense = probe::inject_dense(Box::new(eig_full_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
@@ -1041,11 +1017,9 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
 #[test]
 fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&provider),
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
@@ -1301,13 +1275,11 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
 #[test]
 fn checked_compact_diagonal_eig_full_refuses_overflowing_values_like_dense() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eig_full_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 2)]).unwrap();
     let bad = Complex64::new(f64::MAX, f64::MAX);
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
@@ -1339,11 +1311,9 @@ fn checked_compact_diagonal_eig_full_refuses_overflowing_values_like_dense() {
 #[test]
 fn checked_compact_diagonal_eig_full_rejects_inconsistent_spectrum_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::{GenericFusion, Lie};
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
@@ -1361,7 +1331,7 @@ fn checked_compact_diagonal_eig_full_rejects_inconsistent_spectrum_admission() {
     // A spectrum that does not cover the bond is misuse, refused with a typed
     // error; no dense executor is used.
     let mut admit = |entries: &[symtn_matrixalgebra::SectorSpectrum<Complex64>]| {
-        symtn_matrixalgebra::seam::factor::<CheckedGenericAdmissionMode, _, _, _, _>(
+        symtn_matrixalgebra::seam::factor::<GenericFusion, _, _, _, _>(
             engine,
             &mut symtn_dense::DefaultDenseExecutor::new(),
             symtn_matrixalgebra::seam::op::EigFull,
@@ -1399,13 +1369,11 @@ fn checked_compact_diagonal_eig_full_rejects_inconsistent_spectrum_admission() {
 #[test]
 fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_directly() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::Lie;
 
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(eigh_full_spy(&calls)));
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 2)]).unwrap();
     let complex = |engine: &mut dyn Engine, values: [Complex64; 2]| {
         TensorMap::<_, Complex64>::diagonal(
@@ -1453,11 +1421,9 @@ fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_direct
 #[test]
 fn checked_compact_diagonal_eigh_full_rejects_inconsistent_spectrum_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    use symtn_core::{GenericFusion, Lie};
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
     let input: TensorMap<_, f64> = TensorMap::diagonal(
         engine,
@@ -1472,7 +1438,7 @@ fn checked_compact_diagonal_eigh_full_rejects_inconsistent_spectrum_admission() 
     // A spectrum that does not cover the bond is misuse, refused with a typed
     // error; no dense executor is used.
     let mut admit = |entries: &[symtn_matrixalgebra::SectorSpectrum<f64>]| {
-        symtn_matrixalgebra::seam::factor::<CheckedGenericAdmissionMode, _, _, _, _>(
+        symtn_matrixalgebra::seam::factor::<GenericFusion, _, _, _, _>(
             engine,
             &mut symtn_dense::DefaultDenseExecutor::new(),
             symtn_matrixalgebra::seam::op::EighFull {

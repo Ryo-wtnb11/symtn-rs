@@ -104,7 +104,7 @@ impl<B: Base, const TILTED: bool> symtn_core::testing::Provider for Embedded<B, 
 impl<B: Base, const TILTED: bool> symtn::sector::TypedSectorAdmission for Embedded<B, TILTED> {
     type Sector = <Self as symtn::sector::SectorCodec>::Sector;
     type Error = symtn::error::FusionAlgebraError;
-    type Mode = symtn::sector::MultiplicityFreeAdmissionMode;
+    type Mode = symtn::sector::MultiplicityFreeFusion;
     fn typed_rule_identity(&self) -> symtn::sector::RuleIdentity {
         symtn::sector::FusionRule::rule_identity(self)
     }

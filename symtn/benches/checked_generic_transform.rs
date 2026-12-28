@@ -14,7 +14,7 @@ mod counting_alloc;
 
 use std::sync::Arc;
 
-use symtn::sector::{LieGroupFusionRule, MultiplicityFreeAdmissionMode};
+use symtn::sector::{GenericFusion, Lie, MultiplicityFreeFusion};
 use symtn::{GradedSpace, TensorMap};
 
 #[global_allocator]
@@ -35,8 +35,8 @@ fn measure_value<T>(f: impl FnOnce() -> T) -> (T, usize, usize, u128) {
 }
 
 fn assert_same_checked_tensor(
-    actual: &TensorMap<LieGroupFusionRule, f64>,
-    expected: &TensorMap<LieGroupFusionRule, f64>,
+    actual: &TensorMap<Lie<GenericFusion>, f64>,
+    expected: &TensorMap<Lie<GenericFusion>, f64>,
 ) {
     assert_eq!(actual.subblock_count(), expected.subblock_count());
     assert_eq!(
@@ -67,7 +67,7 @@ fn completed_transformers() -> symtn::cache::StructureCacheInfo {
 }
 
 /// The SU(2) control cases: `MF Lie SU(2)` (MF) against
-/// `LieGroupFusionRule(su(2))` (checked Generic) on the same spaces.
+/// `Lie(su(2))` (checked Generic) on the same spaces.
 /// `small` is the original control (`[1/2, 1/2 | 0 + 1]`); `wide` has
 /// spins `0..=2`, two copies each, on all four legs.
 fn su2_control_cases() -> impl Iterator<Item = String> {
@@ -250,8 +250,8 @@ fn main() {
             case,
             fixture,
             "contract",
-            LieGroupFusionRule,
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+            Lie<GenericFusion>,
+            Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
             |index: usize| su_irrep(labels[index])
         );
         return;
@@ -278,11 +278,8 @@ fn main() {
                     case,
                     fixture,
                     operation,
-                    LieGroupFusionRule<MultiplicityFreeAdmissionMode>,
-                    LieGroupFusionRule::multiplicity_free(
-                        fusion_symbols::lie::GroupId::su(2).unwrap()
-                    )
-                    .unwrap(),
+                    Lie<MultiplicityFreeFusion>,
+                    Lie::multiplicity_free(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
                     |twice: usize| su2.irrep(&[twice as i64]).unwrap()
                 )
             }
@@ -296,9 +293,8 @@ fn main() {
                     case,
                     fixture,
                     operation,
-                    LieGroupFusionRule,
-                    LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap())
-                        .unwrap(),
+                    Lie<GenericFusion>,
+                    Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
                     |twice: usize| su2.irrep(&[twice as i64]).unwrap()
                 )
             }
@@ -315,16 +311,14 @@ fn main() {
         "su4_repartition" => (4, su_irrep(&[1, 0, 1]), "repartition"),
         _ => panic!("unknown measurement case: {case}"),
     };
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint, 1)]).unwrap();
     let source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
             trees.codomain_vertices()[0].get() as f64
         })
         .unwrap();
-    let mut apply = |source: &TensorMap<LieGroupFusionRule, f64>| match operation {
+    let mut apply = |source: &TensorMap<Lie<GenericFusion>, f64>| match operation {
         "permute" => source.permute(engine, &[1, 0], &[2]).unwrap(),
         "braid" => source.braid(engine, &[1, 0], &[2], &[0, 1, 2]).unwrap(),
         "repartition" => source.repartition(engine, 1).unwrap(),

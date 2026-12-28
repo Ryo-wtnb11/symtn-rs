@@ -194,11 +194,9 @@ fn checked_generic_su3_sector_change_rebuilds_only_changed_groups() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = |sectors: &[([i64; 2], usize)]| {
         GradedSpace::new(
             Arc::clone(&provider),
@@ -227,7 +225,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
     let engine = &mut symtn::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let _serial = serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
     let totals = || {
         symtn::cache::stats()
@@ -236,7 +234,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
                 (hits + info.hits(), misses + info.misses())
             })
     };
-    let leg = |provider: &Arc<LieGroupFusionRule>| {
+    let leg = |provider: &Arc<Lie<GenericFusion>>| {
         GradedSpace::new(
             Arc::clone(provider),
             [
@@ -249,13 +247,8 @@ fn equal_lie_groups_share_structure_cache_entries() {
     // The quotient by the trivial subgroup is the same group from another
     // constructor.
     let (first, second) = (
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        ),
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su_quotient(3, 1).unwrap())
-                .unwrap(),
-        ),
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap()),
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su_quotient(3, 1).unwrap()).unwrap()),
     );
     symtn::cache::clear();
     let _ = tensor!(engine, &leg(&first))
@@ -273,9 +266,7 @@ fn equal_lie_groups_share_structure_cache_entries() {
     // The identity owns its group's value: once both rules are dropped, a new
     // rule over an equal group still reaches their entries.
     drop((first, second));
-    let third = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-    );
+    let third = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let _ = tensor!(engine, &leg(&third))
         .permute(engine, &[2, 0], &[3, 1])
         .unwrap();

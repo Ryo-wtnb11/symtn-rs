@@ -15,7 +15,7 @@
 //! directory) and is selected on two independent axes:
 //!
 //! - **Admission mode**, from the rule: `R::Mode` is
-//!   [`MultiplicityFreeAdmissionMode`] or the checked `Generic` mode, and the
+//!   [`MultiplicityFreeFusion`] or the checked `Generic` mode, and the
 //!   bound `R::Mode: Typed*Dispatch` (`TypedTensorModeDispatch` and its
 //!   subtraits `TypedTensorTransformDispatch`, `TypedTensorContractDispatch`,
 //!   `TypedTensorTraceDispatch`, `TypedTruncationDispatch`, and the other
@@ -73,8 +73,7 @@ use symtn_core::{
     validate_unit_layout_correspondence_checked,
     validate_unit_layout_correspondence_generic_checked, BlockRef, BlockStructure, BlockView,
     CoupledSectorRegion, CoupledTreeExtent, FusionProductSpace, FusionTreeHomSpace,
-    PreparedTreePairOperation, ProductFusionRule, ProductSector, SectorId, SectorLeg,
-    UnitLegInsertion,
+    PreparedTreePairOperation, Product, ProductSector, SectorId, SectorLeg, UnitLegInsertion,
 };
 use symtn_core::{HostReadableStorage, Placement, TensorStorage};
 #[cfg(feature = "cuda")]
@@ -93,8 +92,8 @@ use symtn_tensors::{
 
 use crate::sector::{
     CanonicalUnitFusionRule, CategoricalScalar, CheckedCanonicalUnitFusionRule,
-    CheckedFusionAlgebra, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, MultiplicityFreeAdmissionMode, MultiplicityFreeFusionSymbols,
+    CheckedFusionAlgebra, CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    GenericFusion, MultiplicityFreeFusion, MultiplicityFreeFusionSymbols,
     MultiplicityFreeRigidSymbols, PhysicalFusionBasis, ProductSectorCodec, SectorCodec,
     TypedSectorAdmission,
 };

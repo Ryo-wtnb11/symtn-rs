@@ -22,7 +22,7 @@ use symtn::sector::charge;
 use crate::common::su_irrep;
 use symtn::bounds::TensorScalar;
 use symtn::error::{CoreError, OperationError};
-use symtn::sector::{ProductFusionRule, ProductSector, U1FusionRule, U1Irrep};
+use symtn::sector::{Product, ProductSector, U1Irrep, U1};
 use symtn::{Complex64, Error, GradedSpace, PhysicalDense, TensorMap};
 
 /// Asserts that `dense` has `shape` and is zero except at the 1-based
@@ -98,11 +98,7 @@ fn u1_isomorphism_and_isometry_are_block_identities_between_different_spaces() {
     fn run<D: TensorScalar + PartialEq + Debug>(what: &str) {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let space = |pairs: &[(i32, usize)]| {
-            GradedSpace::new(
-                U1FusionRule,
-                pairs.iter().map(|&(q, n)| (charge(q.into()), n)),
-            )
-            .unwrap()
+            GradedSpace::new(U1, pairs.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
         };
         let v = space(&[(0, 1), (1, 2)]);
         // V ⊗ V: q=0: 1·1; q=1: 1·2 + 2·1 = 4 (two trees); q=2: 2·2 = 4.
@@ -171,11 +167,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
     fn run<D: TensorScalar + Into<Complex64>>(what: &str) {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let space = |pairs: &[(i32, usize)]| {
-            GradedSpace::new(
-                U1FusionRule,
-                pairs.iter().map(|&(q, n)| (charge(q.into()), n)),
-            )
-            .unwrap()
+            GradedSpace::new(U1, pairs.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
         };
         let v = space(&[(0, 1), (1, 1), (-1, 1)]);
         let w = space(&[(0, 2)]);
@@ -321,7 +313,7 @@ fn su2_three_leg_isometry_follows_tensorkit_inner_line_order() {
 #[test]
 fn su2_product_isometry_follows_tensorkit_inner_line_order() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    type Su2Su2 = ProductFusionRule<Su2Rule, Su2Rule>;
+    type Su2Su2 = Product<Su2Rule, Su2Rule>;
     let p = |a: usize, b: usize| ProductSector::new(su2_irrep(a), su2_irrep(b));
     let space = |pairs: &[((usize, usize), usize)]| {
         GradedSpace::new(
@@ -362,12 +354,11 @@ fn su2_product_isometry_follows_tensorkit_inner_line_order() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn su3_isometry_is_the_block_identity_across_multiplicity_vertices() {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     fn run<D: TensorScalar + PartialEq + Debug>(what: &str) {
         let engine = &mut symtn::CpuEngine::serial();
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let (octet, singlet) = (su_irrep(&[1i64, 1]), su_irrep(&[0i64, 0]));
         let v = GradedSpace::new(
             Arc::clone(&provider),
@@ -395,9 +386,9 @@ fn su3_isometry_is_the_block_identity_across_multiplicity_vertices() {
 fn an_empty_side_is_the_unit_space() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let u = |charge| U1Irrep::new(charge).unwrap();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let unit = v.unitspace().unwrap();
-    let empty: [&GradedSpace<U1FusionRule>; 0] = [];
+    let empty: [&GradedSpace<U1>; 0] = [];
 
     let iso: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&unit], empty).unwrap();
     assert_identity_blocks("isomorphism one ← ()", &iso, &[(u(0), 1, 1)]);
@@ -407,9 +398,9 @@ fn an_empty_side_is_the_unit_space() {
     let w: TensorMap<_, f64> = TensorMap::isometry(engine, [&v], empty).unwrap();
     assert_identity_blocks("isometry V ← ()", &w, &[(u(0), 2, 1)]);
 
-    let mismatch = |result: Result<TensorMap<U1FusionRule, f64>, Error>| matches!(result, Err(Error::Operation(e)) if matches!(*e, OperationError::SpaceMismatch { .. }));
+    let mismatch = |result: Result<TensorMap<U1, f64>, Error>| matches!(result, Err(Error::Operation(e)) if matches!(*e, OperationError::SpaceMismatch { .. }));
     assert!(mismatch(TensorMap::isomorphism(engine, [&v], empty)));
-    let charged = GradedSpace::new(U1FusionRule, [(charge(1), 1)]).unwrap();
+    let charged = GradedSpace::new(U1, [(charge(1), 1)]).unwrap();
     assert!(mismatch(TensorMap::isometry(engine, [&charged], empty)));
 }
 
@@ -418,8 +409,8 @@ fn an_empty_side_is_the_unit_space() {
 #[test]
 fn a_fused_degeneracy_overflow_is_an_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let huge = GradedSpace::new(U1FusionRule, [(charge(0), 1usize << 33)]).unwrap();
-    let overflow = |result: Result<TensorMap<U1FusionRule, f64>, Error>| matches!(result, Err(Error::Core(e)) if matches!(*e, CoreError::ElementCountOverflow));
+    let huge = GradedSpace::new(U1, [(charge(0), 1usize << 33)]).unwrap();
+    let overflow = |result: Result<TensorMap<U1, f64>, Error>| matches!(result, Err(Error::Core(e)) if matches!(*e, CoreError::ElementCountOverflow));
     assert!(overflow(TensorMap::isomorphism(
         engine,
         [&huge, &huge],
@@ -438,8 +429,8 @@ fn a_fused_degeneracy_overflow_is_an_error() {
 #[test]
 fn an_unrepresentable_channel_is_the_zeros_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(i32::MAX.into()), 1)]).unwrap();
-    let zeros = |codomain: &[&GradedSpace<U1FusionRule>], domain: &[&GradedSpace<U1FusionRule>]| {
+    let v = GradedSpace::new(U1, [(charge(i32::MAX.into()), 1)]).unwrap();
+    let zeros = |codomain: &[&GradedSpace<U1>], domain: &[&GradedSpace<U1>]| {
         TensorMap::<_, f64>::zeros(
             &mut symtn_dense::CpuEngine::serial(),
             codomain.iter().copied(),

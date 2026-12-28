@@ -8,9 +8,8 @@ use symtn::{ContractSpec, Engine};
 use symtn::bounds::TensorScalar;
 use symtn::error::FusionAlgebraError;
 use symtn::sector::{
-    charge, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
-    TypedSectorAdmission, U1FusionRule, U1Irrep,
+    charge, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
+    MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, TypedSectorAdmission, U1Irrep, U1,
 };
 use symtn::{Complex64, Error, GradedSpace, TensorMap};
 use symtn_network::plan_cache;
@@ -39,7 +38,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -69,7 +68,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -94,7 +93,7 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
     assert_pair_case::<_, Complex64>(engine, &su2, 750_112);
 
     let fz2 = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
@@ -102,7 +101,7 @@ fn typed_host_network_provider_dtype_matrix_matches_direct_contract() {
     assert_pair_case::<_, Complex64>(engine, &fz2, 750_122);
 
     let product = GradedSpace::new(
-        symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_core::Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -163,7 +162,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -209,7 +208,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -253,7 +252,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -284,7 +283,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -321,7 +320,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -372,10 +371,8 @@ fn wrong_input_codomain_split_is_rejected() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::CpuEngine::serial();
     let space = u1_leg_2_3_2();
-    let lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 161).unwrap();
-    let rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&space], [&space], 162).unwrap();
+    let lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 161).unwrap();
+    let rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 162).unwrap();
     let result = net(&[op(&["i", "j"], &[]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&lhs, &rhs]);
     assert!(
@@ -387,7 +384,7 @@ fn wrong_input_codomain_split_is_rejected() {
 fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let lhs_space = GradedSpace::new(
         Arc::clone(&provider),
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
@@ -396,11 +393,9 @@ fn contracted_leg_degeneracy_mismatch_spells_out_both_legs() {
     let rhs_space =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 4), (charge(1), 2)]).unwrap();
     let lhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&lhs_space], [&lhs_space], 163)
-            .unwrap();
+        TensorMap::<U1, f64>::rand_with_seed(engine, [&lhs_space], [&lhs_space], 163).unwrap();
     let rhs =
-        TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&rhs_space], [&rhs_space], 164)
-            .unwrap();
+        TensorMap::<U1, f64>::rand_with_seed(engine, [&rhs_space], [&rhs_space], 164).unwrap();
     let message = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["i"], &["k"])
         .contract(engine, &[&lhs, &rhs])
         .unwrap_err()

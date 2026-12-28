@@ -19,13 +19,10 @@ use crate::fixtures::codomain_axes;
 #[cfg(feature = "cgc-gen")]
 use crate::fixtures::domain_axes;
 use num_complex::Complex64;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, Lq, Qr, Svd, TensorMap};
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
 
 macro_rules! assert_close {
     ($engine:ident, $actual:expr, $expected:expr) => {{
@@ -160,7 +157,7 @@ macro_rules! all_symmetries {
         let q = |charge| U1Irrep::new(charge).unwrap();
         side_only_case!(
             $engine,
-            U1FusionRule,
+            U1,
             [(q(0), 2), (q(1), 2)],
             [(q(0), 1), (q(1), 1)],
             [(q(0), 2), (q(1), 3), (q(3), 2)],
@@ -191,7 +188,7 @@ macro_rules! all_symmetries {
         };
         side_only_case!(
             $engine,
-            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+            Fz2U1Rule::new(FermionParity, U1).unwrap(),
             [(f(false, 0), 2), (f(true, 1), 2)],
             [(f(false, 0), 1), (f(true, 1), 1)],
             [(f(false, 0), 2), (f(true, 1), 3), (f(true, 3), 2)],
@@ -317,7 +314,7 @@ macro_rules! full_qr_lq_bond_case {
 #[cfg(feature = "cgc-gen")]
 macro_rules! multiplicity_free_full_qr_lq_bonds {
     ($engine:ident, $d:ty) => {{
-        let provider = Arc::new(U1FusionRule);
+        let provider = Arc::new(U1);
         let q = |charge| U1Irrep::new(charge).unwrap();
         let space = |irreps: Vec<(U1Irrep, usize)>| {
             GradedSpace::new(Arc::clone(&provider), irreps).unwrap()
@@ -334,16 +331,15 @@ macro_rules! multiplicity_free_full_qr_lq_bonds {
 #[cfg(feature = "cgc-gen")]
 mod checked_generic {
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
     /// SU(3), `a = 8^2 + 1`, `b = 8^2 + 1 + 6^2`: `a ⊗ a` holds 8 with
     /// multiplicity two and the codomain-only 10, 10̄, 27; `b` holds the
     /// domain-only 6. Both orientations put side-only sectors on each side.
     macro_rules! checked_full_qr_lq_bonds {
         ($engine:ident, $d:ty) => {{
-            let provider = Arc::new(
-                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-            );
+            let provider =
+                Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
             let space = |irreps: Vec<(LieIrrep, usize)>| {
                 GradedSpace::new(Arc::clone(&provider), irreps).unwrap()
             };
@@ -514,9 +510,8 @@ mod checked_generic {
     /// `b = 1² ⊕ 8³ ⊕ 15²` keeps 8 populated.
     macro_rules! checked_literal_side_only {
         ($engine:ident, $d:ty) => {{
-            let provider = Arc::new(
-                LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-            );
+            let provider =
+                Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
             let space = |irreps: Vec<(LieIrrep, usize)>| {
                 GradedSpace::new(Arc::clone(&provider), irreps).unwrap()
             };

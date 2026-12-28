@@ -289,11 +289,9 @@ fn assert_sun_checked_generic_null_spaces<D>(
         + PartialEq
         + numerics::Numeric,
 {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     // `V ⊗ V <- V` with `V` the adjoint irrep: its coupled sector `V` has
     // outer multiplicity 2, so that block is `(2 * 2 * 2) x 2`, its rows
@@ -440,11 +438,9 @@ fn assert_sun_checked_generic_polar_qh<D>(
 ) where
     D: symtn::bounds::FactorizationScalar + fmt::Debug + PartialEq,
 {
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
-    let provider = Arc::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap(),
-    );
+    let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label.clone(), 2)]).unwrap();
     let build = |engine: &mut dyn Engine, matrix: [[D; 2]; 2], fallback: D| {
         let cross_sector = label.clone();

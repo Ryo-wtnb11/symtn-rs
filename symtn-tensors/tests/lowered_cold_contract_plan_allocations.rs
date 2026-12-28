@@ -14,9 +14,7 @@
 use std::sync::Arc;
 use symtn_dense::Engine;
 
-use symtn_core::{
-    FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
-};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1Irrep, U1};
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand, OutputAxisOrder,
     TensorContractFusionExecutionContext, TensorContractSpec,
@@ -60,11 +58,8 @@ fn cold_lowered_enumeration_streams_and_builds_once() {
     let peak_live_bytes = |sector_count: i32| {
         reset_all_caches();
         let homspace = chain_homspace(sector_count);
-        let (prepared, allocs) = counting_alloc::measure(|| {
-            homspace
-                .prepare_fusion_tree_layout_checked(&U1FusionRule)
-                .unwrap()
-        });
+        let (prepared, allocs) =
+            counting_alloc::measure(|| homspace.prepare_fusion_tree_layout_checked(&U1).unwrap());
         let keys = prepared.commit();
         assert_eq!(keys.len(), sector_count as usize);
         allocs.peak_live_bytes
@@ -82,7 +77,7 @@ fn cold_lowered_enumeration_streams_and_builds_once() {
     let homspace = chain_homspace(16);
     let misses = structure_misses();
     let cold_keys = homspace
-        .prepare_fusion_tree_layout_checked(&U1FusionRule)
+        .prepare_fusion_tree_layout_checked(&U1)
         .unwrap()
         .commit();
     assert!(
@@ -90,9 +85,7 @@ fn cold_lowered_enumeration_streams_and_builds_once() {
         "premise: the cold prepare misses"
     );
     let misses = structure_misses();
-    let second = homspace
-        .prepare_fusion_tree_layout_checked(&U1FusionRule)
-        .unwrap();
+    let second = homspace.prepare_fusion_tree_layout_checked(&U1).unwrap();
     assert_eq!(
         structure_misses(),
         misses,
@@ -103,9 +96,9 @@ fn cold_lowered_enumeration_streams_and_builds_once() {
 }
 
 struct ContractFixture {
-    dst: BoundDynamicFusionMapSpace<U1FusionRule>,
-    lhs: BoundDynamicFusionMapSpace<U1FusionRule>,
-    rhs: BoundDynamicFusionMapSpace<U1FusionRule>,
+    dst: BoundDynamicFusionMapSpace<U1>,
+    lhs: BoundDynamicFusionMapSpace<U1>,
+    rhs: BoundDynamicFusionMapSpace<U1>,
     lhs_data: Vec<f64>,
     rhs_data: Vec<f64>,
 }
@@ -114,7 +107,7 @@ struct ContractFixture {
 /// tensor-wide fusion route (tree-transform plan build), not the direct-core
 /// fast path.
 fn contract_fixture() -> ContractFixture {
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = |dual| {
         SectorLeg::new(
             [

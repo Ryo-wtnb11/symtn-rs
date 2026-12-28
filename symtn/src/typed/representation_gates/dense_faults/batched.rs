@@ -9,22 +9,18 @@ use crate::typed::{BatchError, StackedTensorMap};
 
 const COUNT: usize = 3;
 
-fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-    )
-    .unwrap()
+fn u1_leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap()
 }
 
 /// `count` tensors `codomain <- domain` with dyadic entries, distinct per
 /// member and per `salt`.
 fn members(
-    codomain: &[&GradedSpace<U1FusionRule>],
-    domain: &[&GradedSpace<U1FusionRule>],
+    codomain: &[&GradedSpace<U1>],
+    domain: &[&GradedSpace<U1>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<U1FusionRule, f64>> {
+) -> Vec<TensorMap<U1, f64>> {
     let engine = &mut crate::typed::CpuEngine::serial();
     (0..count)
         .map(|member| {
@@ -46,10 +42,10 @@ fn members(
 /// `count` Hermitian tensors `X + X^H` over `codomain <- codomain`, with
 /// dyadic entries (so the sum is exactly symmetric), distinct per member.
 fn hermitian_members(
-    codomain: &[&GradedSpace<U1FusionRule>],
+    codomain: &[&GradedSpace<U1>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<U1FusionRule, f64>> {
+) -> Vec<TensorMap<U1, f64>> {
     let engine = &mut crate::typed::CpuEngine::serial();
     members(codomain, codomain, count, salt)
         .into_iter()
@@ -69,7 +65,7 @@ fn inject_fault(kernels: &'static [Kernel]) -> (Arc<SpyCounts>, probe::DenseInje
     (counts, dense)
 }
 
-fn assert_members(label: &str, stack: &StackedTensorMap<U1FusionRule, f64>, expected: &[Vec<f64>]) {
+fn assert_members(label: &str, stack: &StackedTensorMap<U1, f64>, expected: &[Vec<f64>]) {
     let engine = &mut crate::typed::CpuEngine::serial();
     assert_eq!(stack.len(), expected.len(), "{label}");
     for (member, expected) in expected.iter().enumerate() {

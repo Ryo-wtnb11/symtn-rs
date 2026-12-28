@@ -7,7 +7,7 @@
 #![cfg(feature = "cuda")]
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{
     BlockShape, CpuEngine, Device, Direction, Eigh, Error, HermitianTol, Qr, Svd, TensorMap,
     Truncation,
@@ -286,16 +286,14 @@ fn split_eigh_fault_ranking() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     let leg = u1_leg(&(-2..4).map(|q| (q, 2)).collect::<Vec<_>>());
-    let probe =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
+    let probe = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
     let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
-    let tensor =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
-            entry(block(trees.coupled()), index[0], index[1])
-        })
-        .unwrap();
+    let tensor = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
+        entry(block(trees.coupled()), index[0], index[1])
+    })
+    .unwrap();
     let tol = HermitianTol::DEFAULT;
     let expected = tensor.eigh_full(cpu, &[0], &[1], tol).unwrap_err();
     let mixed = tensor

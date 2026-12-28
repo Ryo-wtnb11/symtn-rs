@@ -34,15 +34,12 @@ pub(crate) fn cuda_engine<'e, D: CudaPayload>(
 /// outside the crate and no third impl can exist.
 pub trait CudaAdmission<R> {}
 
-impl<R> CudaAdmission<R> for MultiplicityFreeAdmissionMode where
+impl<R> CudaAdmission<R> for MultiplicityFreeFusion where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec
 {
 }
 
-impl<R> CudaAdmission<R> for CheckedGenericAdmissionMode where
-    R: CheckedGenericRigidSymbols<Scalar = f64>
-{
-}
+impl<R> CudaAdmission<R> for GenericFusion where R: CheckedGenericRigidSymbols<Scalar = f64> {}
 
 impl<R, D> TypedStorage<R, D> for CudaStorage<D>
 where

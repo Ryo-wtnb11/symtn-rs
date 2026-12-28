@@ -2,9 +2,8 @@
 //! tree pair, whatever rule, rank, dual pattern or operation came before.
 
 use symtn_core::{
-    FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols,
-    PreparedTreePairOperation, SectorId, SectorLeg, U1FusionRule, U1Irrep, UniqueTreePairScratch,
-    ZNFusionRule,
+    FermionParity, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols,
+    PreparedTreePairOperation, SectorId, SectorLeg, U1Irrep, UniqueTreePairScratch, U1, ZN,
 };
 
 /// Every case of one HomSpace with codomain duals `codomain` and domain duals
@@ -87,34 +86,22 @@ fn reused_unique_scratch_matches_the_key_form() {
         .to_vec();
     let z2 = [SectorId::new(0), SectorId::new(1)];
     let mut compared = 0;
-    compared += compare(&U1FusionRule, &u1, &[false, true], &[true], &mut scratch);
+    compared += compare(&U1, &u1, &[false, true], &[true], &mut scratch);
     compared += compare(
-        &FermionParityFusionRule,
+        &FermionParity,
         &z2,
         &[true, false, true],
         &[false, false, true],
         &mut scratch,
     );
     compared += compare(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         &z2,
         &[false, true, true, false],
         &[true, false, false, true],
         &mut scratch,
     );
-    compared += compare(
-        &U1FusionRule,
-        &u1,
-        &[true, false],
-        &[false, true],
-        &mut scratch,
-    );
-    compared += compare(
-        &FermionParityFusionRule,
-        &z2,
-        &[false],
-        &[true, true],
-        &mut scratch,
-    );
+    compared += compare(&U1, &u1, &[true, false], &[false, true], &mut scratch);
+    compared += compare(&FermionParity, &z2, &[false], &[true, true], &mut scratch);
     assert!(compared >= 60, "{compared} cases");
 }

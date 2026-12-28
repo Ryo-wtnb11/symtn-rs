@@ -18,7 +18,7 @@ use crate::common::ErrorKind as _;
 use std::hint::black_box;
 use symtn::ContractSpec;
 
-use symtn::sector::{ZNFusionRule, ZNIrrep};
+use symtn::sector::{ZNIrrep, ZN};
 use symtn::{Complex64, GradedSpace, Svd, TensorMap};
 
 use crate::counting_alloc;
@@ -37,23 +37,23 @@ fn dense_payload_bytes() -> u64 {
     (DEGENERACY * DEGENERACY * std::mem::size_of::<f64>()) as u64
 }
 
-fn leg() -> GradedSpace<ZNFusionRule> {
+fn leg() -> GradedSpace<ZN> {
     GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), DEGENERACY)],
     )
     .unwrap()
 }
 
-fn leg_with(degeneracy: usize) -> GradedSpace<ZNFusionRule> {
+fn leg_with(degeneracy: usize) -> GradedSpace<ZN> {
     GradedSpace::new(
-        ZNFusionRule::new(2).unwrap(),
+        ZN::new(2).unwrap(),
         [(ZNIrrep::new(0, 2).unwrap(), degeneracy)],
     )
     .unwrap()
 }
 
-fn source(seed: u64) -> TensorMap<ZNFusionRule, f64> {
+fn source(seed: u64) -> TensorMap<ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     let mut state = seed;
@@ -63,7 +63,7 @@ fn source(seed: u64) -> TensorMap<ZNFusionRule, f64> {
     .unwrap()
 }
 
-fn complex_source(seed: u64) -> TensorMap<ZNFusionRule, Complex64> {
+fn complex_source(seed: u64) -> TensorMap<ZN, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = leg();
     let mut state = seed;
@@ -79,7 +79,7 @@ fn measured_bytes<T>(operation: impl FnOnce() -> T) -> u64 {
     allocs.bytes
 }
 
-fn constructed_diagonal(degeneracy: usize) -> TensorMap<ZNFusionRule, f64> {
+fn constructed_diagonal(degeneracy: usize) -> TensorMap<ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let bond = leg_with(degeneracy);
     TensorMap::diagonal(
@@ -192,7 +192,7 @@ fn a_truncated_s_stays_compact_too() {
     // What: truncation is two-leg `restrict_leg` on `svd_compact`'s `s`, and the
     // restriction keeps the compact storage.
     let tensor = source(0x5eed_0002);
-    let mut truncated = |tensor: &TensorMap<ZNFusionRule, f64>| {
+    let mut truncated = |tensor: &TensorMap<ZN, f64>| {
         let s = tensor.svd_compact(engine, &[0], &[1]).unwrap().s;
         let found = s.domain()[0]
             .find_truncated(&s.diagview(engine).unwrap(), &symtn::Truncation::full())
@@ -246,7 +246,7 @@ fn warmed_payloads<T>(payload_bytes: usize, mut operation: impl FnMut() -> T) ->
     allocs.matched_calls
 }
 
-fn spectrum(seed: u64) -> TensorMap<ZNFusionRule, f64> {
+fn spectrum(seed: u64) -> TensorMap<ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     source(seed).svd_compact(engine, &[0], &[1]).unwrap().s
 }

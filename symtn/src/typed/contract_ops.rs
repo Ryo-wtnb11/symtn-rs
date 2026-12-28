@@ -67,8 +67,8 @@ where
     /// [`Error::CheckedGenericTensorProduct`].
     ///
     /// ```compile_fail
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
-    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
+    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
     /// use symtn::TensorMap;
     /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64>) {
     ///     let _ = tensor.otimes(engine, tensor);
@@ -491,12 +491,12 @@ where
     ///   [`Error::CheckedGenericPlan`] and currently accept direct-owned inputs.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{ContractSpec, GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
-    ///     U1FusionRule,
+    ///     U1,
     ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
     /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 8)?;
@@ -807,7 +807,7 @@ where
     ///
     /// use num_complex::Complex64;
     /// use symtn::sector::{
-    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
     /// use symtn::{ContractSpec, GradedSpace, TensorMap};
@@ -815,7 +815,7 @@ where
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
     /// let fib = Arc::new(
-    ///     CategoryRule::try_new(category, EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new())
+    ///     CategoryRule::try_new(category, EnumeratedCodec::<MultiplicityFreeFusion>::new())
     ///         .unwrap(),
     /// );
     /// // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
@@ -958,7 +958,7 @@ where
     /// embedded tensors with the F-only [`Self::otimes`] route.
     ///
     /// This operation is typed-only and keeps the payload type `D` unchanged.
-    /// The caller supplies the exact [`ProductFusionRule`], including its
+    /// The caller supplies the exact [`Product`], including its
     /// component providers and codec; both component [`crate::sector::RuleIdentity`] values
     /// must match the operands, and the codec participates in the product
     /// identity. [`CanonicalUnitFusionRule`] is required for both components
@@ -975,26 +975,26 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R2, D>,
-        product: Arc<ProductFusionRule<R, R2, C>>,
-    ) -> Result<TensorMap<ProductFusionRule<R, R2, C>, D>, Error>
+        product: Arc<Product<R, R2, C>>,
+    ) -> Result<TensorMap<Product<R, R2, C>, D>, Error>
     where
         R: TypedSectorAdmission<
                 Sector = <R as SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + CanonicalUnitFusionRule
             + crate::sector::CategoryProvider,
         R2: TypedSectorAdmission<
                 Sector = <R2 as SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
             + CanonicalUnitFusionRule
             + crate::sector::CategoryProvider,
         C: ProductSectorCodec + Sync + 'static,
-        ProductFusionRule<R, R2, C>: MultiplicityFreeRigidSymbols<Scalar = f64>
+        Product<R, R2, C>: MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + CanonicalUnitFusionRule
             + SectorCodec<
@@ -1002,7 +1002,7 @@ where
             > + TypedSectorAdmission<
                 Sector = ProductSector<<R as SectorCodec>::Sector, <R2 as SectorCodec>::Sector>,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             >,
     {
         let engines = &mut cx.engines();
@@ -1013,26 +1013,26 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R2, D>,
-        product: Arc<ProductFusionRule<R, R2, C>>,
-    ) -> Result<TensorMap<ProductFusionRule<R, R2, C>, D>, Error>
+        product: Arc<Product<R, R2, C>>,
+    ) -> Result<TensorMap<Product<R, R2, C>, D>, Error>
     where
         R: TypedSectorAdmission<
                 Sector = <R as SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + CanonicalUnitFusionRule
             + crate::sector::CategoryProvider,
         R2: TypedSectorAdmission<
                 Sector = <R2 as SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
             + CanonicalUnitFusionRule
             + crate::sector::CategoryProvider,
         C: ProductSectorCodec + Sync + 'static,
-        ProductFusionRule<R, R2, C>: MultiplicityFreeRigidSymbols<Scalar = f64>
+        Product<R, R2, C>: MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + CanonicalUnitFusionRule
             + SectorCodec<
@@ -1040,7 +1040,7 @@ where
             > + TypedSectorAdmission<
                 Sector = ProductSector<<R as SectorCodec>::Sector, <R2 as SectorCodec>::Sector>,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             >,
     {
         if product.left_rule().rule_identity() != self.logical_space().provider().rule_identity()
@@ -1144,8 +1144,8 @@ where
     /// [`Self::contract`].
     ///
     /// ```compile_fail
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
-    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
+    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
     /// use symtn::TensorMap;
     /// fn unavailable(engine: &mut dyn symtn::Engine, tensor: &TensorMap<Table, f64>) {
     ///     let _ = tensor.compose(engine, tensor);

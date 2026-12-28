@@ -27,11 +27,11 @@ use symtn::sector::charge;
 use std::f64::consts::{E, FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{GradedSpace, TensorMap};
 
-fn leg(dim: usize) -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(U1FusionRule, [(charge(0), dim)]).unwrap()
+fn leg(dim: usize) -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(0), dim)]).unwrap()
 }
 
 fn bits(z: Complex64) -> (u64, u64) {
@@ -65,7 +65,7 @@ fn c(re: f64, im: f64) -> Complex64 {
     Complex64::new(re, im)
 }
 
-fn diagonal<T>(value: T) -> TensorMap<U1FusionRule, T>
+fn diagonal<T>(value: T) -> TensorMap<U1, T>
 where
     T: symtn::bounds::TensorScalar,
 {

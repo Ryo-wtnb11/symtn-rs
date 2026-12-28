@@ -34,12 +34,11 @@ use symtn::cache::StructureCacheKind;
 
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use fusion_symbols::lie::{GroupId, LieError, LieGroup, LieIrrep};
-use symtn::sector::{spin, CU1FusionRule, CU1Irrep, SectorId};
+use symtn::sector::{spin, CU1Irrep, SectorId, CU1};
 use symtn::sector::{
     CanonicalUnitAdmission, CategoryAdapterError, CategoryCodec, CategoryFailure,
-    CategoryOperation, CategoryRule, CheckedFusionAlgebra, FusionRule,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    RuleIdentity, SectorCodec,
+    CategoryOperation, CategoryRule, CheckedFusionAlgebra, FusionRule, MultiplicityFreeFusion,
+    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, RuleIdentity, SectorCodec,
 };
 
 use crate::tables::*;
@@ -204,7 +203,7 @@ fn external_z3_tagged(identity_tag: u8) -> ExternalZ3Rule {
 impl CategoryCodec<ExternalZ3> for Z3Codec {
     type Sector = Z3Charge;
     type Error = FusionAlgebraError;
-    type Mode = MultiplicityFreeAdmissionMode;
+    type Mode = MultiplicityFreeFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(
@@ -407,7 +406,7 @@ fn external_su2() -> ExternalSu2Rule {
 impl CategoryCodec<ExternalSu2> for Su2Codec {
     type Sector = symtn_core::LieIrrep;
     type Error = FusionAlgebraError;
-    type Mode = MultiplicityFreeAdmissionMode;
+    type Mode = MultiplicityFreeFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(
@@ -557,7 +556,7 @@ fn z3_rank_four(provider: &Arc<ExternalZ3Rule>) -> TensorMap<ExternalZ3Rule, f64
 }
 
 /// One built-in Z2 layout filled from typed fusion-tree labels.
-fn z2_tensor() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_tensor() -> TensorMap<symtn::sector::ZN, f64> {
     z2_tensor_split(2)
 }
 
@@ -565,10 +564,10 @@ fn z2_tensor() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
 /// `num_codomain <- rest`. `2` is tall in every coupled sector and `1` is wide,
 /// which is what separates the compact factorizations from the full ones:
 /// on a tall input LQ-compact and LQ-full coincide.
-fn z2_tensor_split(num_codomain: usize) -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_tensor_split(num_codomain: usize) -> TensorMap<symtn::sector::ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -589,11 +588,11 @@ fn z2_tensor_split(num_codomain: usize) -> TensorMap<symtn::sector::ZNFusionRule
 /// The c64 sibling of [`z2_tensor`]. The imaginary part is deliberately
 /// not proportional to the real one, so a stray conjugation or a real-only
 /// path is visible in every comparison this tensor feeds.
-fn z2_complex_tensor() -> TensorMap<symtn::sector::ZNFusionRule, Complex64> {
+fn z2_complex_tensor() -> TensorMap<symtn::sector::ZN, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let complex = |value: f64| Complex64::new(value, 1.0 + value % 5.0);
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -735,7 +734,7 @@ fn planar_trivial() -> PlanarTrivialRule {
 impl CategoryCodec<PlanarTrivial> for PlanarTrivialCodec {
     type Sector = PlanarTrivialSector;
     type Error = FusionAlgebraError;
-    type Mode = MultiplicityFreeAdmissionMode;
+    type Mode = MultiplicityFreeFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(
@@ -912,7 +911,7 @@ mod typed_is_self_sufficient {
 // ---------------------------------------------------------------------------
 // Planar is not permute.
 //
-// The built-in `FermionParityFusionRule` is the only rule reachable from this
+// The built-in `FermionParity` is the only rule reachable from this
 // facade whose braiding is not symmetric (`BraidingStyleKind::Fermionic`), so
 // it is the only one that can tell a planar bend apart from a braid. It meets
 // every typed-facade bound — it is a genuine external-shaped provider here,
@@ -924,9 +923,9 @@ mod typed_is_self_sufficient {
 /// domain keeps the layout to a single one-element block, so a sign flip is the
 /// only thing a comparison can be reporting.
 /// A fermionic leg carrying both parities, degeneracy one each.
-fn fermionic_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
+fn fermionic_leg() -> GradedSpace<symtn::sector::FermionParity> {
     GradedSpace::new(
-        symtn::sector::FermionParityFusionRule,
+        symtn::sector::FermionParity,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 1),
             (symtn::sector::FermionParityIrrep::ODD, 1),
@@ -937,7 +936,7 @@ fn fermionic_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
 
 /// `[leg, leg] <- [leg]`, counting fill: four elements across two blocks, all
 /// distinct, so both the motion and the sign of every element are visible.
-fn fermionic_rank_three() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn fermionic_rank_three() -> TensorMap<symtn::sector::FermionParity, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg();
     let mut next = 0.0;
@@ -1012,10 +1011,10 @@ fn su2_tensor() -> TensorMap<Su2Rule, f64> {
 
 /// A Z2 endomorphism, `[v] <- [v]`: the abelian half of the `tr`
 /// comparison, where every quantum dimension is one.
-fn z2_endomorphism() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_endomorphism() -> TensorMap<symtn::sector::ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -1030,7 +1029,7 @@ fn z2_endomorphism() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
 // ---------------------------------------------------------------------------
 
 /// A fermionic endomorphism `[v] <- [v]` with distinct sector values.
-fn fermionic_endo() -> TensorMap<symtn::sector::FermionParityFusionRule, f64> {
+fn fermionic_endo() -> TensorMap<symtn::sector::FermionParity, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = fermionic_leg();
     let mut next = 0.0;
@@ -1068,7 +1067,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1096,10 +1095,10 @@ where
     dense
 }
 
-fn z2_bond() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
+fn z2_bond() -> TensorMap<symtn::sector::ZN, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(
-        symtn::sector::ZNFusionRule::new(2).unwrap(),
+        symtn::sector::ZN::new(2).unwrap(),
         [
             (symtn::sector::ZNIrrep::new(0, 2).unwrap(), 2),
             (symtn::sector::ZNIrrep::new(1, 2).unwrap(), 3),
@@ -1115,15 +1114,9 @@ fn z2_bond() -> TensorMap<symtn::sector::ZNFusionRule, f64> {
 // fZ2 x U(1) x SU(2). The product rules exercise the default Cantor codec.
 // ---------------------------------------------------------------------------
 
-type U1Fz2Rule = symtn::sector::ProductFusionRule<
-    symtn::sector::U1FusionRule,
-    symtn::sector::FermionParityFusionRule,
->;
-type Fz2U1Rule = symtn::sector::ProductFusionRule<
-    symtn::sector::FermionParityFusionRule,
-    symtn::sector::U1FusionRule,
->;
-type Fz2U1Su2Rule = symtn::sector::ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type U1Fz2Rule = symtn::sector::Product<symtn::sector::U1, symtn::sector::FermionParity>;
+type Fz2U1Rule = symtn::sector::Product<symtn::sector::FermionParity, symtn::sector::U1>;
+type Fz2U1Su2Rule = symtn::sector::Product<Fz2U1Rule, Su2Rule>;
 
 /// `[p, q] <- [p, q]`, filled with a counter starting at `first_value`.
 ///
@@ -1150,7 +1143,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1189,11 +1182,7 @@ fn fz2_u1_su2_oracle(first_value: f64) -> TensorMap<Fz2U1Su2Rule, f64> {
 fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Rule>) {
     let rule = Arc::new(
         Fz2U1Su2Rule::new(
-            Fz2U1Rule::new(
-                symtn::sector::FermionParityFusionRule,
-                symtn::sector::U1FusionRule,
-            )
-            .unwrap(),
+            Fz2U1Rule::new(symtn::sector::FermionParity, symtn::sector::U1).unwrap(),
             su2_rule(),
         )
         .unwrap(),
@@ -1235,9 +1224,9 @@ fn fz2_u1_su2_typed_legs() -> (GradedSpace<Fz2U1Su2Rule>, GradedSpace<Fz2U1Su2Ru
 // family (`isomorphism`/`isometry`).
 // ---------------------------------------------------------------------------
 
-fn fz2_typed_leg() -> GradedSpace<symtn::sector::FermionParityFusionRule> {
+fn fz2_typed_leg() -> GradedSpace<symtn::sector::FermionParity> {
     GradedSpace::new(
-        symtn::sector::FermionParityFusionRule,
+        symtn::sector::FermionParity,
         [
             (symtn::sector::FermionParityIrrep::EVEN, 2),
             (symtn::sector::FermionParityIrrep::ODD, 3),
@@ -1275,7 +1264,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + SectorCodec
         + CheckedFusionAlgebra,
     <R as SectorCodec>::Sector: std::fmt::Debug + PartialEq,
@@ -1289,9 +1278,9 @@ where
 }
 
 fn u1_leg(
-    provider: &Arc<symtn::sector::U1FusionRule>,
+    provider: &Arc<symtn::sector::U1>,
     pairs: &[(i32, usize)],
-) -> GradedSpace<symtn::sector::U1FusionRule> {
+) -> GradedSpace<symtn::sector::U1> {
     GradedSpace::new(
         Arc::clone(provider),
         pairs.iter().map(|&(charge, degeneracy)| {
@@ -1406,7 +1395,7 @@ fn planar_z2() -> PlanarZ2Rule {
 impl CategoryCodec<PlanarZ2> for PlanarZ2Codec {
     type Sector = PlanarParity;
     type Error = FusionAlgebraError;
-    type Mode = MultiplicityFreeAdmissionMode;
+    type Mode = MultiplicityFreeFusion;
     type Unit = CanonicalUnitAdmission;
 
     fn encode_label<'a>(

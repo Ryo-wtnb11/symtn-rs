@@ -187,19 +187,18 @@ where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
-    let artifact =
-        compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeAdmissionMode, _>(
-            engine,
-            tree_context.planning(),
-            rule,
-            layout_primer,
-            plan,
-            dst_space,
-            lhs_space,
-            lhs_structure,
-            rhs_space,
-            rhs_structure,
-        )?;
+    let artifact = compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeFusion, _>(
+        engine,
+        tree_context.planning(),
+        rule,
+        layout_primer,
+        plan,
+        dst_space,
+        lhs_space,
+        lhs_structure,
+        rhs_space,
+        rhs_structure,
+    )?;
     execute_dynamic_tree_execution_artifact(
         engine,
         tree_context,

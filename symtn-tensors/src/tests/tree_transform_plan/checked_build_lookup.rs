@@ -2,9 +2,7 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::hash::Hash;
-use symtn_core::{
-    BraidingStyleKind, FusionStyleKind, LieGroupFusionRule, LieGroupFusionRuleError, SectorVec,
-};
+use symtn_core::{BraidingStyleKind, FusionStyleKind, GenericFusion, Lie, LieRuleError, SectorVec};
 
 /// Every provider query of a build, by kind and arguments.
 #[derive(Default)]
@@ -20,7 +18,7 @@ struct Log {
 #[derive(Debug)]
 enum SpyError {
     FailingN,
-    Delegated(LieGroupFusionRuleError),
+    Delegated(LieRuleError),
 }
 impl std::fmt::Display for SpyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -38,7 +36,7 @@ impl std::error::Error for SpyError {
 
 /// Checked SU(3) that logs each query it answers and fails one `N` triple.
 struct Spy {
-    inner: LieGroupFusionRule,
+    inner: Lie<GenericFusion>,
     log: RefCell<Log>,
     failing_n: Cell<Option<[SectorId; 3]>>,
 }
@@ -157,7 +155,7 @@ impl CheckedGenericRigidSymbols for Spy {
 /// `8 ⊗ 8` has multiplicity-two vertices, so rows of one group differ only
 /// in vertex labels and reuse every symbol.
 fn fixture() -> (Spy, Arc<BlockStructure>) {
-    let inner = LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
+    let inner = Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap();
     let fundamental = inner.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
     let adjoint = inner.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     let spy = Spy {

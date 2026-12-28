@@ -6,10 +6,10 @@ use crate::product_codec::ParityProductCodec;
 
 use crate::tables::*;
 use symtn_sectors::{
-    spin, BraidingStyleKind, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra,
-    FermionParityFusionRule, FermionParityIrrep, FusionAlgebraError, FusionRule, FusionStyleKind,
-    HalfInt, ProductFusionRule, ProductSector, ProductSectorCodecError, RuleIdentity, SectorCodec,
-    SectorId, SectorVec, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    spin, BraidingStyleKind, CU1Irrep, CheckedFusionAlgebra, FermionParity, FermionParityIrrep,
+    FusionAlgebraError, FusionRule, FusionStyleKind, HalfInt, Product, ProductSector,
+    ProductSectorCodecError, RuleIdentity, SectorCodec, SectorId, SectorVec, U1Irrep, ZNIrrep, CU1,
+    U1, ZN,
 };
 
 #[test]
@@ -128,16 +128,12 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
     // representable maximum, so a decode domain truncated anywhere below that
     // maximum fails here instead of slipping past an easy sample.
     assert_decode_total(
-        &U1FusionRule,
+        &U1,
         [-2, 3, i32::MIN + 1, i32::MAX - 1].map(|charge| U1Irrep::new(charge).unwrap()),
         2,
     );
-    assert_decode_total(
-        &ZNFusionRule::new(2).unwrap(),
-        [ZNIrrep::new(1, 2).unwrap()],
-        2,
-    );
-    assert_decode_total(&FermionParityFusionRule, [FermionParityIrrep::ODD], 2);
+    assert_decode_total(&ZN::new(2).unwrap(), [ZNIrrep::new(1, 2).unwrap()], 2);
+    assert_decode_total(&FermionParity, [FermionParityIrrep::ODD], 2);
     assert_decode_total(&table_fibonacci(), [fib_object(2)], 2);
     assert_decode_total(&table_ising(), [ising_object(3)], 2);
     assert_decode_total(
@@ -146,7 +142,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
         2,
     );
     assert_decode_total(
-        &CU1FusionRule,
+        &CU1,
         [
             CU1Irrep::new(spin(0), 0).unwrap(),
             CU1Irrep::new(spin(0), 1).unwrap(),
@@ -156,7 +152,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
         2,
     );
     assert_decode_total(
-        &U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
+        &U1Fz2Rule::new(U1, FermionParity).unwrap(),
         [
             ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD),
             ProductSector::new(U1Irrep::new(-2).unwrap(), FermionParityIrrep::EVEN),
@@ -176,7 +172,7 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
 
 #[test]
 fn cu1_codec_and_checked_overflow_preserve_the_tensor_kit_boundary() {
-    let rule = CU1FusionRule;
+    let rule = CU1;
     assert_round_trip(
         &rule,
         [
@@ -209,7 +205,7 @@ fn cu1_checked_validation_follows_argument_order() {
     // What: checked fusion and checked nsymbol validate their inputs in
     // argument order, the enumerated codec's order, so diagnostics are
     // deterministic when more than one input is invalid.
-    let rule = CU1FusionRule;
+    let rule = CU1;
     let invalid = SectorId::new(u32::MAX as usize + 2);
     let later_invalid = SectorId::new(u32::MAX as usize + 3);
     let op = rule.vacuum();
@@ -234,7 +230,7 @@ fn u1_codec_round_trips_every_boundary_charge() {
     // What: the label domain keeps every i32 charge except the one whose dual
     // has no i32 representation.
     assert_round_trip(
-        &U1FusionRule,
+        &U1,
         [-7, -1, 0, 1, 9, i32::MIN + 1, i32::MAX].map(|charge| U1Irrep::new(charge).unwrap()),
     );
 }
@@ -246,7 +242,7 @@ fn u1_codec_rejects_ids_outside_the_zigzag_domain() {
     // What: the decode side reports the offending id, not a wrapped charge.
     let sector = SectorId::new(1usize << 32);
     assert_eq!(
-        SectorCodec::decode_sector(&U1FusionRule, sector),
+        SectorCodec::decode_sector(&U1, sector),
         Err(FusionAlgebraError::InvalidSector { sector })
     );
 }
@@ -256,21 +252,21 @@ fn parity_codecs_round_trip_and_reject_non_parity_ids() {
     // What: Z_2 and fermion parity both number the two parities 0 and 1 and
     // both reject an id above them.
     assert_round_trip(
-        &ZNFusionRule::new(2).unwrap(),
+        &ZN::new(2).unwrap(),
         [0, 1].map(|p| ZNIrrep::new(p, 2).unwrap()),
     );
     assert_round_trip(
-        &FermionParityFusionRule,
+        &FermionParity,
         [FermionParityIrrep::EVEN, FermionParityIrrep::ODD],
     );
 
     let sector = SectorId::new(2);
     assert_eq!(
-        SectorCodec::decode_sector(&ZNFusionRule::new(2).unwrap(), sector),
+        SectorCodec::decode_sector(&ZN::new(2).unwrap(), sector),
         Err(FusionAlgebraError::InvalidSector { sector })
     );
     assert_eq!(
-        SectorCodec::decode_sector(&FermionParityFusionRule, sector),
+        SectorCodec::decode_sector(&FermionParity, sector),
         Err(FusionAlgebraError::InvalidSector { sector })
     );
 }
@@ -289,13 +285,13 @@ fn su2_codec_round_trips_up_to_the_supported_doubled_spin() {
     }
 }
 
-type U1Fz2Rule = ProductFusionRule<U1FusionRule, FermionParityFusionRule>;
+type U1Fz2Rule = Product<U1, FermionParity>;
 
 #[test]
 fn product_codec_round_trips_component_labels() {
     // What: the product label is decoded back component-wise, so the pair
     // survives the product id, not just the id itself.
-    let rule = U1Fz2Rule::new(U1FusionRule, FermionParityFusionRule).unwrap();
+    let rule = U1Fz2Rule::new(U1, FermionParity).unwrap();
     assert_round_trip(
         &rule,
         [
@@ -309,9 +305,7 @@ fn product_codec_round_trips_component_labels() {
 #[test]
 fn product_codec_reports_the_codec_rejection_it_hit() {
     // What: codec rejection stays distinct from a factor's label rejection.
-    let rule =
-        ProductFusionRule::with_codec(U1FusionRule, FermionParityFusionRule, ParityProductCodec)
-            .unwrap();
+    let rule = Product::with_codec(U1, FermionParity, ParityProductCodec).unwrap();
     assert_eq!(
         SectorCodec::decode_sector(&rule, SectorId::new(5)),
         Err(FusionAlgebraError::ProductCodec(

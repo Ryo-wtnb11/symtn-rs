@@ -76,15 +76,15 @@ fn complete_homspace_layout_cache_owns_its_wrapper_and_charges_its_regions() {
     }
 
     let u1_hom = || FusionTreeHomSpace::from_sectors([(u1(1), 2)], [(u1(1), 3)]);
-    assert_reused(&U1FusionRule, u1_hom(), u1_hom());
+    assert_reused(&U1, u1_hom(), u1_hom());
     let su2_hom = || FusionTreeHomSpace::from_sectors([(su2(1), 2)], [(su2(1), 3)]);
     assert_reused(&su2_provider_rule, su2_hom(), su2_hom());
 
-    type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type Product = ProductFusionRule<Fz2U1, Su2Rule>;
-    let pair = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type Fz2U1 = Product<FermionParity, U1>;
+    type ProductRule = Product<Fz2U1, Su2Rule>;
+    let pair = Fz2U1::new(FermionParity, U1).unwrap();
     let sector = pair.encode_component_ids(z2_odd(), u1(1));
-    let rule = Product::new(pair, su2_provider_rule.clone()).unwrap();
+    let rule = ProductRule::new(pair, su2_provider_rule.clone()).unwrap();
     let product_hom = || {
         FusionTreeHomSpace::from_sectors(
             [(rule.encode_component_ids(sector, su2(1)), 2)],
@@ -191,9 +191,9 @@ fn complete_homspace_layout_cache_keys_semantics_and_preserves_direct_layout() {
         FusionProductSpace::new([SectorLeg::new([(u1(0), 2), (u1(1), 3)], false)]),
     );
     let cached = base
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
-    let layout = base.fusion_tree_layout_data_uncached(&U1FusionRule);
+    let layout = base.fusion_tree_layout_data_uncached(&U1);
     let (sector, degeneracy) =
         coupled_subblock_parts_from_leg_degeneracies(&base, &layout).unwrap();
     let direct = BlockStructure::from_shared_parts(sector, degeneracy).unwrap();
@@ -220,12 +220,12 @@ fn complete_homspace_layout_cache_keys_semantics_and_preserves_direct_layout() {
     );
     let rule_changed = FusionTreeHomSpace::from_sectors([(z2_even(), 2)], [(z2_even(), 2)]);
     different_degeneracy
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
-    dual.coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    dual.coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     rule_changed
-        .coupled_subblock_structure_from_leg_degeneracies(&ZNFusionRule::new(2).unwrap())
+        .coupled_subblock_structure_from_leg_degeneracies(&ZN::new(2).unwrap())
         .unwrap();
     assert_eq!(degeneracy_cache_info().entries(), 4);
 
@@ -247,19 +247,19 @@ fn fusion_layout_shape_and_fermionic_rule_provenance_do_not_alias() {
         FusionProductSpace::new([SectorLeg::new([(z2_even(), 1), (z2_odd(), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(z2_even(), 1), (z2_odd(), 1)], false)]),
     );
-    let bosonic_layout = hom.cached_fusion_tree_layout(&ZNFusionRule::new(2).unwrap());
-    let fermionic_layout = hom.cached_fusion_tree_layout(&FermionParityFusionRule);
+    let bosonic_layout = hom.cached_fusion_tree_layout(&ZN::new(2).unwrap());
+    let fermionic_layout = hom.cached_fusion_tree_layout(&FermionParity);
     assert!(!Arc::ptr_eq(&bosonic_layout, &fermionic_layout));
 
     let small = hom
-        .coupled_subblock_structure(&FermionParityFusionRule, 1, [vec![1, 1], vec![1, 1]])
+        .coupled_subblock_structure(&FermionParity, 1, [vec![1, 1], vec![1, 1]])
         .unwrap();
     let large_hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(z2_even(), 2), (z2_odd(), 3)], false)]),
         FusionProductSpace::new([SectorLeg::new([(z2_even(), 2), (z2_odd(), 3)], false)]),
     );
     let large = large_hom
-        .coupled_subblock_structure(&FermionParityFusionRule, 1, [vec![2, 2], vec![3, 3]])
+        .coupled_subblock_structure(&FermionParity, 1, [vec![2, 2], vec![3, 3]])
         .unwrap();
     assert!(!Arc::ptr_eq(&small, &large));
     assert_ne!(small.as_ref(), large.as_ref());
@@ -269,14 +269,14 @@ fn fusion_layout_shape_and_fermionic_rule_provenance_do_not_alias() {
         [(U1Irrep::new(17).unwrap(), 5)],
     );
     let transient = transient_hom
-        .coupled_subblock_structure(&U1FusionRule, 1, [vec![4, 5]])
+        .coupled_subblock_structure(&U1, 1, [vec![4, 5]])
         .unwrap();
     // The cache entry owns the canonical wrapper: dropping the caller's
     // handle keeps it, and the next build returns the same one.
     let owned = Arc::downgrade(&transient);
     drop(transient);
     let rebuilt = transient_hom
-        .coupled_subblock_structure(&U1FusionRule, 1, [vec![4, 5]])
+        .coupled_subblock_structure(&U1, 1, [vec![4, 5]])
         .unwrap();
     assert!(Arc::ptr_eq(&rebuilt, &owned.upgrade().unwrap()));
     assert_eq!(rebuilt.block(0).unwrap().shape(), &[4, 5]);
@@ -300,14 +300,14 @@ fn explicit_shape_coupled_structure_reuses_the_bounded_leg_cache() {
         FusionProductSpace::new([leg.clone(), leg.clone()]),
         FusionProductSpace::new([leg.clone(), leg]),
     );
-    let layout = hom.fusion_tree_layout_data_uncached(&U1FusionRule);
+    let layout = hom.fusion_tree_layout_data_uncached(&U1);
     let grid_sides = layout
         .sectors
         .iter()
         .map(|sector| sector.row_count + sector.col_count)
         .sum::<usize>();
     let shapes = hom
-        .fusion_tree_keys(&U1FusionRule)
+        .fusion_tree_keys(&U1)
         .iter()
         .map(|key| {
             key.codomain_uncoupled()
@@ -321,7 +321,7 @@ fn explicit_shape_coupled_structure_reuses_the_bounded_leg_cache() {
     let misses = crate::probe::record();
     let recording = crate::probe::record();
     let first = hom
-        .coupled_subblock_structure(&U1FusionRule, 2, shapes.clone())
+        .coupled_subblock_structure(&U1, 2, shapes.clone())
         .unwrap();
     assert_eq!(
         recording.get(crate::probe::Event::CoupledGridSideDerivation),
@@ -330,11 +330,9 @@ fn explicit_shape_coupled_structure_reuses_the_bounded_leg_cache() {
     assert_eq!(misses.get(crate::probe::Event::CompleteHomSpaceMiss), 1);
 
     let recording = crate::probe::record();
-    let second = hom
-        .coupled_subblock_structure(&U1FusionRule, 2, shapes)
-        .unwrap();
+    let second = hom.coupled_subblock_structure(&U1, 2, shapes).unwrap();
     let from_legs = hom
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_eq!(
         (
@@ -361,8 +359,8 @@ fn reset_test_homspace() -> FusionTreeHomSpace {
 fn complete_build(
     homspace: &FusionTreeHomSpace,
 ) -> (CompleteHomSpaceStructureCacheKey, Arc<BlockStructure>) {
-    let key = CompleteHomSpaceStructureCacheKey::new(&U1FusionRule, homspace);
-    let layout = homspace.cached_fusion_tree_layout(&U1FusionRule);
+    let key = CompleteHomSpaceStructureCacheKey::new(&U1, homspace);
+    let layout = homspace.cached_fusion_tree_layout(&U1);
     let (sector, degeneracy) =
         coupled_subblock_parts_from_leg_degeneracies(homspace, &layout).unwrap();
     let built = BlockStructure::from_shared_parts(sector, degeneracy)
@@ -387,7 +385,7 @@ fn complete_cache_publishes_a_build_that_saw_no_reset() {
     assert!(Arc::ptr_eq(&canonical, &built));
     assert!(Arc::ptr_eq(&published.structure(), &built));
     let hit = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert!(Arc::ptr_eq(&hit, &built));
 }
@@ -544,7 +542,7 @@ fn complete_cache_drops_a_build_that_started_before_a_reset() {
     assert!(Arc::ptr_eq(&canonical, &stale));
     assert!(Arc::ptr_eq(&returned.structure(), &stale));
     let fresh = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_ne!(fresh.content_id(), stale.content_id());
     assert_eq!(fresh.as_ref(), stale.as_ref());
@@ -558,7 +556,7 @@ fn complete_cache_drops_a_build_that_ran_inside_a_reset() {
     clear_structure_caches();
     let homspace = reset_test_homspace();
     let source = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     // Order 2: a build runs after the reset cleared the complete cache but before
     // it cleared the intern tables, so it interns the pre-reset content.
@@ -578,7 +576,7 @@ fn complete_cache_drops_a_build_that_ran_inside_a_reset() {
 
     // What: no pre-reset content identity is published after the reset.
     let fresh = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_ne!(fresh.content_id(), source.content_id());
 }
@@ -592,7 +590,7 @@ fn overlapping_resets_wait_so_the_epoch_stays_odd_until_the_first_finishes() {
     let homspace = reset_test_homspace();
     // Kept alive so the intern table still resolves its content mid-reset.
     let source = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     let source_id = source.content_id();
     let start = core_reset_epoch();
@@ -620,7 +618,7 @@ fn overlapping_resets_wait_so_the_epoch_stays_odd_until_the_first_finishes() {
         assert!(!done.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(core_reset_epoch(), start + 1);
         let inside = hom
-            .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+            .coupled_subblock_structure_from_leg_degeneracies(&U1)
             .unwrap();
         assert_eq!(inside.as_ref(), source.as_ref());
         assert_ne!(inside.content_id(), source_id);
@@ -631,7 +629,7 @@ fn overlapping_resets_wait_so_the_epoch_stays_odd_until_the_first_finishes() {
     assert!(second_done.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(core_reset_epoch(), start + 4);
     let after = homspace
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_ne!(after.content_id(), source_id);
 }
@@ -656,10 +654,10 @@ fn a_degeneracy_only_change_reuses_the_sector_structure() {
     };
     let recording = crate::probe::record();
     let first = hom(1, 2)
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     let second = hom(3, 5)
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
     assert_eq!(
         (
@@ -1066,7 +1064,7 @@ fn a_multiplicity_free_permutation_memoizes_its_destination_in_the_source_entry(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_structure_caches();
-    let rule = U1FusionRule;
+    let rule = U1;
     let identity = rule.rule_identity();
     let leg = |dual| SectorLeg::new([(u1(-1), 1), (u1(0), 2), (u1(1), 1)], dual);
     let (hom, source) = FusionTreeHomSpace::new(
@@ -1193,7 +1191,7 @@ fn permuted_memo_keys_fill_the_slots_then_overflow_to_the_map() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_structure_caches();
-    let rule = U1FusionRule;
+    let rule = U1;
     let identity = rule.rule_identity();
     let leg = |dual| SectorLeg::new([(u1(-1), 1), (u1(0), 2), (u1(1), 1)], dual);
     let (hom, source) = FusionTreeHomSpace::new(
@@ -1271,8 +1269,8 @@ fn a_sector_layout_entry_charges_its_tree_arena_once() {
         FusionProductSpace::new([leg.clone(), leg.clone(), leg.clone()]),
         FusionProductSpace::new([leg.clone(), leg]),
     );
-    let key = FusionTreeHomSpaceCacheKey::new(&U1FusionRule, &hom);
-    let layout = hom.fusion_tree_layout_data_uncached(&U1FusionRule);
+    let key = FusionTreeHomSpaceCacheKey::new(&U1, &hom);
+    let layout = hom.fusion_tree_layout_data_uncached(&U1);
     let sector = Arc::clone(layout.sector.as_ref().unwrap());
     let arena = Arc::clone(sector.trees.as_ref().unwrap());
     assert!(layout.keys.len() > 1);
@@ -1325,7 +1323,7 @@ fn a_layout_arena_holds_the_paired_trees_once_in_canonical_order() {
     };
     let hom = FusionTreeHomSpace::new(legs(&[-1, 0, 1], 3), legs(&[0, 2], 2));
     let layout = hom
-        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .try_fusion_tree_layout_data_uncached_checked(&U1)
         .unwrap();
     let arena = Arc::clone(&layout.keys[0].codomain_tree().arena);
 
@@ -1344,7 +1342,7 @@ fn a_layout_arena_holds_the_paired_trees_once_in_canonical_order() {
 
     // What: a space without a shared coupled sector has no key and no arena.
     let empty = FusionTreeHomSpace::new(legs(&[1], 1), legs(&[0], 1))
-        .try_fusion_tree_layout_data_uncached_checked(&U1FusionRule)
+        .try_fusion_tree_layout_data_uncached_checked(&U1)
         .unwrap();
     assert!(empty.keys.is_empty() && empty.sectors.is_empty());
     assert!(empty.sector.unwrap().trees.is_none());
@@ -1446,8 +1444,8 @@ fn layout_and_structure_arenas_are_the_sorted_trees_of_their_pairs() {
         }
         (empty, filled)
     }
-    let product = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
-    let nested = ProductFusionRule::new(product.clone(), su2_rule()).unwrap();
+    let product = Product::new(FermionParity, U1).unwrap();
+    let nested = Product::new(product.clone(), su2_rule()).unwrap();
     let pair = [(z2_even(), u1(0)), (z2_odd(), u1(1)), (z2_odd(), u1(-1))]
         .map(|(parity, charge)| product.encode_component_ids(parity, charge));
     let triple = [(0, 0), (1, 1), (2, 1), (0, 2)]

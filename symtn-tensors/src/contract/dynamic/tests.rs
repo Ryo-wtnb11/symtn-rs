@@ -4,9 +4,7 @@ use crate::probe::{self, Event};
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
 use std::cell::Cell;
-use symtn_core::{
-    FusionProductSpace, FusionRule, SectorId, SectorLeg, U1FusionRule, U1Irrep, ZNFusionRule,
-};
+use symtn_core::{FusionProductSpace, FusionRule, SectorId, SectorLeg, U1Irrep, U1, ZN};
 use symtn_operations::TensorContractSpec;
 
 use crate::tree_context::TreeTransformExecutionContext;
@@ -40,7 +38,7 @@ fn run_nan_poisoned_destination_case(
     open_degeneracy: usize,
 ) -> (Vec<f64>, usize, usize) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let wide = || {
         SectorLeg::new(
             [
@@ -95,11 +93,11 @@ fn run_nan_poisoned_destination_case(
     let mut tree_context =
         TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
     let artifact =
-        compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeAdmissionMode, _>(
+        compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeFusion, _>(
             engine,
             tree_context.planning(),
             provider.as_ref(),
-            encoded_layout_primer::<U1FusionRule>,
+            encoded_layout_primer::<U1>,
             &plan,
             dst.space(),
             lhs.space(),
@@ -195,7 +193,7 @@ fn dynamic_core_strong_zero_overwrites_nan_scratch_after_shape_change() {
 #[test]
 fn direct_prelowered_source_reuses_ordinary_transform_entry() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = U1FusionRule;
+    let rule = U1;
     let charges = [-1, 0, 1].map(|charge| SectorId::from(U1Irrep::new(charge).unwrap()));
     let codomain = SectorLeg::new(charges.map(|sector| (sector, 1)), false);
     let domain = SectorLeg::new(charges.map(|sector| (rule.dual(sector), 1)), false);
@@ -207,7 +205,7 @@ fn direct_prelowered_source_reuses_ordinary_transform_entry() {
     let layout = super::super::dynamic_space::FusionOperand::direct(&source)
         .prepare(
             &rule,
-            super::super::dynamic_space::encoded_layout_primer::<U1FusionRule>,
+            super::super::dynamic_space::encoded_layout_primer::<U1>,
         )
         .unwrap();
     assert!(layout.is_direct());
@@ -226,7 +224,7 @@ fn direct_prelowered_source_reuses_ordinary_transform_entry() {
         source.structure(),
         &operation,
         false,
-        super::super::dynamic_space::encoded_layout_primer::<U1FusionRule>,
+        super::super::dynamic_space::encoded_layout_primer::<U1>,
     )
     .unwrap();
     let direct_hit = compile_prelowered_source_transform(
@@ -235,7 +233,7 @@ fn direct_prelowered_source_reuses_ordinary_transform_entry() {
         &rule,
         &layout,
         &operation,
-        super::super::dynamic_space::encoded_layout_primer::<U1FusionRule>,
+        super::super::dynamic_space::encoded_layout_primer::<U1>,
     )
     .unwrap();
 
@@ -399,7 +397,7 @@ fn borrowable_core_layout_accepts_equal_structure_across_intern_reset() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let build = || {
         DynamicFusionMapSpace::from_final_homspace(
             &rule,
@@ -429,7 +427,7 @@ fn borrowable_core_layout_accepts_equal_structure_across_intern_reset() {
 fn borrowable_core_layout_defers_homspace_identity_until_after_cheap_gates() {
     // What: nonidentity and conjugating sources skip HomSpace identity,
     // while an otherwise borrowable identity layout performs one comparison.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let layout = DynamicFusionMapSpace::from_final_homspace(
         &rule,
         FusionTreeHomSpace::from_sector_ids([(0, 1)], [(0, 1)]),

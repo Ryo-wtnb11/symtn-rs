@@ -9,24 +9,20 @@ use crate::BoundDynamicTensorRef;
 use std::cell::Cell;
 use symtn_core::{
     clear_structure_caches, structure_cache_info, BlockSpec, BraidingStyleKind, CoupledSectorFold,
-    FermionParityFusionRule, FusionAlgebraError, FusionProductSpace, FusionTreePairKey,
-    InfallibleGeneric, ProductFusionRule, ProductSectorCodec, SectorId, SectorLeg, SectorVec,
-    StructureCacheKind, TensorKitProductCodec, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    FermionParity, FusionAlgebraError, FusionProductSpace, FusionTreePairKey, InfallibleGeneric,
+    Product, ProductSectorCodec, SectorId, SectorLeg, SectorVec, StructureCacheKind,
+    TensorKitProductCodec, U1Irrep, ZNIrrep, U1, ZN,
 };
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
+type TripleRule = Product<Fz2U1Rule, Su2Rule>;
 
 fn lowered_product_rule() -> TripleRule {
-    TripleRule::new(
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap()
+    TripleRule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap()
 }
 
 fn matrix_space() -> DynamicFusionMapSpace {
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let homspace = FusionTreeHomSpace::from_sector_ids([(0, 1)], [(0, 1)]);
     DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap()
 }
@@ -269,7 +265,7 @@ fn checked_generic_bound_guards_preserve_typed_errors_before_commit() {
     .unwrap();
 
     let mut wrong_identity = FailAtCallRule::with_identity(identity.clone());
-    wrong_identity.identity = RuleIdentity::of_type::<ZNFusionRule>();
+    wrong_identity.identity = RuleIdentity::of_type::<ZN>();
     let error = source
         .prepare_final_homspace_generic_with_checked(&wrong_identity, homspace())
         .err()
@@ -323,7 +319,7 @@ fn checked_generic_bound_guards_preserve_typed_errors_before_commit() {
     let mut prepared = source
         .prepare_final_homspace_generic_with_checked(&checker, homspace())
         .unwrap();
-    prepared.identity = RuleIdentity::of_type::<ZNFusionRule>();
+    prepared.identity = RuleIdentity::of_type::<ZN>();
     let error = source
         .commit_final_homspace_generic_bound_checked(prepared)
         .unwrap_err();
@@ -499,10 +495,8 @@ fn staged_checked_root_publishes_its_own_providers_tiling() {
     // What: one raw sector id (SU(3) octet, SU(2) spin 2) staged under each
     // provider commits that provider's tiling and identity; no input pairs
     // one provider's staging with another's identity.
-    use symtn_sectors::LieGroupFusionRule;
-    let lie = |n| {
-        Arc::new(LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap())
-    };
+    use symtn_sectors::Lie;
+    let lie = |n| Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let (su2, su3) = (lie(2), lie(3));
     let x = su3.encode_irrep_with_charges(&[1, 1], &[]).unwrap();
     assert_eq!(x, su2.encode_irrep_with_charges(&[4], &[]).unwrap());
@@ -557,10 +551,7 @@ fn checked_generic_bound_space_commits_the_staged_layout_without_reenumeration()
     };
 
     for (identity, style) in [
-        (
-            RuleIdentity::of_type::<ZNFusionRule>(),
-            FusionStyleKind::Generic,
-        ),
+        (RuleIdentity::of_type::<ZN>(), FusionStyleKind::Generic),
         (
             FusionRule::rule_identity(provider.as_ref()),
             FusionStyleKind::Unique,
@@ -669,7 +660,7 @@ fn checked_generic_bound_space_commits_the_staged_layout_without_reenumeration()
     let mut corrupted = source
         .prepare_final_homspace_generic_checked(&spy, final_hom())
         .unwrap();
-    corrupted.identity = RuleIdentity::of_type::<ZNFusionRule>();
+    corrupted.identity = RuleIdentity::of_type::<ZN>();
     let before_rejected_commit = snapshots();
     let error = source
         .commit_final_homspace_generic_checked(corrupted)
@@ -694,7 +685,7 @@ fn lowered_bind_retains_the_callers_layout() {
 
     let bound = BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(
         raw,
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
     )
     .unwrap();
 
@@ -758,25 +749,21 @@ fn lowered_bind_reports_rule_mismatch_then_nonclosure() {
         nin: 0,
         homspace: Arc::new(homspace),
         subblock_structure: structure,
-        identity: U1FusionRule.rule_identity(),
+        identity: U1.rule_identity(),
         adjoint: OnceLock::new(),
     };
 
     clear_structure_caches();
     let mut mismatched = base.clone();
-    mismatched.identity = ZNFusionRule::new(2).unwrap().rule_identity();
+    mismatched.identity = ZN::new(2).unwrap().rule_identity();
     assert!(matches!(
-        BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(
-            mismatched,
-            Arc::new(U1FusionRule),
-        ),
+        BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(mismatched, Arc::new(U1),),
         Err(OperationError::Core(CoreError::FusionRuleMismatch { .. }))
     ));
 
     clear_structure_caches();
     let error =
-        BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(base, Arc::new(U1FusionRule))
-            .unwrap_err();
+        BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(base, Arc::new(U1)).unwrap_err();
     assert!(matches!(
                error,
                OperationError::FusionAlgebra(cause)
@@ -794,12 +781,8 @@ fn lowered_bind_preserves_omitted_product_codec_failure() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = ProductFusionRule::with_codec(
-        U1FusionRule,
-        FermionParityFusionRule,
-        crate::product_codec::ParityProductCodec,
-    )
-    .unwrap();
+    let rule =
+        Product::with_codec(U1, FermionParity, crate::product_codec::ParityProductCodec).unwrap();
     let valid = rule.vacuum();
     let invalid = SectorId::new(5);
     let pair = FusionTreePairKey::try_pair_from_sector_ids(
@@ -856,7 +839,7 @@ fn bound_space_rejects_incoherent_axis_split() {
 
     let corrupted = BoundDynamicFusionMapSpace {
         space: raw.clone(),
-        provider: Arc::new(ZNFusionRule::new(2).unwrap()),
+        provider: Arc::new(ZN::new(2).unwrap()),
         layout_build: LayoutBuildCapability::encoded(),
     };
     assert!(matches!(
@@ -866,11 +849,9 @@ fn bound_space_rejects_incoherent_axis_split() {
         ))
     ));
 
-    let error = BoundDynamicFusionMapSpace::bind_multiplicity_free(
-        raw,
-        Arc::new(ZNFusionRule::new(2).unwrap()),
-    )
-    .unwrap_err();
+    let error =
+        BoundDynamicFusionMapSpace::bind_multiplicity_free(raw, Arc::new(ZN::new(2).unwrap()))
+            .unwrap_err();
 
     assert!(matches!(
         error,
@@ -897,7 +878,7 @@ fn bound_space_rejects_incoherent_structure_rank() {
 
     let corrupted = BoundDynamicFusionMapSpace {
         space: raw.clone(),
-        provider: Arc::new(ZNFusionRule::new(2).unwrap()),
+        provider: Arc::new(ZN::new(2).unwrap()),
         layout_build: LayoutBuildCapability::encoded(),
     };
     assert!(matches!(
@@ -907,11 +888,9 @@ fn bound_space_rejects_incoherent_structure_rank() {
         ))
     ));
 
-    let error = BoundDynamicFusionMapSpace::bind_multiplicity_free(
-        raw,
-        Arc::new(ZNFusionRule::new(2).unwrap()),
-    )
-    .unwrap_err();
+    let error =
+        BoundDynamicFusionMapSpace::bind_multiplicity_free(raw, Arc::new(ZN::new(2).unwrap()))
+            .unwrap_err();
 
     assert!(matches!(
         error,
@@ -925,7 +904,7 @@ fn direct_bound_builders_keep_coherent_split_and_rank() {
     // invariants, and the final-HomSpace Generic layout of a genuine outer
     // multiplicity is TensorKit's coupled block by hand: both vertex-labelled
     // codomain trees (2 x 3 rows each) stack over one 4-column domain tree.
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(ZN::new(2).unwrap());
     let homspace = FusionTreeHomSpace::from_sector_ids([(0, 1)], [(0, 1)]);
     let multiplicity_free = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
         Arc::clone(&provider),
@@ -996,7 +975,7 @@ fn generic_adjoint_rejects_multiplicity_free_before_final_layout_build() {
     // constructing its target layout.
     let source = BoundDynamicFusionMapSpace::bind_multiplicity_free(
         matrix_space(),
-        Arc::new(ZNFusionRule::new(2).unwrap()),
+        Arc::new(ZN::new(2).unwrap()),
     )
     .unwrap();
     let final_result_layout_builds_rec = probe::record();

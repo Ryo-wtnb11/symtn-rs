@@ -15,15 +15,15 @@ use symtn::sector::charge;
 use crate::su2::{su2_irrep, su2_rule};
 
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, LieGroupFusionRule, LieIrrep,
-    MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector, U1FusionRule, U1Irrep,
+    FermionParity, FermionParityIrrep, Lie, LieIrrep, MultiplicityFreeFusion, Product,
+    ProductSector, U1Irrep, U1,
 };
 use symtn::GradedSpace;
 
 /// U(1) leg with `(charge, degeneracy)` sectors.
-pub fn u1_leg(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+pub fn u1_leg(pairs: &[(i32, usize)]) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         pairs
             .iter()
             .map(|&(q, degeneracy)| (charge(q.into()), degeneracy)),
@@ -35,7 +35,7 @@ pub fn u1_leg(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
 /// `U = {-1: 1, 0: 5, 1: 3}`, `X = {-1: 2, 0: 1, 1: 3}`: three sectors of
 /// distinct sizes per leg, so the larger operand block of a composition
 /// differs from sector to sector.
-pub fn zigzag_u1_legs() -> [GradedSpace<U1FusionRule>; 4] {
+pub fn zigzag_u1_legs() -> [GradedSpace<U1>; 4] {
     [
         u1_leg(&[(-1, 2), (0, 3), (1, 2)]),
         u1_leg(&[(-1, 4), (0, 1), (1, 1)]),
@@ -46,7 +46,7 @@ pub fn zigzag_u1_legs() -> [GradedSpace<U1FusionRule>; 4] {
 
 /// U(1) leg on a caller-owned rule, for targets that compare legs by rule
 /// identity.
-pub fn u1_on(provider: &Arc<U1FusionRule>, pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+pub fn u1_on(provider: &Arc<U1>, pairs: &[(i32, usize)]) -> GradedSpace<U1> {
     GradedSpace::new(
         Arc::clone(provider),
         pairs
@@ -57,9 +57,7 @@ pub fn u1_on(provider: &Arc<U1FusionRule>, pairs: &[(i32, usize)]) -> GradedSpac
 }
 
 /// SU(2) leg with `(twice_spin, degeneracy)` sectors.
-pub fn su2_leg(
-    pairs: &[(usize, usize)],
-) -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
+pub fn su2_leg(pairs: &[(usize, usize)]) -> GradedSpace<Lie<MultiplicityFreeFusion>> {
     GradedSpace::new(
         su2_rule(),
         pairs
@@ -72,9 +70,9 @@ pub fn su2_leg(
 /// SU(2) leg on a caller-owned rule, for targets that compare legs by rule
 /// identity.
 pub fn su2_on(
-    provider: &Arc<LieGroupFusionRule<MultiplicityFreeAdmissionMode>>,
+    provider: &Arc<Lie<MultiplicityFreeFusion>>,
     pairs: &[(usize, usize)],
-) -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
+) -> GradedSpace<Lie<MultiplicityFreeFusion>> {
     GradedSpace::new(
         Arc::clone(provider),
         pairs
@@ -85,9 +83,9 @@ pub fn su2_on(
 }
 
 /// Fermion-parity leg with `(is_odd, degeneracy)` sectors.
-pub fn fz2_leg(pairs: &[(bool, usize)]) -> GradedSpace<FermionParityFusionRule> {
+pub fn fz2_leg(pairs: &[(bool, usize)]) -> GradedSpace<FermionParity> {
     GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         pairs.iter().map(|&(odd, degeneracy)| {
             (
                 if odd {
@@ -103,13 +101,13 @@ pub fn fz2_leg(pairs: &[(bool, usize)]) -> GradedSpace<FermionParityFusionRule> 
 }
 
 /// The fZ2 ⊠ U(1) rule.
-pub type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+pub type Fz2U1 = Product<FermionParity, U1>;
 
 /// fZ2 ⊠ U(1) legs on one rule, `(parity, charge): degeneracy`:
 /// `V = {(even, 0): 2, (odd, 1): 2, (odd, -1): 1}` and
 /// `W = {(even, 0): 1, (odd, 1): 3, (even, 1): 2}`.
 pub fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
-    let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::new(FermionParity, U1).unwrap());
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
     let v = GradedSpace::new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
@@ -118,42 +116,42 @@ pub fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
 }
 
 /// U(1) charges -1, 0, 1 with degeneracies 2, 1, 2.
-pub fn u1_leg_2_1_2() -> GradedSpace<U1FusionRule> {
+pub fn u1_leg_2_1_2() -> GradedSpace<U1> {
     u1_leg(&[(-1, 2), (0, 1), (1, 2)])
 }
 
 /// U(1) charges -1, 0, 1 with degeneracies 2, 3, 2.
-pub fn u1_leg_2_3_2() -> GradedSpace<U1FusionRule> {
+pub fn u1_leg_2_3_2() -> GradedSpace<U1> {
     u1_leg(&[(-1, 2), (0, 3), (1, 2)])
 }
 
 /// U(1) charges 0, 1 with degeneracies 2, 2.
-pub fn u1_leg_2_2() -> GradedSpace<U1FusionRule> {
+pub fn u1_leg_2_2() -> GradedSpace<U1> {
     u1_leg(&[(0, 2), (1, 2)])
 }
 
 /// U(1) charges 0, 1, -1 with degeneracies 2, 3, 1.
-pub fn u1_leg_2_3_1() -> GradedSpace<U1FusionRule> {
+pub fn u1_leg_2_3_1() -> GradedSpace<U1> {
     u1_leg(&[(0, 2), (1, 3), (-1, 1)])
 }
 
 /// SU(2) twice-spin 0, 1 with degeneracies 2, 2.
-pub fn su2_leg_2_2() -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
+pub fn su2_leg_2_2() -> GradedSpace<Lie<MultiplicityFreeFusion>> {
     su2_leg(&[(0, 2), (1, 2)])
 }
 
 /// SU(2) twice-spin 0, 1, 2 with degeneracies 2, 2, 1.
-pub fn su2_leg_2_2_1() -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
+pub fn su2_leg_2_2_1() -> GradedSpace<Lie<MultiplicityFreeFusion>> {
     su2_leg(&[(0, 2), (1, 2), (2, 1)])
 }
 
 /// SU(2) twice-spin 0, 1, 2 with degeneracies 2, 3, 1.
-pub fn su2_leg_2_3_1() -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
+pub fn su2_leg_2_3_1() -> GradedSpace<Lie<MultiplicityFreeFusion>> {
     su2_leg(&[(0, 2), (1, 3), (2, 1)])
 }
 
 /// U(1) charges -1, 0, 1 with degeneracies 2, 1, 3, and its dual.
-pub fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+pub fn u1_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
     let v = u1_leg(&[(-1, 2), (0, 1), (1, 3)]);
     let w = v.dual().unwrap();
     (v, w)
@@ -161,8 +159,8 @@ pub fn u1_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
 
 /// SU(2) twice-spin 0, 1, 2 with degeneracies 2, 2, 1, and its dual.
 pub fn su2_legs() -> (
-    GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>>,
-    GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>>,
+    GradedSpace<Lie<MultiplicityFreeFusion>>,
+    GradedSpace<Lie<MultiplicityFreeFusion>>,
 ) {
     let v = su2_leg_2_2_1();
     let w = v.dual().unwrap();
@@ -181,8 +179,8 @@ pub fn su2_dim(sector: &LieIrrep) -> f64 {
 
 /// Two U(1) legs on one rule, charges -1, 0, 1, with degeneracies 2, 3, 4 and
 /// 5, 1, 2: the operands of the norm tests.
-pub fn u1_norm_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
-    let rule = Arc::new(U1FusionRule);
+pub fn u1_norm_legs() -> (GradedSpace<U1>, GradedSpace<U1>) {
+    let rule = Arc::new(U1);
     (
         u1_on(&rule, &[(-1, 2), (0, 3), (1, 4)]),
         u1_on(&rule, &[(-1, 5), (0, 1), (1, 2)]),
@@ -192,8 +190,8 @@ pub fn u1_norm_legs() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) 
 /// Two SU(2) legs on one rule, twice-spin 0, 1, 2, with degeneracies 2, 3, 4
 /// and 5, 1, 2: the operands of the norm tests.
 pub fn su2_norm_legs() -> (
-    GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>>,
-    GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>>,
+    GradedSpace<Lie<MultiplicityFreeFusion>>,
+    GradedSpace<Lie<MultiplicityFreeFusion>>,
 ) {
     let rule = Arc::new(su2_rule());
     (

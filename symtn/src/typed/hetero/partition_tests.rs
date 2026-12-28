@@ -18,14 +18,14 @@ use symtn_tensors::{
 };
 
 use super::*;
-use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
-use crate::sector::{U1FusionRule, U1Irrep};
+use crate::sector::{FermionParity, FermionParityIrrep, ProductSector};
+use crate::sector::{U1Irrep, U1};
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 const SECOND: Device = Device::Cuda(0);
 const GROUPS: [Device; 2] = [Device::Host, SECOND];
 
-type FermionicRule = symtn_sectors::ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type FermionicRule = symtn_sectors::Product<FermionParity, U1>;
 
 /// A payload scalar as `(re, im)`, and the NaN every output buffer starts
 /// as, so an element no replay writes cannot pass as a written zero.
@@ -321,18 +321,14 @@ fn assert_close<D: Parts>(actual: &[D], expected: &[D]) {
     }
 }
 
-fn u1_leg(sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        sectors.iter().map(|&(q, n)| (charge(q.into()), n)),
-    )
-    .unwrap()
+fn u1_leg(sectors: &[(i32, usize)]) -> GradedSpace<U1> {
+    GradedSpace::new(U1, sectors.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
 }
 
 /// U(1) `[v, w̄] ← [v]` (one dual leg), repartitioned: Single blocks only.
-fn u1<D: TensorScalar + ScalarOps>() -> (TensorMap<U1FusionRule, D>, TreeTransformOperation)
+fn u1<D: TensorScalar + ScalarOps>() -> (TensorMap<U1, D>, TreeTransformOperation)
 where
-    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <U1 as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1, D>,
 {
     let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let w = u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap();
@@ -366,9 +362,7 @@ where
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
 {
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
     let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
     let v = GradedSpace::new(
@@ -390,7 +384,7 @@ where
 fn matrix<D>() -> Vec<Case<D>>
 where
     D: TensorScalar + ScalarOps,
-    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <U1 as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1, D>,
     <Su2Rule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<Su2Rule, D> + TypedAdjointSpace<Su2Rule>,
     <FermionicRule as TypedSectorAdmission>::Mode:
@@ -412,7 +406,7 @@ fn partitioned_equals_whole<D>(alpha: D)
 where
     D: TensorScalar + ScalarOps + Parts + symtn_tensors::DenseRecouplingScalar,
     D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
-    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <U1 as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1, D>,
     <Su2Rule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<Su2Rule, D> + TypedAdjointSpace<Su2Rule>,
     <FermionicRule as TypedSectorAdmission>::Mode:
@@ -814,7 +808,7 @@ where
 fn trace_matrix<D>() -> Vec<TraceCase<D>>
 where
     D: TensorScalar + ScalarOps,
-    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <U1 as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1, D>,
     <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
@@ -836,7 +830,7 @@ where
         + Parts
         + symtn_tensors::ConjugateValue
         + RecouplingCoefficientAction<f64>,
-    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <U1 as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1, D>,
     <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,

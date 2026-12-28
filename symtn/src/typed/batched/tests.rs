@@ -4,7 +4,7 @@ use std::hash::{Hash, Hasher};
 
 use std::sync::Arc;
 
-use symtn_core::{Placement, RuleIdentity, U1FusionRule};
+use symtn_core::{Placement, RuleIdentity, U1};
 
 use super::super::{GradedSpace, TensorMap};
 use super::StructureSignature;
@@ -23,11 +23,7 @@ fn placement_alone_separates_signatures() {
     // What: the same space on different placements (Host,
     // two device ordinals) gives unequal signatures; equal placement
     // gives equal signatures and equal hashes.
-    let leg = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-    )
-    .unwrap();
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap();
     let host = TensorMap::<_, f64>::zeros(engine, [&leg, &leg], [&leg]).unwrap();
     let placed = |placement| StructureSignature::of_space(host.logical_space(), placement);
     let host_signature = host.structure_signature();
@@ -50,9 +46,9 @@ fn first_mismatch_names_each_field_alone() {
     // agrees with `first_mismatch`.
     use super::SignatureField;
 
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let wide = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 1)]).unwrap();
-    let mut signature = |leg: &GradedSpace<U1FusionRule>| {
+    let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
+    let wide = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 1)]).unwrap();
+    let mut signature = |leg: &GradedSpace<U1>| {
         TensorMap::<_, f64>::zeros(engine, [leg, leg], [leg])
             .unwrap()
             .structure_signature()
@@ -87,15 +83,13 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     // What: SU(3) and SU(4) trivial legs give the same hom space and
     // block structure content, so the rule identity alone separates them.
     use std::sync::Arc;
-    use symtn_core::LieGroupFusionRule;
+    use symtn_core::{GenericFusion, Lie};
 
     let rule = |rank: usize| {
-        Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
-        )
+        Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap())
     };
     let (first_su3, second_su3, su4_rule) = (rule(3), rule(3), rule(4));
-    let mut signature = |rule: &Arc<LieGroupFusionRule>, trivial: symtn_core::LieIrrep| {
+    let mut signature = |rule: &Arc<Lie<GenericFusion>>, trivial: symtn_core::LieIrrep| {
         let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
         TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()

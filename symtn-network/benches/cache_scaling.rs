@@ -52,7 +52,7 @@ use symtn::sector::charge;
 use symtn_core as sector_types;
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{ContractSpec, CpuEngine, Engine, GradedSpace, TensorMap};
 use symtn_core::{core_reset_epoch, StructureCache};
 use symtn_network::{plan_cache, Network};
@@ -315,10 +315,10 @@ fn degs(id: usize, legs: usize, sectors: usize) -> Vec<Vec<usize>> {
         .collect()
 }
 
-fn u1_leg(degs: &[usize]) -> GradedSpace<U1FusionRule> {
+fn u1_leg(degs: &[usize]) -> GradedSpace<U1> {
     let low = -((degs.len() as i32 - 1) / 2);
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         degs.iter()
             .enumerate()
             .map(|(i, &d)| (charge((low + i as i32).into()), d)),

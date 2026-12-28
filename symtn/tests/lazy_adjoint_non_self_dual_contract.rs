@@ -29,7 +29,7 @@ use symtn::sector::LieIrrep;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use num_complex::Complex64;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
 
 /// Distinct complex entries per `salt`, so conjugation is visible.
@@ -62,12 +62,8 @@ mod u1 {
     use super::*;
     use symtn::{Engine, PhysicalDense};
 
-    fn leg(charges: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-        GradedSpace::new(
-            U1FusionRule,
-            charges.iter().map(|&(q, n)| (charge(q.into()), n)),
-        )
-        .unwrap()
+    fn leg(charges: &[(i32, usize)]) -> GradedSpace<U1> {
+        GradedSpace::new(U1, charges.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
     }
 
     /// `Array(t')` from `Array(t)`: the conjugate transpose of the
@@ -189,7 +185,7 @@ mod u1 {
         );
         let axes: [&[usize]; 4] = [&[2, 0], &[0, 2], &[1], &[0]];
         let spec = ContractSpec::new(axes[0], axes[1], axes[2], axes[3]);
-        let dense = |engine: &mut dyn Engine, t: &TensorMap<U1FusionRule, Complex64>| {
+        let dense = |engine: &mut dyn Engine, t: &TensorMap<U1, Complex64>| {
             t.to_physical_dense(engine).unwrap()
         };
         let (p_adj, r_adj) = (p.adjoint(engine).unwrap(), r.adjoint(engine).unwrap());
@@ -232,12 +228,12 @@ mod u1 {
 #[cfg(feature = "cgc-gen")]
 mod su3 {
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
     use symtn::Engine;
 
     type Matrix = Vec<Vec<Complex64>>;
 
-    fn block(t: &TensorMap<LieGroupFusionRule, Complex64>, c: &LieIrrep) -> Matrix {
+    fn block(t: &TensorMap<Lie<GenericFusion>, Complex64>, c: &LieIrrep) -> Matrix {
         let b = t.block(c).unwrap();
         (0..b.rows())
             .map(|i| (0..b.cols()).map(|j| b.get(i, j).unwrap()).collect())
@@ -267,9 +263,7 @@ mod su3 {
     #[test]
     fn su3_conjugated_contraction_matches_coupled_block_products() {
         let engine = &mut symtn::CpuEngine::serial();
-        let rule = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+        let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         // Dynkin labels: `3 = [1, 0]` and `3̄ = [0, 1]` at different
         // degeneracies, so `V ≠ V'`; `8 = [1, 1]`.
         let fundamental = su_irrep(&[1i64, 0]);

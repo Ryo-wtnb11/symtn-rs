@@ -12,15 +12,15 @@ use std::sync::Arc;
 use symtn::HermitianTol;
 
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, MultiplicityFreeRigidSymbols, ProductFusionRule,
-    ProductSector, SectorCodec, U1FusionRule, U1Irrep, ZNFusionRule,
+    FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols, Product, ProductSector,
+    SectorCodec, U1Irrep, U1, ZN,
 };
 use symtn::{
     Complex64, Eig, Eigh, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap, Truncation,
 };
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
+type Fz2U1Su2Rule = Product<Fz2U1Rule, Su2Rule>;
 
 use symtn::sector::ZNIrrep;
 
@@ -362,10 +362,10 @@ fn public_multiplicity_free_linalg_conformance() {
     factor_conformance!(
         engine,
         "U(1)",
-        U1FusionRule,
+        U1,
         [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 2)]
     );
-    let z3 = ZNFusionRule::new(3).unwrap();
+    let z3 = ZN::new(3).unwrap();
     let z3_pairs = [
         (ZNIrrep::new(0, z3.category().modulus()).unwrap(), 2),
         (ZNIrrep::new(1, z3.category().modulus()).unwrap(), 2),
@@ -374,7 +374,7 @@ fn public_multiplicity_free_linalg_conformance() {
     factor_conformance!(
         engine,
         "CU1 vacuum/pseudo/charged",
-        symtn::sector::CU1FusionRule,
+        symtn::sector::CU1,
         [
             (
                 symtn::sector::CU1Irrep::new(symtn::sector::spin(0), 0).unwrap(),
@@ -393,14 +393,14 @@ fn public_multiplicity_free_linalg_conformance() {
     factor_conformance!(
         engine,
         "fZ2 odd",
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::ODD, 2)]
     );
     factor_conformance!(engine, "SU2 nonzero spin", su2_rule(), [(su2_irrep(1), 2)]);
     factor_conformance!(
         engine,
         "fZ2xU1",
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1Rule::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap()),
@@ -415,11 +415,7 @@ fn public_multiplicity_free_linalg_conformance() {
     factor_conformance!(
         engine,
         "fZ2xU1xSU2",
-        Fz2U1Su2Rule::new(
-            Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-            su2_rule(),
-        )
-        .unwrap(),
+        Fz2U1Su2Rule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule(),).unwrap(),
         [(
             ProductSector::new(
                 ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap()),

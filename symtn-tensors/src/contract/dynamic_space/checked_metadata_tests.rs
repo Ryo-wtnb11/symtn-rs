@@ -5,24 +5,20 @@ use crate::su2::{su2_rule, Su2Rule};
 use crate::test_support::CACHE_TEST_LOCK;
 use std::cell::Cell;
 use symtn_core::{
-    structure_cache_info, FermionParityFusionRule, FermionParityIrrep, FusionAlgebraError,
-    FusionProductSpace, FusionTreeKey, ProductFusionRule, ProductSectorCodec, SectorId, SectorLeg,
-    StructureCacheKind, TensorKitProductCodec, U1FusionRule, U1Irrep,
+    structure_cache_info, FermionParity, FermionParityIrrep, FusionAlgebraError,
+    FusionProductSpace, FusionTreeKey, Product, ProductSectorCodec, SectorId, SectorLeg,
+    StructureCacheKind, TensorKitProductCodec, U1Irrep, U1,
 };
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
+type TripleRule = Product<Fz2U1Rule, Su2Rule>;
 
 thread_local! {
     static PRIMER_CALLS: Cell<usize> = const { Cell::new(0) };
 }
 
 fn rule() -> TripleRule {
-    TripleRule::new(
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap()
+    TripleRule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap()
 }
 
 fn sector(parity: usize, charge: i32, twice_spin: usize) -> SectorId {
@@ -246,7 +242,7 @@ fn final_homspace_layout_matches_tensorkit_layout_across_supported_rules() {
     let u1_codomain = SectorLeg::new([(u1_minus, 2), (u1_zero, 1), (u1_plus, 3)], false);
     let u1_domain = SectorLeg::new([(u1_minus, 4), (u1_zero, 2), (u1_plus, 1)], true);
     assert_final_homspace_matches_tensorkit_layout(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([u1_codomain]),
             FusionProductSpace::new([u1_domain]),
@@ -280,25 +276,25 @@ fn final_homspace_layout_matches_tensorkit_layout_across_supported_rules() {
     let fz2_left = SectorLeg::new([(even, 1), (odd, 3)], false);
     let fz2_right = SectorLeg::new([(even, 2), (odd, 1)], true);
     assert_final_homspace_matches_tensorkit_layout(
-        Arc::new(FermionParityFusionRule),
+        Arc::new(FermionParity),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([fz2_left.clone(), fz2_right.clone()]),
             FusionProductSpace::new([fz2_right, fz2_left]),
         ),
     );
 
-    // The nested fixture covers both ProductFusionRule levels:
+    // The nested fixture covers both Product levels:
     // fZ2 x U1 and (fZ2 x U1) x SU2.
     assert_final_homspace_matches_tensorkit_layout(Arc::new(rule()), homspace());
     assert_final_homspace_matches_tensorkit_layout(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new(Vec::<SectorLeg>::new()),
             FusionProductSpace::new(Vec::<SectorLeg>::new()),
         ),
     );
     assert_final_homspace_matches_tensorkit_layout(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([SectorLeg::new([(u1_zero, 5)], false)]),
             FusionProductSpace::new(Vec::<SectorLeg>::new()),
@@ -328,7 +324,7 @@ fn final_homspace_normalizes_zero_degeneracy_sectors() {
     );
     assert_eq!(explicit_zero, omitted);
 
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let explicit = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
         Arc::clone(&provider),
         explicit_zero,
@@ -358,7 +354,7 @@ fn final_and_derived_homspaces_preserve_provider() {
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
 
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let vacuum = SectorId::from(U1Irrep::new(0).unwrap());
     let root_homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(vacuum, 2)], false)]),
@@ -422,9 +418,9 @@ fn lowered_final_homspace_keeps_single_pass_and_publishes_only_success() {
         FusionProductSpace::new([SectorLeg::new([(vacuum, 2)], false)]),
     );
     let error = DynamicFusionMapSpace::from_final_homspace_with_primer(
-        &U1FusionRule,
+        &U1,
         overflowing,
-        checked_metadata_dispatcher::<U1FusionRule>,
+        checked_metadata_dispatcher::<U1>,
     )
     .unwrap_err();
 
@@ -509,12 +505,8 @@ fn metadata_error_maps_to_the_exact_codec_cause() {
     // its codec cause intact rather than as a static message: the checked
     // enumerator preserves the typed cause instead of flattening it to
     // InvalidArgument.
-    let rule = ProductFusionRule::with_codec(
-        U1FusionRule,
-        FermionParityFusionRule,
-        crate::product_codec::ParityProductCodec,
-    )
-    .unwrap();
+    let rule =
+        Product::with_codec(U1, FermionParity, crate::product_codec::ParityProductCodec).unwrap();
     let malformed = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(SectorId::new(5), 1)], false)]),
         FusionProductSpace::new(Vec::<SectorLeg>::new()),
@@ -543,7 +535,7 @@ fn algebra_error_maps_to_exact_operation_cause() {
         left: u1(i32::MAX),
         right: u1(1),
     };
-    let error = checked_layout_primer(&U1FusionRule, &overflow).unwrap_err();
+    let error = checked_layout_primer(&U1, &overflow).unwrap_err();
     assert_eq!(
         error,
         OperationError::FusionAlgebra(Box::new(expected.clone()))
@@ -588,7 +580,7 @@ fn failed_lowered_roots_build_and_admit_no_scratch() {
         FusionProductSpace::new([]),
     );
     assert_lowered_root_failure(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         u1_overflow,
         FusionAlgebraError::FusionNotRepresentable {
             left: u1(i32::MAX),
@@ -614,7 +606,7 @@ fn failed_lowered_roots_build_and_admit_no_scratch() {
         },
     );
 
-    let product_rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let product_rule = Arc::new(Fz2U1Rule::new(FermionParity, U1).unwrap());
     let product_overflow = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new(
@@ -676,7 +668,7 @@ fn encoded_cold_extent_overflow_does_not_publish_layouts() {
     );
     let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
 
-    let error = DynamicFusionMapSpace::from_final_homspace(&U1FusionRule, homspace).unwrap_err();
+    let error = DynamicFusionMapSpace::from_final_homspace(&U1, homspace).unwrap_err();
 
     assert_eq!(error, OperationError::Core(CoreError::ElementCountOverflow));
     assert_eq!(
@@ -747,7 +739,7 @@ fn encoded_u1_and_su2_root_layouts_have_hand_extent() {
     symtn_core::clear_structure_caches();
     let u1_vacuum = SectorId::from(U1Irrep::new(0).unwrap());
     let u1 = DynamicFusionMapSpace::from_final_homspace(
-        &U1FusionRule,
+        &U1,
         FusionTreeHomSpace::new(
             FusionProductSpace::new([SectorLeg::new([(u1_vacuum, 2)], false)]),
             FusionProductSpace::new([SectorLeg::new([(u1_vacuum, 3)], false)]),
@@ -784,7 +776,7 @@ fn lowered_extent_overflow_precedes_identity_and_scratch_admission() {
     );
 
     let error = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace,
     )
     .unwrap_err();
@@ -816,7 +808,7 @@ fn existing_id_failure_builds_and_admits_no_scratch() {
     );
     let _ = overflow.id();
     let error = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         overflow,
     )
     .unwrap_err();
@@ -845,7 +837,7 @@ fn admission_rejects_the_excluded_u1_id_without_publication() {
     );
 
     let error = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         homspace,
     )
     .unwrap_err();
@@ -866,7 +858,7 @@ fn admission_rejects_a_product_containing_the_excluded_u1_id_without_publication
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
-    let provider = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let provider = Arc::new(Fz2U1Rule::new(FermionParity, U1).unwrap());
     let scalar = FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let lhs = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
         Arc::clone(&provider),
@@ -905,7 +897,7 @@ fn transform_invalid_axis_error_is_reported_exactly() {
     // fixture on a leg whose dual exists.
     let representable = SectorId::from(U1Irrep::new(1).unwrap());
     let source = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::new(U1FusionRule),
+        Arc::new(U1),
         FusionTreeHomSpace::new(
             FusionProductSpace::new([SectorLeg::new([(representable, 1)], false)]),
             FusionProductSpace::new([]),
@@ -935,7 +927,7 @@ fn fz2_lowered_transform_and_contract_build_hand_keys_and_mixed_plans_agree() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let even = SectorId::from(FermionParityIrrep::EVEN);
     let odd = SectorId::from(FermionParityIrrep::ODD);
     let leg = || FusionProductSpace::new([SectorLeg::new([(even, 2), (odd, 3)], false)]);

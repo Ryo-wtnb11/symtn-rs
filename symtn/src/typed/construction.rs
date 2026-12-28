@@ -88,10 +88,10 @@ where
     ///
     /// ```compile_fail
     /// use symtn::sector::{
-    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
     /// use symtn::{GradedSpace, TensorMap};
     /// # let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();

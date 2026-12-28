@@ -10,8 +10,7 @@ use symtn::sector::charge;
 
 use symtn::bounds::TensorRule;
 use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, GroupId, LieGroupFusionRule, LieIrrep,
-    ProductFusionRule, ProductSector, U1FusionRule, U1Irrep,
+    FermionParity, FermionParityIrrep, GroupId, Lie, LieIrrep, Product, ProductSector, U1Irrep, U1,
 };
 use symtn::{AdRuntime, AdSession, Complex64, CpuEngine, GradedSpace, Tracked};
 
@@ -471,16 +470,12 @@ where
     }
 }
 
-fn u1_leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
-    )
-    .unwrap()
+fn u1_leg() -> GradedSpace<U1> {
+    GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 3), (charge(1), 2)]).unwrap()
 }
 
-fn su2_leg() -> GradedSpace<LieGroupFusionRule<MultiplicityFreeAdmissionMode>> {
-    let rule = LieGroupFusionRule::multiplicity_free(GroupId::su(2).unwrap()).unwrap();
+fn su2_leg() -> GradedSpace<Lie<MultiplicityFreeFusion>> {
+    let rule = Lie::multiplicity_free(GroupId::su(2).unwrap()).unwrap();
     let irrep = |doubled: i64| rule.category().irrep(&[doubled]).unwrap();
     let sectors = [(irrep(0), 2), (irrep(1), 2), (irrep(2), 1)];
     GradedSpace::new(rule.clone(), sectors).unwrap()
@@ -490,12 +485,12 @@ fn su2_dim(sector: &LieIrrep) -> f64 {
     sector.dynkin().next().unwrap() as f64 + 1.0
 }
 
-type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = Product<FermionParity, U1>;
 
 /// `ℤ₂ᶠ × U(1)` with odd charged sectors: fermionic signs in every step's
 /// supertrace twist and in the adjoint of a `conj` operand.
 fn fermion_leg() -> GradedSpace<Fz2U1> {
-    let rule = Arc::new(Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap());
+    let rule = Arc::new(Fz2U1::new(FermionParity, U1).unwrap());
     let sector = |odd: bool, charge| {
         let parity = if odd {
             FermionParityIrrep::ODD
@@ -561,7 +556,7 @@ fn network_derivatives_fermionic() {
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn network_derivatives_su3() {
-    let rule = LieGroupFusionRule::generic(GroupId::su(3).unwrap()).unwrap();
+    let rule = Lie::generic(GroupId::su(3).unwrap()).unwrap();
     let irrep = |labels: &[i64]| rule.category().irrep(labels).unwrap();
     let sectors = [
         (irrep(&[1, 1]), 1),
@@ -593,7 +588,7 @@ fn tracked_sliced_execution_refused() {
         return;
     }
     let engine = &mut CpuEngine::serial();
-    let f = fixture::<U1FusionRule, f64>(engine, &u1_leg(), vec![1.0], |_| 1.0);
+    let f = fixture::<U1, f64>(engine, &u1_leg(), vec![1.0], |_| 1.0);
     let net = four();
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();

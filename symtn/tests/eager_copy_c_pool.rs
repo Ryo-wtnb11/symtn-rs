@@ -9,7 +9,7 @@
 use symtn::sector::charge;
 use symtn::Dest;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::counting_alloc;
@@ -22,13 +22,13 @@ fn sized_allocs<T>(bytes: usize, f: impl FnOnce() -> T) -> usize {
     allocs.matched_calls as usize
 }
 
-type Map = TensorMap<U1FusionRule, f64>;
+type Map = TensorMap<U1, f64>;
 
 /// `a: p ⊗ q ← c`, `b: c ← r`, distinct prime degeneracies so the output
 /// payload size is unique among the call's allocations.
 fn operands() -> (Map, Map) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = |n| GradedSpace::new(U1FusionRule, [(charge(0), n)]).unwrap();
+    let space = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (p, q, c, r) = (space(13), space(17), space(19), space(23));
     (
         Map::rand_with_seed(engine, [&p, &q], [&c], 1).unwrap(),

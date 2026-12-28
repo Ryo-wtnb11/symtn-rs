@@ -36,7 +36,7 @@ fn bits(values: &[f64]) -> Vec<u64> {
 /// The DynamicTree fixtures: U(1) identity output with and without an
 /// inactive core block, U(1) source and output transforms, and a twisted
 /// fermionic contraction.
-fn dynamic_tree_fixtures() -> (Vec<(&'static str, Case<U1FusionRule>)>, Case<FermionU1>) {
+fn dynamic_tree_fixtures() -> (Vec<(&'static str, Case<U1>)>, Case<FermionU1>) {
     let mut cases = overwrite_cases();
     cases.truncate(3);
     let u1 = cases
@@ -242,9 +242,7 @@ fn a_warm_one_member_replay_converts_no_coefficient_pack() {
     // so a warm B = 1 replay of Multi transforms finds all three packs
     // installed instead of rebuilding them per stage.
     let su2 = su2_rank5_case();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let v = || fermion_su2_leg(&provider, false);
     let fermionic = Case {
         lhs: space(&provider, vec![v(), v(), v()], vec![v(), v()]),
@@ -352,9 +350,7 @@ fn a_warm_eager_contraction_converts_no_coefficient_pack() {
         assert_eq!(run(&mut context), cold, "{what}");
     }
     check(&su2_rank5_case(), "SU2");
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let v = || fermion_su2_leg(&provider, false);
     check(
         &Case {

@@ -81,8 +81,8 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     for_each_symmetry!(engine, device_select, cuda);
 
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
-    let charged = GradedSpace::new(fixtures::U1FusionRule, [(q(1), 2)]).unwrap();
-    let neutral = GradedSpace::new(fixtures::U1FusionRule, [(q(0), 2)]).unwrap();
+    let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
+    let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
     let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     let device = StackedTensorMap::pack(&[&empty, &empty])
         .unwrap()

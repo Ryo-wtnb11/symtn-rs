@@ -8,10 +8,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::hint::black_box;
 use symtn::Engine;
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{ContractSpec, GradedSpace, TensorMap};
 
 use crate::common::centered;
@@ -108,7 +105,7 @@ fn warm_lazy_adjoint_u1_allocates_like_owned_contract() {
     let _serial = crate::counting_alloc::serial();
     assert_warm_lazy_adjoint!(
         engine,
-        U1FusionRule,
+        U1,
         centered(3).map(|charge| U1Irrep::new(charge).unwrap())
     );
 }
@@ -133,7 +130,7 @@ fn warm_lazy_adjoint_fz2_u1_allocates_like_owned_contract() {
     };
     assert_warm_lazy_adjoint!(
         engine,
-        ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Product::new(FermionParity, U1).unwrap(),
         centered(3).map(|q| ProductSector::new(parity(q), U1Irrep::new(q).unwrap())),
     );
 }

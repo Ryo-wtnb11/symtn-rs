@@ -9,7 +9,7 @@ fn prelowered_storage_layouts_and_execution_paths_match_oracle() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let vacuum = SectorId::new(0);
     let leg = || SectorLeg::new([(vacuum, 2)], false);
     let homspace = FusionTreeHomSpace::new(
@@ -180,7 +180,7 @@ fn tensorcontract_fusion_prelowered_uniform_fermion_twist_takes_the_scaled_core_
     let engine = &mut symtn_dense::CpuEngine::serial();
     use num_complex::Complex64;
 
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let odd = SectorId::new(1);
     let make_space = |codomain_dual: bool, domain_dual: bool| {
         let hom = FusionTreeHomSpace::new(
@@ -288,18 +288,14 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
         return;
     }
     use symtn_core::{
-        FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSectorCodec,
-        TensorKitProductCodec, U1FusionRule, U1Irrep,
+        FermionParity, FermionParityIrrep, Product, ProductSectorCodec, TensorKitProductCodec,
+        U1Irrep, U1,
     };
 
-    type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
+    type Fz2U1Rule = Product<FermionParity, U1>;
+    type TripleRule = Product<Fz2U1Rule, Su2Rule>;
 
-    let rule = TripleRule::new(
-        Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-        su2_rule(),
-    )
-    .unwrap();
+    let rule = TripleRule::new(Fz2U1Rule::new(FermionParity, U1).unwrap(), su2_rule()).unwrap();
     let sector = |parity: u8, charge: i32, twice_spin: usize| {
         TensorKitProductCodec::encode(
             TensorKitProductCodec::encode(

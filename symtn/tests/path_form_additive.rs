@@ -8,7 +8,7 @@
 use symtn::sector::charge;
 use symtn::Dest;
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{
     ContractSpec, Direction, Eigh, GradedSpace, HermitianTol, LegSelection, Qr, StackedTensorMap,
     Svd, TensorMap,
@@ -17,7 +17,7 @@ use symtn::{
 #[test]
 fn unified_methods_resolve_in_path_form() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v]).unwrap();
 
     // Reductions.

@@ -2,14 +2,14 @@ use super::*;
 use num_complex::Complex64;
 
 use crate::{
-    BraidingStyleKind, CanonicalUnitFusionRule, CategoricalScalar, FermionParityFusionRule,
+    BraidingStyleKind, CanonicalUnitFusionRule, CategoricalScalar, FermionParity,
     FermionParityIrrep, FusionStyleKind, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, SectorId, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    MultiplicityFreeRigidSymbols, SectorId, U1Irrep, ZNIrrep, U1, ZN,
 };
 
 fn table_fibonacci() -> crate::CategoryRule<
     fusion_symbols::table::TableCategory,
-    crate::EnumeratedCodec<crate::MultiplicityFreeAdmissionMode>,
+    crate::EnumeratedCodec<crate::MultiplicityFreeFusion>,
 > {
     crate::CategoryRule::try_new(
         fusion_symbols::table::TableCategory::fibonacci(),
@@ -24,7 +24,7 @@ fn label_codec_resolves_by_method_syntax_and_component_ids_round_trip() {
     // `SectorCodec` methods; component ids use the `*_component_ids` pair.
     use crate::{ProductSector, SectorCodec};
 
-    let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = Product::new(FermionParity, U1).unwrap();
     let label = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(-3).unwrap());
     let id = rule.encode_sector(&label).unwrap();
     assert_eq!(rule.decode_sector(id).unwrap(), label);
@@ -54,7 +54,7 @@ fn product_of_canonical_unit_rules_has_canonical_unit() {
     // What: product construction preserves the unit law componentwise.
     fn accepts_canonical_unit<R: CanonicalUnitFusionRule>(_rule: &R) {}
 
-    let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = Product::new(FermionParity, U1).unwrap();
     let vacuum = rule.vacuum();
     let sector = rule.encode_component_ids(
         FermionParityIrrep::ODD.into(),
@@ -84,7 +84,7 @@ fn product_of_canonical_unit_rules_has_canonical_unit() {
 
 #[test]
 fn product_rule_composes_checked_symbols_rigidity_and_ordered_identity() {
-    let rule = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = Product::new(FermionParity, U1).unwrap();
     let odd_zero = rule.encode_component_ids(
         FermionParityIrrep::ODD.into(),
         U1Irrep::new(0).unwrap().into(),
@@ -105,9 +105,7 @@ fn product_rule_composes_checked_symbols_rigidity_and_ordered_identity() {
     assert_eq!(first, rule.rule_identity());
     assert_ne!(
         rule.rule_identity(),
-        ProductFusionRule::new(U1FusionRule, FermionParityFusionRule)
-            .unwrap()
-            .rule_identity()
+        Product::new(U1, FermionParity).unwrap().rule_identity()
     );
 }
 
@@ -142,7 +140,7 @@ fn product_promotes_a_complex_component_scalar() {
     // What: a multiplicity-free product whose components disagree on the
     // coefficient scalar is representable, and its topological data is the
     // componentwise product promoted to the wider scalar.
-    let rule = ProductFusionRule::new(table_fibonacci(), ZNFusionRule::new(2).unwrap()).unwrap();
+    let rule = Product::new(table_fibonacci(), ZN::new(2).unwrap()).unwrap();
     let tau = SectorId::new(1);
     let vacuum_fib = SectorId::new(0);
     let t1 = rule.encode_component_ids(tau, ZNIrrep::new(1, 2).unwrap().into());
@@ -202,9 +200,8 @@ fn product_promotes_a_complex_component_scalar() {
 fn product_promotion_is_component_order_independent() {
     // What: promotion does not depend on which side carries the wider
     // scalar; TensorKitSectors promotes rather than taking the left type.
-    let forward = ProductFusionRule::new(table_fibonacci(), ZNFusionRule::new(2).unwrap()).unwrap();
-    let reversed =
-        ProductFusionRule::new(ZNFusionRule::new(2).unwrap(), table_fibonacci()).unwrap();
+    let forward = Product::new(table_fibonacci(), ZN::new(2).unwrap()).unwrap();
+    let reversed = Product::new(ZN::new(2).unwrap(), table_fibonacci()).unwrap();
     let tau = SectorId::new(1);
     let vacuum_fib = SectorId::new(0);
 

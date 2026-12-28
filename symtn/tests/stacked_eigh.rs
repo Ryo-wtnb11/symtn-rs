@@ -22,9 +22,7 @@ use symtn::HermitianTol;
 
 use num_complex::{Complex32, Complex64};
 use symtn::error::{BatchError, MemberFault, OperationError};
-use symtn::sector::{
-    charge, CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, U1FusionRule,
-};
+use symtn::sector::{charge, CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, U1};
 use symtn::{Eigh, Error, GradedSpace, StackedTensorMap, TensorMap};
 
 use prepared::eigh::{
@@ -49,7 +47,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -182,7 +180,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -222,7 +220,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -332,7 +330,7 @@ fn a_non_finite_eigenvalue_rejects_its_members() {
 fn first_failing_sector_decides_each_member() {
     let engine = &mut symtn::CpuEngine::new(symtn::Pool::builder().threads(2).build().unwrap());
     let legs = [(charge(0), 2), (charge(1), 2), (charge(2), 3)];
-    let leg = GradedSpace::new(U1FusionRule, legs).unwrap();
+    let leg = GradedSpace::new(U1, legs).unwrap();
     let mut run = |scales: [[f64; 3]; 4]| {
         let inputs = scales.map(|scales| {
             TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
@@ -394,7 +392,7 @@ fn check_complex_member<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -446,7 +444,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,

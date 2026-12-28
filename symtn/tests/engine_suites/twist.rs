@@ -12,9 +12,7 @@ use crate::legs::u1_leg_2_1_2;
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
 use std::sync::Arc;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{Direction, GradedSpace};
 
 /// Twists `$tensor` on `$backend` over each leg list in both directions and
@@ -80,7 +78,7 @@ on_each_engine! {
         signs_only!(B, device, "fZ2/c64", complex, [&[1usize, 2][..]]);
 
         let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule)
+            symtn_sectors::Product::new(FermionParity, U1)
                 .unwrap(),
         );
         let leg_u1 = GradedSpace::new(
@@ -102,7 +100,7 @@ on_each_engine! {
         );
 
         let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule())
+            symtn_sectors::Product::new(FermionParity, su2_rule())
                 .unwrap(),
         );
         let leg_su2 = GradedSpace::new(
@@ -190,9 +188,9 @@ on_each_engine! {
         let device = &mut B::engine();
         let engine = &mut symtn::CpuEngine::serial();
         let even =
-            GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::EVEN, 2)]).unwrap();
+            GradedSpace::new(FermionParity, [(FermionParityIrrep::EVEN, 2)]).unwrap();
         let odd =
-            GradedSpace::new(FermionParityFusionRule, [(FermionParityIrrep::ODD, 1)]).unwrap();
+            GradedSpace::new(FermionParity, [(FermionParityIrrep::ODD, 1)]).unwrap();
         let empty: TensorMap<_, f64> =
             TensorMap::from_subblock_fn(engine, [&even], [&odd], real_fill).unwrap();
         assert!(empty.dense_data().unwrap().is_empty(), "the fixture carries no element");

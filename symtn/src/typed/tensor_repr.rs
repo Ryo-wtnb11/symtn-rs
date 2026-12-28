@@ -185,7 +185,7 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 /// ```
 /// use symtn::{Placement, TensorMap};
 /// use symtn::expert::TensorStorage;
-/// use symtn::sector::U1FusionRule;
+/// use symtn::sector::U1;
 ///
 /// struct OpaqueStorage;
 /// impl TensorStorage<f64> for OpaqueStorage {
@@ -193,8 +193,8 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///     fn placement(&self) -> Placement { Placement::Cuda(0) }
 /// }
 ///
-/// fn clone_handle(tensor: &TensorMap<U1FusionRule, f64, OpaqueStorage>) {
-///     let _: TensorMap<U1FusionRule, f64, OpaqueStorage> = tensor.clone();
+/// fn clone_handle(tensor: &TensorMap<U1, f64, OpaqueStorage>) {
+///     let _: TensorMap<U1, f64, OpaqueStorage> = tensor.clone();
 /// }
 /// ```
 ///
@@ -1141,12 +1141,12 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```
     /// use num_complex::Complex64;
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
-    ///     U1FusionRule,
+    ///     U1,
     ///     [(charge(0), 1), (charge(1), 2)],
     /// )?;
     /// let single: TensorMap<_, f32> = TensorMap::rand_with_seed(engine, [&v], [&v], 7)?;
@@ -1164,10 +1164,10 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// implicitly:
     ///
     /// ```compile_fail
-    /// use symtn::sector::U1FusionRule;
+    /// use symtn::sector::U1;
     /// use symtn::TensorMap;
     ///
-    /// fn mixed(engine: &mut dyn symtn::Engine, a: &TensorMap<U1FusionRule, f32>, b: &TensorMap<U1FusionRule, f64>) {
+    /// fn mixed(engine: &mut dyn symtn::Engine, a: &TensorMap<U1, f32>, b: &TensorMap<U1, f64>) {
     ///     let _ = a.axpby(engine, 1.0, b, 1.0);
     /// }
     /// ```
@@ -1175,10 +1175,10 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// and there is no `From`/`Into` between payload dtypes:
     ///
     /// ```compile_fail
-    /// use symtn::sector::U1FusionRule;
+    /// use symtn::sector::U1;
     /// use symtn::TensorMap;
     ///
-    /// fn into(a: TensorMap<U1FusionRule, f32>) -> TensorMap<U1FusionRule, f64> {
+    /// fn into(a: TensorMap<U1, f32>) -> TensorMap<U1, f64> {
     ///     a.into()
     /// }
     /// ```
@@ -1187,10 +1187,10 @@ impl<R, D, S> TensorMap<R, D, S> {
     ///
     /// ```compile_fail
     /// use num_complex::Complex64;
-    /// use symtn::sector::U1FusionRule;
+    /// use symtn::sector::U1;
     /// use symtn::TensorMap;
     ///
-    /// fn real(engine: &mut dyn symtn::Engine, a: &TensorMap<U1FusionRule, Complex64>) -> TensorMap<U1FusionRule, f64> {
+    /// fn real(engine: &mut dyn symtn::Engine, a: &TensorMap<U1, Complex64>) -> TensorMap<U1, f64> {
     ///     a.convert::<f64>(engine)
     /// }
     /// ```

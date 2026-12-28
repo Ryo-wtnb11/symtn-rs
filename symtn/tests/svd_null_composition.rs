@@ -13,7 +13,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::sector::{U1Irrep, U1};
 use symtn::{GradedSpace, Svd, TensorMap, Truncation};
 
 /// MatrixAlgebraKit's default null `rtol` (`defaulttol`), at the payload's
@@ -85,7 +85,7 @@ macro_rules! assert_null_space {
 /// codomain (nullity 2).
 macro_rules! u1_rank_deficient {
     ($engine:ident, $scalar:ty, $value:expr) => {{
-        let rule = Arc::new(U1FusionRule);
+        let rule = Arc::new(U1);
         let codomain = GradedSpace::new(
             Arc::clone(&rule),
             [(charge(0), 4), (charge(1), 3), (charge(2), 2)],
@@ -225,7 +225,7 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
 #[test]
 fn extend_spectrum_pads_with_rectangular_zeros_and_rejects_malformed_input() {
     use symtn::{Error, SectorSpectrum};
-    let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 2)]).unwrap();
+    let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let entry = |charge, values: &[f64]| SectorSpectrum {
         sector: U1Irrep::new(charge).unwrap(),
         values: values.to_vec(),
@@ -257,7 +257,7 @@ fn extend_spectrum_pads_with_rectangular_zeros_and_rejects_malformed_input() {
 /// The coupled-sector blocks of a rank-(1,1) U(1) map, which for an abelian
 /// bosonic rule is its dense expansion: `(sector, rows, cols, column-major
 /// entries)`, read through the public block geometry.
-fn u1_blocks<D>(t: &TensorMap<U1FusionRule, D>) -> Vec<(U1Irrep, usize, usize, Vec<Complex64>)>
+fn u1_blocks<D>(t: &TensorMap<U1, D>) -> Vec<(U1Irrep, usize, usize, Vec<Complex64>)>
 where
     D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
@@ -281,7 +281,7 @@ where
 /// per coupled sector `N^H A = 0` (`A N^H = 0`) and orthonormal columns
 /// (rows), with the null dimension `(m_c - n_c)+` (`(n_c - m_c)+`) and the
 /// whole degeneracy of a sector only on the null side.
-fn assert_dense_null<D>(a: &TensorMap<U1FusionRule, D>, n: &TensorMap<U1FusionRule, D>, left: bool)
+fn assert_dense_null<D>(a: &TensorMap<U1, D>, n: &TensorMap<U1, D>, left: bool)
 where
     D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
@@ -364,7 +364,7 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
     // dual domain leg, real and complex, checked block by block against the
     // input's dense coupled-sector matrices: `(rows - cols)+` orthonormal
     // directions annihilating each block, and a whole side-only sector.
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let w = GradedSpace::new(
         Arc::clone(&rule),
         [(charge(0), 3), (charge(1), 3), (charge(2), 1)],

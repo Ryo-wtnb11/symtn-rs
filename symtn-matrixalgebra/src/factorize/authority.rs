@@ -280,7 +280,7 @@ pub trait FactorMode<R>: sealed::Stages<R> {
     ) -> impl FactorSpaceAuthority<R, Error = Self::Error, RootError = Self::RootError> + '_;
 }
 
-impl<R> FactorMode<R> for MultiplicityFreeAdmissionMode
+impl<R> FactorMode<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols,
 {
@@ -294,7 +294,7 @@ where
     }
 }
 
-impl<R> sealed::Stages<R> for MultiplicityFreeAdmissionMode
+impl<R> sealed::Stages<R> for MultiplicityFreeFusion
 where
     R: MultiplicityFreeRigidSymbols,
 {
@@ -483,7 +483,7 @@ where
     }
 }
 
-impl<R> FactorMode<R> for CheckedGenericAdmissionMode
+impl<R> FactorMode<R> for GenericFusion
 where
     R: CheckedGenericFusion,
 {
@@ -497,7 +497,7 @@ where
     }
 }
 
-impl<R> sealed::Stages<R> for CheckedGenericAdmissionMode
+impl<R> sealed::Stages<R> for GenericFusion
 where
     R: CheckedGenericFusion,
 {

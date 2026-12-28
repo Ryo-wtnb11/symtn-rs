@@ -5,7 +5,7 @@ use crate::su2::su2_rule;
 #[test]
 fn tensorcontract_fusion_into_absorbs_source_tree_transform_terms() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = |is_dual| SectorLeg::new([(SectorId::new(0), 1)], is_dual);
     let src_space = DynamicFusionMapSpace::from_final_homspace(
         &rule,

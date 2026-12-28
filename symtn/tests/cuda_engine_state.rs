@@ -22,7 +22,7 @@ use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
 use crate::legs::su2_leg_2_2_1;
 
-type Su2 = symtn::sector::LieGroupFusionRule<symtn::sector::MultiplicityFreeAdmissionMode>;
+type Su2 = symtn::sector::Lie<symtn::sector::MultiplicityFreeFusion>;
 type Device = symtn::CudaStorage<f64>;
 
 /// `(h2d_calls, h2d_bytes, device_allocs)` accrued by `body`.

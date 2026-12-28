@@ -22,12 +22,9 @@ impl ExecutorLease for CountingLease<'_> {
 #[test]
 fn factorization_without_adjoint_route_refuses_lazy_adjoint_before_leasing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let bound = bound_tensor(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
-        &rectangular_svd_tensor(3, 2),
-    );
+    let bound = bound_tensor(Arc::new(ZN::new(2).unwrap()), &rectangular_svd_tensor(3, 2));
     let leases = Cell::new(0);
-    let refused = factor::<symtn_core::MultiplicityFreeAdmissionMode, _, _, _, _>(
+    let refused = factor::<symtn_core::MultiplicityFreeFusion, _, _, _, _>(
         engine,
         CountingLease(&leases),
         op::SvdVals,
@@ -45,7 +42,7 @@ fn factorization_without_adjoint_route_refuses_lazy_adjoint_before_leasing() {
 fn seam_refuses_short_spectrum_and_short_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = rectangular_svd_tensor(2, 2);
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
+    let bound = bound_tensor(Arc::new(ZN::new(2).unwrap()), &tensor);
     let space = bound.as_ref().dynamic().space().clone();
     let short = [SectorSpectrum {
         sector: SectorId::new(0),
@@ -77,9 +74,7 @@ fn seam_refuses_short_spectrum_and_short_payload() {
     let bond = std::collections::BTreeMap::from([(SectorId::new(0), 2)]);
     assert!(matches!(
         crate::seam::rectangular_diagonal_bond_tensor::<_, _, f64>(
-            &<symtn_core::MultiplicityFreeAdmissionMode as crate::seam::FactorMode<_>>::authority(
-                &space
-            ),
+            &<symtn_core::MultiplicityFreeFusion as crate::seam::FactorMode<_>>::authority(&space),
             &short,
             &bond,
             &bond,

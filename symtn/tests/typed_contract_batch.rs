@@ -26,7 +26,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec
@@ -144,7 +144,7 @@ fn public_host_batch_core_and_swapped_core_match_reference_steps() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -226,7 +226,7 @@ fn rejected_calls_do_not_write_the_destination() {
     });
 }
 
-fn rejected_calls_case(case: Case<symtn::sector::U1FusionRule, f64>) {
+fn rejected_calls_case(case: Case<symtn::sector::U1, f64>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let lhs = StackedTensorMap::pack(&[&case.lhs, &case.lhs]).unwrap();
     let rhs = StackedTensorMap::pack(&[&case.rhs, &case.rhs]).unwrap();
@@ -340,7 +340,7 @@ fn public_copy_c_both_orientations_and_dtypes() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -380,7 +380,7 @@ fn public_copy_c_small_output_winners() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -490,7 +490,7 @@ fn check_twisted_members<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -625,7 +625,7 @@ fn check_fermionic_unit_batch<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -807,7 +807,7 @@ fn check_mixed_signed_members<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -997,12 +997,10 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
         symtn::Complex64,
         fermion_su2()
     );
-    use symtn::sector::{
-        FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-    };
+    use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
     let odd_only = || {
         GradedSpace::new(
-            symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+            symtn_sectors::Product::new(FermionParity, U1).unwrap(),
             [(
                 ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(0).unwrap()),
                 2,
@@ -1057,7 +1055,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1097,7 +1095,7 @@ where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1206,7 +1204,7 @@ fn assert_dest_modes<R, D>(
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
-            Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+            Mode = symtn::sector::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -1281,7 +1279,7 @@ fn contract_into_applies_every_dest_mode_per_member() {
         R: symtn::sector::TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = symtn::error::FusionAlgebraError,
-                Mode = symtn::sector::MultiplicityFreeAdmissionMode,
+                Mode = symtn::sector::MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec,

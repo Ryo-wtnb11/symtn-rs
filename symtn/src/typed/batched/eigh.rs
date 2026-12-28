@@ -16,7 +16,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -34,11 +34,11 @@ where
     /// after a permute, they may differ in the last bits.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{Eigh, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // Eigenvalues `x - 1` and `x + 1`.
     /// let mut member = |x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
@@ -136,7 +136,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -157,11 +157,11 @@ where
     /// rounding only: the solver takes another path without vectors.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // Eigenvalues `x - 1` and `x + 1`.
     /// let mut member = |x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
@@ -217,7 +217,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -325,16 +325,16 @@ pub(super) fn eigen_routes<R>(
 where
     R: TypedSectorAdmission<
             Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            Mode = symtn_core::MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra,
 {
     require_endomorphism(source, family)?;
     let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
-        symtn_core::MultiplicityFreeAdmissionMode,
+        symtn_core::MultiplicityFreeFusion,
         R,
     >(source)?;
-    let middle = plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(source)?;
+    let middle = plan.bond_space::<symtn_core::MultiplicityFreeFusion, R>(source)?;
     let vectors = [plan.left_space(source)?];
     factor_routes(source, kernel, Read::Block, vectors, Some(middle))
 }

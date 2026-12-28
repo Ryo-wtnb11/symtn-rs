@@ -6,7 +6,7 @@ use crate::sector::charge;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
 use num_complex::Complex64;
-use symtn_core::U1FusionRule;
+use symtn_core::U1;
 
 use super::probe::{self, Event};
 use super::{GradedSpace, Side, TensorMap};
@@ -31,12 +31,8 @@ fn is_unsupported(error: &impl std::fmt::Display, operation: &'static str) -> bo
     error.to_string() == expected
 }
 
-fn u1(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        pairs.iter().map(|&(q, n)| (charge(q.into()), n)),
-    )
-    .unwrap()
+fn u1(pairs: &[(i32, usize)]) -> GradedSpace<U1> {
+    GradedSpace::new(U1, pairs.iter().map(|&(q, n)| (charge(q.into()), n))).unwrap()
 }
 
 fn su2(pairs: &[(usize, usize)]) -> GradedSpace<Su2Rule> {

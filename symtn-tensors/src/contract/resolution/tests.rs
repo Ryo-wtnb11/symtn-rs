@@ -1,7 +1,7 @@
 use super::*;
 use symtn_core::{
-    FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, ProductFusionRule, SectorId,
-    SectorLeg, U1FusionRule, U1Irrep,
+    FermionParity, FusionProductSpace, FusionTreeHomSpace, Product, SectorId, SectorLeg, U1Irrep,
+    U1,
 };
 
 fn single_sector_matrix_space<R>(
@@ -22,7 +22,7 @@ where
 
 #[test]
 fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
-    let fermion = FermionParityFusionRule;
+    let fermion = FermionParity;
     let odd = SectorId::new(1);
     let cases = [
         (false, false, 0, false),
@@ -42,9 +42,9 @@ fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
         );
     }
 
-    let fp_u1 = ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let fp_u1 = Product::new(FermionParity, U1).unwrap();
     let odd_charge = fp_u1.encode_component_ids(odd, SectorId::from(U1Irrep::new(0).unwrap()));
-    let product = ProductFusionRule::new(fp_u1, su2_rule()).unwrap();
+    let product = Product::new(fp_u1, su2_rule()).unwrap();
     let odd_product = product.encode_component_ids(odd_charge, symtn_core::SectorId::new(0));
     let rhs = single_sector_matrix_space(&product, odd_product, true, false);
     // What: a bosonic U(1) x SU(2) component does not erase the odd fZ2
@@ -59,7 +59,7 @@ fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
 
 #[test]
 fn storage_core_route_derives_geometry_once() {
-    let rule = std::sync::Arc::new(U1FusionRule);
+    let rule = std::sync::Arc::new(U1);
     let zero = SectorId::from(U1Irrep::new(0).unwrap());
     let space = |space| {
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(space, rule.clone()).unwrap()
@@ -91,18 +91,16 @@ fn storage_core_route_derives_geometry_once() {
 mod warm_compile_counts {
     use std::sync::Arc;
 
-    use symtn_core::{
-        FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
-    };
+    use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1Irrep, U1};
     use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
     use crate::contract::{BoundDynamicFusionMapSpace, FusionOperand};
     use crate::probe::{self, Event};
     use crate::{ContractDestinationInit, TensorContractFusionExecutionContext};
 
-    type Space = BoundDynamicFusionMapSpace<U1FusionRule>;
+    type Space = BoundDynamicFusionMapSpace<U1>;
 
-    fn space(provider: &Arc<U1FusionRule>, codomain: usize, domain: usize) -> Space {
+    fn space(provider: &Arc<U1>, codomain: usize, domain: usize) -> Space {
         let leg = || {
             SectorLeg::new(
                 [
@@ -157,7 +155,7 @@ mod warm_compile_counts {
         ) {
             return;
         }
-        let provider = Arc::new(U1FusionRule);
+        let provider = Arc::new(U1);
         let lhs = space(&provider, 2, 1);
         let matrix = space(&provider, 1, 1);
         let mut context = TensorContractFusionExecutionContext::<f64>::default();
@@ -227,7 +225,7 @@ mod warm_compile_counts {
     #[test]
     fn warm_core_compile_checks_the_destination_once_without_building_it() {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        let provider = Arc::new(U1FusionRule);
+        let provider = Arc::new(U1);
         let lhs = space(&provider, 2, 2);
         let square = space(&provider, 2, 2);
         let dst = Space::contracted_multiplicity_free_ordered(

@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use symtn::sector::SectorId;
 use symtn::sector::{
-    BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericPivotal,
-    CheckedGenericRigidSymbols, FusionStyleKind, GenericFArray, GenericRMatrix, LieGroupFusionRule,
-    RuleIdentity, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
+    FusionStyleKind, GenericFArray, GenericFusion, GenericRMatrix, Lie, RuleIdentity, SectorVec,
+    TypedSectorAdmission,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,7 +32,7 @@ impl std::error::Error for InjectedError {}
 
 #[derive(Debug)]
 pub(crate) struct InjectedGeneric {
-    pub(crate) inner: LieGroupFusionRule,
+    pub(crate) inner: Lie<GenericFusion>,
     pub(crate) fail_encode: AtomicBool,
     pub(crate) fail_decode_at: AtomicUsize,
     pub(crate) decode_calls: AtomicUsize,
@@ -219,7 +219,7 @@ impl CheckedGenericPivotal for InjectedGeneric {
 impl TypedSectorAdmission for InjectedGeneric {
     type Sector = symtn_core::LieIrrep;
     type Error = InjectedError;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)

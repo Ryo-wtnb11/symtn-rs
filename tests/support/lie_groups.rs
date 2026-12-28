@@ -8,12 +8,12 @@
 
 use std::sync::Arc;
 
-use symtn::sector::{GroupId, LieGroupFusionRule};
+use symtn::sector::{GenericFusion, GroupId, Lie};
 use symtn::GradedSpace;
 
 pub struct LieLeg {
     pub name: &'static str,
-    pub leg: GradedSpace<LieGroupFusionRule>,
+    pub leg: GradedSpace<Lie<GenericFusion>>,
     /// Whether the group has an outer multiplicity the leg reaches, so a
     /// fixture built from it must hold a μ = 2 vertex.
     pub multiplicity: bool,
@@ -25,7 +25,7 @@ fn lie_leg(
     multiplicity: bool,
     irreps: &[(&[i64], &[i64], usize)],
 ) -> LieLeg {
-    let rule = Arc::new(LieGroupFusionRule::generic(group).unwrap());
+    let rule = Arc::new(Lie::generic(group).unwrap());
     let sectors: Vec<_> = irreps
         .iter()
         .map(|&(dynkin, charges, degeneracy)| {

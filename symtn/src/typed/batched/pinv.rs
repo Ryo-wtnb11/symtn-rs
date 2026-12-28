@@ -8,7 +8,7 @@ use super::*;
 use crate::typed::dispatch::{TypedAdjointSpace, TypedTensorTransformDispatch};
 use crate::typed::factorize::{admit_rcond, products, swapped_space};
 use crate::typed::{AdvancedLinalgScalar, ExecContext, ExecToken, Svd, EXEC};
-use symtn_core::MultiplicityFreeAdmissionMode;
+use symtn_core::MultiplicityFreeFusion;
 use symtn_dense::{DenseFactorization, DenseGemmBatchJob, FactorGauge, MatrixOp};
 use symtn_matrixalgebra::seam::{
     op::SvdCompact, pinv_cutoff, pinv_reciprocal, scale_rows, FactorFamily, MemberBlock,
@@ -207,7 +207,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -223,11 +223,11 @@ where
     /// rounding.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let mut member = |values: [f64; 2]| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { values[at[0]] } else { 0.0 }

@@ -257,10 +257,10 @@ fn multiplicity_free_device_axis_errors_match_the_host() {
 #[test]
 fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     let engine = &mut symtn::CpuEngine::serial();
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
 
     let v = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [
             (su_irrep(&[0i64, 0]), 2),
             (su_irrep(&[1, 0]), 1),

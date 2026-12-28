@@ -38,7 +38,7 @@
 //! sector changes the answer.
 
 use crate::su2::Su2Rule;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Complex64, Error, TensorMap};
 
 use crate::common::complex_fill;
@@ -80,10 +80,10 @@ fn typed_norm_p_matches_tensorkit() {
     let (u1_v, u1_w) = u1_norm_legs();
     let (su2_v, su2_w) = su2_norm_legs();
 
-    let u1_f64: TensorMap<U1FusionRule, f64> =
+    let u1_f64: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, indices| real_fill(indices))
             .unwrap();
-    let u1_c64: TensorMap<U1FusionRule, Complex64> =
+    let u1_c64: TensorMap<U1, Complex64> =
         TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, indices| complex_fill(indices))
             .unwrap();
     let su2_f64: TensorMap<Su2Rule, f64> =
@@ -133,7 +133,7 @@ fn typed_norm_p_matches_tensorkit() {
 fn typed_norm_p_rejects_non_positive_and_non_finite_p() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = u1_norm_legs();
-    let tensor: TensorMap<U1FusionRule, f64> =
+    let tensor: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&v], [&w], |_, indices| real_fill(indices)).unwrap();
     for p in [f64::NAN, f64::NEG_INFINITY, 0.0, -1.0, -0.5] {
         assert!(
@@ -171,9 +171,9 @@ fn normalize_divides_by_tensorkit_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (u1_v, u1_w) = u1_norm_legs();
     let (su2_v, su2_w) = su2_norm_legs();
-    let u1_f64: TensorMap<U1FusionRule, f64> =
+    let u1_f64: TensorMap<U1, f64> =
         TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, i| real_fill(i)).unwrap();
-    let u1_c64: TensorMap<U1FusionRule, Complex64> =
+    let u1_c64: TensorMap<U1, Complex64> =
         TensorMap::from_subblock_fn(engine, [&u1_v], [&u1_w], |_, i| complex_fill(i)).unwrap();
     let su2_f64: TensorMap<Su2Rule, f64> =
         TensorMap::from_subblock_fn(engine, [&su2_v], [&su2_w], |_, i| real_fill(i)).unwrap();

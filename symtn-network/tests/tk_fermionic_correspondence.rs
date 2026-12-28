@@ -9,7 +9,7 @@
 
 use symtn::{ContractSpec, Direction, Engine};
 
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep};
+use symtn::sector::{FermionParity, FermionParityIrrep};
 use symtn::{Complex64, Eig, GradedSpace, Svd, TensorMap};
 
 use crate::network_support;
@@ -19,10 +19,10 @@ use network_support::{net, op};
 /// tensor `build(f)` produces in the Julia reference.
 fn fz2_map(
     engine: &mut dyn Engine,
-    v: &GradedSpace<FermionParityFusionRule>,
+    v: &GradedSpace<FermionParity>,
     even: f64,
     odd: f64,
-) -> TensorMap<FermionParityFusionRule, f64> {
+) -> TensorMap<FermionParity, f64> {
     TensorMap::from_subblock_fn(engine, [v], [v], move |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             even
@@ -33,7 +33,7 @@ fn fz2_map(
     .unwrap()
 }
 
-fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParityFusionRule, f64>) -> f64 {
+fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParity, f64>) -> f64 {
     t.scalar(engine).unwrap()
 }
 
@@ -41,7 +41,7 @@ fn scalar(engine: &mut dyn Engine, t: TensorMap<FermionParityFusionRule, f64>) -
 fn fz2_contractions_match_tensorkit() {
     let engine = &mut symtn::CpuEngine::serial();
     let v = GradedSpace::new(
-        FermionParityFusionRule,
+        FermionParity,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();

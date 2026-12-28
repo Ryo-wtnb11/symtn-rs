@@ -3,9 +3,9 @@ use std::sync::Arc;
 use symtn_dense::Engine;
 
 use symtn_core::{
-    FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeFusionRule,
-    MultiplicityFreeRigidSymbols, ProductFusionRule, ProductSectorCodec, SectorId, SectorLeg,
-    TensorKitProductCodec, U1FusionRule, U1Irrep,
+    FermionParity, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeFusionRule,
+    MultiplicityFreeRigidSymbols, Product, ProductSectorCodec, SectorId, SectorLeg,
+    TensorKitProductCodec, U1Irrep, U1,
 };
 use symtn_operations::ContractDestinationInit;
 use symtn_tensors::{
@@ -129,10 +129,10 @@ where
 fn warmed_prepared_rank4_fusion_replay_matches_planned_eager() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    assert_replay_matches_planned_eager(engine, &U1FusionRule, &u1_sectors());
+    assert_replay_matches_planned_eager(engine, &U1, &u1_sectors());
     assert_replay_matches_planned_eager(
         engine,
-        &FermionParityFusionRule,
+        &FermionParity,
         &[SectorId::new(0), SectorId::new(1)],
     );
     assert_replay_matches_planned_eager(
@@ -146,7 +146,7 @@ fn warmed_prepared_rank4_fusion_replay_matches_planned_eager() {
     );
     assert_replay_matches_planned_eager(
         engine,
-        &ProductFusionRule::new(U1FusionRule, FermionParityFusionRule).unwrap(),
+        &Product::new(U1, FermionParity).unwrap(),
         &product_sectors(),
     );
 }

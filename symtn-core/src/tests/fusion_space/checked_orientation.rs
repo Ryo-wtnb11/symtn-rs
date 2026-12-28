@@ -20,7 +20,7 @@ fn canonical_coupled_storage_is_admitted_by_witness_across_symmetries() {
         ]),
     );
     assert_canonical_storage_admitted_without_enumeration(
-        &hom.coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        &hom.coupled_subblock_structure_from_leg_degeneracies(&U1)
             .unwrap(),
     );
 
@@ -39,8 +39,8 @@ fn canonical_coupled_storage_is_admitted_by_witness_across_symmetries() {
             .unwrap(),
     );
 
-    type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-    let rule = Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    type Fz2U1 = Product<FermionParity, U1>;
+    let rule = Fz2U1::new(FermionParity, U1).unwrap();
     let even0 = rule.encode_component_ids(z2_even(), u1(0));
     let odd_p = rule.encode_component_ids(z2_odd(), u1(1));
     let odd_m = rule.encode_component_ids(z2_odd(), u1(-1));
@@ -104,7 +104,7 @@ fn checked_select_and_permute_reject_a_malformed_id_when_orientation_needs_it() 
         FusionProductSpace::new([min_leg]),
         FusionProductSpace::new([]),
     );
-    let rule = DualCountingRule::new(U1FusionRule);
+    let rule = DualCountingRule::new(U1);
 
     let same_side = hom.try_select_checked(&rule, &[0], &[]).unwrap();
     assert_eq!(same_side, hom);
@@ -125,13 +125,9 @@ fn checked_select_and_permute_reject_a_malformed_id_when_orientation_needs_it() 
 
     #[cfg(target_pointer_width = "64")]
     {
-        type Rule = ProductFusionRule<U1FusionRule, ZNFusionRule, TensorKitProductCodec>;
-        let product_rule = Rule::with_codec(
-            U1FusionRule,
-            ZNFusionRule::new(2).unwrap(),
-            TensorKitProductCodec,
-        )
-        .unwrap();
+        type Rule = Product<U1, ZN, TensorKitProductCodec>;
+        let product_rule =
+            Rule::with_codec(U1, ZN::new(2).unwrap(), TensorKitProductCodec).unwrap();
         let product_min = TensorKitProductCodec::encode(excluded_u1_id(), z2_odd());
         let product_hom = FusionTreeHomSpace::new(
             FusionProductSpace::new([SectorLeg::new([(product_min, 1)], false)]),
@@ -157,7 +153,7 @@ fn checked_orientation_validates_axes_before_sector_ids() {
         FusionProductSpace::new([min_leg]),
         FusionProductSpace::new([]),
     );
-    let rule = DualCountingRule::new(U1FusionRule);
+    let rule = DualCountingRule::new(U1);
     assert_eq!(
         hom.try_select_checked(&rule, &[], &[1]),
         Err(CheckedFusionSpaceError::Core(Box::new(
@@ -216,7 +212,7 @@ fn checked_tensorcontract_separates_pair_validation_and_output_orientation_failu
         FusionProductSpace::new([min_leg()]),
         FusionProductSpace::new([]),
     );
-    let rule = DualCountingRule::new(U1FusionRule);
+    let rule = DualCountingRule::new(U1);
     assert_eq!(
         FusionTreeHomSpace::try_tensorcontract_homspace_checked(
             &rule,
@@ -284,7 +280,7 @@ fn checked_tensorcontract_separates_pair_validation_and_output_orientation_failu
 fn checked_homspace_derivation_keeps_semantic_identity_lazy() {
     // What: successful checked metadata derivation does not publish or
     // resolve a process-local HomSpace identity until a caller asks for it.
-    let rule = U1FusionRule;
+    let rule = U1;
     let leg = SectorLeg::new([(u1(-2), 1), (u1(1), 2)], false);
     let hom = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg.clone(), leg]),
@@ -314,7 +310,7 @@ fn checked_homspace_derivation_keeps_semantic_identity_lazy() {
 fn unit_homspace_geometry_keeps_tensor_kit_seams_and_stored_duality() {
     // What: left/right placement, including the seam, preserves stored
     // domain duality while its external-axis view remains complemented.
-    let rule = U1FusionRule;
+    let rule = U1;
     let base = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new([(u1(2), 1)], false)]),
         FusionProductSpace::new([SectorLeg::new([(u1(-3), 1)], false)]),

@@ -17,7 +17,7 @@ fn map_diagonal_matches_hand_built_diagonals_on_a_dual_u1_bond() {
     // stored values, sector by sector, on the receiver's own (dual) bond.
     // Oracle: diagonals built from hand-computed literals.
     let bond = GradedSpace::new(
-        symtn::sector::U1FusionRule,
+        symtn::sector::U1,
         [
             (symtn::sector::U1Irrep::new(0).unwrap(), 2),
             (symtn::sector::U1Irrep::new(1).unwrap(), 1),
@@ -196,7 +196,7 @@ fn diagonal_pow_on_host_is_the_elementwise_ieee_power() {
     // real. Oracle: `map_diagonal` with `f64::powf`, bitwise, and the IEEE
     // `pow(±0, p)` literals.
     let q = |charge| symtn::sector::U1Irrep::new(charge).unwrap();
-    let bond = GradedSpace::new(symtn::sector::U1FusionRule, [(q(0), 3), (q(1), 2)])
+    let bond = GradedSpace::new(symtn::sector::U1, [(q(0), 3), (q(1), 2)])
         .unwrap()
         .dual()
         .unwrap();
@@ -295,7 +295,7 @@ fn diagonal_pow_on_host_refuses_what_the_tracked_power_refuses() {
     // a complex value off the real line and dense storage are
     // `InvalidArgument`, as on `Tracked` storage. Oracle: the error variant.
     let q = |charge| symtn::sector::U1Irrep::new(charge).unwrap();
-    let bond = GradedSpace::new(symtn::sector::U1FusionRule, [(q(0), 2)]).unwrap();
+    let bond = GradedSpace::new(symtn::sector::U1, [(q(0), 2)]).unwrap();
     let real: TensorMap<_, f64> =
         TensorMap::diagonal(engine, &bond, spectra(&[(q(0), &[4.0, -1.0][..])])).unwrap();
     for p in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.5, -0.5] {

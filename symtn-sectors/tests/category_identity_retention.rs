@@ -4,7 +4,7 @@
 use crate::counting_alloc;
 
 use fusion_symbols::table::TableCategory;
-use symtn_sectors::{CategoryRule, EnumeratedCodec, FusionRule, MultiplicityFreeAdmissionMode};
+use symtn_sectors::{CategoryRule, EnumeratedCodec, FusionRule, MultiplicityFreeFusion};
 
 #[test]
 fn a_surviving_identity_retains_at_most_its_charge() {
@@ -12,7 +12,7 @@ fn a_surviving_identity_retains_at_most_its_charge() {
     let identity = || {
         let rule = CategoryRule::try_new(
             TableCategory::fibonacci(),
-            EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
+            EnumeratedCodec::<MultiplicityFreeFusion>::new(),
         )
         .unwrap();
         FusionRule::rule_identity(&rule)

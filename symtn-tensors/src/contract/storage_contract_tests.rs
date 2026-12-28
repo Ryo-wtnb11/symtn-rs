@@ -14,8 +14,8 @@ use std::sync::Arc;
 use symtn_dense::Engine;
 
 use symtn_core::{
-    FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols,
-    ProductFusionRule, SectorId, SectorLeg, U1FusionRule, U1Irrep,
+    FermionParity, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols, Product,
+    SectorId, SectorLeg, U1Irrep, U1,
 };
 use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
@@ -92,8 +92,8 @@ impl<R: MultiplicityFreeRigidSymbols<Scalar = f64>> Case<R> {
     }
 }
 
-fn u1_case() -> Case<U1FusionRule> {
-    let provider = Arc::new(U1FusionRule);
+fn u1_case() -> Case<U1> {
+    let provider = Arc::new(U1);
     let v = || u1_leg(false);
     Case {
         lhs: space(&provider, vec![v(), v(), v()], vec![v(), v()]),
@@ -547,7 +547,7 @@ fn dynamic_artifact_overwrites_inactive_u1_members() {
 /// Replays `members` copies of `case` through `artifact` into a NaN-poisoned
 /// caller destination and checks every value against the eager replay.
 fn replay_members_checked(
-    case: &Case<U1FusionRule>,
+    case: &Case<U1>,
     artifact: &DynamicTreeExecutionArtifact<f64>,
     workspace: &mut super::route_host::MemberScratch<f64>,
     members: usize,
@@ -596,7 +596,7 @@ fn replay_members_checked(
     }
 }
 
-fn members_artifact(case: &Case<U1FusionRule>) -> Arc<DynamicTreeExecutionArtifact<f64>> {
+fn members_artifact(case: &Case<U1>) -> Arc<DynamicTreeExecutionArtifact<f64>> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let resolution = Context::<f64>::default()
         .compile_storage_contract_resolution(
@@ -826,8 +826,8 @@ fn rank_five_su2_member_transform_matches_physical_permutation_and_ordinary_repl
 /// `lhs` already has its contracted leg as its whole domain: under LhsRhs
 /// its source transform is the identity and it is read in place; the output
 /// is permuted, so an output transform remains.
-fn lhs_identity_case() -> Case<U1FusionRule> {
-    let provider = Arc::new(U1FusionRule);
+fn lhs_identity_case() -> Case<U1> {
+    let provider = Arc::new(U1);
     let v = || u1_leg(false);
     Case {
         lhs: space(&provider, vec![v(), v()], vec![v()]),
@@ -839,8 +839,8 @@ fn lhs_identity_case() -> Case<U1FusionRule> {
 }
 
 /// `rhs` already has its contracted leg as its whole codomain.
-fn rhs_identity_case() -> Case<U1FusionRule> {
-    let provider = Arc::new(U1FusionRule);
+fn rhs_identity_case() -> Case<U1> {
+    let provider = Arc::new(U1);
     let v = || u1_leg(false);
     Case {
         lhs: space(&provider, vec![v(), v()], vec![v()]),
@@ -875,7 +875,7 @@ where
     let mut tree_context: TreeTransformExecutionContext<D, f64, _> =
         TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
     let artifact =
-        compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeAdmissionMode, _>(
+        compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeFusion, _>(
             engine,
             tree_context.planning(),
             rule,
@@ -916,8 +916,8 @@ fn orientations() -> [FusionContractOrientation; 2] {
     ]
 }
 
-type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-type FermionSu2 = ProductFusionRule<FermionParityFusionRule, Su2Rule>;
+type FermionU1 = Product<FermionParity, U1>;
+type FermionSu2 = Product<FermionParity, Su2Rule>;
 
 const EVEN: SectorId = SectorId::new(0);
 const ODD: SectorId = SectorId::new(1);
@@ -1068,9 +1068,7 @@ fn fermionic_twist_role_cases<R: MultiplicityFreeRigidSymbols<Scalar = f64>>(
 }
 
 fn fermionic_cases() -> Vec<(&'static str, Case<FermionU1>)> {
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let leg = |dual| fermion_u1_leg(&provider, dual);
     let mut cases = vec![
         ("fZ2xU1 both", fermionic_general_case(&provider, leg, false)),
@@ -1093,9 +1091,7 @@ fn fermionic_cases() -> Vec<(&'static str, Case<FermionU1>)> {
 }
 
 fn fermionic_su2_cases() -> Vec<(&'static str, Case<FermionSu2>)> {
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let leg = |dual| fermion_su2_leg(&provider, dual);
     let mut cases = vec![
         (
@@ -1507,12 +1503,8 @@ where
 
 #[test]
 fn the_fermionic_twist_rides_on_the_operand_already_copied_or_the_smaller() {
-    let fu1 = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
-    let fsu2 = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let fu1 = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
+    let fsu2 = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let mut totals = Vec::new();
     for (role, case) in fermionic_twist_role_cases(&fu1, |dual| fermion_u1_leg(&fu1, dual)) {
         totals.push((
@@ -1657,7 +1649,7 @@ fn canonical_axes_keep_the_direct_core_route_and_others_compile_one_dynamic_tree
         .unwrap();
     assert!(su2_resolution.is_dynamic_tree());
 
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let v = || u1_leg(false);
     let lhs = space(&provider, vec![v(), v()], vec![v()]);
     let rhs = space(&provider, vec![v()], vec![v(), v()]);
@@ -1786,7 +1778,7 @@ fn a_self_dual_core_form_lazy_contraction_is_host_copy_c_and_storage_dynamic_tre
 #[test]
 fn a_fermionic_dual_contracted_leg_on_a_transformed_operand_reports_the_twist() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let odd_even = |dual| SectorLeg::new([(SectorId::new(0), 2), (SectorId::new(1), 2)], dual);
     // `rhs` codomain leg 1 is dual: contracting it is a supertrace twist on
     // the core-right operand.
@@ -1835,7 +1827,7 @@ fn a_fermionic_dual_contracted_leg_on_a_transformed_operand_reports_the_twist() 
 #[test]
 fn a_zero_degeneracy_sector_never_yields_a_zero_extent_core_job() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = || {
         SectorLeg::new(
             [
@@ -1909,8 +1901,8 @@ fn narrow_leg(dual: bool) -> SectorLeg {
 /// allocate (`contract_into`), with the core plan's inactive
 /// destination-block count when the core GEMMs write that destination
 /// directly (`None`: an output transform writes it).
-fn overwrite_cases() -> Vec<(&'static str, Case<U1FusionRule>, Option<usize>)> {
-    let provider = Arc::new(U1FusionRule);
+fn overwrite_cases() -> Vec<(&'static str, Case<U1>, Option<usize>)> {
+    let provider = Arc::new(U1);
     let (v, w) = (wide_leg, || narrow_leg(false));
     let case = |lhs, rhs, lhs_axes: &[usize], rhs_axes: &[usize], output_axes: &[usize]| Case {
         lhs,
@@ -2241,7 +2233,7 @@ mod device {
         // `v` carries charge 2 that `w` lacks: the core destination has a
         // (2, 2)-coupled block no GEMM job writes, so a retained scratch that
         // still holds NaN leaks unless exactly those blocks are zeroed.
-        let provider = Arc::new(U1FusionRule);
+        let provider = Arc::new(U1);
         let v = || {
             SectorLeg::new(
                 [
@@ -2475,7 +2467,7 @@ fn square_case<R: MultiplicityFreeRigidSymbols<Scalar = f64>>(
 /// (`tensoroperations.jl:399-429`) does.
 #[test]
 fn host_eager_and_the_device_planner_take_the_same_route() {
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let su2 = Arc::new(su2_rule());
     let u1_v = || u1_leg(false);
     let bosonic: Vec<(&str, (RouteKind, RouteKind), RouteKind)> = vec![
@@ -2687,12 +2679,8 @@ fn host_eager_and_the_device_planner_take_the_same_route() {
         let (host, planner) = owned_routes(&case);
         assert_eq!(host, planner, "{name}");
     }
-    let fu1 = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
-    let fsu2 = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, su2_rule()).unwrap(),
-    );
+    let fu1 = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
+    let fsu2 = Arc::new(symtn_sectors::Product::new(FermionParity, su2_rule()).unwrap());
     let uniform = [
         (
             "fZ2xU1 uniform mul!",
@@ -2740,9 +2728,9 @@ fn host_eager_and_the_device_planner_take_the_same_route() {
 /// Before, `copyC`'s predicate walked it again after the core rung missed.
 #[test]
 fn the_planner_walks_the_requested_order_once() {
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let u1_v = || u1_leg(false);
-    let walks = |case: &Case<U1FusionRule>| {
+    let walks = |case: &Case<U1>| {
         let dst = case.dst();
         let walks_rec = crate::probe::record();
         let route = planner_route(
@@ -2777,7 +2765,7 @@ fn the_planner_walks_the_requested_order_once() {
 /// C is copied, never an operand. Whether the scorer ran is not observed.
 #[test]
 fn small_output_takes_copy_c_without_copying_an_operand() {
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let leg = |entries: &[(i32, usize)]| {
         SectorLeg::new(
             entries.iter().map(|&(charge, degeneracy)| {
@@ -2931,7 +2919,7 @@ where
 }
 
 /// Core, CopyC and DynamicTree U(1) cases.
-fn route_cases(u1: &Arc<U1FusionRule>) -> [(Case<U1FusionRule>, RouteKind); 3] {
+fn route_cases(u1: &Arc<U1>) -> [(Case<U1>, RouteKind); 3] {
     let v = || u1_leg(false);
     [
         (
@@ -2958,7 +2946,7 @@ fn a_warm_staged_contraction_compiles_no_route() {
     symtn_core::clear_structure_caches();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut context = Context::<f64>::default();
-    for (case, expected) in route_cases(&Arc::new(U1FusionRule)) {
+    for (case, expected) in route_cases(&Arc::new(U1)) {
         let (_, cold, cold_walks, _) = staged_route(engine, &mut context, &case);
         assert_eq!(cold, expected);
         assert_ne!(cold_walks, 0);
@@ -3001,13 +2989,12 @@ fn a_warm_composition_compiles_no_route() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let (lhs, rhs) = (
         space(&u1, vec![u1_leg(false)], vec![u1_leg(false), u1_leg(true)]),
         space(&u1, vec![u1_leg(false)], vec![u1_leg(false), u1_leg(true)]),
     );
-    let rhs =
-        crate::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeAdmissionMode>(rhs).unwrap();
+    let rhs = crate::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeFusion>(rhs).unwrap();
     let (cold_hits, cold_preflights) = compose_route(&lhs, &rhs);
     assert_eq!(cold_hits, 0);
     assert_ne!(cold_preflights, 0);
@@ -3024,7 +3011,7 @@ fn one_changed_determinant_changes_the_destination() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
-    type Zn = symtn_core::ZNFusionRule;
+    type Zn = symtn_core::ZN;
     let rules = [3, 4].map(|n| Arc::new(Zn::new(n).unwrap()));
     // Charges 0 and 1 both exist in Z3 and Z4, and every coupled charge
     // below stays under 3, so the two instances give equal block layouts.
@@ -3051,8 +3038,7 @@ fn one_changed_determinant_changes_the_destination() {
     );
     let other_rule = operand(&rules[1], p(), q());
     let adjoint =
-        crate::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeAdmissionMode>(base.clone())
-            .unwrap();
+        crate::LazyAdjointSpace::new::<symtn_core::MultiplicityFreeFusion>(base.clone()).unwrap();
     use crate::FusionSource::{Adjoint, Direct};
     let order: [usize; 6] = [0, 1, 2, 3, 4, 5];
     let swapped: [usize; 6] = [1, 0, 2, 3, 4, 5];
@@ -3161,7 +3147,7 @@ fn a_kept_route_is_charged_for_everything_it_pins() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut context = Context::<f64>::default();
-    for (case, expected) in route_cases(&Arc::new(U1FusionRule)) {
+    for (case, expected) in route_cases(&Arc::new(U1)) {
         let (resolution, kind, _, _) = staged_route(engine, &mut context, &case);
         assert_eq!(kind, expected);
         let structure = |structure: &symtn_core::BlockStructure| {
@@ -3216,7 +3202,7 @@ fn a_route_the_cache_refuses_pins_no_structure() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut context = Context::<f64>::default();
     let weak = {
-        let u1 = Arc::new(U1FusionRule);
+        let u1 = Arc::new(U1);
         let [_, (case, _), _] = route_cases(&u1);
         let (resolution, kind, _, _) = staged_route(engine, &mut context, &case);
         assert_eq!(kind, RouteKind::CopyC);
@@ -3246,7 +3232,7 @@ fn a_route_over_a_refused_structure_is_not_kept() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut context = Context::<f64>::default();
     let kind = symtn_core::StructureCacheKind::DegeneracyStructure;
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let [(resident, _), ..] = route_cases(&u1);
     symtn_core::set_structure_cache_byte_budget(kind, 0);
     let [(refused, _), ..] = route_cases(&u1);
@@ -3280,12 +3266,12 @@ fn a_route_over_a_refused_transformer_is_not_kept() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     symtn_core::clear_structure_caches();
-    let u1 = Arc::new(U1FusionRule);
+    let u1 = Arc::new(U1);
     let [_, (case, _), _] = route_cases(&u1);
     let dst = case.dst();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let resident = Context::<f64>::default()
-        .plan_contract::<U1FusionRule>(
+        .plan_contract::<U1>(
             engine,
             &dst,
             FusionOperand::direct(case.lhs.space()),

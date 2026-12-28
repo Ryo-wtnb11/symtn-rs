@@ -28,7 +28,7 @@ use std::sync::Arc;
 use symtn::Dest;
 
 use symtn::cache::StructureCacheKind;
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{ContractSpec, GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::counting_alloc;
@@ -76,7 +76,7 @@ struct Row {
 /// core's GEMM count grows with `reach`.
 fn row(codomain: &[usize], reach: i32) -> Row {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(
         Arc::clone(&rule),
         (-reach..=reach).map(|q| {
@@ -260,7 +260,7 @@ fn stacked_scratch_over_the_limit_is_shed_and_the_call_stays_right() {
     // than the limit, and every call returns the unlimited engine's values.
     let _serial = crate::counting_alloc::serial();
     let free = &mut symtn_dense::CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(-1), 4), (charge(0), 5)]).unwrap();
+    let v = GradedSpace::new(U1, [(charge(-1), 4), (charge(0), 5)]).unwrap();
     let a = TensorMap::<_, f64>::rand_with_seed(free, [&v, &v], [&v], 5).unwrap();
     let b = TensorMap::<_, f64>::rand_with_seed(free, [&v], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&vec![&a; 256]).unwrap();
@@ -301,7 +301,7 @@ fn eager_complex_copy_c_scratch_is_allocator_zeroed() {
     use num_complex::Complex64;
     let _serial = crate::counting_alloc::serial();
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(
         Arc::clone(&rule),
         [(charge(-1), 5), (charge(0), 7), (charge(1), 6)],

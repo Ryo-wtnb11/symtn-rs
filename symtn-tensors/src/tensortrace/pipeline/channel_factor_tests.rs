@@ -39,7 +39,7 @@ fn multiplicity_free_channel_factor_is_the_dimension_quotient() {
         (tree(&[1, 1], 1, &[false, false], &[1]), twist),
     ];
     for (trace_tree, want) in cases {
-        let actual = <MultiplicityFreeAdmissionMode as TraceTermMode<_>>::channel_factor(
+        let actual = <MultiplicityFreeFusion as TraceTermMode<_>>::channel_factor(
             &rule,
             trace_tree.as_view(),
         )

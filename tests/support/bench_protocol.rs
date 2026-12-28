@@ -64,7 +64,7 @@ use symtn::expert::{
     machine_profile_status, movement_calibration_status, MachineProfileStatus, MachineProfileTable,
     MovementCalibration,
 };
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{CpuEngine, GradedSpace, TensorMap};
 
 pub const PROTOCOL: &str = "settle-rounds/3";
@@ -197,9 +197,9 @@ fn settle<C>(ctx: &mut C, call: &mut Call<'_, C>, out: &mut Vec<f64>) {
 /// a timed round: [`movement`] reports such an engine as `failed` and
 /// [`run_row`] refuses its row.
 pub fn prime(cpu: &mut CpuEngine) {
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let v = GradedSpace::new(rule, [(charge(-1), 5), (charge(0), 6), (charge(1), 4)]).unwrap();
-    let x = TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
+    let x = TensorMap::<U1, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
     let mut primer: Call<'_, CpuEngine> = Box::new(|cpu, out| {
         out.push(timed(
             cpu,

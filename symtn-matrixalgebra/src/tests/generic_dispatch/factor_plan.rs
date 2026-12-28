@@ -26,7 +26,7 @@ fn hermitian_region_validation_rejects_short_storage_without_panicking() {
 fn compact_factor_plan_does_not_retain_provider() {
     // What: plan construction does not retain the input space's provider.
     let tensor = rectangular_svd_tensor(19, 11);
-    let provider = Arc::new(ZNFusionRule::new(2).unwrap());
+    let provider = Arc::new(ZN::new(2).unwrap());
     let weak = Arc::downgrade(&provider);
     let bound = bound_tensor(Arc::clone(&provider), &tensor);
     let plan = crate::factorize::compact_factor_plan_for_test(bound.space()).unwrap();
@@ -49,8 +49,8 @@ fn compact_factor_plan_is_identical_across_calls_on_one_space() {
         U1Irrep::new(1).unwrap(),
     ]
     .map(SectorId::from);
-    let tensor = tsvd_test_tensor(&U1FusionRule, &charges);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let tensor = tsvd_test_tensor(&U1, &charges);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let first = crate::factorize::compact_factor_plan_for_test(bound.space()).unwrap();
     let second = crate::factorize::compact_factor_plan_for_test(bound.space()).unwrap();
 
@@ -79,8 +79,8 @@ fn compact_factor_routes_agree_between_sorted_and_unsorted_region_tables() {
         U1Irrep::new(1).unwrap(),
     ]
     .map(SectorId::from);
-    let tensor = tsvd_test_tensor(&U1FusionRule, &charges);
-    let bound = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let tensor = tsvd_test_tensor(&U1, &charges);
+    let bound = bound_tensor(Arc::new(U1), &tensor);
     let plan = crate::factorize::compact_factor_plan_for_test(bound.space()).unwrap();
     let (source, u, vh) = crate::factorize::compact_factor_plan_regions_for_test(&plan);
     assert!(u
@@ -129,7 +129,7 @@ fn compact_factor_routes_agree_between_sorted_and_unsorted_region_tables() {
 #[test]
 fn compact_factor_plan_rejects_duplicate_missing_mismatched_and_extra_routes() {
     // What: every nonzero source sector has one shape-correct left/right route and no extras.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let tensor = rectangular_svd_tensor(17, 13);
     let bound = bound_tensor(Arc::new(rule.clone()), &tensor);
     let plan = crate::factorize::compact_factor_plan_for_test(bound.space()).unwrap();
@@ -179,7 +179,7 @@ fn compact_factor_plan_rejects_duplicate_missing_mismatched_and_extra_routes() {
 fn typed_factor_axis_sum_overflow_is_exact_without_storage_materialization() {
     // What: an axis whose structural-zero degeneracies exceed usize reports
     // the exact checked error without allocating storage for those dimensions.
-    let rule = U1FusionRule;
+    let rule = U1;
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([SectorLeg::new(
             [
@@ -206,7 +206,7 @@ fn checked_compact_factor_plan_publishes_the_host_checked_factor_spaces() {
     // source's order, which the device's whole-region factor copy relies on.
     // SU(3): `8 ⊗ 8` contains `8` twice, so the trees carry μ = 2.
     use crate::factorize::{compact_factor_routes, spectrum_bond};
-    use symtn_core::CheckedGenericAdmissionMode as Checked;
+    use symtn_core::GenericFusion as Checked;
 
     let provider = Arc::new(symtn_core::testing::su_lie_rule(3));
     let engine = &mut symtn_dense::CpuEngine::serial();

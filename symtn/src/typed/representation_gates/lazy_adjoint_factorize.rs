@@ -76,7 +76,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -152,7 +152,7 @@ fn assert_full_svd_reads_parent<R, D>(
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -262,7 +262,7 @@ fn full_svd_adjoint_multitree_matches_materialized_oracle() {
 fn full_svd_late_failure_does_not_publish_the_adjoint_cache() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&Arc::default())));
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
@@ -286,7 +286,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -396,7 +396,7 @@ fn null_spaces_redirect_through_the_parent_without_materializing_the_adjoint() {
 
 fn assert_null_late_failure(engine: &mut dyn Engine, left: bool) {
     let _dense = probe::inject_dense(Box::new(fail_second_qr()));
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let short = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 2)]).unwrap();
     let long = GradedSpace::new(provider, [(charge(0), 3), (charge(1), 3)]).unwrap();
     // The adjoint's null space is the parent's opposite one, so the parent is
@@ -437,7 +437,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -474,7 +474,7 @@ fn assert_rank_deficient_polar_support<R, D>(
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -552,7 +552,7 @@ fn polar_redirects_through_parent_with_owned_psd_factors_and_a_cold_receiver() {
     let multitree = genuinely_complex(&multitree);
     assert_polar_redirect(engine, &multitree, false);
 
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
     let rank_deficient = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         let value = ((indices[0] + 1) * (indices[1] + 1)) as f64;
@@ -649,7 +649,7 @@ fn polar_redirect_late_failure_leaves_parent_and_receiver_unchanged() {
             Some(2),
             "injected second-sector failure",
         )));
-        let provider = Arc::new(U1FusionRule);
+        let provider = Arc::new(U1);
         let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
         let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             (indices.iter().sum::<usize>() + 1) as f64
@@ -682,7 +682,7 @@ fn assert_qr_lq_factors<R, D>(
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -729,7 +729,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -909,7 +909,7 @@ fn qr_lq_uncached_owned_outputs_repeat_clone_and_run_concurrently() {
 
 fn assert_full_qr_lq_late_failure(engine: &mut dyn Engine, qr: bool) {
     let _dense = probe::inject_dense(Box::new(fail_second_qr()));
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
     let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
@@ -942,7 +942,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -966,7 +966,7 @@ where
         R: TypedSectorAdmission<
                 Sector = <R as SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec,

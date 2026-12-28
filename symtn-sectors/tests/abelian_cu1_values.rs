@@ -9,10 +9,9 @@
 //! CU(1)'s `N` is the exact category value even there.
 
 use symtn_sectors::{
-    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
-    FermionParityIrrep, FusionAlgebraError, FusionRule, HalfInt, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1FusionRule, U1Irrep, ZNFusionRule,
-    ZNIrrep,
+    spin, CU1Irrep, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, FusionAlgebraError,
+    FusionRule, HalfInt, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, SectorCodec,
+    SectorId, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };
 
 use crate::numerics;
@@ -105,17 +104,10 @@ fn abelian_values_are_the_tensorkitsectors_closed_forms() {
         .into()
     };
     let xor = |a: i64, b: i64| a ^ b;
-    check_abelian(
-        &ZNFusionRule::new(2).unwrap(),
-        &[0, 1],
-        z2,
-        xor,
-        |a| a,
-        false,
-    );
-    check_abelian(&FermionParityFusionRule, &[0, 1], parity, xor, |a| a, true);
+    check_abelian(&ZN::new(2).unwrap(), &[0, 1], z2, xor, |a| a, false);
+    check_abelian(&FermionParity, &[0, 1], parity, xor, |a| a, true);
     for modulus in 1..=4 {
-        let rule = ZNFusionRule::new(modulus).unwrap();
+        let rule = ZN::new(modulus).unwrap();
         let m = i64::from(modulus);
         let labels: Vec<i64> = (0..m).collect();
         check_abelian(
@@ -130,19 +122,12 @@ fn abelian_values_are_the_tensorkitsectors_closed_forms() {
     let u1 = |q: i64| SectorId::from(U1Irrep::new(i32::try_from(q).unwrap()).unwrap());
     // `c` ranges over the window too, so `N = 0` on sums outside it is
     // exercised without leaving the label range.
-    check_abelian(
-        &U1FusionRule,
-        &[-2, -1, 0, 1, 2],
-        u1,
-        |a, b| a + b,
-        |a| -a,
-        false,
-    );
+    check_abelian(&U1, &[-2, -1, 0, 1, 2], u1, |a, b| a + b, |a| -a, false);
 }
 
 #[test]
 fn u1_fusion_leaving_the_charge_range_is_an_error() {
-    let rule = U1FusionRule;
+    let rule = U1;
     let u1 = |q: i32| SectorId::from(U1Irrep::new(q).unwrap());
     let (min, max) = (i32::MIN + 1, i32::MAX);
     assert_eq!(rule.try_dual_sector(u1(max)), Ok(u1(min)));
@@ -282,7 +267,7 @@ fn dense_r(a: CU1Irrep, b: CU1Irrep, c: CU1Irrep) -> f64 {
 
 #[test]
 fn cu1_f_and_r_are_the_fusion_tensor_recouplings() {
-    let rule = CU1FusionRule;
+    let rule = CU1;
     let all = cu1_labels();
     let id = |x: CU1Irrep| rule.encode_sector(&x).unwrap();
     let mut nonzero = (0, 0);
@@ -313,7 +298,7 @@ fn cu1_f_and_r_are_the_fusion_tensor_recouplings() {
 
 #[test]
 fn cu1_unary_data_and_fusion_order_follow_tensorkitsectors() {
-    let rule = CU1FusionRule;
+    let rule = CU1;
     let id = |x: CU1Irrep| rule.encode_sector(&x).unwrap();
     // `dim = 1` for `0±`, `2` when charged; self-dual; FS phase and twist 1,
     // up to the largest representable charge.
@@ -361,7 +346,7 @@ fn cu1_unary_data_and_fusion_order_follow_tensorkitsectors() {
 fn cu1_fusion_leaving_the_charge_range_is_an_error() {
     // What: a fusion channel past fusion-symbols' `u32` twice charge is
     // `FusionNotRepresentable`, while `N` stays the exact category value.
-    let rule = CU1FusionRule;
+    let rule = CU1;
     let id = |x: CU1Irrep| rule.encode_sector(&x).unwrap();
     let max = u32::MAX;
     let half = max / 2;
@@ -418,7 +403,7 @@ fn inadmissible_f_and_r_are_zero_at_the_label_boundaries() {
     // What: off-shell F/R are 0, including at the Z_N modulus and U(1)
     // charge extremes the closed-form windows do not reach.
     for modulus in [3, u32::MAX] {
-        let rule = ZNFusionRule::new(modulus).unwrap();
+        let rule = ZN::new(modulus).unwrap();
         let ids: Vec<SectorId> = [0, 1, i64::from(u32::MAX) - 1]
             .into_iter()
             .map(|q| ZNIrrep::new(q, modulus).unwrap().into())
@@ -429,9 +414,9 @@ fn inadmissible_f_and_r_are_zero_at_the_label_boundaries() {
         .into_iter()
         .map(|q| SectorId::from(U1Irrep::new(q).unwrap()))
         .collect();
-    assert_off_shell_zero(&U1FusionRule, &u1);
+    assert_off_shell_zero(&U1, &u1);
     let parity = [FermionParityIrrep::EVEN, FermionParityIrrep::ODD].map(SectorId::from);
-    assert_off_shell_zero(&FermionParityFusionRule, &parity);
+    assert_off_shell_zero(&FermionParity, &parity);
     let z2 = [0, 1].map(|p| SectorId::from(ZNIrrep::new(p, 2).unwrap()));
-    assert_off_shell_zero(&ZNFusionRule::new(2).unwrap(), &z2);
+    assert_off_shell_zero(&ZN::new(2).unwrap(), &z2);
 }

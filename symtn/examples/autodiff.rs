@@ -4,13 +4,13 @@
 //!
 //! Run with `cargo run -p symtn --features autodiff --example autodiff`.
 
-use symtn::sector::{charge, U1FusionRule};
+use symtn::sector::{charge, U1};
 use symtn::{
     AdRuntime, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace, Svd, TensorMap,
     Truncation,
 };
 
-type T = TensorMap<U1FusionRule, f64>;
+type T = TensorMap<U1, f64>;
 
 fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
     a.axpby(engine, 1.0, b, -1.0)?.norm(engine)
@@ -18,7 +18,7 @@ fn distance(a: &T, b: &T, engine: &mut CpuEngine) -> Result<f64, Error> {
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
-    let v = GradedSpace::new(U1FusionRule, [(charge(0), 2), (charge(1), 1)])?;
+    let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
     let x = T::rand_with_seed(engine, [&v], [&v], 1)?;
     let delta = T::rand_with_seed(engine, [&v], [&v], 2)?;
     // The map with spectrum `d0` on charge 0 and `d1` on charge 1.

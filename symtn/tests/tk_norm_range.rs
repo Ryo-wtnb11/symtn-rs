@@ -36,7 +36,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::sector::charge;
 
-use symtn::sector::{FermionParityFusionRule, FermionParityIrrep, U1FusionRule, U1Irrep};
+use symtn::sector::{FermionParity, FermionParityIrrep, U1Irrep, U1};
 use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
 
 use crate::numerics;
@@ -46,17 +46,13 @@ use numerics::Numeric;
 use crate::common::complex_fill;
 use crate::common::real_fill;
 
-fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::new(
-        U1FusionRule,
-        entries.map(|(q, deg)| (charge(q.into()), deg)),
-    )
-    .unwrap()
+fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1> {
+    GradedSpace::new(U1, entries.map(|(q, deg)| (charge(q.into()), deg))).unwrap()
 }
 
 /// `U1Space(-1 => 2, 0 => 3, 1 => 4) ← U1Space(-1 => 5, 0 => 1, 1 => 2)`:
 /// 21 entries, Julia's `generic_norm2` dispatch.
-fn u1() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+fn u1() -> (GradedSpace<U1>, GradedSpace<U1>) {
     (
         u1_space([(-1, 2), (0, 3), (1, 4)]),
         u1_space([(-1, 5), (0, 1), (1, 2)]),
@@ -65,7 +61,7 @@ fn u1() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
 
 /// `U1Space(-1 => 6, 0 => 5, 1 => 4) ← U1Space(-1 => 5, 0 => 3, 1 => 2)`:
 /// 53 entries, past `NRM2_CUTOFF`, so TensorKit reaches `BLAS.nrm2`.
-fn u1_big() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+fn u1_big() -> (GradedSpace<U1>, GradedSpace<U1>) {
     (
         u1_space([(-1, 6), (0, 5), (1, 4)]),
         u1_space([(-1, 5), (0, 3), (1, 2)]),
@@ -89,11 +85,8 @@ fn su2() -> (GradedSpace<Su2Rule>, GradedSpace<Su2Rule>) {
 }
 
 /// `Vect[FermionParity](0 => 2, 1 => 3) ← Vect[FermionParity](0 => 5, 1 => 1)`.
-fn fz2() -> (
-    GradedSpace<FermionParityFusionRule>,
-    GradedSpace<FermionParityFusionRule>,
-) {
-    let rule = Arc::new(FermionParityFusionRule);
+fn fz2() -> (GradedSpace<FermionParity>, GradedSpace<FermionParity>) {
+    let rule = Arc::new(FermionParity);
     (
         GradedSpace::new(
             Arc::clone(&rule),
@@ -170,7 +163,7 @@ fn scaled(scale: f64, row: [f64; 4]) -> [f64; 4] {
 /// Coupled sectors of `V ← W` as `(dim(c), rows, columns)`, in block order.
 type Blocks = [(f64, usize, usize)];
 
-const U1: [(f64, usize, usize); 3] = [(1.0, 2, 5), (1.0, 3, 1), (1.0, 4, 2)];
+const U1_BLOCKS: [(f64, usize, usize); 3] = [(1.0, 2, 5), (1.0, 3, 1), (1.0, 4, 2)];
 const U1_BIG: [(f64, usize, usize); 3] = [(1.0, 6, 5), (1.0, 5, 3), (1.0, 4, 2)];
 const FZ2: [(f64, usize, usize); 2] = [(1.0, 2, 5), (1.0, 3, 1)];
 const SU2: [(f64, usize, usize); 3] = [(1.0, 2, 5), (2.0, 3, 1), (3.0, 4, 2)];
@@ -281,14 +274,14 @@ fn unique_fusion_norms_rescale_at_1e200_and_1e_minus_200() {
         assert_rows::<f64>(
             &format!("u1 f64 x{s:e}"),
             norms!(engine, f),
-            expected(&U1, |_| s, real_abs),
+            expected(&U1_BLOCKS, |_| s, real_abs),
             21,
         );
         let c = tensor!(engine, u1(), Complex64, |_, i| complex_fill(i) * s);
         assert_rows::<Complex64>(
             &format!("u1 c64 x{s:e}"),
             norms!(engine, c),
-            expected(&U1, |_| s, complex_abs),
+            expected(&U1_BLOCKS, |_| s, complex_abs),
             21,
         );
         let f = tensor!(engine, u1_big(), f64, |_, i| s * real_fill(i));
@@ -370,7 +363,7 @@ fn single_precision_norms_near_the_f32_range_edges() {
         assert_rows::<f32>(
             &format!("u1 f32 x{s:e}"),
             norms!(engine, f),
-            expected(&U1, |_| wide, real_abs),
+            expected(&U1_BLOCKS, |_| wide, real_abs),
             21,
         );
         let c = tensor!(engine, u1(), Complex32, |_, i| {
@@ -380,7 +373,7 @@ fn single_precision_norms_near_the_f32_range_edges() {
         assert_rows::<Complex32>(
             &format!("u1 c32 x{s:e}"),
             norms!(engine, c),
-            expected(&U1, |_| wide, complex_abs),
+            expected(&U1_BLOCKS, |_| wide, complex_abs),
             21,
         );
         let f = tensor!(engine, su2(), f32, |_, i| s * real_fill(i) as f32);
@@ -405,7 +398,11 @@ fn mixed_magnitudes_keep_the_dominant_block() {
         } else {
             real_fill(i)
         });
-        let want = expected(&U1, |block| if block == 2 { s } else { 1.0 }, real_abs);
+        let want = expected(
+            &U1_BLOCKS,
+            |block| if block == 2 { s } else { 1.0 },
+            real_abs,
+        );
         assert_rows::<f64>(&format!("u1 +1 block x{s:e}"), norms!(engine, t), want, 21);
     }
 }
@@ -421,11 +418,10 @@ fn zero_and_empty_payloads_have_zero_norm() {
 
     // TensorKit: `U1Space(0 => 2) ← U1Space(1 => 3)` has no block and every
     // norm is 0.0.
-    let rule = Arc::new(U1FusionRule);
+    let rule = Arc::new(U1);
     let only_zero = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)]).unwrap();
     let only_one = GradedSpace::new(rule, [(charge(1), 3)]).unwrap();
-    let empty: TensorMap<U1FusionRule, f64> =
-        TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
+    let empty: TensorMap<U1, f64> = TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
     assert_rows::<f64>("empty", norms!(engine, empty), [0.0; 4], 1);
 }
 

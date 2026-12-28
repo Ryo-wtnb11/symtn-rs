@@ -11,8 +11,8 @@ use std::sync::Arc;
 use symtn_dense::{Engine, MatrixOp};
 
 use symtn_core::{
-    FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols,
-    ProductFusionRule, SectorId, SectorLeg, U1FusionRule, U1Irrep,
+    FermionParity, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols, Product,
+    SectorId, SectorLeg, U1Irrep, U1,
 };
 use symtn_operations::fusion_replay::{Rank2Gemm, Rank2GemmBatchJob};
 use symtn_operations::stacked::{StackedDirectReplay, StackedStorageView, StackedStorageViewMut};
@@ -23,7 +23,7 @@ use crate::tests::su2_leg;
 use crate::{BoundDynamicFusionMapSpace, FusionOperand};
 
 type Context = crate::TensorContractFusionExecutionContext<f64>;
-type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type FermionU1 = Product<FermionParity, U1>;
 
 #[derive(Default)]
 struct CountBatchCalls {
@@ -270,7 +270,7 @@ where
 
 #[test]
 fn zero_copy_candidates_resolve_to_core_on_non_self_dual_u1() {
-    assert_probes_resolve_to_core(&Arc::new(U1FusionRule), &u1_leg());
+    assert_probes_resolve_to_core(&Arc::new(U1), &u1_leg());
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn zero_copy_candidates_resolve_to_core_on_su2() {
 #[test]
 fn asymmetric_owned_candidate_reaches_swapped_storage_core() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let (v, w, x) = (
         u1_leg(),
         SectorLeg::new(
@@ -348,8 +348,7 @@ fn asymmetric_owned_candidate_reaches_swapped_storage_core() {
 
 #[test]
 fn zero_copy_candidates_resolve_to_core_on_fermion_u1() {
-    let rule =
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap();
+    let rule = symtn_sectors::Product::new(FermionParity, U1).unwrap();
     let leg = fermion_u1_leg(&rule, false);
     assert_probes_resolve_to_core(&Arc::new(rule), &leg);
 }
@@ -362,9 +361,7 @@ fn zero_copy_candidates_resolve_to_core_on_fermion_u1() {
 #[test]
 fn a_uniform_fermionic_twist_resolves_the_sorted_contraction_to_the_candidate_core() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let (v, v_dual) = (fermion_u1_leg(&rule, false), fermion_u1_leg(&rule, true));
     let lhs = square(&rule, &v, &v_dual);
     let rhs = square(&rule, &v_dual, &v);

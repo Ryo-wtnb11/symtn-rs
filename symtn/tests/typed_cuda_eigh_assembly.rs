@@ -12,7 +12,7 @@
 use symtn::HermitianTol;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Eigh, TensorMap};
 
 use crate::fixtures;
@@ -21,11 +21,7 @@ use fixtures::{codomain_axes, domain_axes};
 
 use crate::legs::u1_leg;
 
-fn close(
-    engine: &mut dyn symtn::Engine,
-    got: &TensorMap<U1FusionRule, f64>,
-    want: &TensorMap<U1FusionRule, f64>,
-) {
+fn close(engine: &mut dyn symtn::Engine, got: &TensorMap<U1, f64>, want: &TensorMap<U1, f64>) {
     assert_eq!(
         got.materialize(engine).unwrap().dense_data().unwrap().len(),
         want.materialize(engine)

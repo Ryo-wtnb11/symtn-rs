@@ -24,9 +24,7 @@ use std::sync::Arc;
 use symtn::ContractSpec;
 
 use num_complex::Complex64;
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep, ZNFusionRule,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1, ZN};
 use symtn::{BlockFusionTrees, GradedSpace, LegSelection, TensorMap};
 
 /// `(degeneracy, carrier dimension)` per sector, in the leg's physical order.
@@ -155,10 +153,7 @@ use symtn::sector::ZNIrrep;
 /// leg of at most this many states.
 const TERMS: usize = 8;
 
-fn fz2(
-    provider: &Arc<FermionParityFusionRule>,
-    pairs: &[(bool, usize)],
-) -> GradedSpace<FermionParityFusionRule> {
+fn fz2(provider: &Arc<FermionParity>, pairs: &[(bool, usize)]) -> GradedSpace<FermionParity> {
     GradedSpace::new(
         Arc::clone(provider),
         pairs.iter().map(|&(odd, degeneracy)| {
@@ -231,7 +226,7 @@ fn dense_plan<S: PartialEq + TensorKitPosition, P: Clone + IntoIterator<Item = u
 #[test]
 fn restrict_matches_the_dense_gather_on_a_dual_u1_codomain_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     // Degeneracies asymmetric under c -> -c, so a label/dual mix-up cannot
     // survive by coincidence.
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 4)]).dual().unwrap();
@@ -325,7 +320,7 @@ fn restrict_keeps_su2_multiplets_intact_for_a_middle_sector_with_offset() {
 #[test]
 fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let spectator = u1_on(&provider, &[(-1, 1), (0, 2), (1, 1)]);
     let source: TensorMap<_, f64> =
@@ -403,7 +398,7 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
 #[test]
 fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let leg = fz2(&provider, &[(false, 2), (true, 3)]).dual().unwrap();
     let spectator = fz2(&provider, &[(false, 2), (true, 2)]);
     let source: TensorMap<_, f64> =
@@ -451,7 +446,7 @@ fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
 #[test]
 fn restrict_reads_a_complex_lazy_adjoint_domain_leg_with_a_multi_sector_selection() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let rows = u1_on(&provider, &[(0, 2), (1, 3)]);
     let columns = u1_on(&provider, &[(0, 3), (1, 2)]);
     let parent: TensorMap<_, Complex64> =
@@ -495,7 +490,7 @@ fn restrict_reads_a_complex_lazy_adjoint_domain_leg_with_a_multi_sector_selectio
 #[test]
 fn restrict_commutes_with_adjoint_under_the_codomain_domain_axis_map() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let rows = u1_on(&provider, &[(0, 2), (1, 3)]);
     let columns = u1_on(&provider, &[(0, 3), (1, 2)]);
     let source: TensorMap<_, Complex64> =
@@ -567,7 +562,7 @@ fn full_selection_is_the_identity_and_round_trips_are_exact() {
 #[test]
 fn embed_after_restrict_is_the_orthogonal_projector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let other = u1_on(&provider, &[(0, 2), (1, 1)]);
     let source: TensorMap<_, f64> =
@@ -622,7 +617,7 @@ fn embed_after_restrict_is_the_orthogonal_projector() {
 #[test]
 fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     // A rank-(1,0) map with a nonzero charge has no admissible fusion tree.
     let charged = u1_on(&provider, &[(1, 3)]);
     let source = TensorMap::<_, f64>::zeros(engine, [&charged], []).unwrap();
@@ -650,7 +645,7 @@ fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
 #[test]
 fn selections_are_validated_against_their_parent_leg_before_anything_is_built() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(0, 2), (1, 3)]);
     let other = u1_on(&provider, &[(0, 2)]);
 
@@ -749,7 +744,7 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
 #[test]
 fn a_compact_diagonal_restriction_other_than_one_selection_on_both_legs_is_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(0, 3), (1, 2)]);
     let source: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 31).unwrap();
     let diagonal = source.svd_compact(engine, &[0], &[1]).unwrap().s;
@@ -804,7 +799,7 @@ fn a_compact_diagonal_restriction_other_than_one_selection_on_both_legs_is_rejec
 #[test]
 fn embed_scatters_a_complex_lazy_adjoint_dual_domain_leg_per_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 4)]).dual().unwrap();
     let selected = [
         (U1Irrep::new(1).unwrap(), 0..1),
@@ -873,9 +868,7 @@ fn embed_scatters_a_complex_lazy_adjoint_dual_domain_leg_per_sector() {
 #[test]
 fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {
@@ -974,7 +967,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
 #[test]
 fn a_rank_five_restriction_still_gathers_one_axis_only() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 2), (1, 3)]);
     let small = u1_on(&provider, &[(0, 1), (1, 2)]);
     let source: TensorMap<_, f64> =
@@ -1016,8 +1009,8 @@ fn a_rank_five_restriction_still_gathers_one_axis_only() {
 #[test]
 fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let two = Arc::new(ZNFusionRule::new(2).unwrap());
-    let three = Arc::new(ZNFusionRule::new(3).unwrap());
+    let two = Arc::new(ZN::new(2).unwrap());
+    let three = Arc::new(ZN::new(3).unwrap());
     let leg = GradedSpace::new(
         Arc::clone(&two),
         [
@@ -1054,7 +1047,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
 #[test]
 fn restriction_commutes_with_permute_and_with_a_contraction_over_an_untouched_leg() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(FermionParityFusionRule);
+    let provider = Arc::new(FermionParity);
     let leg = fz2(&provider, &[(false, 2), (true, 3)]);
     let spectator = fz2(&provider, &[(false, 2), (true, 2)]);
     let bond = fz2(&provider, &[(false, 1), (true, 2)]);
@@ -1309,7 +1302,7 @@ macro_rules! assert_exact_restrict_embed {
 #[test]
 fn restrict_and_embed_are_exact_block_copies_on_u1_legs() {
     let engine = &mut symtn::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 3), (0, 4), (1, 5)]);
     let dual = leg.dual().unwrap();
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 3)]);
@@ -1358,9 +1351,7 @@ fn restrict_and_embed_are_exact_block_copies_on_su2_legs() {
 #[test]
 fn restrict_and_embed_are_exact_block_copies_on_fz2_u1_legs() {
     let engine = &mut symtn::CpuEngine::serial();
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {
@@ -1503,7 +1494,7 @@ fn multi_axis_restrict_is_one_exact_block_copy_on_u1_su2_and_fz2_u1_legs() {
     ];
     let other_gaps = [Some(Place::Ends), None, Some(Place::Alternate)];
 
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 3), (0, 4), (1, 5)]);
     let dual = leg.dual().unwrap();
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 3)]);
@@ -1555,9 +1546,7 @@ fn multi_axis_restrict_is_one_exact_block_copy_on_u1_su2_and_fz2_u1_legs() {
         [(1, gaps), (2, other_gaps)]
     );
 
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {
@@ -1690,7 +1679,7 @@ fn a_compact_diagonal_restricted_on_both_legs_with_one_selection_stays_compact()
     let engine = &mut symtn::CpuEngine::serial();
     let places = [Some(Place::Start), Some(Place::Middle), None];
     let gaps = [Some(Place::Ends), Some(Place::Alternate), None];
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 3), (0, 4), (1, 5)]);
     assert_compact_stays_compact!(engine, f64, leg.clone(), places);
     assert_compact_stays_compact!(engine, f64, leg.clone(), gaps);
@@ -1707,9 +1696,7 @@ fn a_compact_diagonal_restricted_on_both_legs_with_one_selection_stays_compact()
         [None, Some(Place::Single), Some(Place::End)]
     );
 
-    let provider = Arc::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
-    );
+    let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let label = |odd: bool, charge: i32| {
         ProductSector::new(
             if odd {
@@ -1806,7 +1793,7 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
 #[test]
 fn kept_positions_are_a_canonical_strictly_increasing_set() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(0, 5), (1, 3), (2, 2)]);
     let zero = U1Irrep::new(0).unwrap();
     let one = U1Irrep::new(1).unwrap();
@@ -1875,11 +1862,7 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
 fn embed_keeps_value_bits() {
     use crate::stacked_fixtures as fixtures;
     let engine = &mut symtn::CpuEngine::serial();
-    let a = GradedSpace::new(
-        U1FusionRule,
-        [(charge(-1), 2), (charge(0), 1), (charge(1), 3)],
-    )
-    .unwrap();
+    let a = GradedSpace::new(U1, [(charge(-1), 2), (charge(0), 1), (charge(1), 3)]).unwrap();
     let dual = a.dual().unwrap();
     macro_rules! check {
         ($d:ty) => {{

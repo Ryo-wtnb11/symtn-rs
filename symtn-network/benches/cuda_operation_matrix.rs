@@ -47,9 +47,9 @@ mod device {
     use symtn::error::FusionAlgebraError;
     use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
     use symtn::sector::{
-        CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-        MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
-        TypedSectorAdmission, U1FusionRule, U1Irrep,
+        CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
+        MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, TypedSectorAdmission, U1Irrep,
+        U1,
     };
     use symtn::{
         Complex32, Complex64, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh,
@@ -619,7 +619,7 @@ mod device {
         count: usize,
     ) -> (Fixture<R, D>, CpuEngine, CudaEngine)
     where
-        R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeAdmissionMode>
+        R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
             + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -695,7 +695,7 @@ mod device {
         R: TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -1498,7 +1498,7 @@ mod device {
         R: TypedSectorAdmission<
                 Sector = <R as symtn::sector::SectorCodec>::Sector,
                 Error = FusionAlgebraError,
-                Mode = MultiplicityFreeAdmissionMode,
+                Mode = MultiplicityFreeFusion,
             > + MultiplicityFreeRigidSymbols<Scalar = f64>
             + CheckedFusionAlgebra
             + SectorCodec
@@ -1590,7 +1590,7 @@ mod device {
     fn run_all(config: &Config) {
         provider_rows!(config, "U1", |blocks: usize, degeneracy: usize| {
             GradedSpace::new(
-                U1FusionRule,
+                U1,
                 (0..blocks).map(|index| (charge(index as i64), degeneracy)),
             )
             .expect("U(1) fixture leg")
@@ -1600,7 +1600,7 @@ mod device {
             // count of this provider is 2 in both families. That is a provider
             // capability, not a size decision made by the harness.
             GradedSpace::new(
-                FermionParityFusionRule,
+                FermionParity,
                 [
                     (FermionParityIrrep::EVEN, degeneracy),
                     (FermionParityIrrep::ODD, degeneracy),
@@ -1617,7 +1617,7 @@ mod device {
         });
         provider_rows!(config, "U1xfZ2", |blocks: usize, degeneracy: usize| {
             GradedSpace::new(
-                symtn_core::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+                symtn_core::Product::new(FermionParity, U1).unwrap(),
                 (0..blocks).map(|index| {
                     (
                         ProductSector::new(

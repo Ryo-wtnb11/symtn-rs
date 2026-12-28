@@ -13,7 +13,7 @@ use crate::seam::{decide_bond_truncation, BondTruncation};
 #[cfg(test)]
 use crate::su2::su2_rule;
 use std::collections::BTreeMap;
-use symtn_core::MultiplicityFreeAdmissionMode;
+use symtn_core::MultiplicityFreeFusion;
 
 /// The checked-tier truncation decision, with the provider's own identity and
 /// sector order.
@@ -22,7 +22,7 @@ fn checked_decision(
     spectra: &[SectorSpectrum<f64>],
     truncation: &Truncation,
 ) -> BondTruncation {
-    decide_bond_truncation::<CheckedGenericAdmissionMode, _, _>(
+    decide_bond_truncation::<GenericFusion, _, _>(
         provider,
         spectra,
         1,
@@ -187,7 +187,7 @@ fn multiplicity_free_and_infallible_generic_take_one_rank_decision() {
         .sum();
     for budget in 0..=total + 1 {
         let truncation = Truncation::rank(budget);
-        let mf = decide_bond_truncation::<MultiplicityFreeAdmissionMode, _, _>(
+        let mf = decide_bond_truncation::<MultiplicityFreeFusion, _, _>(
             &su2_provider_rule,
             &spectra,
             1,
@@ -279,15 +279,12 @@ fn multiplicity_free_and_checked_publish_one_rectangular_bond() {
         homspace,
     )
     .unwrap();
-    let real = rectangular_bond_blocks::<MultiplicityFreeAdmissionMode, _>(&mf);
+    let real = rectangular_bond_blocks::<MultiplicityFreeFusion, _>(&mf);
     assert_eq!(
         real.iter()
             .map(|(sector, shape, _)| (sector.id(), shape.clone()))
             .collect::<Vec<_>>(),
         [(0, vec![2, 3]), (2, vec![3, 2])],
     );
-    assert_eq!(
-        real,
-        rectangular_bond_blocks::<CheckedGenericAdmissionMode, _>(&checked)
-    );
+    assert_eq!(real, rectangular_bond_blocks::<GenericFusion, _>(&checked));
 }

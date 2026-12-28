@@ -19,7 +19,7 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{
     ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, Device, HeteroEngine, TensorMap,
 };
@@ -30,7 +30,7 @@ use crate::fixtures::{alternating, assert_tensors_close, at, block_bytes, hetero
 use crate::legs::{fz2_u1_legs, u1_leg, zigzag_u1_legs};
 
 /// `(M, N)` of the module doc.
-fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 2] {
+fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1, f64>; 2] {
     let [v, w, u, _] = zigzag_u1_legs();
     [
         TensorMap::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
@@ -39,7 +39,7 @@ fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 2] {
 }
 
 /// U(1) `[V, V*] ← [V]`, `V = {-1: 2, 0: 3, 1: 2}`.
-fn rank3(cpu: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
+fn rank3(cpu: &mut CpuEngine) -> TensorMap<U1, f64> {
     let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     TensorMap::rand_with_seed(cpu, [&v, &v.dual().unwrap()], [&v], 7).unwrap()
 }
@@ -50,10 +50,7 @@ const TWISTED: ContractSpec<'static> = ContractSpec::new(&[1], &[2], &[0, 2], &[
 
 /// `(H2D, D2H)` bytes of `M` on the device and `N` on the Host: `N`'s
 /// block 1 up, `M`'s blocks 0 and 2 down.
-fn device_m_staging(
-    m: &TensorMap<U1FusionRule, f64>,
-    n: &TensorMap<U1FusionRule, f64>,
-) -> (u64, u64) {
+fn device_m_staging(m: &TensorMap<U1, f64>, n: &TensorMap<U1, f64>) -> (u64, u64) {
     let (m, n) = (block_bytes(m), block_bytes(n));
     (n[1], m[0] + m[2])
 }

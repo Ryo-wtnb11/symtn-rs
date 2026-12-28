@@ -4,7 +4,7 @@ use symtn_dense::Engine;
 
 use crate::typed::probe::{self, Event};
 
-use symtn_core::{charge, U1FusionRule};
+use symtn_core::{charge, U1};
 
 use crate::typed::{
     ContractSpec, GradedSpace, StackedTensorMap, TensorMap, TypedData, TypedTensorRepr,
@@ -49,7 +49,7 @@ fn warm_contraction_plans_no_route() {
         ),
         (results.len(), 0)
     );
-    let bits = |t: &TensorMap<U1FusionRule, f64>| -> Vec<u64> {
+    let bits = |t: &TensorMap<U1, f64>| -> Vec<u64> {
         t.dense_data()
             .unwrap()
             .iter()
@@ -81,9 +81,8 @@ fn cold_contract_into_publishes_its_route() {
     let legs = a.contract(engine, &b, spec).unwrap();
     let (codomain, domain) = (legs.codomain(), legs.domain());
     crate::cache::clear();
-    let mut destination =
-        TensorMap::<U1FusionRule, f64>::zeros(engine, &codomain, &domain).unwrap();
-    let mut into = |destination: &mut TensorMap<U1FusionRule, f64>| {
+    let mut destination = TensorMap::<U1, f64>::zeros(engine, &codomain, &domain).unwrap();
+    let mut into = |destination: &mut TensorMap<U1, f64>| {
         let calls = probe::record();
         a.contract_into(engine, &b, spec, Dest::scaled(destination, 1.0, 0.0))
             .unwrap();
@@ -120,10 +119,8 @@ fn copy_c_route_equals_contract_then_permute() {
 /// The partial-coverage fixture of `copy_c_route_equals_contract_then_permute`:
 /// `c` carries charge 0 only, so the result's coupled-charge-1 block of
 /// `(p, r | q)` is reached by no GEMM.
-fn partial_copy_c_fixture(
-    engine: &mut dyn Engine,
-) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
-    let provider = Arc::new(U1FusionRule);
+fn partial_copy_c_fixture(engine: &mut dyn Engine) -> (TensorMap<U1, f64>, TensorMap<U1, f64>) {
+    let provider = Arc::new(U1);
     let open = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 3)]).unwrap();
     let bond = GradedSpace::new(provider, [(charge(0), 4)]).unwrap();
     (
@@ -213,10 +210,10 @@ fn copy_c_contract_into_writes_unreached_elements_through_the_transform() {
 #[test]
 fn reordered_compact_contract_into_scales_without_densifying() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let provider = Arc::new(U1FusionRule);
+    let provider = Arc::new(U1);
     let space = |n| GradedSpace::new(Arc::clone(&provider), [(charge(0), n)]).unwrap();
     let (p, q, c) = (space(2), space(3), space(4));
-    let t = TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, [&p, &q], [&c], 5).unwrap();
+    let t = TensorMap::<U1, f64>::rand_with_seed(engine, [&p, &q], [&c], 5).unwrap();
     let spectra = c
         .sectors()
         .unwrap()

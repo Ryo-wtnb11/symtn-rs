@@ -12,7 +12,7 @@ use symtn::sector::charge;
 use symtn::Engine;
 
 use symtn::cache::StructureCacheKind;
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 
 use crate::common::structure_cache_info as info;
@@ -124,11 +124,7 @@ fn warm_derived_spaces_skip_the_sector_structure() {
     warm_derived!(
         engine,
         "U1",
-        GradedSpace::new(
-            U1FusionRule,
-            [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],
-        )
-        .unwrap(),
+        GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)],).unwrap(),
         0,
         3
     );
@@ -152,8 +148,7 @@ fn warm_checked_generic_derived_spaces_skip_the_sector_structure() {
     let _serial = crate::counting_alloc::serial();
     symtn::cache::clear();
     let provider = Arc::new(
-        symtn::sector::LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap())
-            .unwrap(),
+        symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
     );
     warm_derived!(
         engine,

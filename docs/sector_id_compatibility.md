@@ -6,7 +6,7 @@ instead, as the [persistence format](persistence.md) does. Equal numeric IDs fro
 
 ## Product-sector codecs
 
-`ProductFusionRule` defaults to `TensorKitProductCodec` (Cantor pairing).
+`Product` defaults to `TensorKitProductCodec` (Cantor pairing).
 Custom implementations of `ProductSectorCodec` change `RuleIdentity`: spaces
 and plans from different codecs cannot mix even when their decoded labels agree.
 
@@ -42,7 +42,7 @@ order:
   Product inner lines follow fusion-symbols' native factor channel order,
   varying the first factor fastest; this differs from sorting product sectors
   by their comparison key. A generated Lie factor inside a product retains
-  category channel order, while standalone `LieGroupFusionRule` sorts encoded ids.
+  category channel order, while standalone `Lie` sorts encoded ids.
   For SU(N) with three or
   more legs on a side, TensorKit's dictionary-based inner-line order has no
   stable counterpart; symtn uses sector order there.
@@ -55,7 +55,7 @@ order:
 | CU(1) | Charge magnitude, with `0+` before `0-` |
 | `CategoryRule<TableCategory, _>` | AnyonWiki object order; Ising is `1, ψ, σ`, unlike TensorKit |
 | Products | Total enumeration degree, then lexicographic over flattened factors |
-| `LieGroupFusionRule` | TensorKit `ProductSector` order over the `GroupId` factors: sum of factor positions, then lexicographic. A simple factor's position is its graded-lexicographic Dynkin rank (SUNRepresentations' SU(N) order; the Dynkin label for SU(2)), D2 contributes two SU(2) positions and a torus charge its U(1) position above. A single simple factor's key is its ID; IDs remain the codec rank |
+| `Lie` | TensorKit `ProductSector` order over the `GroupId` factors: sum of factor positions, then lexicographic. A simple factor's position is its graded-lexicographic Dynkin rank (SUNRepresentations' SU(N) order; the Dynkin label for SU(2)), D2 contributes two SU(2) positions and a torus charge its U(1) position above. A single simple factor's key is its ID; IDs remain the codec rank |
 
 A provider without a TensorKit counterpart defaults to ID order. A codec whose
 IDs disagree with its intended semantic order must override `sector_order_key`.

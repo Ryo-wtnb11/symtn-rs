@@ -229,7 +229,7 @@ fn unit_layout_correspondence_preserves_generic_tree_and_storage_order() {
 fn unit_layout_validator_handles_local_rank_zero_and_one() {
     // What: tree rank is local to the modified side, including the two
     // TensorKit seams where total HomSpace rank does not decide the case.
-    let rule = U1FusionRule;
+    let rule = U1;
     let vacuum = rule.vacuum();
     let scalar = FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
     let scalar_structure = BlockStructure::from_blocks(vec![BlockSpec::with_key(

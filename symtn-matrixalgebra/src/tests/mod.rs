@@ -2,12 +2,12 @@
 //! test suite, split by responsibility into sibling files.
 
 use symtn_core::{
-    BlockKey, BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
-    CheckedGenericRigidSymbols, CoreError, CoupledSectorFold, FermionParityFusionRule,
-    FusionProductSpace, FusionRule, FusionStyleKind, FusionTreeHomSpace, FusionTreeKey,
-    GenericFArray, GenericFusionSymbols, GenericRMatrix, GenericRigidSymbols, InfallibleGeneric,
-    MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    RuleIdentity, SectorId, SectorLeg, SectorVec, U1FusionRule, U1Irrep, ZNFusionRule,
+    BlockKey, BraidingStyleKind, CheckedGenericFusion, CheckedGenericRigidSymbols, CoreError,
+    CoupledSectorFold, FermionParity, FusionProductSpace, FusionRule, FusionStyleKind,
+    FusionTreeHomSpace, FusionTreeKey, GenericFArray, GenericFusion, GenericFusionSymbols,
+    GenericRMatrix, GenericRigidSymbols, InfallibleGeneric, MultiplicityFreeFusionRule,
+    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, RuleIdentity, SectorId, SectorLeg,
+    SectorVec, U1Irrep, U1, ZN,
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand, OperationError,
@@ -79,7 +79,7 @@ where
     D: FactorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    factor::<CheckedGenericAdmissionMode, _, _, _, _>(engine, lease, op::SvdVals, source)
+    factor::<GenericFusion, _, _, _, _>(engine, lease, op::SvdVals, source)
 }
 
 // The checked inverse and solve admission, read through the mode's
@@ -88,7 +88,7 @@ fn factor_isomorphic_checked_generic<R: CheckedGenericFusion>(
     space: &BoundDynamicFusionMapSpace<R>,
 ) -> Result<bool, CheckedGenericFactorPlanError<R::Error>> {
     use crate::factorize::{FactorMode, FactorSpaceAuthority};
-    <CheckedGenericAdmissionMode as FactorMode<R>>::authority(space).isomorphic(space)
+    <GenericFusion as FactorMode<R>>::authority(space).isomorphic(space)
 }
 
 fn eig_vals_checked_generic<L, E, R, D>(
@@ -102,7 +102,7 @@ where
     D: FactorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    factor::<CheckedGenericAdmissionMode, _, _, _, _>(engine, lease, op::EigVals, source)
+    factor::<GenericFusion, _, _, _, _>(engine, lease, op::EigVals, source)
 }
 
 fn dense_source<'a, R, D>(input: &'a BoundDynamicTensorRef<'_, R, D>) -> FactorSource<'a, R, D> {
@@ -131,7 +131,7 @@ where
     D: FactorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    factor::<CheckedGenericAdmissionMode, _, _, _, _>(
+    factor::<GenericFusion, _, _, _, _>(
         engine,
         dense,
         op::EighVals {

@@ -199,7 +199,7 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
 
 /// A sector too large for one thread block, in `f64`, between two that fit, so
 /// with every fitting block in the kernel one call mixes both routes.
-fn mixed_route_leg() -> GradedSpace<symtn::sector::U1FusionRule> {
+fn mixed_route_leg() -> GradedSpace<symtn::sector::U1> {
     crate::legs::u1_leg(&[(0, 2), (1, 130), (2, 5)])
 }
 

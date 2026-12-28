@@ -47,10 +47,9 @@ use symtn::{Dest, Engine};
 
 use symtn::bounds::{TensorRule, TensorScalar};
 use symtn::sector::{
-    BraidingStyleKind, CheckedCanonicalUnitFusionRule, CheckedGenericAdmissionMode,
-    CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols,
-    FermionParityFusionRule, FermionParityIrrep, FusionStyleKind, GenericFArray, GenericRMatrix,
-    RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
+    BraidingStyleKind, CheckedCanonicalUnitFusionRule, CheckedGenericFusion, CheckedGenericPivotal,
+    CheckedGenericRigidSymbols, FermionParity, FermionParityIrrep, FusionStyleKind, GenericFArray,
+    GenericFusion, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
 use symtn::{BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, TensorMap};
 
@@ -65,7 +64,7 @@ const ODD: SectorId = SectorId::new(1);
 
 /// A checked Generic twin of fZ2 (`Z2` fusion, real symbols) whose braiding
 /// and odd-sector twist are parameters: fermionic with `θ(odd) = -1` is the
-/// checked counterpart of [`FermionParityFusionRule`]; anyonic with a
+/// checked counterpart of [`FermionParity`]; anyonic with a
 /// non-unit `θ(odd)` makes the twist a non-sign rescaling.
 #[derive(Debug)]
 struct CheckedZ2 {
@@ -271,7 +270,7 @@ impl CheckedGenericPivotal for CheckedZ2 {
 impl TypedSectorAdmission for CheckedZ2 {
     type Sector = FermionParityIrrep;
     type Error = InvalidSector;
-    type Mode = CheckedGenericAdmissionMode;
+    type Mode = GenericFusion;
 
     fn typed_rule_identity(&self) -> RuleIdentity {
         CheckedGenericFusion::rule_identity(self)
@@ -415,7 +414,7 @@ fn compact_twist_stays_compact_and_agrees_across_modes() {
     // including the checked Generic fZ2 twin, keep the spectrum and give
     // identical values.
     let real = |x: f64| x;
-    let mf = twist_rows!(engine, FermionParityFusionRule, -1.0, f64, real);
+    let mf = twist_rows!(engine, FermionParity, -1.0, f64, real);
     let checked = twist_rows!(
         engine,
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0),
@@ -426,7 +425,7 @@ fn compact_twist_stays_compact_and_agrees_across_modes() {
     assert_eq!(mf, checked);
 
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
-    let mf = twist_rows!(engine, FermionParityFusionRule, -1.0, Complex64, complex);
+    let mf = twist_rows!(engine, FermionParity, -1.0, Complex64, complex);
     let checked = twist_rows!(
         engine,
         CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0),
@@ -502,7 +501,7 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
     let _serial = crate::counting_alloc::serial();
     // What: SU(2) is bosonic, so twist returns the compact receiver as is in
     // both modes.
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     let su2 = [(0usize, 2usize), (1, 3), (2, 1)];
     let mf_leg = GradedSpace::new(
         su2_rule(),
@@ -510,7 +509,7 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
     )
     .unwrap();
     let checked_leg = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -598,8 +597,8 @@ fn compact_twist_allocates_linear_in_the_spectrum_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_twist_bytes(&odd_diagonal(FermionParityFusionRule, K)),
-            warmed_twist_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
+            warmed_twist_bytes(&odd_diagonal(FermionParity, K)),
+            warmed_twist_bytes(&odd_diagonal(FermionParity, 2 * K)),
         ),
         (
             "checked",
@@ -904,13 +903,13 @@ fn compact_compose_and_contract_agree_across_modes() {
     // What: compose and one-leg contract against a compact diagonal are one
     // mode-free arm: both modes give the same storage form and values, equal to
     // the dense route, for f64 and Complex64 and for every output order.
-    use symtn::sector::ZNFusionRule;
+    use symtn::sector::ZN;
     let cases: Vec<BondCase> = COMPOSE_CASES.into_iter().chain(CONTRACT_CASES).collect();
     let real = |x: f64| x;
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
     assert_rows_close(
         &bond_rows(
-            &bond_fixture(&z2_leg(ZNFusionRule::new(2).unwrap()), parity, real),
+            &bond_fixture(&z2_leg(ZN::new(2).unwrap()), parity, real),
             &cases,
         ),
         &bond_rows(
@@ -924,7 +923,7 @@ fn compact_compose_and_contract_agree_across_modes() {
     );
     assert_rows_close(
         &bond_rows(
-            &bond_fixture(&z2_leg(ZNFusionRule::new(2).unwrap()), parity, complex),
+            &bond_fixture(&z2_leg(ZN::new(2).unwrap()), parity, complex),
             &cases,
         ),
         &bond_rows(
@@ -953,10 +952,7 @@ fn fermionic_compact_compose_and_contract_agree_across_modes() {
                 Complex64::new(x, 0.0)
             }
         };
-        let mf = bond_rows(
-            &bond_fixture(&z2_leg(FermionParityFusionRule), parity, conv),
-            &cases,
-        );
+        let mf = bond_rows(&bond_fixture(&z2_leg(FermionParity), parity, conv), &cases);
         let checked = bond_fixture(
             &z2_leg(CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0)),
             parity,
@@ -971,8 +967,8 @@ fn multiplicity_free_u1_compact_compose_and_contract_match_the_dense_route() {
     let _serial = crate::counting_alloc::serial();
     // What: a non-self-dual U(1) bond (charges ±1 swap under duality) takes the
     // same arms, including the bent outputs whose permute moves a dual sector.
-    use symtn::sector::{charge, U1FusionRule, U1Irrep};
-    let leg = GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 3)]).unwrap();
+    use symtn::sector::{charge, U1Irrep, U1};
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     let charge = |sector: &U1Irrep| {
         if *sector == U1Irrep::new(1).unwrap() {
             1.0
@@ -1081,7 +1077,7 @@ fn su2_compact_compose_and_contract_agree_across_modes() {
     let _serial = crate::counting_alloc::serial();
     // What: the non-Abelian row. The bent outputs carry SU(2) bending
     // coefficients through the mode's own permute.
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     let su2 = [(0usize, 2usize), (1, 3), (2, 1)];
     let mf_leg = GradedSpace::new(
         su2_rule(),
@@ -1089,7 +1085,7 @@ fn su2_compact_compose_and_contract_agree_across_modes() {
     )
     .unwrap();
     let checked_leg = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -1183,10 +1179,7 @@ fn declined_compact_arms_report_the_dense_route_error() {
     );
 
     for (mode, errors) in [
-        (
-            "multiplicity-free",
-            non_composable_errors(|| FermionParityFusionRule),
-        ),
+        ("multiplicity-free", non_composable_errors(|| FermionParity)),
         (
             "checked",
             non_composable_errors(|| CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0)),
@@ -1355,8 +1348,8 @@ fn compact_square_allocates_linear_in_the_spectrum_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_square_bytes(&odd_diagonal(FermionParityFusionRule, K)),
-            warmed_square_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
+            warmed_square_bytes(&odd_diagonal(FermionParity, K)),
+            warmed_square_bytes(&odd_diagonal(FermionParity, 2 * K)),
         ),
         (
             "checked",
@@ -1397,7 +1390,7 @@ fn fermionic_dual_open_leg_compact_compose_and_contract_agree_across_modes() {
         let open = leg.dual().unwrap();
         bond_fixture_on(&leg, &open, parity, |x: f64| Complex64::new(x, 0.25 - x))
     }
-    let mf = bond_rows(&fixture(z2_leg(FermionParityFusionRule)), &cases);
+    let mf = bond_rows(&fixture(z2_leg(FermionParity)), &cases);
     let checked = fixture(z2_leg(CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0)));
     assert_rows_close(&mf, &bond_rows(&checked, &cases));
 }
@@ -1547,7 +1540,7 @@ fn compact_swap_and_braid_agree_across_modes() {
     // mode-free arm: both modes keep it compact on
     // `dual(domain)` with TensorKit's coefficient, and both read the braid's
     // dense result from the spectrum, equal to the dense route.
-    use symtn::sector::ZNFusionRule;
+    use symtn::sector::ZN;
     macro_rules! rows {
         ($fermionic:expr, $mf:expr, $checked:expr, $conv:expr) => {{
             let (mf, mf_leg) = z2_diagonal($mf, $conv);
@@ -1566,8 +1559,8 @@ fn compact_swap_and_braid_agree_across_modes() {
     let bosonic = || CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0);
     let fermionic = || CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0);
     for checked in [
-        rows!(false, ZNFusionRule::new(2).unwrap(), bosonic(), real),
-        rows!(true, FermionParityFusionRule, fermionic(), real),
+        rows!(false, ZN::new(2).unwrap(), bosonic(), real),
+        rows!(true, FermionParity, fermionic(), real),
     ] {
         let swapped = checked.permute(engine, &[1], &[0]).unwrap();
         let root = swapped
@@ -1575,8 +1568,8 @@ fn compact_swap_and_braid_agree_across_modes() {
             .unwrap();
         assert!(root.dense_data().is_err());
     }
-    rows!(false, ZNFusionRule::new(2).unwrap(), bosonic(), complex);
-    rows!(true, FermionParityFusionRule, fermionic(), complex);
+    rows!(false, ZN::new(2).unwrap(), bosonic(), complex);
+    rows!(true, FermionParity, fermionic(), complex);
 }
 
 #[test]
@@ -1608,8 +1601,8 @@ fn multiplicity_free_u1_compact_swap_moves_each_spectrum_to_the_dual_sector() {
     let _serial = crate::counting_alloc::serial();
     // What: U(1) charges ±1 trade places under duality, so each swapped
     // spectrum sits on the dual charge with coefficient 1.
-    use symtn::sector::{charge, U1FusionRule, U1Irrep};
-    let leg = GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 3)]).unwrap();
+    use symtn::sector::{charge, U1Irrep, U1};
+    let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     for complex in [false, true] {
         let conv = |x: f64| Complex64::new(x, if complex { 1.0 - x } else { 0.0 });
         let d = TensorMap::diagonal(
@@ -1647,7 +1640,7 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
     // What: the non-Abelian row. TensorKit's swap coefficient is 1 on
     // j = 0, 1/2 and 1 (up to its rounding); both modes keep the spectrum and
     // agree with each other and with their dense routes.
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     let su2 = [(0usize, 2usize), (1, 3), (2, 1)];
     let tensorkit_coefficient = [1.0, 1.0, 1.0];
     let values = |twice: usize, k: usize| -> Vec<f64> {
@@ -1659,7 +1652,7 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
     )
     .unwrap();
     let checked_leg = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -1716,9 +1709,9 @@ fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
     // What: non-self-dual SU(3) irreps on a dual leg (`[1,0]^2 + [0,1]`
     // dualized): the swapped spectrum moves to the destination's dual labels,
     // read from the staged destination, and equals the dense route.
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     let leg = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         [(su_irrep(&[1i64, 0]), 2), (su_irrep(&[0, 1]), 1)],
     )
     .unwrap()
@@ -1893,8 +1886,8 @@ fn compact_swap_allocates_linear_in_the_spectrum_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_swap_bytes(&odd_diagonal(FermionParityFusionRule, K)),
-            warmed_swap_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
+            warmed_swap_bytes(&odd_diagonal(FermionParity, K)),
+            warmed_swap_bytes(&odd_diagonal(FermionParity, 2 * K)),
         ),
         (
             "checked",
@@ -1950,7 +1943,7 @@ fn compact_full_trace_agrees_across_modes() {
     // modes read the spectrum with the
     // dense route's compiled coefficients and agree with it, with each other
     // and with the hand supertrace (θ(odd) = -1 for fZ2).
-    use symtn::sector::ZNFusionRule;
+    use symtn::sector::ZN;
     macro_rules! rows {
         ($mf:expr, $checked:expr, $odd:expr, $conv:expr) => {{
             let conv = $conv;
@@ -1993,10 +1986,10 @@ fn compact_full_trace_agrees_across_modes() {
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
     let bosonic = || CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0);
     let fermionic = || CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0);
-    rows!(ZNFusionRule::new(2).unwrap(), bosonic(), 1.0, real);
-    rows!(FermionParityFusionRule, fermionic(), -1.0, real);
-    rows!(ZNFusionRule::new(2).unwrap(), bosonic(), 1.0, complex);
-    rows!(FermionParityFusionRule, fermionic(), -1.0, complex);
+    rows!(ZN::new(2).unwrap(), bosonic(), 1.0, real);
+    rows!(FermionParity, fermionic(), -1.0, real);
+    rows!(ZN::new(2).unwrap(), bosonic(), 1.0, complex);
+    rows!(FermionParity, fermionic(), -1.0, complex);
 }
 
 #[test]
@@ -2038,7 +2031,7 @@ fn su2_compact_full_trace_agrees_across_modes() {
     let _serial = crate::counting_alloc::serial();
     // What: the non-Abelian row; SU(2) is bosonic, so the hand trace is
     // `Σ_j (2j + 1) Σ_i s_j[i]`.
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::Lie;
     let su2 = [(0usize, 2usize), (1, 3), (2, 1)];
     let values = |twice: usize, k: usize| -> Vec<f64> {
         (0..k).map(|i| 0.5 + (twice * 4 + i) as f64).collect()
@@ -2053,7 +2046,7 @@ fn su2_compact_full_trace_agrees_across_modes() {
     )
     .unwrap();
     let checked_leg = GradedSpace::new(
-        LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
+        Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
@@ -2188,8 +2181,8 @@ fn compact_full_trace_allocates_no_spectrum_sized_buffer_in_both_modes() {
     let rows = [
         (
             "multiplicity-free",
-            warmed_trace_bytes(&odd_diagonal(FermionParityFusionRule, K)),
-            warmed_trace_bytes(&odd_diagonal(FermionParityFusionRule, 2 * K)),
+            warmed_trace_bytes(&odd_diagonal(FermionParity, K)),
+            warmed_trace_bytes(&odd_diagonal(FermionParity, 2 * K)),
         ),
         (
             "checked",
@@ -2227,7 +2220,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
-    use symtn::sector::{charge, U1FusionRule, U1Irrep, ZNFusionRule};
+    use symtn::sector::{charge, U1Irrep, U1, ZN};
     fn assert_same<D: TensorScalar + Copy>(
         engine: &mut dyn symtn::Engine,
         what: &str,
@@ -2325,22 +2318,12 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     }
     let real = |x: f64| x;
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
-    let u1 = || GradedSpace::new(U1FusionRule, [(charge(-1), 2), (charge(1), 3)]).unwrap();
+    let u1 = || GradedSpace::new(U1, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     let charge = |sector: &U1Irrep| f64::from(sector.charge());
-    cuda_rows!(
-        "Z2 f64",
-        z2_leg(ZNFusionRule::new(2).unwrap()),
-        parity,
-        real
-    );
-    cuda_rows!(
-        "Z2 c64",
-        z2_leg(ZNFusionRule::new(2).unwrap()),
-        parity,
-        complex
-    );
-    cuda_rows!("fZ2 f64", z2_leg(FermionParityFusionRule), parity, real);
-    cuda_rows!("fZ2 c64", z2_leg(FermionParityFusionRule), parity, complex);
+    cuda_rows!("Z2 f64", z2_leg(ZN::new(2).unwrap()), parity, real);
+    cuda_rows!("Z2 c64", z2_leg(ZN::new(2).unwrap()), parity, complex);
+    cuda_rows!("fZ2 f64", z2_leg(FermionParity), parity, real);
+    cuda_rows!("fZ2 c64", z2_leg(FermionParity), parity, complex);
     cuda_rows!("U(1) f64", u1(), charge, real);
     cuda_rows!("U(1) c64", u1(), charge, complex);
 }
@@ -2489,7 +2472,7 @@ fn compact_transform_into_allocates_no_dense_source_in_both_modes() {
     // structure into the caller's destination: no allocation as large as the
     // `k²` dense image the decline route would build, in either mode.
     let dense_payload = K * K * std::mem::size_of::<f64>();
-    let mf = odd_diagonal(FermionParityFusionRule, K);
+    let mf = odd_diagonal(FermionParity, K);
     let checked = odd_diagonal(CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0), K);
     for op in BOND_INTO_OPS {
         for (mode, allocs) in [
@@ -3042,23 +3025,23 @@ fn compact_contract_into_is_alpha_eager_plus_beta_destination_in_every_mode() {
     // `D . D` included, so `_into` is eager's value with `α`/`β` in the
     // multiplicity-free mode, bosonic and fermionic, and the checked mode,
     // which admits bosonic contraction only.
-    use symtn::sector::ZNFusionRule;
+    use symtn::sector::ZN;
     let complex = |x: f64| Complex64::new(x, 0.5 * x - 0.25);
     let alpha = Complex64::new(1.5, -0.5);
     contract_into_rows(
-        &bond_fixture(&z2_leg(ZNFusionRule::new(2).unwrap()), parity, |x: f64| x),
+        &bond_fixture(&z2_leg(ZN::new(2).unwrap()), parity, |x: f64| x),
         1.5,
     );
     contract_into_rows(
-        &bond_fixture(&z2_leg(ZNFusionRule::new(2).unwrap()), parity, complex),
+        &bond_fixture(&z2_leg(ZN::new(2).unwrap()), parity, complex),
         alpha,
     );
     contract_into_rows(
-        &bond_fixture(&z2_leg(FermionParityFusionRule), parity, |x: f64| x),
+        &bond_fixture(&z2_leg(FermionParity), parity, |x: f64| x),
         1.5,
     );
     contract_into_rows(
-        &bond_fixture(&z2_leg(FermionParityFusionRule), parity, complex),
+        &bond_fixture(&z2_leg(FermionParity), parity, complex),
         alpha,
     );
     let rule = || CheckedZ2::new(BraidingStyleKind::Bosonic, 1.0);

@@ -50,11 +50,7 @@ impl CountingDualRule {
         if self.fail.iter().any(|&charge| u1(charge) == sector) {
             return Err(FusionAlgebraError::InvalidSector { sector });
         }
-        Ok(if self.negate {
-            U1FusionRule.dual(sector)
-        } else {
-            sector
-        })
+        Ok(if self.negate { U1.dual(sector) } else { sector })
     }
 }
 
@@ -71,13 +67,13 @@ impl FusionRule for CountingDualRule {
         BraidingStyleKind::Bosonic
     }
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
     fn dual(&self, sector: SectorId) -> SectorId {
         self.query(sector).expect("representable sector")
     }
     fn fusion_channels(&self, left: SectorId, right: SectorId) -> SectorVec {
-        U1FusionRule.fusion_channels(left, right)
+        U1.fusion_channels(left, right)
     }
 }
 
@@ -90,7 +86,7 @@ impl CheckedFusionAlgebra for CountingDualRule {
         left: SectorId,
         right: SectorId,
     ) -> Result<SectorVec, FusionAlgebraError> {
-        Ok(U1FusionRule.fusion_channels(left, right))
+        Ok(U1.fusion_channels(left, right))
     }
     fn try_nsymbol(
         &self,
@@ -98,7 +94,7 @@ impl CheckedFusionAlgebra for CountingDualRule {
         right: SectorId,
         coupled: SectorId,
     ) -> Result<usize, FusionAlgebraError> {
-        Ok(U1FusionRule.nsymbol(left, right, coupled))
+        Ok(U1.nsymbol(left, right, coupled))
     }
 }
 
@@ -114,7 +110,7 @@ impl CheckedGenericFusion for CountingDualRule {
         BraidingStyleKind::Bosonic
     }
     fn vacuum(&self) -> SectorId {
-        U1FusionRule.vacuum()
+        U1.vacuum()
     }
     fn try_dual(&self, sector: SectorId) -> Result<SectorId, FusionAlgebraError> {
         self.query(sector)
@@ -124,14 +120,14 @@ impl CheckedGenericFusion for CountingDualRule {
         left: SectorId,
         right: SectorId,
     ) -> Result<SectorVec, FusionAlgebraError> {
-        Ok(U1FusionRule.fusion_channels(left, right))
+        Ok(U1.fusion_channels(left, right))
     }
     fn try_fusion_channels_in_table(
         &self,
         left: SectorId,
         right: SectorId,
     ) -> Result<SectorVec, FusionAlgebraError> {
-        Ok(U1FusionRule.fusion_channels(left, right))
+        Ok(U1.fusion_channels(left, right))
     }
     fn try_nsymbol(
         &self,
@@ -139,7 +135,7 @@ impl CheckedGenericFusion for CountingDualRule {
         right: SectorId,
         coupled: SectorId,
     ) -> Result<usize, FusionAlgebraError> {
-        Ok(U1FusionRule.nsymbol(left, right, coupled))
+        Ok(U1.nsymbol(left, right, coupled))
     }
 }
 
@@ -296,7 +292,7 @@ fn trusted_and_validated_derivations_are_the_same_homspace() {
     let _guard = crate::tests::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let rule = U1FusionRule;
+    let rule = U1;
     let source = || {
         FusionTreeHomSpace::new(
             FusionProductSpace::new([
@@ -360,7 +356,7 @@ fn filling_the_dual_map_under_any_identity_kind_keeps_the_charge() {
         RuleIdentity::new_unique::<CountingDualRule>(),
         content(),
         RuleIdentity::compose_with_codec::<CountingDualRule>(
-            RuleIdentity::of_type::<U1FusionRule>(),
+            RuleIdentity::of_type::<U1>(),
             content(),
         ),
     ];

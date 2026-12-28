@@ -23,8 +23,8 @@ use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::expert::HostReadableStorage;
 use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
-    TypedSectorAdmission, U1FusionRule, U1Irrep,
+    charge, FermionParity, FermionParityIrrep, Product, ProductSector, TypedSectorAdmission,
+    U1Irrep, U1,
 };
 use symtn::{
     BlockFusionTrees, CoupledBlock, CoupledBlockPayload, GradedSpace, MultiplicityIndex, TensorMap,
@@ -492,7 +492,7 @@ macro_rules! physical_case {
     }};
 }
 
-type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1 = Product<FermionParity, U1>;
 
 fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
     let sector = |q: i32| {
@@ -504,7 +504,7 @@ fn fz2u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
         ProductSector::new(parity, U1Irrep::new(q).unwrap())
     };
     let v = GradedSpace::new(
-        Fz2U1::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        Fz2U1::new(FermionParity, U1).unwrap(),
         [(-1, 2), (0, 1), (1, 2), (2, 1)].map(|(q, n)| (sector(q), n)),
     )
     .unwrap();
@@ -655,12 +655,11 @@ mod su3 {
     use symtn::Engine;
 
     use super::*;
-    use symtn::sector::LieGroupFusionRule;
+    use symtn::sector::{GenericFusion, Lie};
 
-    pub(super) fn legs() -> [GradedSpace<LieGroupFusionRule>; 3] {
-        let provider = Arc::new(
-            LieGroupFusionRule::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
-        );
+    pub(super) fn legs() -> [GradedSpace<Lie<GenericFusion>>; 3] {
+        let provider =
+            Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let octet = GradedSpace::new(
             Arc::clone(&provider),
             [(su_irrep(&[1i64, 1]), 2), (su_irrep(&[0, 0]), 1)],
@@ -698,7 +697,7 @@ mod su3 {
                 a.block(&su_irrep(&[1i64])),
                 Err(error) if matches!(crate::common::structure_cause(&error), Some(
                     symtn::error::CheckedGenericStructureError::Provider(
-                        symtn::sector::LieGroupFusionRuleError::Provider(
+                        symtn::sector::LieRuleError::Provider(
                             fusion_symbols::lie::LieError::InvalidLabel
                         )
                     )

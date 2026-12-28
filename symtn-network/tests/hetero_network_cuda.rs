@@ -26,7 +26,7 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::sector::U1FusionRule;
+use symtn::sector::U1;
 use symtn::{CpuEngine, Device, HeteroEngine, Mixed, TensorMap};
 use symtn_network::{
     plan_cache, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork,
@@ -37,8 +37,8 @@ use crate::fixtures::{at, block_bytes, hetero, moved, G, H};
 use crate::legs::zigzag_u1_legs;
 use crate::numerics::assert_slices_close;
 
-type Host = TensorMap<U1FusionRule, f64>;
-type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
+type Host = TensorMap<U1, f64>;
+type Split = TensorMap<U1, f64, Mixed<f64>>;
 
 /// `(M, N, P)` of the module doc.
 fn operands(cpu: &mut CpuEngine) -> [Host; 3] {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::TreeTransformStructure;
-use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, U1FusionRule, U1Irrep};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, U1Irrep, U1};
 
 /// A U(1) leg of charges `charges`, each of degeneracy `dim`.
 fn leg(charges: core::ops::RangeInclusive<i32>, dim: usize) -> SectorLeg {
@@ -53,7 +53,7 @@ fn fixtures() -> Vec<(Arc<BlockStructure>, TreeTransformStructure<f64>)> {
             FusionProductSpace::new(codomain),
             FusionProductSpace::new(domain),
         )
-        .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+        .coupled_subblock_structure_from_leg_degeneracies(&U1)
         .unwrap();
         let specs = (0..structure.block_count())
             .filter(|block| block % 3 != 2)

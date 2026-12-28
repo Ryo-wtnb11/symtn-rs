@@ -25,7 +25,7 @@ fn concurrent_equal_hom_spaces_share_semantics_without_global_interning() {
 #[test]
 fn coupled_sector_regions_describe_canonical_matrix_spans() {
     // What: canonical coupled storage compiles to exact sector ranges and tree extents.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = || SectorLeg::new([(z2_even(), 2), (z2_odd(), 2)], false);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg(), leg()]),
@@ -288,7 +288,7 @@ fn coupled_sector_regions_reject_shape_mismatch_before_irrelevant_overflow() {
 #[test]
 fn coupled_sector_regions_reject_noncanonical_and_incomplete_grids() {
     // What: independently packed subblocks and a missing tree pair cannot claim direct spans.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     let leg = || SectorLeg::new([(z2_even(), 1), (z2_odd(), 1)], false);
     let homspace = FusionTreeHomSpace::new(
         FusionProductSpace::new([leg(), leg()]),
@@ -344,7 +344,7 @@ fn coupled_sector_regions_reject_noncanonical_and_incomplete_grids() {
 fn part_regions_reject_overlapping_or_unsorted_regions() {
     // What: a part's region table must be compacted in region order and
     // sorted by coupled sector, which the trusted bodies and lookups assume.
-    let rule = ZNFusionRule::new(2).unwrap();
+    let rule = ZN::new(2).unwrap();
     // Degeneracies unlike the other fixtures': structures are interned, and
     // this test fills the region cache another test observes cold.
     let leg = || SectorLeg::new([(z2_even(), 3), (z2_odd(), 3)], false);
@@ -388,7 +388,7 @@ fn part_starts_compact_in_region_order() {
         FusionProductSpace::new([leg(false)]),
         FusionProductSpace::new([leg(false)]),
     )
-    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .coupled_subblock_structure_from_leg_degeneracies(&U1)
     .unwrap();
     let regions = structure.coupled_sector_regions(1).unwrap().unwrap();
     // Regions of 1, 4 and 9 elements.

@@ -7,7 +7,7 @@ use super::*;
 use crate::typed::dispatch::TypedTruncationDispatch;
 use crate::typed::factorize::{svd_bond_legs, RealSpectra};
 use crate::typed::{ExecContext, LeftPolar, RightPolar, Svd, Truncation};
-use symtn_core::MultiplicityFreeAdmissionMode;
+use symtn_core::MultiplicityFreeFusion;
 use symtn_dense::{DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     compact_factor_routes, full_svd_spaces,
@@ -65,7 +65,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -83,11 +83,11 @@ where
     /// permute, they may differ in the last bits.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, Svd, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // Singular values `x + 1` and `x - 1`.
     /// let mut member = |x: f64| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
@@ -173,11 +173,11 @@ where
     ///   member `i` is [`TensorMap::svd_trunc`] of member `i`.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule, U1Irrep};
+    /// use symtn::sector::{charge, U1, U1Irrep};
     /// use symtn::{GradedSpace, StackedTensorMap, Svd, TensorMap, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 3), (charge(1), 1)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 1)])?;
     /// // Three singular values in sector 0 and one in sector 1.
     /// let sector_zero = U1Irrep::new(0)?;
     /// let mut member = |zero: [f64; 3], one: f64| {
@@ -336,7 +336,7 @@ where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
             Error = symtn_core::FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
+            Mode = MultiplicityFreeFusion,
         > + MultiplicityFreeRigidSymbols
         + CheckedFusionAlgebra
         + SectorCodec,
@@ -357,11 +357,11 @@ where
     /// path without vectors.
     ///
     /// ```
-    /// use symtn::sector::{charge, U1FusionRule};
+    /// use symtn::sector::{charge, U1};
     /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let leg = GradedSpace::new(U1FusionRule, [(charge(0), 2)])?;
+    /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let mut member = |values: [f64; 2]| {
     ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { values[at[0]] } else { 0.0 }

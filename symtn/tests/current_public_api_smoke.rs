@@ -2,9 +2,7 @@
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::bounds::{TensorRule, TensorScalar};
-use symtn::sector::{
-    charge, FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
-};
+use symtn::sector::{charge, FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{ContractSpec, GradedSpace, Svd, TensorMap, Truncation};
 
 use crate::numerics;
@@ -33,10 +31,10 @@ where
 fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     let engine = &mut symtn_dense::CpuEngine::serial();
 
-    let u1 = GradedSpace::new(U1FusionRule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
-    let u1_tensor = TensorMap::<U1FusionRule, f64>::zeros(engine, [&u1], [&u1]).unwrap();
+    let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2)]).unwrap();
+    let u1_tensor = TensorMap::<U1, f64>::zeros(engine, [&u1], [&u1]).unwrap();
     inspect_generically(&u1_tensor);
-    let generic_u1: TensorMap<U1FusionRule, f64> = zeros_generically(&u1).unwrap();
+    let generic_u1: TensorMap<U1, f64> = zeros_generically(&u1).unwrap();
     assert_eq!(generic_u1.subblock_count(), u1_tensor.subblock_count());
     let coupled: Vec<_> = (0..u1_tensor.subblock_count())
         .map(|block| *u1_tensor.subblock_fusion_trees(block).unwrap().coupled())
@@ -49,7 +47,7 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
     assert!(su2_tensor.subblock_count() >= 2);
 
     let product = GradedSpace::new(
-        symtn_sectors::ProductFusionRule::new(FermionParityFusionRule, U1FusionRule).unwrap(),
+        symtn_sectors::Product::new(FermionParity, U1).unwrap(),
         [
             (
                 ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap()),
@@ -69,18 +67,21 @@ fn constructs_u1_su2_and_product_tensors_from_provider_labels() {
 #[test]
 fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let space = GradedSpace::new(U1FusionRule, [(charge(0), 2)]).unwrap();
+    let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let tensor =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(engine, [&space], [&space], |_, index| {
-            match index {
+        TensorMap::<U1, f64>::from_subblock_fn(
+            engine,
+            [&space],
+            [&space],
+            |_, index| match index {
                 [0, 0] => 3.0,
                 [1, 1] => 2.0,
                 _ => 1.0,
-            }
-        })
+            },
+        )
         .unwrap();
 
-    let identity = TensorMap::<U1FusionRule, f64>::isomorphism(engine, [&space], [&space]).unwrap();
+    let identity = TensorMap::<U1, f64>::isomorphism(engine, [&space], [&space]).unwrap();
     // Each entry sums the two-dimensional contracted leg.
     numerics::assert_slices_close(
         "identity contraction",
@@ -106,13 +107,11 @@ fn u1_index_contraction_trace_and_decomposition_paths_are_executable() {
     );
     assert_eq!(identity.tr(engine).unwrap(), 2.0);
 
-    let rank_three = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
-        engine,
-        [&space, &space],
-        [&space],
-        |_, i| (1 + i[0] + 2 * i[1] + 4 * i[2]) as f64,
-    )
-    .unwrap();
+    let rank_three =
+        TensorMap::<U1, f64>::from_subblock_fn(engine, [&space, &space], [&space], |_, i| {
+            (1 + i[0] + 2 * i[1] + 4 * i[2]) as f64
+        })
+        .unwrap();
     let roundtrip = rank_three
         .permute(engine, &[1, 0], &[2])
         .unwrap()

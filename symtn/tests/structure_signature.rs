@@ -27,13 +27,10 @@ fn set_structure_cache_byte_budget(kind: StructureCacheKind, bytes: u64) {
     symtn::cache::configure_budgets([(kind, bytes)]);
 }
 
-use symtn::sector::{
-    FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
-    U1Irrep,
-};
+use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
 use symtn::{GradedSpace, StructureSignature, TensorMap};
 
-type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+type Fz2U1Rule = Product<FermionParity, U1>;
 
 fn hash_of(signature: &StructureSignature) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -112,7 +109,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
             1 => [(q(-1), 2), (q(0), 2), (q(1), 3)],
             _ => [(q(-1), 2), (q(0), 1), (q(2), 3)],
         };
-        GradedSpace::new(U1FusionRule, pairs).unwrap()
+        GradedSpace::new(U1, pairs).unwrap()
     });
     check_fixture!(engine, "SU2", |variant| {
         let j = su2_irrep;
@@ -124,7 +121,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
         GradedSpace::new(su2_rule(), pairs).unwrap()
     });
     check_fixture!(engine, "fZ2xU1", |variant| {
-        let rule = Arc::new(Fz2U1Rule::new(FermionParityFusionRule, U1FusionRule).unwrap());
+        let rule = Arc::new(Fz2U1Rule::new(FermionParity, U1).unwrap());
         let even =
             |charge| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(charge).unwrap());
         let odd =
@@ -139,10 +136,7 @@ fn fixtures_are_equal_iff_structure_is_equal() {
     #[cfg(feature = "cgc-gen")]
     check_fixture!(engine, "SU3 checked Generic", |variant| {
         let rule = Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(3).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap(),
         );
         let pairs = match variant {
             0 => [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 2)],
@@ -162,14 +156,12 @@ fn checked_generic_rule_instance_separates_signatures() {
     // (the unit test checks the fields), so the rule alone separates them.
     let rule = |rank: usize| {
         Arc::new(
-            symtn::sector::LieGroupFusionRule::generic(
-                fusion_symbols::lie::GroupId::su(rank).unwrap(),
-            )
-            .unwrap(),
+            symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
         )
     };
     let (first_su3, second_su3, su4) = (rule(3), rule(3), rule(4));
-    let mut signature = |rule: &Arc<symtn::sector::LieGroupFusionRule>, trivial: LieIrrep| {
+    let mut signature = |rule: &Arc<symtn::sector::Lie<symtn::sector::GenericFusion>>,
+                         trivial: LieIrrep| {
         let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
         TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
@@ -184,15 +176,15 @@ fn checked_generic_rule_instance_separates_signatures() {
     assert_differ(&su3, &signature(&su4, su_irrep(&[0, 0, 0])), "SU3 vs SU4");
 }
 
-fn u1_leg(charges: std::ops::RangeInclusive<i32>, degeneracy: usize) -> GradedSpace<U1FusionRule> {
+fn u1_leg(charges: std::ops::RangeInclusive<i32>, degeneracy: usize) -> GradedSpace<U1> {
     GradedSpace::new(
-        U1FusionRule,
+        U1,
         charges.map(|charge| (symtn::sector::charge(charge.into()), degeneracy)),
     )
     .unwrap()
 }
 
-fn u1_signature(leg: &GradedSpace<U1FusionRule>) -> StructureSignature {
+fn u1_signature(leg: &GradedSpace<U1>) -> StructureSignature {
     let engine = &mut symtn_dense::CpuEngine::serial();
     TensorMap::<_, f64>::zeros(engine, [leg, leg], [leg])
         .unwrap()

@@ -5,7 +5,7 @@
 //! permissive (a silent wrong answer on an out-of-domain id) and never less
 //! (an unnecessary panic on a representable one).
 //!
-//! Two providers are deliberately absent. `ProductFusionRule` keeps two
+//! Two providers are deliberately absent. `Product` keeps two
 //! independent bodies on purpose: its `FusionRule` impl accepts components
 //! that are not `CheckedFusionAlgebra`, so it cannot forward without
 //! restricting which providers compose — its infallible `nsymbol` validates
@@ -20,9 +20,8 @@ use std::panic::{self, AssertUnwindSafe};
 
 use crate::tables::*;
 use symtn_sectors::{
-    spin, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
-    FermionParityIrrep, FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId,
-    U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    spin, CU1Irrep, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, FusionRule, HalfInt,
+    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };
 
 fn assert_dual_forwards<R: FusionRule + CheckedFusionAlgebra>(rule: &R, ids: &[SectorId]) {
@@ -104,7 +103,7 @@ fn all_triples(ids: &[SectorId]) -> Vec<(SectorId, SectorId, SectorId)> {
 
 #[test]
 fn zn_infallible_entry_points_match_checked_domain() {
-    let rule = ZNFusionRule::new(5).unwrap();
+    let rule = ZN::new(5).unwrap();
     let valid: Vec<SectorId> = (0..5i64)
         .map(|c| SectorId::from(ZNIrrep::new(c, 5).unwrap()))
         .collect();
@@ -122,7 +121,7 @@ fn zn_infallible_entry_points_match_checked_domain() {
 
 #[test]
 fn fermion_parity_infallible_entry_points_match_checked_domain() {
-    let rule = FermionParityFusionRule;
+    let rule = FermionParity;
     let ids = [
         SectorId::from(FermionParityIrrep::EVEN),
         SectorId::from(FermionParityIrrep::ODD),
@@ -137,7 +136,7 @@ fn fermion_parity_infallible_entry_points_match_checked_domain() {
 
 #[test]
 fn u1_infallible_entry_points_match_checked_domain() {
-    let rule = U1FusionRule;
+    let rule = U1;
     // Representable domain, including charges whose generated fusion output
     // falls outside that domain.
     let valid: Vec<SectorId> = [-17, -1, 0, 1, 17, i32::MAX, i32::MIN + 1]
@@ -176,7 +175,7 @@ fn su2_infallible_entry_points_match_checked_domain() {
 
 #[test]
 fn cu1_infallible_entry_points_match_checked_domain() {
-    let rule = CU1FusionRule;
+    let rule = CU1;
     let big = CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap();
     let valid: Vec<SectorId> = [
         CU1Irrep::new(spin(0), 0).unwrap(),
@@ -252,23 +251,19 @@ where
 
 #[test]
 fn infallible_symbols_reject_out_of_domain_ids() {
-    let zn = ZNFusionRule::new(5).unwrap();
+    let zn = ZN::new(5).unwrap();
     let vacuum = zn.vacuum();
     assert_symbols_reject(&zn, vacuum, SectorId::new(5));
     assert_symbols_reject(
-        &FermionParityFusionRule,
+        &FermionParity,
         SectorId::from(FermionParityIrrep::EVEN),
         SectorId::new(2),
     );
     // The excluded charge i32::MIN.
     assert_symbols_reject(
-        &U1FusionRule,
+        &U1,
         SectorId::from(U1Irrep::new(0).unwrap()),
         SectorId::new(u32::MAX as usize),
     );
-    assert_symbols_reject(
-        &CU1FusionRule,
-        CU1FusionRule.vacuum(),
-        SectorId::new(u32::MAX as usize + 2),
-    );
+    assert_symbols_reject(&CU1, CU1.vacuum(), SectorId::new(u32::MAX as usize + 2));
 }
