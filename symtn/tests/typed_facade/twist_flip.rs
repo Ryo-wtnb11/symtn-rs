@@ -429,49 +429,35 @@ fn typed_flip_rejects_a_repeated_leg() {
 fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
-    // What: `insert_unit` at every legal
-    // position `0..=rank` followed by `remove_unit` at the inserted axis
-    // restores the spaces *and* the payload allocation — `data()` returns the
-    // same buffer address, the O(1) reuse the contract promises for a
-    // dense payload. (The `Arc`-level gate lives with the body layout tests
-    // in `typed.rs`, which can see the private fields.)
+    // What: `insert_unit` at every position of each side followed by
+    // `remove_unit` at the inserted axis restores the spaces *and* the payload
+    // allocation: the same buffer address, the O(1) reuse the contract
+    // promises for a dense payload. (The `Arc`-level gate lives with the body
+    // layout tests in `typed.rs`, which can see the private fields.)
     let typed = fz2_index();
-    for position in 0..=typed.rank() {
-        for left in [true, false] {
-            for dual in [false, true] {
-                let inserted: TensorMap<symtn::sector::FermionParity, f64> = if left {
-                    typed
-                        .insert_unit(
-                            engine,
-                            position,
-                            Side::Domain,
-                            if dual { Duality::Dual } else { Duality::Plain },
-                        )
-                        .unwrap()
-                } else {
-                    typed
-                        .insert_unit(
-                            engine,
-                            position,
-                            Side::Codomain,
-                            if dual { Duality::Dual } else { Duality::Plain },
-                        )
-                        .unwrap()
-                };
+    let nout = typed.codomain_rank();
+    for (side, first_axis, rank) in [
+        (Side::Codomain, 0, nout),
+        (Side::Domain, nout, typed.domain_rank()),
+    ] {
+        for position in 0..=rank {
+            for dual in [Duality::Plain, Duality::Dual] {
+                let axis = first_axis + position;
+                let inserted = typed.insert_unit(engine, side, position, dual).unwrap();
                 assert_eq!(
                     inserted.dense_data().unwrap().as_ptr(),
                     typed.dense_data().unwrap().as_ptr(),
-                    "left={left} position={position} dual={dual}"
+                    "{side:?} position={position} {dual:?}"
                 );
                 let legs: Vec<_> = inserted
                     .codomain()
                     .into_iter()
                     .chain(inserted.domain())
                     .collect();
-                assert_eq!(legs[position].is_dual(), dual);
-                assert_eq!(legs[position].degeneracies(), &[1]);
+                assert_eq!(legs[axis].is_dual(), dual == Duality::Dual);
+                assert_eq!(legs[axis].degeneracies(), &[1]);
                 let removed: TensorMap<symtn::sector::FermionParity, f64> =
-                    inserted.remove_unit(engine, position).unwrap();
+                    inserted.remove_unit(engine, axis).unwrap();
                 assert_eq!(
                     removed.dense_data().unwrap().as_ptr(),
                     typed.dense_data().unwrap().as_ptr()
@@ -480,6 +466,40 @@ fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
                 assert_same_legs(&removed.domain(), &typed.domain());
             }
         }
+    }
+}
+
+/// `position` counts the legs of the chosen side only: a unit leg, of
+/// dimension 1, at every position of both sides of `2 ⊗ 3 <- 4 ⊗ 5`.
+#[test]
+fn insert_unit_position_counts_one_side() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let leg = |n| GradedSpace::new(symtn::sector::Trivial, n).unwrap();
+    let t = TensorMap::<_, f64>::zeros(engine, [&leg(2), &leg(3)], [&leg(4), &leg(5)]).unwrap();
+    for (side, position, codomain, domain) in [
+        (Side::Codomain, 0, &[1, 2, 3][..], &[4, 5][..]),
+        (Side::Codomain, 1, &[2, 1, 3], &[4, 5]),
+        (Side::Codomain, 2, &[2, 3, 1], &[4, 5]),
+        (Side::Domain, 0, &[2, 3], &[1, 4, 5]),
+        (Side::Domain, 1, &[2, 3], &[4, 1, 5]),
+        (Side::Domain, 2, &[2, 3], &[4, 5, 1]),
+    ] {
+        let inserted = t
+            .insert_unit(engine, side, position, Duality::Plain)
+            .unwrap();
+        let want = |dims: &[usize]| dims.iter().map(|&n| leg(n)).collect::<Vec<_>>();
+        assert_eq!(inserted.codomain(), want(codomain), "{side:?} {position}");
+        assert_eq!(inserted.domain(), want(domain), "{side:?} {position}");
+    }
+    for (side, reason) in [
+        (Side::Codomain, "position 3 exceeds the codomain rank 2"),
+        (Side::Domain, "position 3 exceeds the domain rank 2"),
+    ] {
+        let error = t.insert_unit(engine, side, 3, Duality::Plain).unwrap_err();
+        assert!(
+            matches!(&error, symtn::Error::InvalidArgument(message) if message.contains(reason)),
+            "{error:?}"
+        );
     }
 }
 
@@ -542,16 +562,6 @@ fn typed_index_op_error_classes_and_empty_shortcuts_are_stable() {
         typed.dense_data().unwrap().as_ptr()
     );
 
-    // Insert: position past the rank.
-    assert!(matches!(
-        typed.insert_unit(engine, 4, Side::Domain, Duality::Plain),
-        Err(symtn::Error::InvalidArgument(reason)) if reason.contains("position 4 exceeds rank 3")
-    ));
-    assert!(matches!(
-        typed.insert_unit(engine, 4, Side::Codomain, Duality::Plain),
-        Err(symtn::Error::InvalidArgument(reason)) if reason.contains("position 4 exceeds rank 3")
-    ));
-
     // Remove: out-of-range axis, then a non-unit leg.
     assert!(matches!(
         typed.remove_unit(engine, 3),
@@ -605,7 +615,7 @@ fn external_z3_twist_flip_and_units_hold_by_value() {
     // Units: insert -> remove round trip on the external provider, O(1)
     // payload reuse observable through `data()`.
     let inserted: TensorMap<ExternalZ3Rule, f64> = t
-        .insert_unit(engine, 1, Side::Codomain, Duality::Dual)
+        .insert_unit(engine, Side::Codomain, 1, Duality::Dual)
         .unwrap();
     assert_eq!(
         inserted.dense_data().unwrap().as_ptr(),

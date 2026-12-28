@@ -424,14 +424,15 @@ impl From<crate::error::BatchError> for Error {
 }
 
 /// A physical-basis conversion: its tensor-operation failure is the
-/// facade's own, converted as every operation converts it; a provider
-/// failure is kept as the source.
-impl<E: std::error::Error + Send + Sync + 'static> From<PhysicalConversionError<E>> for Error {
-    fn from(err: PhysicalConversionError<E>) -> Self {
-        match err {
-            PhysicalConversionError::Operation(err) => err.into(),
-            err @ PhysicalConversionError::Provider(_) => Self::External(err.into()),
-        }
+/// facade's own, converted as every operation converts it; the provider's
+/// own error is kept as the source.
+pub(crate) fn physical_conversion_error<E>(err: PhysicalConversionError<E>) -> Error
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    match err {
+        PhysicalConversionError::Operation(err) => err.into(),
+        PhysicalConversionError::Provider(err) => Error::External(err.into()),
     }
 }
 

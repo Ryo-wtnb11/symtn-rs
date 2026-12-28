@@ -471,10 +471,7 @@ fn physical_conversions_refuse_a_broken_engine() {
             )
         )
     };
-    assert!(
-        refused(t.to_array(&mut engine).map(drop).map_err(Into::into)),
-        "export"
-    );
+    assert!(refused(t.to_array(&mut engine).map(drop)), "export");
     assert!(
         refused(TensorMap::from_array(&mut engine, [&leg, &leg], [&leg], &physical.data).map(drop)),
         "import"

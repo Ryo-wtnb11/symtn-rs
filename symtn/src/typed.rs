@@ -101,10 +101,10 @@ use crate::sector::{
 // public path at the crate root, in `error` or in `expert`.
 pub(crate) use crate::error::{
     Alternative, BraidingOp, CheckedGenericPlanError, CheckedGenericStructureError, CoreError,
-    FusionAlgebraError, OperationError, PhysicalDenseError,
+    FusionAlgebraError, OperationError,
 };
 pub(crate) use crate::expert::{BlockKey, FusionTreePairKey};
-pub(crate) use crate::facade_error::Error;
+pub(crate) use crate::facade_error::{physical_conversion_error, Error};
 pub(crate) use num_complex::{Complex32, Complex64};
 pub(crate) use symtn_core::MultiplicityIndex;
 #[cfg(feature = "cuda")]

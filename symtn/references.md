@@ -166,10 +166,10 @@ upstream location (the note says why).
 | `TensorMap::flip` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:21-29` | |
 | `TensorMap::flip` | TensorKit | 0.17.0 | `fusiontrees/braiding_manipulations.jl:384-413` | per-leg Z-isomorphism phase (χ, θ) of the fusion-tree `flip` |
 | `TensorMap::imag` | TensorKit | 0.17.0 | `tensors/abstracttensor.jl:718-728` | `Base.imag` |
-| `TensorMap::insert_unit` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:124-138` | `insertleftunit` (`seam = Side::Domain`) |
+| `TensorMap::insert_unit` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:124-138` | `insertleftunit(t, numout(t) + position + 1)` for `Side::Domain` |
 | `TensorMap::insert_unit` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:129-130` | `TensorMap` arm: payload reused, space rewrapped |
 | `TensorMap::insert_unit` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:132-137` | non-`TensorMap` arm: `similar` + blockwise copy |
-| `TensorMap::insert_unit` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:158-172` | `insertrightunit` (`seam = Side::Codomain`) |
+| `TensorMap::insert_unit` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:158-172` | `insertrightunit(t, position)` for `Side::Codomain` |
 | `TensorMap::isometry` | TensorKit | 0.17.0 | `tensors/linalg.jl:149-158` | |
 | `TensorMap::isomorphism` | TensorKit | 0.17.0 | `tensors/linalg.jl:102-109` | also TK `id(V)` (75-82) as `isomorphism(V, V)` and `unitary` (129-132), whose extra Euclidean check every symtn provider satisfies |
 | `TensorMap::left_polar` | TensorKit | 0.17.0 | `factorizations/matrixalgebrakit.jl:204-208` | factor spaces: `w` on the input's homspace, `p` on `domain ← domain` |

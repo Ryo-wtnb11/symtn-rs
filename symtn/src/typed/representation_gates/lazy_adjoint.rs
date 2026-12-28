@@ -583,7 +583,7 @@ fn simple_lazy_observers_and_owned_outputs_do_not_publish() {
             .to_vec()
     );
     assert_eq!(
-        lazy.insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        lazy.insert_unit(engine, Side::Codomain, 0, Duality::Plain)
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -591,7 +591,7 @@ fn simple_lazy_observers_and_owned_outputs_do_not_publish() {
             .unwrap()
             .to_vec(),
         eager
-            .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+            .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
             .unwrap()
             .materialize(engine)
             .unwrap()

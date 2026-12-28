@@ -557,6 +557,12 @@ where
     /// reduced payload, never larger than the physical output. TensorKit's
     /// `convert(Array, t)` pays the same copy through `t[f₁, f₂]`.
     ///
+    /// # Errors
+    ///
+    /// [`Error::External`] with the provider's own error when it fails to
+    /// give its carrier basis or coefficients; [`Error::Operation`] when the
+    /// engine is broken or the array is too large to index.
+    ///
     /// # Index order matches TensorKit
     ///
     /// Each axis is ordered as TensorKit's `convert(Array, t)` orders it: a
@@ -602,20 +608,16 @@ where
     pub fn to_array(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<PhysicalDense<D>, PhysicalDenseError<<R as PhysicalFusionBasis>::Error>> {
+    ) -> Result<PhysicalDense<D>, Error> {
         let engines = &mut cx.engines();
         self.to_array_impl(engines)
     }
 
-    fn to_array_impl(
-        &self,
-        engines: &mut Engines<'_>,
-    ) -> Result<PhysicalDense<D>, PhysicalDenseError<<R as PhysicalFusionBasis>::Error>> {
+    fn to_array_impl(&self, engines: &mut Engines<'_>) -> Result<PhysicalDense<D>, Error> {
         symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
         // Why an operation-local copy rather than `Unsupported`: the physical
         // output is never smaller than the reduced payload, so the copy at
-        // most doubles the bytes this conversion already writes, and
-        // `PhysicalDenseError` has no `Unsupported` variant to refuse with.
+        // most doubles the bytes this conversion already writes.
         let adjoint;
         let payload = match &self.repr {
             TypedTensorRepr::Owned(body) => body.materialized_dense_data(),
@@ -633,7 +635,7 @@ where
             }
         };
         let source = BoundDynamicTensorRef::try_new(self.logical_space(), &payload)?;
-        let (shape, data) = expand_physical_host(source)?;
+        let (shape, data) = expand_physical_host(source).map_err(physical_conversion_error)?;
         Ok(PhysicalDense { shape, data })
     }
 }

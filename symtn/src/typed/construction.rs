@@ -361,7 +361,8 @@ where
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
         let space = Self::build_space(provider, &codomain, &domain)?;
-        let (reduced, fitting) = project_physical_host(&space, data)?;
+        let (reduced, fitting) =
+            project_physical_host(&space, data).map_err(physical_conversion_error)?;
         if let Some(fitting) = fitting {
             let residual = data
                 .iter()

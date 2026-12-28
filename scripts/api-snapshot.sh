@@ -90,7 +90,7 @@ UNEXPORTED_ALLOWED="
     DenseRecouplingScalar FactorMode FactorOutput FactorSpaceAuthority
     FusionProductSpace FusionTreeGroupRef FusionTreeHomSpace
     FusionTreePairRef FusionTreeRef LazyAdjointSpace
-    PhysicalConversionError PlanarContractOrders Provider
+    PlanarContractOrders Provider
     RigidCoefficientAlgebra SectorSpectrum TensorTraceAxisSpec
     TensorTraceFusionStructure TreeTransformOperationView
     TreeTransformStructure TruncationDecision UnitLegInsertion ZeroBytes

@@ -263,7 +263,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     // A unit leg carries no recoupling: insertion then removal is the
     // identity on the payload.
     let widened = t
-        .insert_unit(engine, 1, Side::Codomain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 1, Duality::Plain)
         .unwrap();
     assert_eq!(widened.rank(), 5);
     let narrowed = widened.remove_unit(engine, 1).unwrap();

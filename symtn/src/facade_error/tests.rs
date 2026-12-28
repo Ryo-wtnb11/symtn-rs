@@ -28,6 +28,16 @@ fn question_mark_keeps_the_source() {
     assert_eq!(source.downcast_ref::<GroupError>(), Some(&want));
 }
 
+#[test]
+fn physical_provider_error_is_the_source() {
+    use crate::sector::{GroupError, GroupId};
+    let want = GroupId::su(0).unwrap_err();
+    let err = physical_conversion_error(PhysicalConversionError::Provider(want.clone()));
+    assert!(matches!(err, Error::External(_)));
+    let source = std::error::Error::source(&err).unwrap();
+    assert_eq!(source.downcast_ref::<GroupError>(), Some(&want));
+}
+
 /// A wrapper whose payload is already the facade's error unwraps to it.
 #[test]
 fn batch_operation_error_is_itself() {

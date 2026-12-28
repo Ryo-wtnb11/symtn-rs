@@ -522,7 +522,7 @@ fn unit_insert_and_remove_share_the_dense_payload_arc() {
     // bodies start with cold caches.
     let tensor = fixture(engine);
     let inserted = tensor
-        .insert_unit(engine, 1, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Domain, 0, Duality::Plain)
         .unwrap();
     assert!(!Arc::ptr_eq(owned(&tensor), owned(&inserted)));
     assert!(Arc::ptr_eq(&owned(&tensor).data, &owned(&inserted).data));
@@ -546,7 +546,7 @@ fn a_compact_payload_materializes_exactly_once_for_the_unit_ops() {
     // dense `Arc` rather than copying again.
     let s = fixture(engine).svd_compact(engine, &[0], &[1]).unwrap().s;
     let inserted = s
-        .insert_unit(engine, 0, Side::Domain, Duality::Plain)
+        .insert_unit(engine, Side::Codomain, 0, Duality::Plain)
         .unwrap();
     assert!(!Arc::ptr_eq(&owned(&s).data, &owned(&inserted).data));
     assert!(matches!(&*owned(&inserted).data, TypedData::Dense(_)));

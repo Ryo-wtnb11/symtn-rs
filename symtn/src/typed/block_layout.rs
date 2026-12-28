@@ -3,7 +3,7 @@ use super::*;
 /// One side of a tensor map `codomain <- domain`.
 ///
 /// Used where an operation acts on exactly one side, such as
-/// [`TensorMap::cat`] and the seam choice of [`TensorMap::insert_unit`].
+/// [`TensorMap::cat`] and [`TensorMap::insert_unit`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Side {
     /// The codomain (output) legs.
