@@ -52,8 +52,8 @@ fn permute_carries_a_simple_fusion_provider_with_a_complex_payload() {
     // SU(2) recoupling coefficients reach a `Complex64` payload.
     let provider = Arc::new(external_su2());
     let leg = su2_leg(&provider, false);
-    let tensor: TensorMap<ExternalSu2Rule, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, indices| {
+    let tensor: Tensor<ExternalSu2Rule, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, indices| {
             Complex64::new(
                 usize::try_from(sectors.coupled().dynkin().next().unwrap()).unwrap() as f64 + 1.0,
                 indices.iter().sum::<usize>() as f64 + 1.0,
@@ -99,7 +99,7 @@ fn transpose_twice_returns_the_source_layout() {
 }
 
 // ---------------------------------------------------------------------------
-// `TensorMap::repartition`.
+// `Tensor::repartition`.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -170,14 +170,14 @@ fn typed_cat_preserves_a_dual_changed_leg_and_its_slabs() {
         .unwrap()
         .dual()
         .unwrap();
-        TensorMap::from_subblock_fn(engine, [&lw], [&leg], |sectors, indices| {
+        Tensor::from_subblock_fn(engine, [&lw], [&leg], |sectors, indices| {
             10.0 * f64::from(sectors.coupled().is_odd() as u8) + indices[1] as f64
         })
         .unwrap()
     };
     let typed_lhs = build(&[(0, 2)]);
     let typed_rhs = build(&[(0, 1), (1, 2)]);
-    let typed_joined: TensorMap<symtn::sector::FermionParity, f64> =
+    let typed_joined: Tensor<symtn::sector::FermionParity, f64> =
         typed_lhs.cat(engine, &typed_rhs, Side::Domain).unwrap();
     let changed = &typed_joined.domain()[0];
     assert!(changed.is_dual());
@@ -208,24 +208,22 @@ fn typed_cat_pins_the_slab_order_by_value() {
     let v1 = u1_leg(&provider, &[(0, 1)]);
     let v2 = u1_leg(&provider, &[(0, 2)]);
 
-    let a: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&w], [&v1], |_, i| (i[0] + 1) as f64).unwrap();
-    let b: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&w], [&v2], |_, i| (i[0] + 2 * i[1] + 3) as f64)
-            .unwrap();
-    let joined: TensorMap<symtn::sector::U1, f64> = a.cat(engine, &b, Side::Domain).unwrap();
+    let a: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&w], [&v1], |_, i| (i[0] + 1) as f64).unwrap();
+    let b: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&w], [&v2], |_, i| (i[0] + 2 * i[1] + 3) as f64).unwrap();
+    let joined: Tensor<symtn::sector::U1, f64> = a.cat(engine, &b, Side::Domain).unwrap();
     // Column-major: lhs column [1, 2], then rhs columns [3, 4] and [5, 6].
     assert_eq!(
         joined.dense_data().unwrap(),
         &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
     );
 
-    let at: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&v1], [&w], |_, i| (i[1] + 1) as f64).unwrap();
-    let bt: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&v2], [&w], |_, i| (i[0] + 2 * i[1] + 3) as f64)
-            .unwrap();
-    let stacked: TensorMap<symtn::sector::U1, f64> = at.cat(engine, &bt, Side::Codomain).unwrap();
+    let at: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&v1], [&w], |_, i| (i[1] + 1) as f64).unwrap();
+    let bt: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&v2], [&w], |_, i| (i[0] + 2 * i[1] + 3) as f64).unwrap();
+    let stacked: Tensor<symtn::sector::U1, f64> = at.cat(engine, &bt, Side::Codomain).unwrap();
     // Row slabs: lhs row first within each column.
     assert_eq!(
         stacked.dense_data().unwrap(),
@@ -241,14 +239,14 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
     // payload. Destination block is 2x3, source block is 3x2; the shared
     // prefix is 2x2, so exactly those four column-major entries change.
     let provider = Arc::new(symtn::sector::U1);
-    let destination: TensorMap<symtn::sector::U1, f64> = TensorMap::from_subblock_fn(
+    let destination: Tensor<symtn::sector::U1, f64> = Tensor::from_subblock_fn(
         engine,
         [&u1_leg(&provider, &[(0, 2)])],
         [&u1_leg(&provider, &[(0, 3)])],
         |_, i| (10 * (i[0] + 1) + i[1] + 1) as f64,
     )
     .unwrap();
-    let source: TensorMap<symtn::sector::U1, f64> = TensorMap::from_subblock_fn(
+    let source: Tensor<symtn::sector::U1, f64> = Tensor::from_subblock_fn(
         engine,
         [&u1_leg(&provider, &[(0, 3)])],
         [&u1_leg(&provider, &[(0, 2)])],
@@ -257,7 +255,7 @@ fn typed_absorb_pins_the_common_prefix_by_value() {
     .unwrap();
     // destination (column-major 2x3): [11, 21, 12, 22, 13, 23]
     // source (column-major 3x2): [-11, -21, -31, -12, -22, -32]
-    let absorbed: TensorMap<symtn::sector::U1, f64> = destination.absorb(engine, &source).unwrap();
+    let absorbed: Tensor<symtn::sector::U1, f64> = destination.absorb(engine, &source).unwrap();
     assert_eq!(
         absorbed.dense_data().unwrap(),
         &[-11.0, -21.0, -12.0, -22.0, 13.0, 23.0]
@@ -271,11 +269,11 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
     let provider = Arc::new(symtn::sector::U1);
     let zero = u1_leg(&provider, &[(0, 2)]);
     let one = u1_leg(&provider, &[(1, 3)]);
-    let destination: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&zero], [&zero], |_, i| (i[0] + 10 * i[1]) as f64)
+    let destination: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&zero], [&zero], |_, i| (i[0] + 10 * i[1]) as f64)
             .unwrap();
-    let disjoint: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&one], [&one], |_, _| 7.0).unwrap();
+    let disjoint: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&one], [&one], |_, _| 7.0).unwrap();
     assert_eq!(
         destination
             .absorb(engine, &disjoint)
@@ -286,8 +284,8 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
     );
 
     let zero_extent = u1_leg(&provider, &[(0, 0)]);
-    let empty: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::zeros(engine, [&zero_extent], [&zero_extent]).unwrap();
+    let empty: Tensor<symtn::sector::U1, f64> =
+        Tensor::zeros(engine, [&zero_extent], [&zero_extent]).unwrap();
     assert!(empty
         .absorb(engine, &destination)
         .unwrap()
@@ -295,14 +293,14 @@ fn typed_absorb_is_total_for_disjoint_zero_extent_and_rank_zero() {
         .unwrap()
         .is_empty());
 
-    let vector: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&zero], [], |_, _| 2.0).unwrap();
-    let covector: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [], [&zero], |_, _| 3.0).unwrap();
-    let source_vector: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&zero], [], |_, _| 5.0).unwrap();
-    let source_covector: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [], [&zero], |_, _| 7.0).unwrap();
+    let vector: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&zero], [], |_, _| 2.0).unwrap();
+    let covector: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [], [&zero], |_, _| 3.0).unwrap();
+    let source_vector: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&zero], [], |_, _| 5.0).unwrap();
+    let source_covector: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [], [&zero], |_, _| 7.0).unwrap();
     let scalar_destination = covector.compose(engine, &vector).unwrap();
     let scalar_source = source_covector.compose(engine, &source_vector).unwrap();
     assert_eq!(
@@ -325,8 +323,8 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     let mut build = |provider: &Arc<ExternalZ3Rule>| {
         let leg =
             GradedSpace::new(Arc::clone(provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
-        let tensor: TensorMap<ExternalZ3Rule, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
+        let tensor: Tensor<ExternalZ3Rule, f64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0).unwrap();
         tensor
     };
     let ours = build(&Arc::new(external_z3()));
@@ -342,7 +340,7 @@ fn typed_cat_and_absorb_reject_a_foreign_rule_identity_first() {
     let foreign = Arc::new(external_z3_tagged(7));
     let foreign_leg =
         GradedSpace::new(Arc::clone(&foreign), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
-    let foreign_bad_rank: TensorMap<ExternalZ3Rule, f64> = TensorMap::from_subblock_fn(
+    let foreign_bad_rank: Tensor<ExternalZ3Rule, f64> = Tensor::from_subblock_fn(
         engine,
         [&foreign_leg, &foreign_leg],
         [&foreign_leg],
@@ -366,18 +364,18 @@ fn external_z3_cat_and_absorb_hold_by_value() {
     let w = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
     let v1 = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(0), 1), (Z3Charge(1), 1)]).unwrap();
     let v2 = GradedSpace::new(Arc::clone(&provider), [(Z3Charge(1), 1), (Z3Charge(2), 1)]).unwrap();
-    let a: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, [&w], [&v1], |sectors, _| {
+    let a: Tensor<ExternalZ3Rule, f64> =
+        Tensor::from_subblock_fn(engine, [&w], [&v1], |sectors, _| {
             1.0 + f64::from(sectors.coupled().0)
         })
         .unwrap();
-    let b: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, [&w], [&v2], |sectors, _| {
+    let b: Tensor<ExternalZ3Rule, f64> =
+        Tensor::from_subblock_fn(engine, [&w], [&v2], |sectors, _| {
             10.0 + f64::from(sectors.coupled().0)
         })
         .unwrap();
 
-    let joined: TensorMap<ExternalZ3Rule, f64> = a.cat(engine, &b, Side::Domain).unwrap();
+    let joined: Tensor<ExternalZ3Rule, f64> = a.cat(engine, &b, Side::Domain).unwrap();
     // Blocks in coupled-sector order: charge 0 holds only the lhs value, the
     // shared charge 1 holds the lhs column then the rhs column; charge 2 has
     // no codomain sector, so the merged leg carries it without a block.
@@ -392,12 +390,12 @@ fn external_z3_cat_and_absorb_hold_by_value() {
     // shared charge-0 and charge-1 blocks are overwritten; nothing else
     // exists. Then a non-shared key: absorb from a tensor whose only block is
     // charge 1.
-    let c: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, [&w], [&v2], |sectors, _| {
+    let c: Tensor<ExternalZ3Rule, f64> =
+        Tensor::from_subblock_fn(engine, [&w], [&v2], |sectors, _| {
             100.0 + f64::from(sectors.coupled().0)
         })
         .unwrap();
-    let absorbed: TensorMap<ExternalZ3Rule, f64> = a.absorb(engine, &c).unwrap();
+    let absorbed: Tensor<ExternalZ3Rule, f64> = a.absorb(engine, &c).unwrap();
     // a's blocks: charge 0 -> 1.0, charge 1 -> 2.0; c has only charge 1
     // (value 101.0). The non-shared charge-0 block is untouched.
     assert_eq!(absorbed.dense_data().unwrap(), &[1.0, 101.0]);
@@ -409,8 +407,8 @@ fn compact_braid_matches_dense_replay_when_r_overflows_or_underflows_f32() {
     fn compare<const R_SCALE: u8>(values: [f32; 2]) {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let leg = GradedSpace::new(RealBraidingProbe::<true, R_SCALE>, [(ProbeSector, 2)]).unwrap();
-        let compact: TensorMap<RealBraidingProbe<true, R_SCALE>, f32> =
-            TensorMap::diagonal(engine, &leg, [(ProbeSector, values.to_vec())]).unwrap();
+        let compact: Tensor<RealBraidingProbe<true, R_SCALE>, f32> =
+            Tensor::diagonal(engine, &leg, [(ProbeSector, values.to_vec())]).unwrap();
         let actual = compact.braid(engine, &[1], &[0], &[0, 1]).unwrap();
         let expected = compact
             .materialize(engine)
@@ -462,8 +460,8 @@ fn compact_cat_ignores_zero_degeneracy_bond_sectors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let leg = u1_leg(&Arc::new(U1), &[(0, 0), (1, 2)]);
-    let diagonal: TensorMap<U1, f64> =
-        TensorMap::diagonal(engine, &leg, [(charge(1), vec![2.0, 3.0])]).unwrap();
+    let diagonal: Tensor<U1, f64> =
+        Tensor::diagonal(engine, &leg, [(charge(1), vec![2.0, 3.0])]).unwrap();
     let actual = diagonal.cat(engine, &diagonal, Side::Domain).unwrap();
     let dense = diagonal.materialize(engine).unwrap();
     let expected = dense.cat(engine, &dense, Side::Domain).unwrap();
@@ -479,14 +477,14 @@ fn typed_lazy_adjoint_cat_matches_column_major_oracles_in_every_orientation() {
     let left = u1_leg(&provider, &[(0, 2)]);
     let right = u1_leg(&provider, &[(0, 4)]);
 
-    let lhs_parent: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&left], [&common], 773_001).unwrap();
-    let rhs_parent: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&right], [&common], 773_002).unwrap();
-    let lhs_owned: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&common], [&left], 773_003).unwrap();
-    let rhs_owned: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&common], [&right], 773_004).unwrap();
+    let lhs_parent: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&left], [&common], 773_001).unwrap();
+    let rhs_parent: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&right], [&common], 773_002).unwrap();
+    let lhs_owned: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&common], [&left], 773_003).unwrap();
+    let rhs_owned: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&common], [&right], 773_004).unwrap();
 
     let lhs_adjoint = lhs_parent.adjoint(engine).unwrap();
     let rhs_adjoint = rhs_parent.adjoint(engine).unwrap();
@@ -558,14 +556,14 @@ fn typed_lazy_adjoint_cat_matches_column_major_oracles_in_every_orientation() {
         );
     }
 
-    let upper_parent: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&common], [&left], 773_005).unwrap();
-    let lower_parent: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&common], [&right], 773_006).unwrap();
-    let upper_owned: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&left], [&common], 773_007).unwrap();
-    let lower_owned: TensorMap<U1, Complex64> =
-        TensorMap::rand_with_seed(engine, [&right], [&common], 773_008).unwrap();
+    let upper_parent: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&common], [&left], 773_005).unwrap();
+    let lower_parent: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&common], [&right], 773_006).unwrap();
+    let upper_owned: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&left], [&common], 773_007).unwrap();
+    let lower_owned: Tensor<U1, Complex64> =
+        Tensor::rand_with_seed(engine, [&right], [&common], 773_008).unwrap();
     let upper_adjoint = upper_parent.adjoint(engine).unwrap();
     let lower_adjoint = lower_parent.adjoint(engine).unwrap();
     for (upper, lower, expected) in [

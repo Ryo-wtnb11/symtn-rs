@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     D: TensorScalar,
@@ -50,7 +50,7 @@ where
     {
         if axis >= self.rank() {
             return Err(Error::InvalidArgument(format!(
-                "TensorMap::remove_unit: axis {axis} is out of range for rank {}",
+                "Tensor::remove_unit: axis {axis} is out of range for rank {}",
                 self.rank()
             )));
         }
@@ -64,7 +64,7 @@ where
         };
         if leg.sectors() != [provider.vacuum()] || leg.degeneracy(provider.vacuum()) != Some(1) {
             return Err(Error::InvalidArgument(format!(
-                "TensorMap::remove_unit: axis {axis} is not a canonical unit leg"
+                "Tensor::remove_unit: axis {axis} is not a canonical unit leg"
             )));
         }
         // The insertion that this removal undoes, for the correspondence
@@ -100,7 +100,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorUnitDispatch<R, D>,
@@ -116,12 +116,12 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{CpuEngine, Duality, Error, GradedSpace, Side, TensorMap};
+    /// use symtn::{CpuEngine, Duality, Error, GradedSpace, Side, Tensor};
     ///
     /// let engine = &mut CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)])?;
     /// let unit = GradedSpace::new(U1, [(charge(0), 1)])?;
-    /// let t = TensorMap::<_, f64>::zeros(engine, [&v, &v], [&v])?;
+    /// let t = Tensor::<_, f64>::zeros(engine, [&v, &v], [&v])?;
     ///
     /// // First leg of the domain: v ⊗ v <- unit ⊗ v.
     /// let a = t.insert_unit(engine, Side::Domain, 0, Duality::Plain)?;
@@ -189,7 +189,7 @@ where
         };
         if position > rank {
             return Err(Error::InvalidArgument(format!(
-                "TensorMap::insert_unit: position {position} exceeds the {name} rank {rank}"
+                "Tensor::insert_unit: position {position} exceeds the {name} rank {rank}"
             )));
         }
         let dual = dual.is_dual();
@@ -237,9 +237,9 @@ where
 
 pub(in crate::typed) fn generic_insert_unit<R, D>(
     engines: &mut Engines<'_>,
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     insertion: UnitLegInsertion,
-) -> Result<TensorMap<R, D>, Error>
+) -> Result<Tensor<R, D>, Error>
 where
     R: CheckedCanonicalUnitFusionRule,
     D: TensorScalar,
@@ -276,23 +276,23 @@ where
         .commit_final_homspace_generic_bound_checked(prepared)
         .map_err(map_checked_unit_commit_error::<<R as CheckedGenericFusion>::Error>)?;
     let data = tensor.shareable_dense_payload(engines);
-    Ok(TensorMap {
+    Ok(Tensor {
         repr: owned_repr(TypedTensorBody::with_shared_payload(destination, data)),
     })
 }
 
 pub(in crate::typed) fn generic_remove_unit<R, D>(
     engines: &mut Engines<'_>,
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     axis: usize,
-) -> Result<TensorMap<R, D>, Error>
+) -> Result<Tensor<R, D>, Error>
 where
     R: CheckedCanonicalUnitFusionRule,
     D: TensorScalar,
 {
     if axis >= tensor.rank() {
         return Err(Error::InvalidArgument(format!(
-            "TensorMap::remove_unit: axis {axis} is out of range for rank {}",
+            "Tensor::remove_unit: axis {axis} is out of range for rank {}",
             tensor.rank()
         )));
     }
@@ -307,7 +307,7 @@ where
     let vacuum = CheckedGenericFusion::vacuum(provider);
     if leg.sectors() != [vacuum] || leg.degeneracy(vacuum) != Some(1) {
         return Err(Error::InvalidArgument(format!(
-            "TensorMap::remove_unit: axis {axis} is not a canonical unit leg"
+            "Tensor::remove_unit: axis {axis} is not a canonical unit leg"
         )));
     }
     let insertion = if axis < nout {
@@ -346,7 +346,7 @@ where
         .commit_final_homspace_generic_bound_checked(prepared)
         .map_err(map_checked_unit_commit_error::<<R as CheckedGenericFusion>::Error>)?;
     let data = tensor.shareable_dense_payload(engines);
-    Ok(TensorMap {
+    Ok(Tensor {
         repr: owned_repr(TypedTensorBody::with_shared_payload(destination, data)),
     })
 }

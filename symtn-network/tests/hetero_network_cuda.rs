@@ -27,7 +27,7 @@
 #![cfg(feature = "cuda")]
 
 use symtn::sector::U1;
-use symtn::{CpuEngine, Device, HeteroEngine, Mixed, TensorMap};
+use symtn::{CpuEngine, Device, HeteroEngine, Mixed, Tensor};
 use symtn_network::{
     plan_cache, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork,
     TemporaryLabel,
@@ -37,16 +37,16 @@ use crate::fixtures::{at, block_bytes, hetero, moved, G, H};
 use crate::legs::zigzag_u1_legs;
 use crate::numerics::assert_slices_close;
 
-type Host = TensorMap<U1, f64>;
-type Split = TensorMap<U1, f64, Mixed<f64>>;
+type Host = Tensor<U1, f64>;
+type Split = Tensor<U1, f64, Mixed<f64>>;
 
 /// `(M, N, P)` of the module doc.
 fn operands(cpu: &mut CpuEngine) -> [Host; 3] {
     let [v, w, u, x] = zigzag_u1_legs();
     [
-        TensorMap::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
-        TensorMap::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
-        TensorMap::rand_with_seed(cpu, [&u], [&x], 7).unwrap(),
+        Tensor::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
+        Tensor::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
+        Tensor::rand_with_seed(cpu, [&u], [&x], 7).unwrap(),
     ]
 }
 

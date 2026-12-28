@@ -29,7 +29,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols,
     PhysicalFusionBasis, Product, ProductSector, SectorCodec, U1Irrep, U1,
 };
-use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, Tensor};
 
 use crate::common::column_major_strides;
 pub use crate::common::Payload;
@@ -142,8 +142,8 @@ where
     D: Payload,
 {
     pub name: &'static str,
-    pub lhs: TensorMap<R, D>,
-    pub rhs: TensorMap<R, D>,
+    pub lhs: Tensor<R, D>,
+    pub rhs: Tensor<R, D>,
     pub lhs_axes: Vec<usize>,
     pub rhs_axes: Vec<usize>,
     pub output_axes: Vec<usize>,
@@ -176,7 +176,7 @@ where
         ContractSpec::new(&self.lhs_axes, &self.rhs_axes, codomain, domain)
     }
 
-    pub fn host(&self, engine: &mut dyn Engine) -> TensorMap<R, D> {
+    pub fn host(&self, engine: &mut dyn Engine) -> Tensor<R, D> {
         self.lhs.contract(engine, &self.rhs, self.spec()).unwrap()
     }
 
@@ -206,7 +206,7 @@ fn tensor<R, D>(
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     salt: usize,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -217,7 +217,7 @@ where
         + SectorCodec,
     D: Payload,
 {
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         codomain.iter().copied(),
         domain.iter().copied(),
@@ -361,29 +361,27 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let a: TensorMap<R, D> = tensor(engine, &[v, v], &[v, v], 61);
-    let b: TensorMap<R, D> = tensor(engine, &[v, v], &[v, v], 62);
+    let a: Tensor<R, D> = tensor(engine, &[v, v], &[v, v], 61);
+    let b: Tensor<R, D> = tensor(engine, &[v, v], &[v, v], 62);
     let lazy = tensor::<R, D>(engine, &[v, v], &[v, v], 63)
         .adjoint(engine)
         .unwrap();
-    let case = |name,
-                lhs: &TensorMap<R, D>,
-                rhs: &TensorMap<R, D>,
-                l: [usize; 2],
-                r: [usize; 2],
-                swap: bool| Case {
-        name,
-        lhs: lhs.clone(),
-        rhs: rhs.clone(),
-        lhs_axes: l.to_vec(),
-        rhs_axes: r.to_vec(),
-        output_axes: if swap {
-            vec![2, 3, 0, 1]
-        } else {
-            vec![0, 1, 2, 3]
-        },
-        dense: false,
-    };
+    let case =
+        |name, lhs: &Tensor<R, D>, rhs: &Tensor<R, D>, l: [usize; 2], r: [usize; 2], swap: bool| {
+            Case {
+                name,
+                lhs: lhs.clone(),
+                rhs: rhs.clone(),
+                lhs_axes: l.to_vec(),
+                rhs_axes: r.to_vec(),
+                output_axes: if swap {
+                    vec![2, 3, 0, 1]
+                } else {
+                    vec![0, 1, 2, 3]
+                },
+                dense: false,
+            }
+        };
     vec![
         (case("C0", &a, &b, [2, 3], [0, 1], false), "C0"),
         (case("C1", &a, &b, [3, 2], [1, 0], false), "C0"),
@@ -420,8 +418,8 @@ where
     let mut tensor = |salt| tensor::<R, D>(engine, &[v, v], &[v, v], salt);
     let (a, b, lazy) = (tensor(81), tensor(82), tensor(83).adjoint(engine).unwrap());
     let case = |name,
-                lhs: &TensorMap<R, D>,
-                rhs: &TensorMap<R, D>,
+                lhs: &Tensor<R, D>,
+                rhs: &Tensor<R, D>,
                 l: [usize; 2],
                 r: [usize; 2],
                 out: [usize; 4]| Case {
@@ -444,7 +442,7 @@ where
 
 /// A destination of `case`'s result space holding NaN everywhere: a retained
 /// buffer `contract_into` must rewrite element by element.
-pub fn poisoned_destination<R, D>(engine: &mut dyn Engine, case: &Case<R, D>) -> TensorMap<R, D>
+pub fn poisoned_destination<R, D>(engine: &mut dyn Engine, case: &Case<R, D>) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -506,7 +504,7 @@ pub fn u1_inactive_cases<D: Payload>(engine: &mut dyn Engine) -> [Case<U1, D>; 3
 /// adjoint over `L`'s payload.
 pub fn lazy_cases<R, D>(
     engine: &mut dyn Engine,
-    lhs: &TensorMap<R, D>,
+    lhs: &Tensor<R, D>,
     name: &'static str,
 ) -> [Case<R, D>; 2]
 where
@@ -571,7 +569,7 @@ where
         + SectorCodec,
     D: Payload,
 {
-    let t: TensorMap<R, D> = tensor(engine, &[v, v], &[v], 61);
+    let t: Tensor<R, D> = tensor(engine, &[v, v], &[v], 61);
     let a = t.adjoint(engine).unwrap();
     let u = tensor::<R, D>(engine, &[v, v], &[v], 62)
         .permute(engine, &[0], &[1, 2])
@@ -633,8 +631,8 @@ where
 /// `symtn-tensors/src/contract/storage_contract_tests.rs`).
 pub fn su2_core_form_lazy_cases<D: Payload>(engine: &mut dyn Engine) -> [Case<Su2Rule, D>; 2] {
     let s = su2();
-    let x: TensorMap<_, D> = tensor(engine, &[&s, &s], &[&s, &s], 15);
-    let y: TensorMap<_, D> = tensor(engine, &[&s], &[&s, &s], 17);
+    let x: Tensor<_, D> = tensor(engine, &[&s, &s], &[&s, &s], 15);
+    let y: Tensor<_, D> = tensor(engine, &[&s], &[&s, &s], 17);
     [
         Case {
             name: "SU(2) core-form lazy lhs (copyC)",
@@ -845,14 +843,14 @@ pub enum TwistRole {
 /// the dual of the stored domain leg, so `!isdual(space(Anew, i))` is
 /// `Anew.domain()[j].is_dual()`.
 ///
-/// `twist` is the typed `TensorMap::twist`, passed in because its dispatch
+/// `twist` is the typed `Tensor::twist`, passed in because its dispatch
 /// bound is per provider mode.
 pub fn fermionic_blas_contract_oracle<R, D>(
     engine: &mut dyn Engine,
     case: &Case<R, D>,
     role: TwistRole,
-    twist: impl Fn(&mut dyn Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D>,
-) -> TensorMap<R, D>
+    twist: impl Fn(&mut dyn Engine, &Tensor<R, D>, &[usize]) -> Tensor<R, D>,
+) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -872,8 +870,8 @@ pub fn fermionic_blas_contract_oracle_partitioned<R, D>(
     case: &Case<R, D>,
     role: TwistRole,
     split: usize,
-    twist: impl Fn(&mut dyn Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D>,
-) -> TensorMap<R, D>
+    twist: impl Fn(&mut dyn Engine, &Tensor<R, D>, &[usize]) -> Tensor<R, D>,
+) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -927,7 +925,7 @@ where
 }
 
 /// TensorKit `blas_contract!` on Host typed operations.
-pub fn blas_contract_oracle<R, D>(engine: &mut dyn Engine, case: &Case<R, D>) -> TensorMap<R, D>
+pub fn blas_contract_oracle<R, D>(engine: &mut dyn Engine, case: &Case<R, D>) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -1034,13 +1032,13 @@ where
 /// Degeneracy-1 FZ2 map `V <- V` with `even`/`odd` block values: the tensor
 /// `build(f)` produces in the TensorKit reference (values checked against
 /// TensorKit 0.17.1 in `symtn-network/tests/tk_fermionic_correspondence.rs`).
-pub fn fz2_map(engine: &mut dyn Engine, even: f64, odd: f64) -> TensorMap<FermionParity, f64> {
+pub fn fz2_map(engine: &mut dyn Engine, even: f64, odd: f64) -> Tensor<FermionParity, f64> {
     let v = GradedSpace::new(
         FermionParity,
         [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, [&v], [&v], move |trees, _| {
+    Tensor::from_subblock_fn(engine, [&v], [&v], move |trees, _| {
         if *trees.coupled() == FermionParityIrrep::EVEN {
             even
         } else {
@@ -1059,7 +1057,7 @@ pub fn fz2_map(engine: &mut dyn Engine, even: f64, odd: f64) -> TensorMap<Fermio
 /// TensorKit value)`.
 pub fn fz2_tensorkit_loops<T>(
     engine: &mut dyn Engine,
-    lift: impl Fn(TensorMap<FermionParity, f64>) -> T,
+    lift: impl Fn(Tensor<FermionParity, f64>) -> T,
     contract: impl Fn(&mut dyn Engine, &T, &T, ContractSpec<'_>) -> T,
     scalar: impl Fn(&mut dyn Engine, T) -> f64,
 ) -> Vec<(&'static str, f64, f64)> {
@@ -1100,12 +1098,12 @@ macro_rules! for_each_fermionic_fixture {
         let fu1 = $crate::contract_cases::fermion_u1();
         let fsu2 = $crate::contract_cases::fermion_su2();
         let twist_u1 = |engine: &mut dyn symtn::Engine,
-                        t: &symtn::TensorMap<$crate::contract_cases::FermionU1, $payload>,
+                        t: &symtn::Tensor<$crate::contract_cases::FermionU1, $payload>,
                         legs: &[usize]| {
             t.twist(engine, legs, symtn::Direction::Forward).unwrap()
         };
         let twist_su2 = |engine: &mut dyn symtn::Engine,
-                         t: &symtn::TensorMap<$crate::contract_cases::FermionSu2, $payload>,
+                         t: &symtn::Tensor<$crate::contract_cases::FermionSu2, $payload>,
                          legs: &[usize]| {
             t.twist(engine, legs, symtn::Direction::Forward).unwrap()
         };
@@ -1253,7 +1251,7 @@ macro_rules! for_each_fermionic_fixture {
         }
         // `u` not dual: both lazy orderings then contract a leg that reaches
         // B's codomain dual, so each one is twisted.
-        let lazy_u1: symtn::TensorMap<$crate::contract_cases::FermionU1, $payload> =
+        let lazy_u1: symtn::Tensor<$crate::contract_cases::FermionU1, $payload> =
             $crate::contract_cases::fermionic_general($engine, &fu1, false, "", 43).lhs;
         for case in $crate::contract_cases::lazy_cases($engine, &lazy_u1, "fZ2xU1 lazy") {
             {
@@ -1262,7 +1260,7 @@ macro_rules! for_each_fermionic_fixture {
                 $body
             }
         }
-        let lazy_su2: symtn::TensorMap<$crate::contract_cases::FermionSu2, $payload> =
+        let lazy_su2: symtn::Tensor<$crate::contract_cases::FermionSu2, $payload> =
             $crate::contract_cases::fermionic_general($engine, &fsu2, false, "", 45).lhs;
         for case in $crate::contract_cases::lazy_cases($engine, &lazy_su2, "fZ2xSU2 lazy") {
             {

@@ -28,10 +28,10 @@ where
     fn with_factor_view<T>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+        op: impl FnOnce(&Tensor<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
     ) -> Result<T, Error>
     where
         D: TensorScalar,
@@ -43,8 +43,8 @@ where
     fn qr_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Qr<Tensor<R, D, Self>>, Error> {
         let [q, r] = super::qr::record_qr(engines, t, false)?;
         Ok(Qr { q, r })
     }
@@ -52,15 +52,15 @@ where
     fn svd_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Svd<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         super::svd::record_svd(engines, t)
     }
 
     fn svd_trunc(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
@@ -78,7 +78,7 @@ where
             let compact = with_payload(t, |data| {
                 let space = t.logical_space();
                 let source = FactorSource::Dense(BoundDynamicTensorRef::try_new(space, data)?);
-                TensorMap::svd_compact_of(engines, space, source)
+                Tensor::svd_compact_of(engines, space, source)
             })?;
             // The kept set is discrete: it is decided on the detached spectrum.
             let spectra = compact.s.diagview(&mut *engines)?;
@@ -96,9 +96,9 @@ where
     fn eigh_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         super::eigh::record_eigh(engines, t, hermitian_tol)
     }
 }
@@ -120,7 +120,7 @@ macro_rules! tracked_routed {
 
             fn factor(
                 engines: &mut Engines<'_>,
-                t: &TensorMap<R, D, Self>,
+                t: &Tensor<R, D, Self>,
                 rows: &[usize],
                 cols: &[usize],
             ) -> Result<RoutedOutput<R, D, Self, op::$op>, Error> {
@@ -152,7 +152,7 @@ pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTo
 
 /// `t`'s payload, borrowed and read by `read`.
 pub(super) fn with_payload<R, D: TensorScalar, T>(
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     read: impl FnOnce(&[D]) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let value = payload(t)?;
@@ -165,11 +165,11 @@ pub(super) fn with_payload<R, D: TensorScalar, T>(
 /// output on its space.
 pub(super) fn record_factor<R, D, K, const N: usize>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     outputs: [BoundDynamicFusionMapSpace<R>; N],
     kind: K,
     tol: FactorizationAdTol,
-) -> Result<[TensorMap<R, D, Tracked>; N], Error>
+) -> Result<[Tensor<R, D, Tracked>; N], Error>
 where
     FactorMap<R, D, K>: PayloadFactor + 'static,
 {
@@ -182,7 +182,7 @@ where
     let published: Vec<_> = outputs
         .into_iter()
         .zip(values)
-        .map(|(space, value)| TensorMap::published(space, Tracked { value }))
+        .map(|(space, value)| Tensor::published(space, Tracked { value }))
         .collect();
     published
         .try_into()
@@ -193,8 +193,8 @@ where
 /// and their derivative rules, which hold one dtype, read.
 pub(super) fn payload_spectrum<R, D>(
     engines: &mut Engines<'_>,
-    spectrum: &TensorMap<R, RealOf<D>>,
-) -> Result<TensorMap<R, D>, Error>
+    spectrum: &Tensor<R, RealOf<D>>,
+) -> Result<Tensor<R, D>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R>,
@@ -211,8 +211,8 @@ where
 /// is published as is.
 pub(super) fn publish_spectrum<R, D: TensorScalar>(
     engines: &mut Engines<'_>,
-    spectrum: TensorMap<R, D, Tracked>,
-) -> Result<TensorMap<R, RealOf<D>, Tracked>, Error> {
+    spectrum: Tensor<R, D, Tracked>,
+) -> Result<Tensor<R, RealOf<D>, Tracked>, Error> {
     let value = payload(&spectrum)?;
     let value = if <D as ScalarOps>::CONJUGATION_IS_IDENTITY {
         value.clone()
@@ -223,7 +223,7 @@ pub(super) fn publish_spectrum<R, D: TensorScalar>(
             <RealOf<D> as tenferro_tensor::TensorScalar>::dtype(),
         )?
     };
-    Ok(TensorMap::published(
+    Ok(Tensor::published(
         spectrum.logical_space().clone(),
         Tracked { value },
     ))
@@ -274,7 +274,7 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>>;
 
     /// The tangent of every output (absent where `active` is false or the
     /// source's `tangent` is) from the source's `tangent`, emitted as
@@ -348,7 +348,7 @@ where
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, Error>;
+    ) -> Result<Vec<Tensor<R, D>>, Error>;
 
     /// [`PayloadFactor::linearize`] of `map`.
     fn linearize(
@@ -424,7 +424,7 @@ where
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
         let fail = failure(FACTOR_FAMILY);
         let source = BoundDynamicTensorRef::try_new(&self.source, input.as_slice::<D>()?)
             .map_err(|error| fail(&error))?;
@@ -731,7 +731,7 @@ pub(super) fn execute_factor(
     engine: &mut dyn tenferro_tensor::Engine,
     store: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(FACTOR_FAMILY, inputs)?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
         op.map.execute(engine, input)

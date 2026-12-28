@@ -78,7 +78,7 @@ fn tr_uses_the_nonabelian_dimension_weight() {
 }
 
 // ---------------------------------------------------------------------------
-// `TensorMap::adjoint`.
+// `Tensor::adjoint`.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -161,8 +161,8 @@ fn trace_pairs_preserves_partial_trace_geometry() {
         ],
     )
     .unwrap();
-    let typed: TensorMap<symtn::sector::ZN, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], typed_fill_value).unwrap();
+    let typed: Tensor<symtn::sector::ZN, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], typed_fill_value).unwrap();
     let two_survivors = typed.trace_pairs(engine, &[(0, 3)]).unwrap();
     assert_eq!(two_survivors.codomain().len(), 1);
     assert_eq!(two_survivors.domain().len(), 1);

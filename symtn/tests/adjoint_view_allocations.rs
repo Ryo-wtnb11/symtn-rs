@@ -6,7 +6,7 @@ use symtn::sector::LieIrrep;
 use symtn::Engine;
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -25,7 +25,7 @@ fn measure_peak(f: impl FnOnce()) -> (u64, u64, u64) {
 fn tensor(
     sectors: impl IntoIterator<Item = (i32, usize)>,
     rank: usize,
-) -> TensorMap<U1, num_complex::Complex64> {
+) -> Tensor<U1, num_complex::Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     assert_eq!(rank % 2, 0);
     let provider = Arc::new(U1);
@@ -36,7 +36,7 @@ fn tensor(
             .map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap();
-    TensorMap::rand_with_seed(
+    Tensor::rand_with_seed(
         engine,
         std::iter::repeat_n(&space, rank / 2),
         std::iter::repeat_n(&space, rank / 2),
@@ -136,19 +136,18 @@ fn rectangular_multisector_adjoint_svd_keeps_total_and_peak_below_materializatio
     let provider = Arc::new(U1);
     let left = GradedSpace::new(Arc::clone(&provider), (-2..=2).map(|q| (charge(q), 24))).unwrap();
     let right = GradedSpace::new(provider, (-2..=2).map(|q| (charge(q), 16))).unwrap();
-    let parent: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(engine, [&left], [&right], 693_698).unwrap();
+    let parent: Tensor<_, num_complex::Complex64> =
+        Tensor::rand_with_seed(engine, [&left], [&right], 693_698).unwrap();
     black_box(parent.svd_compact(engine, &[0], &[1]).unwrap());
     black_box(parent.svd_full(engine, &[0], &[1]).unwrap());
 
-    let operation =
-        |engine: &mut dyn Engine, tensor: &TensorMap<U1, num_complex::Complex64>, full| {
-            if full {
-                tensor.svd_full(engine, &[0], &[1])
-            } else {
-                tensor.svd_compact(engine, &[0], &[1])
-            }
-        };
+    let operation = |engine: &mut dyn Engine, tensor: &Tensor<U1, num_complex::Complex64>, full| {
+        if full {
+            tensor.svd_full(engine, &[0], &[1])
+        } else {
+            tensor.svd_compact(engine, &[0], &[1])
+        }
+    };
     for full in [false, true] {
         let name = if full { "full" } else { "compact" };
         let optimized = parent.adjoint(engine).unwrap();
@@ -180,11 +179,10 @@ fn lazy_scale_and_add_allocate_only_one_input_sized_payload() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(U1);
     let space = GradedSpace::new(provider, (-4..=4).map(|q| (charge(q), 8))).unwrap();
-    let parent: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_401).unwrap();
-    let other_parent =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_402).unwrap();
-    let owned = TensorMap::rand_with_seed(engine, [&space], [&space, &space], 666_403).unwrap();
+    let parent: Tensor<_, num_complex::Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 666_401).unwrap();
+    let other_parent = Tensor::rand_with_seed(engine, [&space, &space], [&space], 666_402).unwrap();
+    let owned = Tensor::rand_with_seed(engine, [&space], [&space, &space], 666_403).unwrap();
     let payload_bytes = std::mem::size_of_val(parent.dense_data().unwrap()) as u64;
     let alpha = num_complex::Complex64::new(0.5, 0.0);
     let beta = num_complex::Complex64::new(-0.25, 0.0);
@@ -391,9 +389,9 @@ fn measure_eager_lazy_core_compose(
     let rows = make_space(rows);
     let contracted = make_space(contracted);
     let cols = make_space(cols);
-    let parent: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(engine, [&contracted], [&rows], seed).unwrap();
-    let rhs = TensorMap::rand_with_seed(engine, [&contracted], [&cols], seed + 1).unwrap();
+    let parent: Tensor<_, num_complex::Complex64> =
+        Tensor::rand_with_seed(engine, [&contracted], [&rows], seed).unwrap();
+    let rhs = Tensor::rand_with_seed(engine, [&contracted], [&cols], seed + 1).unwrap();
     let lhs = parent.adjoint(engine).unwrap();
     black_box(lhs.compose(engine, &rhs).unwrap());
     measure(|| {
@@ -478,8 +476,8 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
     ]);
     let mut costs = Vec::new();
     for leg in [&small, &wide] {
-        let tensor: TensorMap<Lie<GenericFusion>, f64> =
-            TensorMap::rand_with_seed(engine, [leg, leg], [leg, leg], 1942).unwrap();
+        let tensor: Tensor<Lie<GenericFusion>, f64> =
+            Tensor::rand_with_seed(engine, [leg, leg], [leg, leg], 1942).unwrap();
         black_box(tensor.adjoint(engine).unwrap());
         let (calls, _) = measure(|| {
             black_box(tensor.adjoint(engine).unwrap());

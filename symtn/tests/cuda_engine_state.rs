@@ -17,7 +17,7 @@
 use std::num::NonZeroUsize;
 
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
-use symtn::{ContractSpec, CpuEngine, CudaEngine, StackedTensorMap, TensorMap};
+use symtn::{ContractSpec, CpuEngine, CudaEngine, StackedTensor, Tensor};
 use tenferro_runtime::{ExecutionEngine, ExtensionCacheSelector};
 
 use crate::legs::su2_leg_2_2_1;
@@ -44,7 +44,7 @@ fn uploads<T>(body: impl FnOnce() -> T) -> (T, [u64; 3]) {
 /// one zeroed device allocation, no upload.
 const OUTPUT_ONLY: [u64; 3] = [0, 0, 1];
 
-fn bits(tensor: &TensorMap<Su2, f64, Device>) -> Vec<u64> {
+fn bits(tensor: &Tensor<Su2, f64, Device>) -> Vec<u64> {
     let host = tensor.place(&mut symtn::CpuEngine::serial()).unwrap();
     host.dense_data()
         .unwrap()
@@ -59,19 +59,16 @@ fn fill(_: &symtn::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize]) -> f64
     })
 }
 
-fn su2_tensor(engine: &mut CpuEngine, salt: f64) -> TensorMap<Su2, f64> {
+fn su2_tensor(engine: &mut CpuEngine, salt: f64) -> Tensor<Su2, f64> {
     let v = su2_leg_2_2_1();
-    TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, idx| {
+    Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, idx| {
         fill(trees, idx) + salt
     })
     .unwrap()
 }
 
 /// The eager transform under test: an SU(2) permute that recouples.
-fn permute(
-    cuda: &mut CudaEngine,
-    tensor: &TensorMap<Su2, f64, Device>,
-) -> TensorMap<Su2, f64, Device> {
+fn permute(cuda: &mut CudaEngine, tensor: &Tensor<Su2, f64, Device>) -> Tensor<Su2, f64, Device> {
     tensor.permute(cuda, &[1, 2], &[3, 0]).unwrap()
 }
 
@@ -82,9 +79,9 @@ const CONTRACT: ContractSpec<'static> = ContractSpec::new(&[1], &[2], &[3, 0, 1]
 
 fn contract(
     cuda: &mut CudaEngine,
-    lhs: &TensorMap<Su2, f64, Device>,
-    rhs: &TensorMap<Su2, f64, Device>,
-) -> TensorMap<Su2, f64, Device> {
+    lhs: &Tensor<Su2, f64, Device>,
+    rhs: &Tensor<Su2, f64, Device>,
+) -> Tensor<Su2, f64, Device> {
     lhs.contract(cuda, rhs, CONTRACT).unwrap()
 }
 
@@ -291,14 +288,14 @@ fn a_stack_over_the_store_limit_sheds_its_buffers_and_stays_correct() {
     // Both operands and the output are transformed.
     let case = crate::contract_cases::u1_reordered::<f64>(host);
     let mut stack = |tensor| {
-        StackedTensorMap::pack(&[tensor; 5])
+        StackedTensor::pack(&[tensor; 5])
             .unwrap()
             .place(cuda)
             .unwrap()
     };
     let (lhs, rhs) = (stack(&case.lhs), stack(&case.rhs));
     let run = |cuda: &mut CudaEngine| uploads(|| lhs.contract(cuda, &rhs, case.spec()).unwrap());
-    let payload = |stack: &StackedTensorMap<_, f64, Device>| -> Vec<Vec<u64>> {
+    let payload = |stack: &StackedTensor<_, f64, Device>| -> Vec<Vec<u64>> {
         let host = &mut CpuEngine::serial();
         let stack = stack.place(host).unwrap();
         (0..5)

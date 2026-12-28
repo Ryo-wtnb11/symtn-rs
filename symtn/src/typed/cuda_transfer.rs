@@ -12,18 +12,18 @@ use super::*;
 /// ```
 /// use num_complex::Complex32;
 /// use symtn::sector::U1;
-/// use symtn::{CudaEngine, TensorMap};
+/// use symtn::{CudaEngine, Tensor};
 ///
-/// fn c32_upload(engine: &mut CudaEngine, tensor: &TensorMap<U1, Complex32>) {
+/// fn c32_upload(engine: &mut CudaEngine, tensor: &Tensor<U1, Complex32>) {
 ///     let _ = tensor.place(engine);
 /// }
 /// ```
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{CudaEngine, TensorMap};
+/// use symtn::{CudaEngine, Tensor};
 ///
-/// fn f32_upload(engine: &mut CudaEngine, tensor: &TensorMap<U1, f32>) {
+/// fn f32_upload(engine: &mut CudaEngine, tensor: &Tensor<U1, f32>) {
 ///     let _ = tensor.place(engine);
 /// }
 /// ```
@@ -37,9 +37,9 @@ use super::*;
 /// use num_complex::Complex64;
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
-/// use symtn::{CudaEngine, Error, TensorMap};
+/// use symtn::{CudaEngine, Error, Tensor};
 ///
-/// fn no_table_device_svd(engine: &mut CudaEngine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
+/// fn no_table_device_svd(engine: &mut CudaEngine, tensor: &Tensor<Table, Complex64>) -> Result<(), Error> {
 ///     let device = tensor.place(engine)?;
 ///     let _ = device.svd_compact(engine, &[0], &[1]);
 ///     Ok(())
@@ -53,9 +53,9 @@ use super::*;
 /// use num_complex::Complex64;
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, TableCategory};
 /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeFusion>>;
-/// use symtn::{CudaEngine, Direction, Error, TensorMap};
+/// use symtn::{CudaEngine, Direction, Error, Tensor};
 ///
-/// fn no_table_device_twist(engine: &mut CudaEngine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
+/// fn no_table_device_twist(engine: &mut CudaEngine, tensor: &Tensor<Table, Complex64>) -> Result<(), Error> {
 ///     let device = tensor.place(engine)?;
 ///     let _ = device.twist(engine, &[0], Direction::Forward);
 ///     Ok(())
@@ -66,8 +66,8 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
 
     fn place_tensor<R>(
         engine: &mut CudaEngine,
-        tensor: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
+        tensor: &Tensor<R, D>,
+    ) -> Result<Tensor<R, D, CudaStorage<D>>, Error> {
         let cuda = crate::engine_lease::cuda_context(engine)?;
         let body = tensor.storage_body();
         let elements = match body.data.as_ref() {
@@ -99,13 +99,13 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
                 TypedAdjointView::new(upload(&view.parent)?, view.adjoint.clone()),
             )),
         };
-        Ok(TensorMap { repr })
+        Ok(Tensor { repr })
     }
 
     fn place_stack<R>(
         engine: &mut CudaEngine,
-        stack: &StackedTensorMap<R, D>,
-    ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
+        stack: &StackedTensor<R, D>,
+    ) -> Result<StackedTensor<R, D, CudaStorage<D>>, Error> {
         let cuda = crate::engine_lease::cuda_context(engine)?;
         admit_device_bytes::<D>(&cuda, stack.storage.len())?;
         let storage = CudaStorage::upload_members(
@@ -123,8 +123,8 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
 
     fn place_tensor<R>(
         engine: &mut CudaEngine,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let cuda = crate::engine_lease::cuda_context(engine)?;
         let TypedData::Dense(storage) = tensor.storage_body().data.as_ref() else {
             unreachable!("typed CUDA storage is never compact")
@@ -135,8 +135,8 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
 
     fn place_stack<R>(
         engine: &mut CudaEngine,
-        stack: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+        stack: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         let mut cuda = crate::engine_lease::cuda_context(engine)?;
         ensure_cuda_owns(&cuda, "place", &[&stack.storage.0])?;
         admit_device_bytes::<D>(&cuda, stack.member_len * stack.members)?;
@@ -168,9 +168,9 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 ///
-/// fn no_device_slice(tensor: &TensorMap<U1, f64, CudaStorage>) {
+/// fn no_device_slice(tensor: &Tensor<U1, f64, CudaStorage>) {
 ///     let _ = tensor.dense_data();
 /// }
 /// ```
@@ -179,8 +179,8 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
 
     fn place_tensor<R>(
         engine: &mut CpuEngine,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
         let download = |body: &Arc<TypedTensorBody<R, D, CudaStorage<D>>>| {
             let TypedData::Dense(storage) = body.data.as_ref() else {
@@ -196,13 +196,13 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
                 TypedAdjointView::new(download(&view.parent)?, view.adjoint.clone()),
             )),
         };
-        Ok(TensorMap { repr })
+        Ok(Tensor { repr })
     }
 
     fn place_stack<R>(
         engine: &mut CpuEngine,
-        stack: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D>, Error> {
+        stack: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
         let storage = stack.storage.download_by_owner()?;
         Ok(stack.with_storage(storage, stack.members))
@@ -231,7 +231,7 @@ pub(super) fn admit_device_bytes<D>(
     Ok(())
 }
 
-impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
+impl<R, D: CudaPayload> Tensor<R, D, CudaStorage<D>> {
     pub(super) fn direct_cuda_storage(
         &self,
         operation: &'static str,
@@ -282,7 +282,7 @@ where
 {
     fn materialize(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
     ) -> Result<Self, Error> {
@@ -312,12 +312,12 @@ where
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{CudaStorage, LegSelection, TensorMap};
+/// use symtn::{CudaStorage, LegSelection, Tensor};
 /// use symtn::bounds::CudaPayload;
 ///
 /// fn device_restrict<D: CudaPayload>(
 ///     engine: &mut dyn symtn::Engine,
-///     tensor: &TensorMap<U1, D, CudaStorage<D>>,
+///     tensor: &Tensor<U1, D, CudaStorage<D>>,
 ///     selection: &LegSelection<U1>,
 /// ) {
 ///     let _ = tensor.restrict_leg(engine, &[(0, selection)]);
@@ -332,9 +332,9 @@ where
 {
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         require_restriction_set(t.logical_space(), legs)?;
         let source = t.direct_cuda_storage("restrict_leg")?;
         let destination = restricted_space(t.logical_space(), legs)?;
@@ -354,16 +354,16 @@ where
             None,
             "restrict_leg",
         )?;
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(destination, storage)),
         })
     }
 
     fn embed_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         require_embedding_set(t.logical_space(), legs)?;
         let source = t.direct_cuda_storage("embed_leg")?;
         let destination = embedded_space(t.logical_space(), legs)?;
@@ -386,7 +386,7 @@ where
             None,
             "embed_leg",
         )?;
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(destination, storage)),
         })
     }
@@ -488,7 +488,7 @@ pub(super) fn cuda_restriction_launch<R, D: CudaPayload>(
     let source_len = source_len
         .checked_mul(members.unwrap_or(1))
         .ok_or(symtn_tensors::OperationError::ElementCountOverflow)?;
-    TensorMap::<R, D, CudaStorage<D>>::validate_cuda_owned_len(source_len, source.len())?;
+    Tensor::<R, D, CudaStorage<D>>::validate_cuda_owned_len(source_len, source.len())?;
     let output = cuda_unit_moves(cuda, source, len, members, items, operation)?;
     drop(lease);
     Ok(output)

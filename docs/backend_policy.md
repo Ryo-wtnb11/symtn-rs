@@ -103,7 +103,7 @@ performance evidence is separate from correctness gates.
 
 ## Storage and capability bounds
 
-Host is the broadest path. CUDA uses `TensorMap<R, D, CudaStorage<D>>`, and
+Host is the broadest path. CUDA uses `Tensor<R, D, CudaStorage<D>>`, and
 one explicit entry moves payloads: `place(&mut engine)`, whose destination
 storage is fixed by the engine type (`&mut CudaEngine` uploads into that
 engine, `&mut CpuEngine` downloads; a tensor already there is not

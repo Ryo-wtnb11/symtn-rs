@@ -10,14 +10,14 @@
 //!
 //! ```
 //! use symtn::sector::{charge, U1};
-//! use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+//! use symtn::{CpuEngine, Error, GradedSpace, Tensor};
 //!
 //! # fn main() -> Result<(), Error> {
 //! let engine = &mut CpuEngine::serial();
 //! // A U(1) leg: charge 0 twice, charge 1 once.
 //! let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
 //! // A map `v <- v`, stored as one dense block per charge.
-//! let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+//! let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
 //! let b = a.compose(engine, &a)?;
 //! assert_eq!(b.subblock_count(), 2);
 //! # Ok(())
@@ -36,27 +36,27 @@
 //! | [`error`] | the causes an [`Error`] carries |
 //! | [`expert`] | storage, raw block views and keys, transfer observability |
 //! | [`cache`], [`scratch`] | what the process and an engine keep between calls |
-//! | `krylov` | feature `krylov`: the [krylov](https://docs.rs/krylov) crate, with [`TensorMap`] as its vector type |
+//! | `krylov` | feature `krylov`: the [krylov](https://docs.rs/krylov) crate, with [`Tensor`] as its vector type |
 //! | [`mathematics`] | the formulas behind the conventions |
 //!
 //! # Items at the root
 //!
 //! | For | Items |
 //! |---|---|
-//! | Spaces and tensors | [`GradedSpace`], [`TensorMap`], [`PhysicalDense`] |
+//! | Spaces and tensors | [`GradedSpace`], [`Tensor`], [`PhysicalDense`] |
 //! | Engines | [`CpuEngine`] over a [`Pool`] placed by a [`PinStrategy`], its [`CpuBatchPolicy`] and [`CpuBatchStrategy`]; [`Engine`], [`ExecContext`] and [`Engines`] in a function that takes any engine; [`Placement`], where a tensor's payload lies, and [`Device`], where one of its blocks lies |
 //! | Scalars | [`Complex32`], [`Complex64`] beside `f32` and `f64` |
 //! | Call arguments | [`ContractSpec`], [`Dest`], [`Side`], [`Duality`], [`Direction`], [`Truncation`], [`TruncationSpace`], [`LegSelection`], [`HermitianTol`], [`DecodeLimits`] |
 //! | Factorization results | [`Svd`], [`Qr`], [`Lq`], [`LeftPolar`], [`RightPolar`], [`Eigh`], [`Eig`], [`SectorSpectrum`], [`TruncatedSelection`] |
 //! | Reading blocks and files | [`CoupledBlock`], [`CoupledBlockPayload`], [`BlockFusionTrees`], [`FusionTreeLabels`], [`MultiplicityIndex`], [`PersistedScalar`] |
 //! | Failures | [`Error`] |
-//! | Many tensors of one structure | [`StackedTensorMap`], [`StructureSignature`], [`StackTruncation`] |
+//! | Many tensors of one structure | [`StackedTensor`], [`StructureSignature`], [`StackTruncation`] |
 //! | Feature `cuda` | `CudaEngine`, `CudaDeviceId`, `CudaStorage`; `HeteroEngine` with `By`, `BlockShape`, `Mixed` and `Residency` for a payload split between Host and devices |
 //! | Feature `autodiff` | `AdRuntime`, `AdSession`, `AdScalar`, `Tracked`, `DegeneracyPolicy`, `FactorizationAdTol`, `Caution`: gradients in TensorKit's dimension-weighted inner product, which differentiate again for higher derivatives |
 //!
 //! # Execution model
 //!
-//! A [`TensorMap`] stores TensorKit-equivalent reduced blocks indexed by
+//! A [`Tensor`] stores TensorKit-equivalent reduced blocks indexed by
 //! fusion trees: one coupled sector per block, column-major inside. Every
 //! operation is dispatched through the fusion rule its [`GradedSpace`]s own.
 //! The rule, the scalar and the storage are type parameters; tensor rank and
@@ -169,8 +169,8 @@ pub use typed::{
 pub use typed::{
     BlockFusionTrees, ContractSpec, CoupledBlock, CoupledBlockPayload, DecodeLimits, Dest,
     Direction, Duality, Engines, ExecContext, FusionTreeLabels, GradedSpace, LegSelection,
-    PersistedScalar, PhysicalDense, SectorSpectrum, Side, StackTruncation, StackedTensorMap,
-    StructureSignature, TensorMap, TruncatedSelection,
+    PersistedScalar, PhysicalDense, SectorSpectrum, Side, StackTruncation, StackedTensor,
+    StructureSignature, Tensor, TruncatedSelection,
 };
 #[cfg(feature = "cuda")]
 pub use typed::{BlockShape, By, HeteroEngine, Mixed, Residency};
@@ -218,7 +218,7 @@ struct ReadmeDoctests;
 )]
 #[cfg_attr(
     not(feature = "cuda"),
-    doc = "```compile_fail\nuse symtn::TensorMap;\nfn no_cuda<R>(tensor: &TensorMap<R, f64>, engine: &mut symtn::CudaEngine) { let _ = tensor.place(engine); }\n```"
+    doc = "```compile_fail\nuse symtn::Tensor;\nfn no_cuda<R>(tensor: &Tensor<R, f64>, engine: &mut symtn::CudaEngine) { let _ = tensor.place(engine); }\n```"
 )]
 #[doc = "```compile_fail,E0061\nfn leak<D: symtn::bounds::FactorScalar>(_: Vec<D>) { let _ = D::dense_into_vec(todo!()); }\n```"]
 #[cfg(doctest)]

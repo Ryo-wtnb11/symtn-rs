@@ -27,12 +27,12 @@ use crate::tables::*;
 use num_complex::Complex64;
 use symtn::error::OperationError;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{BlockFusionTrees, ContractSpec, Error, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, Error, GradedSpace, Tensor};
 
 use crate::table_fixture;
 use table_fixture::*;
 
-type Table = TensorMap<TableCategoryRule, Complex64>;
+type Table = Tensor<TableCategoryRule, Complex64>;
 
 const G1: ContractSpec<'static> = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2, 3]);
 const G2: ContractSpec<'static> = ContractSpec::new(&[0, 2], &[2, 0], &[0, 1], &[3, 2]);
@@ -71,7 +71,7 @@ impl Case {
     fn filled(&self, tag: &str, codomain: usize, domain: usize) -> Table {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let v = &self.v;
-        TensorMap::from_subblock_fn(engine, vec![v; codomain], vec![v; domain], |t, i| {
+        Tensor::from_subblock_fn(engine, vec![v; codomain], vec![v; domain], |t, i| {
             entry(self.v.rule(), tag, t, i)
         })
         .unwrap()
@@ -80,7 +80,7 @@ impl Case {
     /// The tree-hash tensor `tag` on `like`'s space.
     fn filled_like(&self, tag: &str, like: &Table) -> Table {
         let engine = &mut symtn_dense::CpuEngine::serial();
-        TensorMap::from_subblock_fn(engine, &like.codomain(), &like.domain(), |t, i| {
+        Tensor::from_subblock_fn(engine, &like.codomain(), &like.domain(), |t, i| {
             entry(self.v.rule(), tag, t, i)
         })
         .unwrap()
@@ -329,7 +329,7 @@ fn ordinary_contract_still_rejects_anyonic_rules() {
 fn malformed_specs_report_the_contract_errors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 1).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 1).unwrap();
     for spec in [
         ContractSpec::new(&[2], &[0, 1], &[0, 1], &[2, 3]),
         ContractSpec::new(&[2, 2], &[0, 1], &[0, 1], &[2, 3]),
@@ -351,9 +351,9 @@ macro_rules! bosonic_planar_is_contract {
     ($engine:ident, $v:expr) => {{
         let v = $v;
         let rank4 =
-            |$engine: &mut dyn Engine, seed| TensorMap::<_, f64>::rand_with_seed($engine, [v, v], [v, v], seed).unwrap();
-        let theta = TensorMap::<_, f64>::rand_with_seed($engine, [v, v, v], [v], 7).unwrap();
-        let rank2 = |$engine: &mut dyn Engine, seed| TensorMap::<_, f64>::rand_with_seed($engine, [v], [v], seed).unwrap();
+            |$engine: &mut dyn Engine, seed| Tensor::<_, f64>::rand_with_seed($engine, [v, v], [v, v], seed).unwrap();
+        let theta = Tensor::<_, f64>::rand_with_seed($engine, [v, v, v], [v], 7).unwrap();
+        let rank2 = |$engine: &mut dyn Engine, seed| Tensor::<_, f64>::rand_with_seed($engine, [v], [v], seed).unwrap();
         let (a, b) = (rank4($engine, 1), rank4($engine, 2));
         let cases = [(&a, &b, G1), (&a, &b, G2), (&a, &theta, G3), (&a, &b, G4)];
         for (lhs, rhs, spec) in cases {
@@ -449,7 +449,7 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     )
     .unwrap();
     let mut filled = |tag: &str| {
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&v, &v], [&v, &v], |t, i| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&v, &v], [&v, &v], |t, i| {
             parity_entry(tag, t, i)
         })
         .unwrap()
@@ -461,7 +461,7 @@ fn fermionic_planar_contract_is_twist_free_and_matches_tensorkit() {
     let norm = 5.503717993001285;
     assert!(close(e.norm(engine).unwrap(), norm), "fz2 planar norm");
     let probe =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, &e.codomain(), &e.domain(), |t, i| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, &e.codomain(), &e.domain(), |t, i| {
             parity_entry("pcyclic", t, i)
         })
         .unwrap();
@@ -547,8 +547,8 @@ fn max_distance(lhs: &[f64], rhs: &[f64]) -> f64 {
 fn fermionic_u1_planar_contract_is_the_explicit_steps() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = fermionic_u1_space();
-    let x = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 21).unwrap();
-    let y = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 22).unwrap();
+    let x = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 21).unwrap();
+    let y = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 22).unwrap();
     let cyclic = ContractSpec::new(&[1, 3], &[3, 1], &[0, 3], &[1, 2]);
     let planar = x.planar_contract(engine, &y, cyclic).unwrap();
     let y_transpose = y.transpose(engine, &[1, 3], &[0, 2]).unwrap();
@@ -569,7 +569,7 @@ fn fermionic_u1_planar_contract_is_the_explicit_steps() {
     );
 
     // `θ[l s1 s2; a] * conj(θ[l s1 s2; b])` through the lazy adjoint.
-    let theta = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v, &v], [&v], 23).unwrap();
+    let theta = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v, &v], [&v], 23).unwrap();
     let g6 = ContractSpec::new(&[0, 1, 2], &[1, 2, 3], &[0], &[1]);
     let theta_adjoint = theta.adjoint(engine).unwrap();
     let planar = theta.planar_contract(engine, &theta_adjoint, g6).unwrap();
@@ -605,7 +605,7 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
     )
     .unwrap();
     let mut filled = |tag: &str, codomain: usize, domain: usize| {
-        TensorMap::<_, Complex64>::from_subblock_fn(
+        Tensor::<_, Complex64>::from_subblock_fn(
             engine,
             vec![&v; codomain],
             vec![&v; domain],
@@ -625,14 +625,14 @@ fn fermionic_planar_contract_into_is_alpha_steps_plus_beta() {
         .transpose(engine, &[1, 3], &[0, 2])
         .unwrap();
     let ordinary = x.contract(engine, &y, cyclic).unwrap();
-    let initial = TensorMap::<_, Complex64>::from_subblock_fn(
+    let initial = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         &steps.codomain(),
         &steps.domain(),
         |t, i| parity_entry("fdst", t, i),
     )
     .unwrap();
-    let mut destination = TensorMap::<_, Complex64>::from_subblock_fn(
+    let mut destination = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         &steps.codomain(),
         &steps.domain(),
@@ -677,10 +677,7 @@ mod checked_fermionic {
     use crate::numerics;
     use symtn::bounds::TensorScalar;
 
-    fn rows<R, D>(
-        v: &GradedSpace<R>,
-        value: impl Fn(f64, f64) -> D + Copy,
-    ) -> (TensorMap<R, D>, usize)
+    fn rows<R, D>(v: &GradedSpace<R>, value: impl Fn(f64, f64) -> D + Copy) -> (Tensor<R, D>, usize)
     where
         R: symtn::bounds::TensorRule<D> + std::fmt::Debug,
         D: TensorScalar + numerics::Numeric,

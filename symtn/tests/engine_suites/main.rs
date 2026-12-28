@@ -4,7 +4,7 @@
 //! counts, residency, device == Host parity) stay in the `typed_cuda_*`
 //! files.
 
-use symtn::{Engine, TensorMap};
+use symtn::{Engine, Tensor};
 
 /// The Host engine: upload and download place a Host tensor where it is.
 struct Host;
@@ -15,14 +15,14 @@ impl Host {
     }
     fn upload<R, D: Clone + 'static>(
         engine: &mut symtn::CpuEngine,
-        tensor: &TensorMap<R, D>,
-    ) -> TensorMap<R, D> {
+        tensor: &Tensor<R, D>,
+    ) -> Tensor<R, D> {
         tensor.place(engine).unwrap()
     }
     fn download<R, D: Clone + 'static>(
         engine: &mut symtn::CpuEngine,
-        tensor: &TensorMap<R, D>,
-    ) -> TensorMap<R, D> {
+        tensor: &Tensor<R, D>,
+    ) -> Tensor<R, D> {
         tensor.place(engine).unwrap()
     }
 }
@@ -39,14 +39,14 @@ impl Cuda {
     }
     fn upload<R, D: symtn::bounds::CudaPayload>(
         engine: &mut symtn::CudaEngine,
-        tensor: &TensorMap<R, D>,
-    ) -> TensorMap<R, D, symtn::CudaStorage<D>> {
+        tensor: &Tensor<R, D>,
+    ) -> Tensor<R, D, symtn::CudaStorage<D>> {
         tensor.place(engine).unwrap()
     }
     fn download<R, D: symtn::bounds::CudaPayload>(
         _: &mut symtn::CudaEngine,
-        tensor: &TensorMap<R, D, symtn::CudaStorage<D>>,
-    ) -> TensorMap<R, D> {
+        tensor: &Tensor<R, D, symtn::CudaStorage<D>>,
+    ) -> Tensor<R, D> {
         tensor.place(&mut symtn::CpuEngine::serial()).unwrap()
     }
 }

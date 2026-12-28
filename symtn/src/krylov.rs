@@ -2,12 +2,12 @@
 //!
 //! The [krylov](https://docs.rs/krylov) crate, re-exported so that an
 //! application names exactly the krylov version whose [`Vector`] trait
-//! [`TensorMap`] implements, on every storage: Host, a CUDA device
+//! [`Tensor`] implements, on every storage: Host, a CUDA device
 //! (`CudaStorage`, feature `cuda`) and a payload split between them
 //! (`Mixed`, feature `cuda`). Every krylov solver then runs directly on
 //! tensors. For `eigsolve`, `exponentiate`, `linsolve` and the Arnoldi
 //! solvers a linear map is any closure
-//! `FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), Error>`;
+//! `FnMut(&mut (dyn ExecContext + 'static), &Tensor<R, D, S>, &mut Tensor<R, D, S>) -> Result<(), Error>`;
 //! `svdsolve` also needs the adjoint, so its map is a type of your own
 //! implementing [`AdjointMap`].
 //!
@@ -33,11 +33,11 @@
 //!
 //! | `krylov::Vector` | symtn | TensorKit |
 //! |---|---|---|
-//! | `similar` | [`TensorMap::zeros_like`] | `zerovector` |
+//! | `similar` | [`Tensor::zeros_like`] | `zerovector` |
 //! | `copy_from(x)` | `x.axpby_into(engine, Dest::overwrite(self))` | `scale!(ty, tx, 1)` |
 //! | `axpby(a, x, b)` | `x.axpby_into(engine, Dest::scaled(self, a, b))` | `add!(ty, tx, α, β)` |
-//! | `inner(y)` | [`TensorMap::inner`] | `inner` |
-//! | `norm` | [`TensorMap::norm`] | `norm` |
+//! | `inner(y)` | [`Tensor::inner`] | `inner` |
+//! | `norm` | [`Tensor::norm`] | `norm` |
 //!
 //! On a device or a `Mixed` payload each operation runs where the blocks
 //! lie. `similar` keeps `self`'s residency; `copy_from` and `axpby` keep the
@@ -55,7 +55,7 @@
 //! a forked `inner` or `norm` allocates its chunk partials (and, for a
 //! non-abelian rule, one weight per coupled sector), a count that does not
 //! grow with the payload. Each operation splits its payload across the engine's team when
-//! the payload pays for that section (see [`TensorMap::inner`]). `inner`
+//! the payload pays for that section (see [`Tensor::inner`]). `inner`
 //! and `norm` accumulate in the vector's own precision. On a
 //! `Mixed` payload every operation also builds a staging plan of O(#blocks)
 //! words and pays a fixed per-operation cost (a scoped thread per working
@@ -95,18 +95,18 @@
 //! ```
 //! use symtn::krylov::{self, Lanczos, Which, Workspace};
 //! use symtn::sector::{charge, U1};
-//! use symtn::{Dest, ExecContext, GradedSpace, TensorMap};
+//! use symtn::{Dest, ExecContext, GradedSpace, Tensor};
 //!
 //! let engine = &mut symtn::CpuEngine::serial();
 //! let v = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)])?;
 //! // H = diag(1, 2, 3) on charge 0 and diag(1, 2) on charge 1.
-//! let h = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, i| {
+//! let h = Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&v], |_, i| {
 //!     if i[0] == i[1] { (i[0] + 1) as f64 } else { 0.0 }
 //! })?;
-//! let x0 = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [], 1)?;
+//! let x0 = Tensor::<_, f64>::rand_with_seed(engine, [&v], [], 1)?;
 //! let mut op = |engine: &mut (dyn ExecContext + 'static),
-//!               x: &TensorMap<U1, f64>,
-//!               y: &mut TensorMap<U1, f64>| {
+//!               x: &Tensor<U1, f64>,
+//!               y: &mut Tensor<U1, f64>| {
 //!     h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
 //! };
 //! let mut ws = Workspace::with_capacity(&x0, 5, engine)?;
@@ -126,13 +126,13 @@ use crate::typed::reduction_ops::ReduceExec;
 use crate::typed::{
     ElementwiseExec, TypedAdjointSpace, TypedSpaceModeDispatch, TypedTensorModeDispatch,
 };
-use crate::{Dest, ExecContext, TensorMap};
+use crate::{Dest, ExecContext, Tensor};
 
 // One impl per payload dtype: krylov's `Real<D>` comes from a sealed trait,
 // which the payload's norm dtype matches only per concrete dtype.
 macro_rules! vector {
     ($d:ty, $real:ty) => {
-        impl<R, S> Vector for TensorMap<R, $d, S>
+        impl<R, S> Vector for Tensor<R, $d, S>
         where
             R: TypedSectorAdmission,
             R::Mode: TypedTensorModeDispatch<R> + TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
@@ -162,11 +162,11 @@ macro_rules! vector {
             }
 
             fn inner(&self, engine: &mut Self::Context, y: &Self) -> Result<$d, Self::Error> {
-                TensorMap::inner(self, engine, y)
+                Tensor::inner(self, engine, y)
             }
 
             fn norm(&self, engine: &mut Self::Context) -> Result<$real, Self::Error> {
-                TensorMap::norm(self, engine)
+                Tensor::norm(self, engine)
             }
 
             fn axpby(

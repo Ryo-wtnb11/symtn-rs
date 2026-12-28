@@ -567,8 +567,8 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
     ) -> Result<Self, TransformExecError>
     where
         D: RecouplingCoefficientAction<C>,
@@ -583,8 +583,8 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
-        lhs: &TensorMap<R, D, Self>,
-        rhs: &TensorMap<R, D, Self>,
+        lhs: &Tensor<R, D, Self>,
+        rhs: &Tensor<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,

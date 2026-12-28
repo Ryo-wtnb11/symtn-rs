@@ -5,7 +5,7 @@ use symtn::{Dest, Engine};
 
 use std::sync::Arc;
 
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::common::completed_transformers;
 use crate::legs::u1_leg_2_1_2;
@@ -35,8 +35,8 @@ fn the_semantic_clear_empties_the_host_transform_caches() {
     // `cuda` feature is compiled in.
 
     let v = u1_leg_2_1_2();
-    let tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
+    let tensor: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
     let _ = tensor.permute(engine, &[1, 0], &[3, 2]).unwrap();
     let entries = completed_transformers().entries();
     assert!(entries > 0);
@@ -71,8 +71,8 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let v = u1_leg_2_1_2();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
     // Fresh, uniquely owned destinations: a `clone()` shares the payload `Arc`
     // and would trip the unique-ownership check instead.
     let destination = |engine: &mut dyn Engine| source.permute(engine, &[2, 0], &[1, 3]).unwrap();
@@ -99,10 +99,10 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     )
     .unwrap();
     let zn_fill = |_: &_, indices: &[usize]| indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>();
-    let z2_source = TensorMap::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
+    let z2_source = Tensor::from_subblock_fn(engine, [&z2_leg], [&z2_leg], zn_fill).unwrap();
     // Rule mismatch precedes a lazy-adjoint source.
     let mut z3_destination =
-        TensorMap::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
+        Tensor::from_subblock_fn(engine, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
     assert_eq!(
         z2_source
             .adjoint(engine)
@@ -179,8 +179,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     drop(shared_handle);
 
     // `repartition_into` onto a destination of another rank.
-    let mut rank_three =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
+    let mut rank_three = Tensor::from_subblock_fn(engine, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
     assert_eq!(
         message(
             source
@@ -200,8 +199,8 @@ fn host_into_clears_a_poisoned_destination_and_zero_scales_to_zeros() {
     // and an identity axis list is still written rather than short
     // circuited.
     let v = u1_leg_2_1_2();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], real_fill).unwrap();
 
     let mut poisoned = source
         .permute(engine, &[2, 0], &[1, 3])
@@ -261,8 +260,8 @@ fn host_into_clears_a_poisoned_destination_and_zero_scales_to_zeros() {
     // NaN sources included, as TensorKit's `permute!(tdst, tsrc, p, 0.0,
     // Zero())` does (observed: `0.0 + 0.0im` over a `NaN + 1.0im`
     // destination and an `Inf + 1.0im` source).
-    let nan_source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, idx| {
+    let nan_source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v, &v], |trees, idx| {
             if idx.iter().sum::<usize>() % 3 == 0 {
                 f64::NAN
             } else {

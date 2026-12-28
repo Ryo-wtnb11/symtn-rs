@@ -18,7 +18,7 @@ use symtn::Engine;
 use num_complex::Complex64;
 use symtn::bounds::TensorScalar;
 use symtn::sector::{GenericFusion, Lie};
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 use crate::common::su_irrep;
 use crate::numerics;
@@ -30,10 +30,10 @@ type Sectors = Vec<(LieIrrep, usize)>;
 /// `id(space(x, lhs))`, keeping the remaining legs in their partitions.
 fn contract_pair<D>(
     engine: &mut dyn Engine,
-    x: &TensorMap<Lie<GenericFusion>, D>,
+    x: &Tensor<Lie<GenericFusion>, D>,
     lhs: usize,
     rhs: usize,
-) -> TensorMap<Lie<GenericFusion>, D>
+) -> Tensor<Lie<GenericFusion>, D>
 where
     D: TensorScalar,
 {
@@ -41,7 +41,7 @@ where
     let rank = nout + x.domain().len();
     assert!(lhs < nout, "the oracle pairs a codomain leg first");
     let space = x.codomain()[lhs].clone();
-    let id = TensorMap::<_, D>::isomorphism(engine, [&space], [&space]).unwrap();
+    let id = Tensor::<_, D>::isomorphism(engine, [&space], [&space]).unwrap();
     let open: Vec<usize> = (0..rank)
         .filter(|&axis| axis != lhs && axis != rhs)
         .collect();
@@ -58,7 +58,7 @@ where
 fn assert_trace_matches<D>(
     engine: &mut dyn Engine,
     what: &str,
-    source: &TensorMap<Lie<GenericFusion>, D>,
+    source: &Tensor<Lie<GenericFusion>, D>,
     pairs: &[(usize, usize)],
     source_len: usize,
 ) where
@@ -128,7 +128,7 @@ where
 {
     let (v, w) = spaces(n);
     let vd = v.dual().unwrap();
-    let mixed = TensorMap::<_, D>::rand_with_seed(engine, [&v, &w, &v], [&v, &w], 11).unwrap();
+    let mixed = Tensor::<_, D>::rand_with_seed(engine, [&v, &w, &v], [&v, &w], 11).unwrap();
     let mixed_len = mixed.dense_data().unwrap().len();
     assert_trace_matches(
         engine,
@@ -153,7 +153,7 @@ where
         mixed_len,
     );
 
-    let bent = TensorMap::<_, D>::rand_with_seed(engine, [&v, &w, &vd], [&w], 13).unwrap();
+    let bent = Tensor::<_, D>::rand_with_seed(engine, [&v, &w, &vd], [&w], 13).unwrap();
     let bent_len = bent.dense_data().unwrap().len();
     assert_trace_matches(
         engine,

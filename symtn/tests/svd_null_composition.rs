@@ -14,7 +14,7 @@ use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1Irrep, U1};
-use symtn::{GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{GradedSpace, Svd, Tensor, Truncation};
 
 /// MatrixAlgebraKit's default null `rtol` (`defaulttol`), at the payload's
 /// real precision.
@@ -67,7 +67,7 @@ macro_rules! assert_null_space {
             residual.norm($engine).unwrap() <= $tol * (1.0 + a.norm($engine).unwrap()),
             "the null space does not annihilate the input"
         );
-        let identity = TensorMap::isomorphism($engine, &bond, &bond).unwrap();
+        let identity = Tensor::isomorphism($engine, &bond, &bond).unwrap();
         let defect = gram
             .axpby($engine, $one, &identity, -$one)
             .unwrap()
@@ -93,8 +93,8 @@ macro_rules! u1_rank_deficient {
         .unwrap();
         let domain = GradedSpace::new(rule, [(charge(0), 2), (charge(1), 3)]).unwrap();
         let value = $value;
-        let a: TensorMap<_, $scalar> =
-            TensorMap::from_subblock_fn($engine, [&codomain], [&domain], |trees, i| {
+        let a: Tensor<_, $scalar> =
+            Tensor::from_subblock_fn($engine, [&codomain], [&domain], |trees, i| {
                 if *trees.coupled() == U1Irrep::new(0).unwrap() {
                     // Outer product: rank one.
                     value((i[0] + 1) as f64, 0.5 * i[0] as f64)
@@ -199,11 +199,10 @@ fn su2_composed_null_space_counts_reduced_rank_deficits() {
     let codomain =
         GradedSpace::new(Arc::clone(&rule), [(spin0.clone(), 3), (half.clone(), 2)]).unwrap();
     let domain = GradedSpace::new(rule, [(spin0.clone(), 1), (half.clone(), 2)]).unwrap();
-    let a: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, i| {
-            ((i[0] + 1) * (i[1] + 2)) as f64
-        })
-        .unwrap();
+    let a: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&codomain], [&domain], |_, i| {
+        ((i[0] + 1) * (i[1] + 2)) as f64
+    })
+    .unwrap();
     let below = Truncation::below(0.0, default_rtol(f64::EPSILON));
     let left = composed_left_null!(engine, a, below);
     assert_null_space!(engine, a, left, true, 1e-12, 1.0);
@@ -257,7 +256,7 @@ fn extend_spectrum_pads_with_rectangular_zeros_and_rejects_malformed_input() {
 /// The coupled-sector blocks of a rank-(1,1) U(1) map, which for an abelian
 /// bosonic rule is its dense expansion: `(sector, rows, cols, column-major
 /// entries)`, read through the public block geometry.
-fn u1_blocks<D>(t: &TensorMap<U1, D>) -> Vec<(U1Irrep, usize, usize, Vec<Complex64>)>
+fn u1_blocks<D>(t: &Tensor<U1, D>) -> Vec<(U1Irrep, usize, usize, Vec<Complex64>)>
 where
     D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
@@ -281,7 +280,7 @@ where
 /// per coupled sector `N^H A = 0` (`A N^H = 0`) and orthonormal columns
 /// (rows), with the null dimension `(m_c - n_c)+` (`(n_c - m_c)+`) and the
 /// whole degeneracy of a sector only on the null side.
-fn assert_dense_null<D>(a: &TensorMap<U1, D>, n: &TensorMap<U1, D>, left: bool)
+fn assert_dense_null<D>(a: &Tensor<U1, D>, n: &Tensor<U1, D>, left: bool)
 where
     D: symtn::bounds::TensorScalar + Into<Complex64>,
 {
@@ -377,10 +376,10 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
     // codomain-only. Dual domain: `w <- v*` couples 0 (3 x 2) and 1 (3 x 1);
     // 2 is codomain-only.
     for (codomain, domain, seed) in [(&w_dual, &v, 11), (&w, &v_dual, 12)] {
-        let real: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [codomain], [domain], seed).unwrap();
-        let complex: TensorMap<_, Complex64> =
-            TensorMap::rand_with_seed(engine, [codomain], [domain], seed).unwrap();
+        let real: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [codomain], [domain], seed).unwrap();
+        let complex: Tensor<_, Complex64> =
+            Tensor::rand_with_seed(engine, [codomain], [domain], seed).unwrap();
         assert_dense_null(&real, &real.left_null(engine, &[0], &[1]).unwrap(), true);
         assert_dense_null(&real, &real.right_null(engine, &[0], &[1]).unwrap(), false);
         assert_dense_null(
@@ -395,8 +394,8 @@ fn shape_based_null_spaces_on_dual_legs_annihilate_the_dense_blocks() {
         );
         // The wide transpose of the same legs: the right null space is the
         // nontrivial one.
-        let wide: TensorMap<_, Complex64> =
-            TensorMap::rand_with_seed(engine, [domain], [codomain], seed).unwrap();
+        let wide: Tensor<_, Complex64> =
+            Tensor::rand_with_seed(engine, [domain], [codomain], seed).unwrap();
         assert_dense_null(&wide, &wide.right_null(engine, &[0], &[1]).unwrap(), false);
         assert_dense_null(&wide, &wide.left_null(engine, &[0], &[1]).unwrap(), true);
     }

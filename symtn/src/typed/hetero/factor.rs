@@ -73,7 +73,7 @@ struct FactorPart<'a, D: CudaPayload> {
 /// endomorphism with square, stackable sectors first, as on CUDA.
 fn admit<'t, R, D>(
     engines: &mut Engines<'_>,
-    t: &'t TensorMap<R, D, Mixed<D>>,
+    t: &'t Tensor<R, D, Mixed<D>>,
     operation: &'static str,
     endomorphism: Option<EndomorphismFamily>,
 ) -> Result<(&'t Mixed<D>, CompactFactorPlan), Error>
@@ -207,7 +207,7 @@ fn factor_parts<'a, D: CudaPayload, R>(
 /// The bond of `plan` on `t`'s logical space, with its residency.
 fn bond<'a, R, D>(
     x: &Mixed<D>,
-    t: &TensorMap<R, D, Mixed<D>>,
+    t: &Tensor<R, D, Mixed<D>>,
     plan: &CompactFactorPlan,
 ) -> Result<Bond<'a, R>, Error>
 where
@@ -296,10 +296,10 @@ where
     fn with_factor_view<T>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+        op: impl FnOnce(&Tensor<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
     ) -> Result<T, Error>
     where
         D: TensorScalar,
@@ -321,8 +321,8 @@ where
     fn qr_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Qr<Tensor<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "qr_compact", None)?;
         let input = t.logical_space();
         let left_space = plan.left_space(input).map_err(Error::from)?;
@@ -363,15 +363,15 @@ where
         .map_err(device_error::<R>)?;
         let [q, r] = split(outputs);
         Ok(Qr {
-            q: TensorMap::published(left_space, collect(&left, q)),
-            r: TensorMap::published(right_space, collect(&right, r)),
+            q: Tensor::published(left_space, collect(&left, q)),
+            r: Tensor::published(right_space, collect(&right, r)),
         })
     }
 
     fn svd_trunc(
         _: ExecToken,
         _: &mut Engines<'_>,
-        _: &TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
         _: &[usize],
         _: &[usize],
         _: &Truncation,
@@ -391,8 +391,8 @@ where
     fn svd_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Svd<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "svd_compact", None)?;
         let input = t.logical_space();
         let left_space = plan.left_space(input).map_err(Error::from)?;
@@ -446,18 +446,18 @@ where
         let [u, vh] = split(vectors);
         let (bond_space, _, bond_residency) = bond;
         Ok(Svd {
-            u: TensorMap::published(left_space, collect(&left, u)),
-            s: TensorMap::published(bond_space, collect(&bond_residency, s)),
-            vh: TensorMap::published(right_space, collect(&right, vh)),
+            u: Tensor::published(left_space, collect(&left, u)),
+            s: Tensor::published(bond_space, collect(&bond_residency, s)),
+            vh: Tensor::published(right_space, collect(&right, vh)),
         })
     }
 
     fn eigh_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         let (x, plan) = admit(engines, t, "eigh_full", Some(EndomorphismFamily::EighFull))?;
         let left_space = plan.left_space(t.logical_space()).map_err(Error::from)?;
         let bond = bond(x, t, &plan)?;
@@ -516,8 +516,8 @@ where
         let (d, v) = unzip(outputs);
         let (bond_space, _, bond_residency) = bond;
         Ok(Eigh {
-            d: TensorMap::published(bond_space, collect(&bond_residency, d)),
-            v: TensorMap::published(left_space, collect(&left, v)),
+            d: Tensor::published(bond_space, collect(&bond_residency, d)),
+            v: Tensor::published(left_space, collect(&left, v)),
         })
     }
 }

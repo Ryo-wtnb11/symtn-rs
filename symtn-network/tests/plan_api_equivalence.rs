@@ -1,5 +1,5 @@
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, Tensor};
 use symtn_network::{
     ActivePair, ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, LabelOrderDenseOptimizer, Network, NetworkIR, SliceLabels, Sliced,
@@ -58,7 +58,7 @@ fn slice_text(
     let tensors = sizes.map(|[codomain, domain]| {
         let codomain = GradedSpace::new(U1, [(charge(0), codomain)]).unwrap();
         let domain = GradedSpace::new(U1, [(charge(0), domain)]).unwrap();
-        TensorMap::<U1, f64>::zeros(engine, [&codomain], [&domain]).unwrap()
+        Tensor::<U1, f64>::zeros(engine, [&codomain], [&domain]).unwrap()
     });
     let network = Network::new(
         [["a", "b"], ["b", "c"], ["c", "d"]],

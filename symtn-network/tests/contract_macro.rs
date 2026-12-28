@@ -12,7 +12,7 @@ use symtn::sector::charge;
 use symtn::Engine;
 
 use symtn::sector::U1;
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 use symtn_network::{contract, plan_cache, Network};
 
 use crate::legs::su2_leg_2_2_1;
@@ -56,7 +56,7 @@ macro_rules! forms {
             let engine = &mut symtn::CpuEngine::serial();
             let v = $space;
             let rand = |engine: &mut dyn Engine, codomain: &[&_], domain: &[&_], seed| {
-                TensorMap::<_, $d>::rand_with_seed(engine,
+                Tensor::<_, $d>::rand_with_seed(engine,
                     codomain.iter().copied(),
                     domain.iter().copied(),
                     seed,

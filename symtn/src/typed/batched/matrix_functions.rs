@@ -222,30 +222,30 @@ where
     R::Mode: FusionMode<R>,
     D: FactorScalar,
 {
-    /// [`TensorMap::inv`].
+    /// [`Tensor::inv`].
     fn inv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
-    /// The dense route of [`TensorMap::solve`] on operands of one rule, each
+    /// The dense route of [`Tensor::solve`] on operands of one rule, each
     /// with its leg roles.
     fn solve(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        divisor: (&TensorMap<R, D, Self>, &[usize], &[usize]),
-        rhs: (&TensorMap<R, D, Self>, &[usize], &[usize]),
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+        divisor: (&Tensor<R, D, Self>, &[usize], &[usize]),
+        rhs: (&Tensor<R, D, Self>, &[usize], &[usize]),
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
     /// The payload of the inverse of every member of `source`, whose
     /// structure `routes` ([`inverse_routes`]) admitted.
     fn stack_inv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError>;
 
@@ -255,7 +255,7 @@ where
         _: ExecToken,
         engines: &mut Engines<'_>,
         op: &LeftSolve<'_, Self>,
-        rhs: &StackedTensorMap<R, D, Self>,
+        rhs: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError>;
 }
@@ -269,19 +269,19 @@ where
     fn inv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| t.factor_inv(engines))
     }
 
     fn solve(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        (divisor, rows, cols): (&TensorMap<R, D>, &[usize], &[usize]),
-        (rhs, rhs_rows, rhs_cols): (&TensorMap<R, D>, &[usize], &[usize]),
-    ) -> Result<TensorMap<R, D>, Error> {
+        (divisor, rows, cols): (&Tensor<R, D>, &[usize], &[usize]),
+        (rhs, rhs_rows, rhs_cols): (&Tensor<R, D>, &[usize], &[usize]),
+    ) -> Result<Tensor<R, D>, Error> {
         divisor.with_leg_roles(engines, rows, cols, |divisor, engines| {
             rhs.with_leg_roles(engines, rhs_rows, rhs_cols, |rhs, engines| {
                 divisor.factor_solve(engines, rhs)
@@ -292,7 +292,7 @@ where
     fn stack_inv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D>,
+        source: &StackedTensor<R, D>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError> {
         let mut solved = factor_stack_host(engines, source, routes, &Inverse)?;
@@ -303,7 +303,7 @@ where
         _: ExecToken,
         engines: &mut Engines<'_>,
         op: &LeftSolve<'_, Self>,
-        rhs: &StackedTensorMap<R, D>,
+        rhs: &StackedTensor<R, D>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError> {
         let mut solved = factor_stack_host(engines, rhs, routes, op)?;
@@ -311,7 +311,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -319,7 +319,7 @@ where
     S: SolveExec<R, D>,
 {
     /// The inverse of every member: member `i` of the result is
-    /// [`TensorMap::inv`] of member `i`, on its space `domain <- codomain`.
+    /// [`Tensor::inv`] of member `i`, on its space `domain <- codomain`.
     ///
     /// `rows` and `cols` are that method's: the current split is read in
     /// place, and any other first permutes all members in one replay. On the
@@ -329,18 +329,18 @@ where
     /// ```
     /// use symtn::sector::{charge, U1};
     /// use symtn::error::{BatchError, MemberFault};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 1)])?;
     /// let mut member =
-    ///     |value: f64| TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value);
+    ///     |value: f64| Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| value);
     /// let (two, zero, four) = (member(2.0)?, member(0.0)?, member(4.0)?);
     ///
-    /// let inverse = StackedTensorMap::pack(&[two.clone(), four])?.inv(engine, &[0], &[1])?;
+    /// let inverse = StackedTensor::pack(&[two.clone(), four])?.inv(engine, &[0], &[1])?;
     /// assert_eq!(inverse.diagview(engine)?[0].values, [0.5, 0.25]);
     ///
-    /// let failed = StackedTensorMap::pack(&[two, zero])?.inv(engine, &[0], &[1]);
+    /// let failed = StackedTensor::pack(&[two, zero])?.inv(engine, &[0], &[1]);
     /// let members = vec![(1, MemberFault::Singular)];
     /// assert_eq!(failed.err(), Some(BatchError::MemberRejected { members }));
     /// # Ok::<(), symtn::Error>(())
@@ -369,7 +369,7 @@ where
     /// # CUDA storage
     ///
     /// Each member is the device tensor's inverse, by one body with it: see
-    /// [`TensorMap::inv`]. Which blocks are batched depends on the member count,
+    /// [`Tensor::inv`]. Which blocks are batched depends on the member count,
     /// so a member can differ from its own inverse by rounding; where the choice
     /// is the same, the count changes no copy, transfer or batched call. The
     /// singular members are named from the statuses of the factorizations.
@@ -389,7 +389,7 @@ where
     }
 
     /// Solves `self * x = rhs` for every member: member `i` of the result is
-    /// [`TensorMap::solve`] of member `i` of `self` and member `i` of `rhs`,
+    /// [`Tensor::solve`] of member `i` of `self` and member `i` of `rhs`,
     /// on the space `domain(self) <- domain(rhs)`.
     ///
     /// `rows`, `cols` and `rhs_rows`, `rhs_cols` are the leg roles of the two
@@ -398,14 +398,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 1)])?;
     /// let mut stack = |values: [f64; 2]| {
     ///     let [a, b] = values
-    ///         .map(|value| TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value));
-    ///     StackedTensorMap::pack(&[a?, b?])
+    ///         .map(|value| Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| value));
+    ///     StackedTensor::pack(&[a?, b?])
     /// };
     /// let (a, b) = (stack([2.0, 4.0])?, stack([6.0, 2.0])?);
     ///
@@ -435,7 +435,7 @@ where
     ///
     /// # CUDA storage
     ///
-    /// As for [`Self::inv`], with the cost of [`TensorMap::solve`] there.
+    /// As for [`Self::inv`], with the cost of [`Tensor::solve`] there.
     pub fn solve(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -471,21 +471,21 @@ where
     R::Mode: FusionMode<R>,
     D: FactorScalar,
 {
-    /// [`TensorMap::exp`].
+    /// [`Tensor::exp`].
     fn exp(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
     /// The payload of the exponential of every member of `source`, whose
     /// structure `routes` ([`exp_routes`]) admitted.
     fn stack_exp(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError>;
 }
@@ -499,17 +499,17 @@ where
     fn exp(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| t.factor_exp(engines))
     }
 
     fn stack_exp(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D>,
+        source: &StackedTensor<R, D>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError> {
         let len = source.member_len;
@@ -521,7 +521,7 @@ where
             let hermitian = exp_hermitian_regions(data, &routes.source_regions);
             kinds[usize::from(hermitian.map_err(Error::from)?)].push(member);
         }
-        let mut image = |source: &StackedTensorMap<R, D>, hermitian: bool| {
+        let mut image = |source: &StackedTensor<R, D>, hermitian: bool| {
             let mut solved = match hermitian {
                 true => factor_stack_host(engines, source, routes, &Exponential::<true>)?,
                 false => factor_stack_host(engines, source, routes, &Exponential::<false>)?,
@@ -546,7 +546,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -554,7 +554,7 @@ where
     S: ExpExec<R, D>,
 {
     /// The exponential of every member: member `i` of the result is
-    /// [`TensorMap::exp`] of member `i`, on its space.
+    /// [`Tensor::exp`] of member `i`, on its space.
     ///
     /// Leg roles are [`Self::inv`]'s. The algorithm is chosen per member as
     /// eager chooses it per tensor, and on the current split of a serial engine
@@ -562,17 +562,17 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // `[0 x; 0 0]`, whose exponential is `[1 x; 0 1]`.
     /// let mut member = |x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] < at[1] { x } else { 0.0 }
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[member(0.0)?, member(3.0)?])?;
+    /// let stack = StackedTensor::pack(&[member(0.0)?, member(3.0)?])?;
     ///
     /// let exp = stack.exp(engine, &[0], &[1])?;
     /// for (i, x) in [0.0, 3.0].into_iter().enumerate() {
@@ -595,14 +595,14 @@ where
     /// # Errors
     ///
     /// The call fails as a whole with [`BatchError::Operation`], for the
-    /// reasons of [`TensorMap::exp`] and, on CUDA, for a stack too large for
+    /// reasons of [`Tensor::exp`] and, on CUDA, for a stack too large for
     /// the permute of its leg roles, as [`Self::qr_compact`]'s *Errors* state.
     /// A non-finite entry of any member is refused before any solve.
     ///
     /// # CUDA storage
     ///
     /// Each member is the device tensor's exponential, by one body with it:
-    /// see [`TensorMap::exp`], whose cost holds for the stack. Members of both
+    /// see [`Tensor::exp`], whose cost holds for the stack. Members of both
     /// kinds add one gather launch and one copy launch for each kind. The
     /// member count adds a cuBLAS GEMM only for a large block that is not
     /// Hermitian and whose members differ in their squarings, or whose

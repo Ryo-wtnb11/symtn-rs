@@ -1,4 +1,4 @@
-//! `StackedTensorMap::compose` on CUDA against TensorKit's `mul!` per block.
+//! `StackedTensor::compose` on CUDA against TensorKit's `mul!` per block.
 //!
 //! CUDA transfer counters are thread-local, so these tests run concurrently.
 //! Run with `cargo test -p symtn --no-default-features --features cuda,cpu-faer
@@ -9,7 +9,7 @@
 use std::fmt::Debug;
 
 use num_complex::Complex64;
-use symtn::{CpuEngine, CudaEngine, Engine, GradedSpace, StackedTensorMap};
+use symtn::{CpuEngine, CudaEngine, Engine, GradedSpace, StackedTensor};
 
 use crate::common::{DevicePayload, DeviceRule};
 use crate::fixtures::counted_with;
@@ -30,8 +30,8 @@ fn check<R, D>(
         let label = format!("{label} {} B={count}", D::NAME);
         let a = members::<R, D>(&[&v, &v], &[&w], count, 1);
         let b = members::<R, D>(&[&w], &[&v], count, 2);
-        let lhs = StackedTensorMap::pack(&a).unwrap().place(cuda).unwrap();
-        let rhs = StackedTensorMap::pack(&b).unwrap().place(cuda).unwrap();
+        let lhs = StackedTensor::pack(&a).unwrap().place(cuda).unwrap();
+        let rhs = StackedTensor::pack(&b).unwrap().place(cuda).unwrap();
         lhs.compose(cuda, &rhs).unwrap();
         let (output, warm) = counted_with(|| lhs.compose(cuda, &rhs).unwrap());
         assert_eq!(

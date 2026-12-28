@@ -12,7 +12,7 @@ use std::hint::black_box;
 use symtn::HermitianTol;
 
 use symtn::bounds::TensorScalar;
-use symtn::{Complex64, Lq, TensorMap};
+use symtn::{Complex64, Lq, Tensor};
 
 use crate::fixtures;
 
@@ -126,12 +126,10 @@ macro_rules! assert_lq {
 macro_rules! lq_cases {
     ($engine:ident, $d:ty) => {{
         let u1 = u1_leg_2_3_2();
-        let a: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, [&u1], [&u1, &u1], 1478).unwrap();
+        let a: Tensor<_, $d> = Tensor::rand_with_seed($engine, [&u1], [&u1, &u1], 1478).unwrap();
         assert_lq!($engine, $d, a);
         let su2 = su2_leg_2_2_1();
-        let a: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, [&su2], [&su2, &su2], 1479).unwrap();
+        let a: Tensor<_, $d> = Tensor::rand_with_seed($engine, [&su2], [&su2, &su2], 1479).unwrap();
         assert_lq!($engine, $d, a);
     }};
 }
@@ -186,7 +184,7 @@ mod checked_generic {
         (su3_leg(provider, &rows), su3_leg(provider, &cols))
     }
 
-    fn payload_bytes(tensor: &TensorMap<Lie<GenericFusion>, f64>) -> usize {
+    fn payload_bytes(tensor: &Tensor<Lie<GenericFusion>, f64>) -> usize {
         std::mem::size_of_val(tensor.dense_data().unwrap())
     }
 
@@ -253,22 +251,22 @@ mod checked_generic {
             let provider =
                 Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
             let (rows, cols) = tall_legs(&provider, 1);
-            let tall: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, [&rows], [&cols], 1481).unwrap();
+            let tall: Tensor<_, $d> =
+                Tensor::rand_with_seed($engine, [&rows], [&cols], 1481).unwrap();
             assert_polar!($engine, $d, &tall, true);
-            let wide: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, [&cols], [&rows], 1482).unwrap();
+            let wide: Tensor<_, $d> =
+                Tensor::rand_with_seed($engine, [&cols], [&rows], 1482).unwrap();
             assert_polar!($engine, $d, &wide, false);
             assert_lq!($engine, $d, wide);
             // Vertex multiplicity: 8 ⊗ 8 contains 8 twice.
             let adjoint = su3_leg(&provider, &[(su_irrep(&[1, 1]), 2)]);
             let single = su3_leg(&provider, &[(su_irrep(&[1, 1]), 1)]);
-            let tall: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, [&adjoint, &adjoint], [&single], 1483).unwrap();
+            let tall: Tensor<_, $d> =
+                Tensor::rand_with_seed($engine, [&adjoint, &adjoint], [&single], 1483).unwrap();
             assert_eq!(tall.subblock_count(), 2);
             assert_polar!($engine, $d, &tall, true);
-            let wide: TensorMap<_, $d> =
-                TensorMap::rand_with_seed($engine, [&single], [&adjoint, &adjoint], 1484).unwrap();
+            let wide: Tensor<_, $d> =
+                Tensor::rand_with_seed($engine, [&single], [&adjoint, &adjoint], 1484).unwrap();
             assert_polar!($engine, $d, &wide, false);
             assert_lq!($engine, $d, wide);
         }};
@@ -302,7 +300,7 @@ mod checked_generic {
     fn checked_generic_facade_factorizations_read_the_payload_in_place() {
         let engine = &mut symtn::CpuEngine::serial();
         let _serial = crate::counting_alloc::serial();
-        type Tensor = TensorMap<Lie<GenericFusion>, f64>;
+        type LieTensor = Tensor<Lie<GenericFusion>, f64>;
         let provider =
             Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let mut excess = |scale: usize, rank4: bool| {
@@ -311,19 +309,19 @@ mod checked_generic {
                 &[(su_irrep(&[1, 1]), 2 * scale), (su_irrep(&[0, 0]), scale)],
             );
             let fused = leg.fuse(&leg).unwrap();
-            let (facade, control): (Tensor, Tensor) = if rank4 {
+            let (facade, control): (LieTensor, LieTensor) = if rank4 {
                 (
-                    TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1495).unwrap(),
-                    TensorMap::rand_with_seed(engine, [&fused], [&fused], 1495).unwrap(),
+                    Tensor::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 1495).unwrap(),
+                    Tensor::rand_with_seed(engine, [&fused], [&fused], 1495).unwrap(),
                 )
             } else {
                 (
-                    TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 1494).unwrap(),
-                    TensorMap::rand_with_seed(engine, [&fused], [&leg], 1494).unwrap(),
+                    Tensor::rand_with_seed(engine, [&leg, &leg], [&leg], 1494).unwrap(),
+                    Tensor::rand_with_seed(engine, [&fused], [&leg], 1494).unwrap(),
                 )
             };
             assert_eq!(payload_bytes(&facade), payload_bytes(&control));
-            let mut counts = |a: &Tensor| {
+            let mut counts = |a: &LieTensor| {
                 black_box((
                     a.qr_compact(engine, &codomain_axes(a), &domain_axes(a))
                         .unwrap(),

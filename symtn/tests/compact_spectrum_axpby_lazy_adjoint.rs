@@ -6,7 +6,7 @@
 //! scatter changes the result.
 
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 type Fz2U1Rule = Product<FermionParity, U1>;
 
@@ -44,8 +44,8 @@ macro_rules! pin {
                     )
                 })
                 .collect();
-            let compact = TensorMap::<_, $D>::diagonal(engine, &bond, spectrum).unwrap();
-            let twin = TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, idx| {
+            let compact = Tensor::<_, $D>::diagonal(engine, &bond, spectrum).unwrap();
+            let twin = Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, idx| {
                 let position = sectors.iter().position(|s| s == trees.coupled()).unwrap();
                 if idx[0] == idx[1] {
                     diag(position, idx[0])
@@ -55,7 +55,7 @@ macro_rules! pin {
             })
             .unwrap();
             // Parent weight is arbitrary; the lazy operand is its adjoint.
-            let lazy = TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, idx| {
+            let lazy = Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, idx| {
                 let position = sectors.iter().position(|s| s == trees.coupled()).unwrap();
                 scalar(
                     0.7 * idx[0] as f64 + 0.2 * idx[1] as f64 - 0.01 * position as f64,

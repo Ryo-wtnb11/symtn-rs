@@ -30,7 +30,7 @@ use symtn::sector::LieIrrep;
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::U1;
-use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, ContractSpec, GradedSpace, Tensor};
 
 /// Distinct complex entries per `salt`, so conjugation is visible.
 fn fill<S>(salt: usize) -> impl FnMut(&BlockFusionTrees<S>, &[usize]) -> Complex64 {
@@ -172,10 +172,10 @@ mod u1 {
         let v = leg(&[(-1, 2), (0, 1), (1, 3)]);
         let w = leg(&[(0, 1), (1, 2), (2, 1)]);
         let ket = |engine: &mut dyn Engine, salt| {
-            TensorMap::from_subblock_fn(engine, [&v, &v], [&w], fill(salt)).unwrap()
+            Tensor::from_subblock_fn(engine, [&v, &v], [&w], fill(salt)).unwrap()
         };
         let bra = |engine: &mut dyn Engine, salt| {
-            TensorMap::from_subblock_fn(engine, [&w], [&v, &v], fill(salt)).unwrap()
+            Tensor::from_subblock_fn(engine, [&w], [&v, &v], fill(salt)).unwrap()
         };
         let (p, q, s, r) = (
             ket(engine, 1),
@@ -186,7 +186,7 @@ mod u1 {
         let axes: [&[usize]; 4] = [&[2, 0], &[0, 2], &[1], &[0]];
         let spec = ContractSpec::new(axes[0], axes[1], axes[2], axes[3]);
         let dense =
-            |engine: &mut dyn Engine, t: &TensorMap<U1, Complex64>| t.to_array(engine).unwrap();
+            |engine: &mut dyn Engine, t: &Tensor<U1, Complex64>| t.to_array(engine).unwrap();
         let (p_adj, r_adj) = (p.adjoint(engine).unwrap(), r.adjoint(engine).unwrap());
         let cases = [
             (
@@ -232,7 +232,7 @@ mod su3 {
 
     type Matrix = Vec<Vec<Complex64>>;
 
-    fn block(t: &TensorMap<Lie<GenericFusion>, Complex64>, c: &LieIrrep) -> Matrix {
+    fn block(t: &Tensor<Lie<GenericFusion>, Complex64>, c: &LieIrrep) -> Matrix {
         let b = t.block(c).unwrap();
         (0..b.rows())
             .map(|i| (0..b.cols()).map(|j| b.get(i, j).unwrap()).collect())
@@ -277,10 +277,10 @@ mod su3 {
         )
         .unwrap();
         let ket = |engine: &mut dyn Engine, salt| {
-            TensorMap::from_subblock_fn(engine, [&v, &v], [&v], fill(salt)).unwrap()
+            Tensor::from_subblock_fn(engine, [&v, &v], [&v], fill(salt)).unwrap()
         };
         let bra = |engine: &mut dyn Engine, salt| {
-            TensorMap::from_subblock_fn(engine, [&v], [&v, &v], fill(salt)).unwrap()
+            Tensor::from_subblock_fn(engine, [&v], [&v, &v], fill(salt)).unwrap()
         };
         let (p, q, s, r) = (
             ket(engine, 1),

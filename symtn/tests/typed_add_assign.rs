@@ -3,17 +3,17 @@ use symtn::Dest;
 
 use symtn::error::OperationError;
 use symtn::sector::{charge, U1};
-use symtn::{Error, GradedSpace, TensorMap};
+use symtn::{Error, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 use crate::report;
 use report::Report;
 
-fn tensor(n: usize, value: f64) -> TensorMap<U1, f64> {
+fn tensor(n: usize, value: f64) -> Tensor<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = Arc::new(U1);
     let space = GradedSpace::new(rule, [(charge(0), n)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&space], [&space], move |_, ij| {
+    Tensor::from_subblock_fn(engine, [&space], [&space], move |_, ij| {
         if ij[0] == ij[1] {
             value
         } else {

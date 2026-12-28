@@ -99,7 +99,7 @@ where
     .map_err(|error| R::Mode::map_factor_error(EXEC, error))
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -162,7 +162,7 @@ where
     fn factor_output(engines: &mut Engines<'_>, output: FactorOutput<R, D>) -> Result<Self, Error> {
         Ok(match output {
             FactorOutput::Dense(factor) => wrap_factor(factor),
-            FactorOutput::Diagonal { space, values } => TensorMap::with_spectrum_on(space, values),
+            FactorOutput::Diagonal { space, values } => Tensor::with_spectrum_on(space, values),
             FactorOutput::DenseAdjoint(factor) => wrap_factor(factor)
                 .adjoint(&mut *engines)?
                 .materialized_tensor_uncached(engines)?,
@@ -359,7 +359,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self, TensorMap<R, RealOf<D>>>, Error>
+    ) -> Result<Eigh<Self, Tensor<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -376,7 +376,7 @@ where
         space: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self, TensorMap<R, RealOf<D>>>, Error>
+    ) -> Result<Eigh<Self, Tensor<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -397,7 +397,7 @@ where
     fn factor_eig_full(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, Error>
+    ) -> Result<Eig<Tensor<R, <D as FactorScalar>::Eig>>, Error>
     where
         D: AdvancedLinalgScalar,
         <D as FactorScalar>::Eig: TensorScalar,
@@ -425,7 +425,7 @@ where
     fn factor_svd_compact(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error>
+    ) -> Result<Svd<Self, Tensor<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -441,7 +441,7 @@ where
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
-    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error>
+    ) -> Result<Svd<Self, Tensor<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -464,7 +464,7 @@ where
     fn factor_svd_full(
         &self,
         engines: &mut Engines<'_>,
-    ) -> Result<Svd<Self, TensorMap<R, RealOf<D>>>, Error>
+    ) -> Result<Svd<Self, Tensor<R, RealOf<D>>>, Error>
     where
         D: FactorizationScalar,
     {
@@ -536,10 +536,10 @@ where
     fn with_factor_view<T>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
+        op: impl FnOnce(&Tensor<R, D, Self>, &mut Engines<'_>) -> Result<T, Error>,
     ) -> Result<T, Error>
     where
         D: TensorScalar,
@@ -551,10 +551,10 @@ where
     fn permute_stack(
         _: ExecToken,
         _: &mut Engines<'_>,
-        _: &StackedTensorMap<R, D, Self>,
+        _: &StackedTensor<R, D, Self>,
         _: &[usize],
         _: &[usize],
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         Err(Error::UnsupportedOnDevice(
             "a stack on this storage has no permute".into(),
         ))
@@ -564,22 +564,22 @@ where
     fn qr_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, Error>;
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Qr<Tensor<R, D, Self>>, Error>;
 
     /// Compact SVD of `t`'s current split.
     #[allow(clippy::type_complexity)]
     fn svd_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Svd<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
 
-    /// [`TensorMap::svd_trunc`] of `t`'s matrix view `rows <- cols`.
+    /// [`Tensor::svd_trunc`] of `t`'s matrix view `rows <- cols`.
     fn svd_trunc(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
@@ -595,14 +595,14 @@ where
     fn eigh_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
+    ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
 }
 
 /// The spectrum factor (`s`, `d`) of a decomposition of a
-/// `TensorMap<R, D, S>`: real, on the same storage.
-pub(crate) type SpectrumMap<R, D, S> = TensorMap<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>;
+/// `Tensor<R, D, S>`: real, on the same storage.
+pub(crate) type SpectrumMap<R, D, S> = Tensor<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>;
 
 /// The labelled real spectra of a payload `D`, one per coupled sector.
 pub(crate) type RealSpectra<R, D> =
@@ -610,7 +610,7 @@ pub(crate) type RealSpectra<R, D> =
 
 /// The factors of a truncated SVD and the truncation decision.
 pub(crate) type TruncatedSvd<R, D, S, V> = (
-    Svd<TensorMap<R, D, S>, TensorMap<R, RealOf<D>, V>>,
+    Svd<Tensor<R, D, S>, Tensor<R, RealOf<D>, V>>,
     TruncatedSelection<R>,
 );
 
@@ -635,7 +635,7 @@ pub(crate) fn svd_bond_legs<R>(
 #[allow(clippy::type_complexity)]
 pub(crate) fn truncate_svd<R, D, S, V>(
     engines: &mut Engines<'_>,
-    factors: Svd<TensorMap<R, D, S>, TensorMap<R, RealOf<D>, V>>,
+    factors: Svd<Tensor<R, D, S>, Tensor<R, RealOf<D>, V>>,
     spectra: &[SectorSpectrum<R::Sector, RealOf<D>>],
     truncation: &Truncation,
 ) -> Result<TruncatedSvd<R, D, S, V>, Error>
@@ -719,7 +719,7 @@ where
     /// `O` of `t`'s matrix view `rows <- cols`.
     fn factor(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RoutedOutput<R, D, Self, O>, Error>;
@@ -728,8 +728,8 @@ where
 /// The result of [`RoutedExec::factor`] on storage `S`.
 #[doc(hidden)]
 pub type RoutedOutput<R, D, S, O> = <O as RoutedOp>::Output<
-    TensorMap<R, D, S>,
-    TensorMap<R, RealOf<D>, <S as RoutedExec<R, D, O>>::Spectrum>,
+    Tensor<R, D, S>,
+    Tensor<R, RealOf<D>, <S as RoutedExec<R, D, O>>::Spectrum>,
 >;
 
 /// The Host kernels: the payload is factored by the matrix-algebra seam.
@@ -745,7 +745,7 @@ macro_rules! host_routed {
 
             fn factor(
                 engines: &mut Engines<'_>,
-                t: &TensorMap<R, D>,
+                t: &Tensor<R, D>,
                 rows: &[usize],
                 cols: &[usize],
             ) -> Result<RoutedOutput<R, D, Self, op::$op>, Error> {
@@ -776,10 +776,10 @@ where
     fn with_factor_view<T>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&TensorMap<R, D>, &mut Engines<'_>) -> Result<T, Error>,
+        op: impl FnOnce(&Tensor<R, D>, &mut Engines<'_>) -> Result<T, Error>,
     ) -> Result<T, Error>
     where
         D: TensorScalar,
@@ -791,18 +791,18 @@ where
     fn permute_stack(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         stack.permuted(engines, rows, cols)
     }
 
     fn qr_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
-    ) -> Result<Qr<TensorMap<R, D>>, Error> {
+        t: &Tensor<R, D>,
+    ) -> Result<Qr<Tensor<R, D>>, Error> {
         t.factor_qr(
             engines,
             FactorOp::QrCompact,
@@ -813,15 +813,15 @@ where
     fn svd_compact(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
-    ) -> Result<Svd<TensorMap<R, D>, TensorMap<R, RealOf<D>>>, Error> {
+        t: &Tensor<R, D>,
+    ) -> Result<Svd<Tensor<R, D>, Tensor<R, RealOf<D>>>, Error> {
         t.factor_svd_compact(engines)
     }
 
     fn svd_trunc(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         rows: &[usize],
         cols: &[usize],
         truncation: &Truncation,
@@ -842,9 +842,9 @@ where
     fn eigh_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D>, TensorMap<R, RealOf<D>>>, Error> {
+    ) -> Result<Eigh<Tensor<R, D>, Tensor<R, RealOf<D>>>, Error> {
         t.factor_eigh_full(engines, hermitian_tol)
     }
 }

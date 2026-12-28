@@ -28,17 +28,17 @@ where
     fn eig_full(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<Eig<TensorMap<R, EigOf<D>, Self::Factor>>, Error> {
+    ) -> Result<Eig<Tensor<R, EigOf<D>, Self::Factor>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| t.eig_full_matrix(engines))
     }
 
     fn eig_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<R::Sector, Complex64>>, Error> {
@@ -65,7 +65,7 @@ where
     fn stack_eig_full<O: StackOp<R, D, Factor = EigOf<D>, Spectrum = EigOf<D>>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
         op: &O,
     ) -> Result<StackPayloads<Self::Factor, Self::Factor>, BatchError> {
@@ -85,7 +85,7 @@ where
     fn stack_eig_vals(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<SolvedValues<Complex64>, BatchError> {
         let storage = &source.storage;

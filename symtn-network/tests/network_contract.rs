@@ -8,7 +8,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
 use symtn::sector::{FermionParity, FermionParityIrrep, U1};
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
@@ -55,9 +55,9 @@ macro_rules! paths {
             let _cache = crate::plan_cache_serial();
             let engine = &mut symtn::CpuEngine::serial();
             let v = $space;
-            let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 1).unwrap();
-            let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 2).unwrap();
-            let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 3).unwrap();
+            let a = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+            let b = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 2).unwrap();
+            let c = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 3).unwrap();
 
             // The chain.
             let oracle = a
@@ -101,8 +101,8 @@ macro_rules! paths {
             // `psi.inner(h psi)`: for fermions the closed network is the
             // supertrace, which differs from the inner product by the odd
             // sectors' signs.
-            let psi = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v, &v], 4).unwrap();
-            let h = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 5).unwrap();
+            let psi = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v, &v], 4).unwrap();
+            let h = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 5).unwrap();
             let h_psi = h
                 .contract(engine, &psi, ContractSpec::new(&[1], &[0], &[0], &[1, 2]))
                 .unwrap();
@@ -186,9 +186,9 @@ fn contract_shares_the_topology_cache_and_counts_hits() {
     let _cache = crate::plan_cache_serial();
     let engine = &mut symtn::CpuEngine::serial();
     let v = u1_space(2);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 10).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 11).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 12).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 10).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 11).unwrap();
+    let c = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 12).unwrap();
     let network = chain();
 
     let first = network.contract(engine, &[&a, &b, &c]).unwrap();
@@ -241,11 +241,11 @@ fn contract_rejects_before_the_lookup_and_leaves_the_cache_unchanged() {
     let engine = &mut symtn::CpuEngine::serial();
     let v = u1_space(2);
     let w = u1_space(3);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 21).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 22).unwrap();
-    let wide = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&w], 23).unwrap();
-    let rank3 = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v, &v], 24).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 20).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 21).unwrap();
+    let c = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 22).unwrap();
+    let wide = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&w], 23).unwrap();
+    let rank3 = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v, &v], 24).unwrap();
     let network = chain();
     network.contract(engine, &[&a, &b, &c]).unwrap();
     let before = plan_cache::stats();
@@ -275,9 +275,9 @@ fn contract_orders_round_trip_through_save_and_load() {
     let engine = &mut symtn::CpuEngine::serial();
     assert_eq!(plan_cache::load(""), 0);
     let v = u1_space(2);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
-    let c = TensorMap::<_, f64>::rand_with_seed(engine, [&v], [&v], 42).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 40).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 41).unwrap();
+    let c = Tensor::<_, f64>::rand_with_seed(engine, [&v], [&v], 42).unwrap();
     let expected = chain().contract(engine, &[&a, &b, &c]).unwrap();
     let saved = plan_cache::save();
     assert!(saved.contains("TOPO "));

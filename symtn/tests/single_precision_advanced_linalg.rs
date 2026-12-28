@@ -23,7 +23,7 @@ use symtn::sector::charge;
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1;
-use symtn::{Eig, Engine, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
+use symtn::{Eig, Engine, GradedSpace, SectorSpectrum, Svd, Tensor, Truncation};
 
 use single_precision_oracle::{
     assert_payloads_agree_scaled, assert_scalars_agree_scaled, fermion_su2_leg_with, minus_one,
@@ -340,11 +340,11 @@ macro_rules! advanced_checks {
             <$narrow as symtn::bounds::FactorScalar>::Real
         );
         // ---- General eig: factors in `D::Eig`, spectra `Complex64`. --------
-        let Eig { d, v }: Eig<TensorMap<_, $eig>> = a.eig_full(engine, &[0], &[1]).unwrap();
+        let Eig { d, v }: Eig<Tensor<_, $eig>> = a.eig_full(engine, &[0], &[1]).unwrap();
         let Eig { v: wide_v, .. } = wide_a.eig_full(engine, &[0], &[1]).unwrap();
         let kappa_v = measured_kappa!(engine, &wide_v);
         let to_eig = $to_eig;
-        let a_eig: TensorMap<_, $eig> = to_eig(&mut *engine, &a);
+        let a_eig: Tensor<_, $eig> = to_eig(&mut *engine, &a);
         let vd = v.compose(engine, &d).unwrap();
         assert_residual!(
             engine,
@@ -518,14 +518,14 @@ advanced_suite!(
     f32,
     f64,
     Complex32,
-    |engine: &mut dyn Engine, t: &TensorMap<_, f32>| t.convert::<Complex32>(engine).unwrap()
+    |engine: &mut dyn Engine, t: &Tensor<_, f32>| t.convert::<Complex32>(engine).unwrap()
 );
 advanced_suite!(
     complex32_payload,
     Complex32,
     Complex64,
     Complex32,
-    |_: &mut dyn Engine, t: &TensorMap<_, Complex32>| t.clone()
+    |_: &mut dyn Engine, t: &Tensor<_, Complex32>| t.clone()
 );
 
 /// The reciprocal of a compact `Complex32` entry whose squared modulus
@@ -536,7 +536,7 @@ fn compact_complex32_reciprocal_does_not_underflow() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 3)]).unwrap();
     let tiny = 2.0f32.powi(-80);
-    let diagonal: TensorMap<_, Complex32> = TensorMap::diagonal(
+    let diagonal: Tensor<_, Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -597,13 +597,13 @@ mod checked_generic {
         f32,
         f64,
         Complex32,
-        |engine: &mut dyn Engine, t: &TensorMap<_, f32>| t.convert::<Complex32>(engine).unwrap()
+        |engine: &mut dyn Engine, t: &Tensor<_, f32>| t.convert::<Complex32>(engine).unwrap()
     );
     checked_generic_suite!(
         complex32_payload,
         Complex32,
         Complex64,
         Complex32,
-        |_: &mut dyn Engine, t: &TensorMap<_, Complex32>| t.clone()
+        |_: &mut dyn Engine, t: &Tensor<_, Complex32>| t.clone()
     );
 }

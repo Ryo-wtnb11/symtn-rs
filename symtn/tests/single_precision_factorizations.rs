@@ -35,7 +35,7 @@ include!("common/predicate_chain_coefficients.rs");
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1Irrep, U1};
-use symtn::{Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, TensorMap, Truncation};
+use symtn::{Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Tensor, Truncation};
 
 use single_precision_oracle::{
     assert_payloads_agree_scaled, assert_scalars_agree, fermion_su2_leg_with, minus_one, one,
@@ -179,7 +179,7 @@ macro_rules! assert_isometry {
     ($engine:ident, $what:expr, $q:expr, $terms:expr, $narrow:ty) => {{
         let q = $q;
         let identity =
-            TensorMap::<_, $narrow>::isomorphism($engine, q.domain().iter(), q.domain().iter())
+            Tensor::<_, $narrow>::isomorphism($engine, q.domain().iter(), q.domain().iter())
                 .unwrap();
         assert_reconstruction!(
             $engine,
@@ -197,7 +197,7 @@ macro_rules! assert_coisometry {
     ($engine:ident, $what:expr, $q:expr, $terms:expr, $narrow:ty) => {{
         let q = $q;
         let identity =
-            TensorMap::<_, $narrow>::isomorphism($engine, q.codomain().iter(), q.codomain().iter())
+            Tensor::<_, $narrow>::isomorphism($engine, q.codomain().iter(), q.codomain().iter())
                 .unwrap();
         let q_adjoint = q.adjoint($engine).unwrap();
         let q_compose = q.compose($engine, &q_adjoint).unwrap();
@@ -1220,10 +1220,10 @@ mod compact_diagonal {
                 fn compact_receivers_match_the_widened_oracle() {
                     let engine = &mut symtn_dense::CpuEngine::serial();
                     let leg = u1_leg_with([2, 3, 2]);
-                    let narrow: TensorMap<U1, $narrow> =
-                        TensorMap::diagonal(engine, &leg, spectra()).unwrap();
-                    let wide: TensorMap<U1, $wide> =
-                        TensorMap::diagonal(engine, &leg, spectra()).unwrap();
+                    let narrow: Tensor<U1, $narrow> =
+                        Tensor::diagonal(engine, &leg, spectra()).unwrap();
+                    let wide: Tensor<U1, $wide> =
+                        Tensor::diagonal(engine, &leg, spectra()).unwrap();
                     let terms = 7;
 
                     assert_spectra_agree!(
@@ -1311,9 +1311,9 @@ fn find_truncated_is_dtype_independent_on_an_exactly_representable_spectrum() {
         (U1Irrep::new(0).unwrap(), &[4.0, 1.0, 0.5]),
         (U1Irrep::new(1).unwrap(), &[3.0, 0.25]),
     ];
-    let narrow: TensorMap<U1, f32> =
-        TensorMap::diagonal(engine, &leg, values.map(|(sector, v)| (sector, v.to_vec()))).unwrap();
-    let wide: TensorMap<U1, f64> = TensorMap::diagonal(
+    let narrow: Tensor<U1, f32> =
+        Tensor::diagonal(engine, &leg, values.map(|(sector, v)| (sector, v.to_vec()))).unwrap();
+    let wide: Tensor<U1, f64> = Tensor::diagonal(
         engine,
         &leg,
         values.map(|(sector, v)| (sector, v.iter().copied().map(f64::from).collect())),
@@ -1387,13 +1387,12 @@ fn a_rank_tie_the_single_precision_payload_cannot_resolve_keeps_the_other_sector
             1.0
         }
     };
-    let wide: TensorMap<U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
-            entry(trees.coupled().charge(), index)
-        })
-        .unwrap();
-    let narrow: TensorMap<U1, f32> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+    let wide: Tensor<U1, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+        entry(trees.coupled().charge(), index)
+    })
+    .unwrap();
+    let narrow: Tensor<U1, f32> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
             entry(trees.coupled().charge(), index) as f32
         })
         .unwrap();
@@ -1464,7 +1463,7 @@ fn double_precision_truncation_decisions_and_errors_match_hand_values() {
         ]
         .map(|(sector, values)| (sector, values.to_vec()))
     };
-    let tensor: TensorMap<U1, f64> = TensorMap::diagonal(engine, &leg, spectra()).unwrap();
+    let tensor: Tensor<U1, f64> = Tensor::diagonal(engine, &leg, spectra()).unwrap();
     let view = tensor.diagview(engine).unwrap();
 
     // Hand errors: the discarded tail of the 9-value spectrum

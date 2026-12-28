@@ -1,15 +1,20 @@
 # symtn
 
 `symtn` is the public facade crate of symtn. Ordinary applications import
-`GradedSpace`, `TensorMap`, `CpuEngine` and `Truncation` from the crate root,
+`GradedSpace`, `Tensor`, `CpuEngine` and `Truncation` from the crate root,
 and the built-in symmetries such as `U1` from `symtn::sector`;
 `Trivial` is the rule of tensors without symmetry, as in TensorKit (spaces
 `ℂ^n`). The bounds of generic functions are in
 `symtn::bounds` and the causes an `Error` carries in `symtn::error`. Every
 public item has exactly one path.
 
+A `Tensor` is a map from its domain to its codomain, `codomain <- domain`. A
+tensor without a domain is the same type built with an empty side:
+`Tensor::zeros(engine, [&v, &w], [])?`. TensorKit has two names for these,
+`TensorMap` and `Tensor`.
+
 Start with the examples below. The main
-`TensorMap` operations are:
+`Tensor` operations are:
 
 | Task | Methods |
 | --- | --- |
@@ -43,7 +48,7 @@ rank-one factor). The [provider interface](../docs/provider_interface.md) lists
 the supported groups.
 Contraction-order planners (`GreedyDenseOptimizer`, the `omeco` feature) belong to `symtn-network`.
 
-The `krylov` feature makes `TensorMap` on every storage (Host, CUDA, `Mixed`) a vector of the
+The `krylov` feature makes `Tensor` on every storage (Host, CUDA, `Mixed`) a vector of the
 [krylov](https://docs.rs/krylov) crate (re-exported as `symtn::krylov`), so
 `eigsolve`, `exponentiate` and `linsolve` run directly on tensors, on the
 caller's execution context (`dyn ExecContext`, krylov's vector context), with closures as linear maps (`svdsolve` takes a user type implementing

@@ -32,7 +32,7 @@ use num_complex::Complex64;
 
 use crate::numerics;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
-use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -232,7 +232,7 @@ macro_rules! assert_exact_adjoint {
         let codomain = vec![$($codomain),+];
         let domain = vec![$($domain),+];
         let parent = |$engine: &mut dyn Engine, salt| {
-            TensorMap::<_, $dtype>::from_subblock_fn($engine,
+            Tensor::<_, $dtype>::from_subblock_fn($engine,
                 codomain.iter().copied(),
                 domain.iter().copied(),
                 move |trees, indices| entry::<$dtype, _>(trees, indices, salt),
@@ -240,7 +240,7 @@ macro_rules! assert_exact_adjoint {
             .unwrap()
         };
         let on_adjoint_space = |$engine: &mut dyn Engine, fill: &dyn Fn(&_, &[usize]) -> $dtype| {
-            TensorMap::<_, $dtype>::from_subblock_fn($engine,
+            Tensor::<_, $dtype>::from_subblock_fn($engine,
                 domain.iter().copied(),
                 codomain.iter().copied(),
                 |trees, indices| fill(trees, indices),
@@ -283,7 +283,7 @@ macro_rules! assert_exact_adjoint {
             (alpha, beta),
             (zero, zero),
         ] {
-            let cases: [(&TensorMap<_, $dtype>, &TensorMap<_, $dtype>, u8, u8); 3] = [
+            let cases: [(&Tensor<_, $dtype>, &Tensor<_, $dtype>, u8, u8); 3] = [
                 (&lazy, &owned, 0, 2),
                 (&owned, &lazy, 2, 0),
                 (&lazy, &other_lazy, 0, 1),
@@ -440,7 +440,7 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_su3_multiplicity_legs() {
         GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2), (trivial, 1)]).unwrap();
     let other = GradedSpace::new(Arc::clone(&provider), [(adjoint, 3)]).unwrap();
     let probe =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&leg, &other], [&leg], |_, _| 0.0).unwrap();
+        Tensor::<_, f64>::from_subblock_fn(engine, [&leg, &other], [&leg], |_, _| 0.0).unwrap();
     assert!(
         (0..probe.subblock_count()).any(|index| probe
             .subblock_fusion_trees(index)
@@ -476,7 +476,7 @@ mod factorizations {
     };
     use symtn::{
         Eig, Eigh, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum, Svd,
-        TensorMap,
+        Tensor,
     };
 
     const TOL: f64 = 1.0e-10;
@@ -721,23 +721,18 @@ mod factorizations {
                 ($d:ty, $seed:expr) => {{
                     let label = format!("{} {}", $label, stringify!($d));
                     let rectangular =
-                        TensorMap::<_, $d>::rand_with_seed(engine, [a, b], [a], $seed).unwrap();
+                        Tensor::<_, $d>::rand_with_seed(engine, [a, b], [a], $seed).unwrap();
                     assert_rectangular_ops!(engine, format!("{label} tall"), rectangular);
                     let wide =
-                        TensorMap::<_, $d>::rand_with_seed(engine, [a], [a, b], $seed + 1).unwrap();
+                        Tensor::<_, $d>::rand_with_seed(engine, [a], [a, b], $seed + 1).unwrap();
                     assert_rectangular_ops!(engine, format!("{label} wide"), wide);
                     let dual = a.dual().unwrap();
-                    let dual_legs = TensorMap::<_, $d>::rand_with_seed(
-                        engine,
-                        [&dual, b],
-                        [b, &dual],
-                        $seed + 3,
-                    )
-                    .unwrap();
+                    let dual_legs =
+                        Tensor::<_, $d>::rand_with_seed(engine, [&dual, b], [b, &dual], $seed + 3)
+                            .unwrap();
                     assert_rectangular_ops!(engine, format!("{label} dual"), dual_legs);
                     let square =
-                        TensorMap::<_, $d>::rand_with_seed(engine, [a, a], [a, a], $seed + 2)
-                            .unwrap();
+                        Tensor::<_, $d>::rand_with_seed(engine, [a, a], [a, a], $seed + 2).unwrap();
                     let square_adjoint =
                         &square.adjoint(engine).unwrap().materialize(engine).unwrap();
                     let hermitian = square.compose(engine, square_adjoint).unwrap();
@@ -850,7 +845,7 @@ mod factorizations {
         )
         .unwrap();
         let b = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[2i64, 2]), 2)]).unwrap();
-        let probe = TensorMap::<_, f64>::rand_with_seed(engine, [&a, &a], [&a, &a], 0).unwrap();
+        let probe = Tensor::<_, f64>::rand_with_seed(engine, [&a, &a], [&a, &a], 0).unwrap();
         assert!(
             (0..probe.subblock_count()).any(|index| probe
                 .subblock_fusion_trees(index)
@@ -900,7 +895,7 @@ mod factorizations {
 
         macro_rules! seams {
             ($engine:ident, $d:ty, $seed:expr, [$($codomain:expr),+], [$($domain:expr),+]) => {{
-                let parent = TensorMap::<_, $d>::rand_with_seed($engine,
+                let parent = Tensor::<_, $d>::rand_with_seed($engine,
                     [$(&$codomain),+],
                     [$(&$domain),+],
                     $seed,

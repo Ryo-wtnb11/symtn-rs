@@ -37,7 +37,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{FermionParity, FermionParityIrrep, U1Irrep, U1};
-use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, Tensor};
 
 use crate::numerics;
 
@@ -104,8 +104,7 @@ fn fz2() -> (GradedSpace<FermionParity>, GradedSpace<FermionParity>) {
 macro_rules! tensor {
     ($engine:ident, $spaces:expr, $d:ty, $fill:expr) => {{
         let (v, w) = $spaces;
-        let tensor: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&v], [&w], $fill).unwrap();
+        let tensor: Tensor<_, $d> = Tensor::from_subblock_fn($engine, [&v], [&w], $fill).unwrap();
         tensor
     }};
 }
@@ -410,9 +409,9 @@ fn mixed_magnitudes_keep_the_dominant_block() {
 #[test]
 fn zero_and_empty_payloads_have_zero_norm() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let zeros: TensorMap<Su2Rule, Complex64> = {
+    let zeros: Tensor<Su2Rule, Complex64> = {
         let (v, w) = su2();
-        TensorMap::zeros(engine, [&v], [&w]).unwrap()
+        Tensor::zeros(engine, [&v], [&w]).unwrap()
     };
     assert_rows::<f64>("zeros", norms!(engine, zeros), [0.0; 4], 21);
 
@@ -421,7 +420,7 @@ fn zero_and_empty_payloads_have_zero_norm() {
     let rule = Arc::new(U1);
     let only_zero = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)]).unwrap();
     let only_one = GradedSpace::new(rule, [(charge(1), 3)]).unwrap();
-    let empty: TensorMap<U1, f64> = TensorMap::zeros(engine, [&only_zero], [&only_one]).unwrap();
+    let empty: Tensor<U1, f64> = Tensor::zeros(engine, [&only_zero], [&only_one]).unwrap();
     assert_rows::<f64>("empty", norms!(engine, empty), [0.0; 4], 1);
 }
 
@@ -435,7 +434,7 @@ fn compact_diagonal_norms_rescale_with_quantum_dimensions() {
     //   max v     = 5
     let (bond, _) = su2();
     for s in [1e200, 1e-200] {
-        let compact = TensorMap::<_, f64>::diagonal(
+        let compact = Tensor::<_, f64>::diagonal(
             engine,
             &bond,
             [

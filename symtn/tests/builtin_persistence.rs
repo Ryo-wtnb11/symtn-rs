@@ -9,7 +9,7 @@ use symtn::sector::{
     MultiplicityFreeFusion, PersistedRuleError, Product, ProductSector, Trivial, TrivialIrrep,
     TypedSectorAdmission, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };
-use symtn::{DecodeLimits, GradedSpace, TensorMap};
+use symtn::{DecodeLimits, GradedSpace, Tensor};
 
 /// Offset of the rule-key bytes: magic, version, kind, scalar, key length.
 const KEY: usize = 8 + 2 + 1 + 1 + 8;
@@ -21,7 +21,7 @@ macro_rules! su2_tensor {
         let rule = Arc::new($rule);
         let irrep = |dj: i64| rule.category().irrep(&[dj]).unwrap();
         let space = GradedSpace::new(Arc::clone(&rule), [(irrep(0), 1), (irrep(1), 2)]).unwrap();
-        TensorMap::<_, f64>::from_subblock_fn(
+        Tensor::<_, f64>::from_subblock_fn(
             &mut symtn::CpuEngine::serial(),
             [&space],
             [&space],
@@ -143,7 +143,7 @@ fn su2_tensor_golden_bytes() {
 
     assert_eq!(tensor.to_bytes().unwrap(), golden);
     let restored =
-        TensorMap::<Lie<GenericFusion>, f64>::from_bytes(engine, &golden, DecodeLimits::default())
+        Tensor::<Lie<GenericFusion>, f64>::from_bytes(engine, &golden, DecodeLimits::default())
             .unwrap();
     assert_eq!(
         restored.rule().typed_rule_identity(),
@@ -174,7 +174,7 @@ macro_rules! round_trip {
         assert_eq!(restored.to_bytes().unwrap(), space_bytes);
 
         let dual = space.dual().unwrap();
-        let tensor = TensorMap::<$ty, f64>::from_subblock_fn(
+        let tensor = Tensor::<$ty, f64>::from_subblock_fn(
             engine,
             [&space, &dual],
             [&space],
@@ -184,7 +184,7 @@ macro_rules! round_trip {
         assert!(tensor.subblock_count() > 0);
         let bytes = tensor.to_bytes().unwrap();
         let restored =
-            TensorMap::<$ty, f64>::from_bytes(engine, &bytes, DecodeLimits::default())
+            Tensor::<$ty, f64>::from_bytes(engine, &bytes, DecodeLimits::default())
                 .unwrap();
         assert_eq!(restored.to_bytes().unwrap(), bytes);
         space_bytes
@@ -310,7 +310,7 @@ macro_rules! su2_three_legs {
         let rule = Arc::new($rule);
         let irrep = |dj: i64| rule.category().irrep(&[dj]).unwrap();
         let space = GradedSpace::new(Arc::clone(&rule), [(irrep(0), 1), (irrep(1), 2)]).unwrap();
-        TensorMap::<_, f64>::from_subblock_fn(
+        Tensor::<_, f64>::from_subblock_fn(
             &mut symtn::CpuEngine::serial(),
             [&space, &space, &space],
             [&space],
@@ -331,9 +331,8 @@ fn admission_mode_is_not_in_the_file() {
     let generic = su2_three_legs!(Lie::generic(su2()).unwrap()).to_bytes();
     let (mf, generic) = (mf.unwrap(), generic.unwrap());
     assert_eq!(mf, generic);
-    let read =
-        TensorMap::<Lie<GenericFusion>, f64>::from_bytes(engine, &mf, DecodeLimits::default())
-            .unwrap();
+    let read = Tensor::<Lie<GenericFusion>, f64>::from_bytes(engine, &mf, DecodeLimits::default())
+        .unwrap();
     assert_eq!(read.to_bytes().unwrap(), mf);
 }
 

@@ -51,7 +51,7 @@ use symtn::sector::{
     CheckedGenericRigidSymbols, FermionParity, FermionParityIrrep, FusionStyleKind, GenericFArray,
     GenericFusion, GenericRMatrix, RuleIdentity, SectorId, SectorVec, TypedSectorAdmission,
 };
-use symtn::{BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, Direction, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 use crate::tables::*;
@@ -362,7 +362,7 @@ macro_rules! twist_rows {
                 )
             })
             .collect::<Vec<_>>();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectrum).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectrum).unwrap();
         let dense_twin = compact.materialize($engine).unwrap();
         let mut out = Vec::new();
         for legs in LEG_SETS {
@@ -482,9 +482,9 @@ fn checked_compact_twist_queries_the_provider_like_the_dense_route() {
             )
         })
         .collect::<Vec<_>>();
-    let compact = TensorMap::<_, f64>::diagonal(engine, &leg, spectrum).unwrap();
+    let compact = Tensor::<_, f64>::diagonal(engine, &leg, spectrum).unwrap();
     let dense = compact.materialize(engine).unwrap();
-    let mut queries = |tensor: &TensorMap<CheckedZ2, f64>| {
+    let mut queries = |tensor: &Tensor<CheckedZ2, f64>| {
         rule.twist_queries.store(0, Ordering::Relaxed);
         black_box(tensor.twist(engine, &[0, 1], Direction::Forward).unwrap());
         rule.twist_queries.load(Ordering::Relaxed)
@@ -514,14 +514,14 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
     )
     .unwrap();
     let values = |twice: usize, k: usize| (0..k).map(|i| 0.5 + (twice * 4 + i) as f64).collect();
-    let mf = TensorMap::<_, f64>::diagonal(
+    let mf = Tensor::<_, f64>::diagonal(
         engine,
         &mf_leg,
         su2.iter()
             .map(|&(twice, k)| (su2_irrep(twice), values(twice, k))),
     )
     .unwrap();
-    let checked = TensorMap::<_, f64>::diagonal(
+    let checked = Tensor::<_, f64>::diagonal(
         engine,
         &checked_leg,
         su2.iter()
@@ -559,13 +559,13 @@ fn bosonic_su2_compact_twist_is_the_identity_in_both_modes() {
 /// staging bytes, as in `typed_diagonal_allocations.rs`.
 const K: usize = 128;
 
-fn odd_diagonal<R>(rule: R, k: usize) -> TensorMap<R, f64>
+fn odd_diagonal<R>(rule: R, k: usize) -> Tensor<R, f64>
 where
     R: TensorRule<f64, Sector: Parity>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(rule, [(R::Sector::of(1), k)]).unwrap();
-    TensorMap::diagonal(
+    Tensor::diagonal(
         engine,
         &leg,
         [(R::Sector::of(1), (0..k).map(|i| 1.0 + i as f64).collect())],
@@ -573,7 +573,7 @@ where
     .unwrap()
 }
 
-fn warmed_twist_bytes<R>(tensor: &TensorMap<R, f64>) -> u64
+fn warmed_twist_bytes<R>(tensor: &Tensor<R, f64>) -> u64
 where
     R: TensorRule<f64>,
 {
@@ -629,10 +629,10 @@ fn compact_twist_allocates_linear_in_the_spectrum_in_both_modes() {
 /// The compact operand and its dense twin, plus two dense operands that face
 /// the bond: `a: W ⊗ W ← W` and `b: W ← W ⊗ W`.
 struct BondFixture<R: TypedSectorAdmission, D: TensorScalar> {
-    d: TensorMap<R, D>,
-    e: TensorMap<R, D>,
-    a: TensorMap<R, D>,
-    b: TensorMap<R, D>,
+    d: Tensor<R, D>,
+    e: Tensor<R, D>,
+    a: Tensor<R, D>,
+    b: Tensor<R, D>,
 }
 
 fn bond_fixture<R, D>(
@@ -690,10 +690,10 @@ where
         conv(0.25 + 0.375 * sectors - 0.3125 * offsets)
     };
     BondFixture {
-        d: TensorMap::diagonal(engine, leg, spectrum(1.5)).unwrap(),
-        e: TensorMap::diagonal(engine, leg, spectrum(-0.5)).unwrap(),
-        a: TensorMap::from_subblock_fn(engine, [leg, open], [leg], fill).unwrap(),
-        b: TensorMap::from_subblock_fn(engine, [leg], [open, leg], fill).unwrap(),
+        d: Tensor::diagonal(engine, leg, spectrum(1.5)).unwrap(),
+        e: Tensor::diagonal(engine, leg, spectrum(-0.5)).unwrap(),
+        a: Tensor::from_subblock_fn(engine, [leg, open], [leg], fill).unwrap(),
+        b: Tensor::from_subblock_fn(engine, [leg], [open, leg], fill).unwrap(),
     }
 }
 
@@ -792,7 +792,7 @@ const CONTRACT_CASES: [BondCase; 10] = [
 fn pick<R: TypedSectorAdmission, D: TensorScalar>(
     fixture: &BondFixture<R, D>,
     code: char,
-) -> &TensorMap<R, D> {
+) -> &Tensor<R, D> {
     match code {
         'd' => &fixture.d,
         'e' => &fixture.e,
@@ -829,7 +829,7 @@ where
             Some(spec) => lhs.contract(engine, rhs, *spec),
         }
     };
-    let image = |engine: &mut dyn Engine, tensor: &TensorMap<R, D>| -> Vec<Complex64> {
+    let image = |engine: &mut dyn Engine, tensor: &Tensor<R, D>| -> Vec<Complex64> {
         let dense = tensor.materialize(engine).unwrap();
         dense
             .dense_data()
@@ -1015,10 +1015,10 @@ fn fibonacci_fixture() -> BondFixture<TableCategoryRule, Complex64> {
         conv(0.25 + 0.375 * sectors - 0.3125 * offsets)
     };
     BondFixture {
-        d: TensorMap::diagonal(engine, leg, spectrum(1.5)).unwrap(),
-        e: TensorMap::diagonal(engine, leg, spectrum(-0.5)).unwrap(),
-        a: TensorMap::from_subblock_fn(engine, [leg, leg], [leg], fill).unwrap(),
-        b: TensorMap::from_subblock_fn(engine, [leg], [leg, leg], fill).unwrap(),
+        d: Tensor::diagonal(engine, leg, spectrum(1.5)).unwrap(),
+        e: Tensor::diagonal(engine, leg, spectrum(-0.5)).unwrap(),
+        a: Tensor::from_subblock_fn(engine, [leg, leg], [leg], fill).unwrap(),
+        b: Tensor::from_subblock_fn(engine, [leg], [leg, leg], fill).unwrap(),
     }
 }
 
@@ -1199,7 +1199,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let other = GradedSpace::new(rule(), [(R::Sector::of(0), 1), (R::Sector::of(1), 4)]).unwrap();
-    let t = TensorMap::<_, f64>::from_subblock_fn(engine, [&other], [&other], |_, index| {
+    let t = Tensor::<_, f64>::from_subblock_fn(engine, [&other], [&other], |_, index| {
         index[0] as f64 - 0.5 * index[1] as f64
     })
     .unwrap();
@@ -1208,7 +1208,7 @@ where
     let dense = fixture.d.materialize(engine).unwrap();
     // Each error must be the dense route's mismatch of `t`'s leg against
     // the bond, not an earlier boundary.
-    let message = |result: Result<TensorMap<R, f64>, symtn::Error>| {
+    let message = |result: Result<Tensor<R, f64>, symtn::Error>| {
         let error = result.unwrap_err();
         assert!(
             matches!(
@@ -1328,7 +1328,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
 /// Warm `D * D` bytes and whether the result stayed compact. The caller
 /// asserts the byte bound before the storage form, so a densifying
 /// regression is caught by the bound on its own.
-fn warmed_square_bytes<R>(tensor: &TensorMap<R, f64>) -> (u64, bool)
+fn warmed_square_bytes<R>(tensor: &Tensor<R, f64>) -> (u64, bool)
 where
     R: TensorRule<f64>,
 {
@@ -1408,7 +1408,7 @@ fn fermionic_dual_open_leg_compact_compose_and_contract_agree_across_modes() {
 
 const TRANSFORMS: [&str; 3] = ["permute", "transpose", "braid"];
 
-fn transform<R, D>(tensor: &TensorMap<R, D>, op: &str) -> Result<TensorMap<R, D>, symtn::Error>
+fn transform<R, D>(tensor: &Tensor<R, D>, op: &str) -> Result<Tensor<R, D>, symtn::Error>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -1425,7 +1425,7 @@ where
 /// compact on `dual(leg) ← dual(leg)` and a braid is dense, and either equals
 /// the dense route bit for bit (one compiled coefficient authority). Returns
 /// each result's dense image.
-fn transform_rows<R, D>(d: &TensorMap<R, D>, leg: &GradedSpace<R>, ops: &[&str]) -> Vec<Vec<D>>
+fn transform_rows<R, D>(d: &Tensor<R, D>, leg: &GradedSpace<R>, ops: &[&str]) -> Vec<Vec<D>>
 where
     R: TensorRule<D> + std::fmt::Debug,
     D: TensorScalar + std::fmt::Debug,
@@ -1481,7 +1481,7 @@ where
 
 /// The swapped spectrum of a Z2-graded compact diagonal against the
 /// TensorKit coefficient: `-1` only on the odd sector of a fermionic permute.
-fn assert_z2_swap_spectrum<R, D>(d: &TensorMap<R, D>, fermionic: bool)
+fn assert_z2_swap_spectrum<R, D>(d: &Tensor<R, D>, fermionic: bool)
 where
     R: TensorRule<D, Sector: Parity>,
     D: TensorScalar + std::fmt::Debug,
@@ -1511,14 +1511,14 @@ where
     }
 }
 
-fn z2_diagonal<R, D>(rule: R, conv: impl Fn(f64) -> D) -> (TensorMap<R, D>, GradedSpace<R>)
+fn z2_diagonal<R, D>(rule: R, conv: impl Fn(f64) -> D) -> (Tensor<R, D>, GradedSpace<R>)
 where
     R: TensorRule<f64, Sector: Parity> + TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = z2_leg(rule);
-    let d = TensorMap::diagonal(
+    let d = Tensor::diagonal(
         engine,
         &leg,
         SECTORS.iter().map(|&(p, k)| {
@@ -1605,7 +1605,7 @@ fn multiplicity_free_u1_compact_swap_moves_each_spectrum_to_the_dual_sector() {
     let leg = GradedSpace::new(U1, [(charge(-1), 2), (charge(1), 3)]).unwrap();
     for complex in [false, true] {
         let conv = |x: f64| Complex64::new(x, if complex { 1.0 - x } else { 0.0 });
-        let d = TensorMap::diagonal(
+        let d = Tensor::diagonal(
             engine,
             &leg,
             [(-1, 2), (1, 3)].map(|(q, k)| {
@@ -1656,14 +1656,14 @@ fn su2_compact_swap_and_braid_agree_across_modes() {
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
-    let mf = TensorMap::<_, f64>::diagonal(
+    let mf = Tensor::<_, f64>::diagonal(
         engine,
         &mf_leg,
         su2.iter()
             .map(|&(twice, k)| (su2_irrep(twice), values(twice, k))),
     )
     .unwrap();
-    let checked = TensorMap::<_, f64>::diagonal(
+    let checked = Tensor::<_, f64>::diagonal(
         engine,
         &checked_leg,
         su2.iter()
@@ -1719,7 +1719,7 @@ fn su3_dual_leg_checked_compact_swap_and_braid_match_the_dense_route() {
     .unwrap();
     for complex in [false, true] {
         let conv = |x: f64| Complex64::new(x, if complex { 0.5 * x } else { 0.0 });
-        let d = TensorMap::diagonal(
+        let d = Tensor::diagonal(
             engine,
             &leg,
             [
@@ -1800,7 +1800,7 @@ fn checked_compact_braid_decline_replays_in_one_staging() {
                 .with_odd_r(odd_r)
                 .with_salt(salt)
         };
-        let ledger = |engine: &mut dyn Engine, tensor: &TensorMap<CheckedZ2, f32>| {
+        let ledger = |engine: &mut dyn Engine, tensor: &Tensor<CheckedZ2, f32>| {
             let provider = tensor.rule();
             let mut counts = Vec::new();
             let mut result = None;
@@ -1846,7 +1846,7 @@ fn checked_compact_swap_queries_the_provider_like_the_dense_route() {
     // What: the swap arm stages, resolves and commits with the dense route's
     // own staging, so cold and warm provider queries are the dense route's.
     let rule = |salt| CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(salt);
-    let ledger = |engine: &mut dyn Engine, tensor: &TensorMap<CheckedZ2, f64>| {
+    let ledger = |engine: &mut dyn Engine, tensor: &Tensor<CheckedZ2, f64>| {
         let provider = tensor.rule();
         (0..2)
             .map(|_| {
@@ -1866,7 +1866,7 @@ fn checked_compact_swap_queries_the_provider_like_the_dense_route() {
     assert_eq!(compact_counts, ledger(engine, &dense));
 }
 
-fn warmed_swap_bytes<R>(tensor: &TensorMap<R, f64>) -> (u64, bool)
+fn warmed_swap_bytes<R>(tensor: &Tensor<R, f64>) -> (u64, bool)
 where
     R: TensorRule<f64>,
 {
@@ -1917,14 +1917,14 @@ fn compact_swap_allocates_linear_in_the_spectrum_in_both_modes() {
 // ---- Full trace ----
 
 /// The full trace of `d` over `pair`, and the same trace of its dense twin.
-fn full_traces<R, D>(d: &TensorMap<R, D>, pair: (usize, usize)) -> (Complex64, Complex64)
+fn full_traces<R, D>(d: &Tensor<R, D>, pair: (usize, usize)) -> (Complex64, Complex64)
 where
     R: TensorRule<D>,
     D: TensorScalar,
     Complex64: From<D>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let trace = |engine: &mut dyn Engine, t: &TensorMap<R, D>| {
+    let trace = |engine: &mut dyn Engine, t: &Tensor<R, D>| {
         Complex64::from(
             t.trace_pairs(engine, &[pair])
                 .unwrap()
@@ -2050,14 +2050,14 @@ fn su2_compact_full_trace_agrees_across_modes() {
         su2.iter().map(|&(twice, k)| (su_irrep(&[twice as i64]), k)),
     )
     .unwrap();
-    let mf = TensorMap::<_, f64>::diagonal(
+    let mf = Tensor::<_, f64>::diagonal(
         engine,
         &mf_leg,
         su2.iter()
             .map(|&(twice, k)| (su2_irrep(twice), values(twice, k))),
     )
     .unwrap();
-    let checked = TensorMap::<_, f64>::diagonal(
+    let checked = Tensor::<_, f64>::diagonal(
         engine,
         &checked_leg,
         su2.iter()
@@ -2085,7 +2085,7 @@ fn checked_compact_full_trace_queries_the_provider_like_the_dense_route() {
     // What: the trace arm only reads the dense route's compiled terms, so
     // cold and warm provider queries are the dense route's.
     let rule = |salt| CheckedZ2::new(BraidingStyleKind::Fermionic, -1.0).with_salt(salt);
-    let ledger = |engine: &mut dyn Engine, tensor: &TensorMap<CheckedZ2, f64>| {
+    let ledger = |engine: &mut dyn Engine, tensor: &Tensor<CheckedZ2, f64>| {
         let provider = tensor.rule();
         (0..2)
             .map(|_| {
@@ -2159,7 +2159,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
     );
 }
 
-fn warmed_trace_bytes<R>(tensor: &TensorMap<R, f64>) -> u64
+fn warmed_trace_bytes<R>(tensor: &Tensor<R, f64>) -> u64
 where
     R: TensorRule<f64>,
 {
@@ -2224,7 +2224,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
     fn assert_same<D: TensorScalar + Copy>(
         engine: &mut dyn symtn::Engine,
         what: &str,
-        host: &TensorMap<impl TypedSectorAdmission, D>,
+        host: &Tensor<impl TypedSectorAdmission, D>,
         device: &[D],
     ) where
         Complex64: From<D>,
@@ -2346,7 +2346,7 @@ fn checked_transform_into_reports_the_same_error_cold_and_warm() {
     ] {
         let leg = z2_leg(CheckedZ2::new(braiding, 0.6).with_salt(salt));
         let source =
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, index| {
+            Tensor::<_, f64>::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, index| {
                 index.iter().sum::<usize>() as f64 + 1.0
             })
             .unwrap();
@@ -2382,7 +2382,7 @@ const BOND_INTO_OPS: [&str; 6] = [
     "repartition (2, 0)",
 ];
 
-fn bond_eager<R, D>(tensor: &TensorMap<R, D>, op: &str) -> Result<TensorMap<R, D>, symtn::Error>
+fn bond_eager<R, D>(tensor: &Tensor<R, D>, op: &str) -> Result<Tensor<R, D>, symtn::Error>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -2397,9 +2397,9 @@ where
 }
 
 fn bond_into<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     op: &str,
-    destination: &mut TensorMap<R, D>,
+    destination: &mut Tensor<R, D>,
     alpha: D,
     beta: D,
 ) -> Result<(), symtn::Error>
@@ -2430,14 +2430,14 @@ where
 }
 
 /// A zero destination on the legs of `op`'s eager result.
-fn bond_destination<R, D>(tensor: &TensorMap<R, D>, op: &str) -> TensorMap<R, D>
+fn bond_destination<R, D>(tensor: &Tensor<R, D>, op: &str) -> Tensor<R, D>
 where
     R: TensorRule<D>,
     D: TensorScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let eager = bond_eager(tensor, op).unwrap();
-    TensorMap::from_subblock_fn(engine, &eager.codomain(), &eager.domain(), |_, _| {
+    Tensor::from_subblock_fn(engine, &eager.codomain(), &eager.domain(), |_, _| {
         D::from_real(0.0)
     })
     .unwrap()
@@ -2446,7 +2446,7 @@ where
 /// The warm `_into` of `op` from `tensor`: its allocations, counting those
 /// of at least `size` bytes as matched.
 fn warmed_bond_into_allocs<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     op: &str,
     size: usize,
 ) -> counting_alloc::Allocs
@@ -2507,7 +2507,7 @@ fn compact_braid_into_decline_replays_the_densified_source() {
             .with_odd_r(odd_r)
             .with_salt(salt);
         let leg = GradedSpace::new(rule, [(FermionParityIrrep::ODD, K)]).unwrap();
-        let compact = TensorMap::<_, f32>::diagonal(
+        let compact = Tensor::<_, f32>::diagonal(
             engine,
             &leg,
             [(
@@ -2550,14 +2550,13 @@ fn checked_compact_transform_into_queries_the_provider_like_eager() {
     // What: the compact `_into` stages and resolves with the eager compact
     // arm's own staging, so cold and warm provider queries are eager's.
     let mut ledger =
-        |tensor: &TensorMap<CheckedZ2, f64>, leg: &GradedSpace<CheckedZ2>, op: &str, into: bool| {
+        |tensor: &Tensor<CheckedZ2, f64>, leg: &GradedSpace<CheckedZ2>, op: &str, into: bool| {
             let provider = tensor.rule();
             // Built on the swapped legs directly: deriving them through the eager
             // op would warm the very caches the cold count reads.
             let dual = leg.dual().unwrap();
-            let mut destination = into.then(|| {
-                TensorMap::from_subblock_fn(engine, [&dual], [&dual], |_, _| 0.0).unwrap()
-            });
+            let mut destination = into
+                .then(|| Tensor::from_subblock_fn(engine, [&dual], [&dual], |_, _| 0.0).unwrap());
             (0..2)
                 .map(|_| {
                     provider.queries.store(0, Ordering::Relaxed);
@@ -2602,10 +2601,10 @@ fn z2_legs_on(legs: Vec<GradedSpace<CheckedZ2>>, salt: u8) -> Vec<GradedSpace<Ch
 }
 
 /// The lazy adjoint `[W] ← [W, W]` of a checked fZ2 tensor on rule `salt`.
-fn lazy_z2(salt: u8) -> TensorMap<CheckedZ2, f64> {
+fn lazy_z2(salt: u8) -> Tensor<CheckedZ2, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = z2_leg(checked_fermionic(salt));
-    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, index| {
+    Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, index| {
         index.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap()
@@ -2614,10 +2613,10 @@ fn lazy_z2(salt: u8) -> TensorMap<CheckedZ2, f64> {
 }
 
 /// A zero destination for `lazy.permute(&[1, 0], &[2])` on rule `salt`.
-fn lazy_z2_destination(salt: u8) -> TensorMap<CheckedZ2, f64> {
+fn lazy_z2_destination(salt: u8) -> Tensor<CheckedZ2, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let shape = lazy_z2(0xff).permute(engine, &[1, 0], &[2]).unwrap();
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         &z2_legs_on(shape.codomain(), salt),
         &z2_legs_on(shape.domain(), salt),
@@ -2690,11 +2689,11 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
     let (compact, leg) = z2_diagonal(checked_fermionic(0xc0), |x: f64| x);
     let dual = leg.dual().unwrap();
     let mut compact_destination =
-        TensorMap::from_subblock_fn(engine, [&dual], [&dual], |_, index| index[0] as f64 + 0.25)
+        Tensor::from_subblock_fn(engine, [&dual], [&dual], |_, index| index[0] as f64 + 0.25)
             .unwrap();
     let lazy = lazy_z2(0xc1);
     let mut lazy_destination = lazy_z2_destination(0xc1);
-    let bits = |t: &TensorMap<CheckedZ2, f64>| {
+    let bits = |t: &Tensor<CheckedZ2, f64>| {
         t.dense_data()
             .unwrap()
             .iter()
@@ -2742,7 +2741,7 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
 fn contract_destination(
     fixture: &BondFixture<CheckedZ2, f64>,
     case: BondCase,
-) -> TensorMap<CheckedZ2, f64> {
+) -> Tensor<CheckedZ2, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (_, _, lhs, rhs, spec) = case;
     let scratch = bond_fixture(
@@ -2765,7 +2764,7 @@ fn contract_destination(
             })
             .collect::<Vec<_>>()
     };
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         &on(shape.codomain()),
         &on(shape.domain()),
@@ -2878,7 +2877,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
             (info.admissions(), info.entries(), info.charged_bytes())
         })
     };
-    let bits = |t: &TensorMap<CheckedZ2, f64>| {
+    let bits = |t: &Tensor<CheckedZ2, f64>| {
         t.dense_data()
             .unwrap()
             .iter()
@@ -2940,7 +2939,7 @@ fn checked_contract_into_reports_the_same_error_cold_and_warm() {
     let (lhs, rhs, spec) = (pick(&fixture, lhs), pick(&fixture, rhs), spec.unwrap());
     let eager = lhs.contract(engine, rhs, spec).unwrap_err().to_string();
     let mut right = contract_destination(&fixture, case);
-    let mut wrong = TensorMap::from_subblock_fn(
+    let mut wrong = Tensor::from_subblock_fn(
         engine,
         &fixture.a.codomain(),
         &fixture.a.domain(),
@@ -2977,7 +2976,7 @@ where
         for beta in [0.0, 0.5, 1.0] {
             let mut next = 0.0;
             let mut destination =
-                TensorMap::from_subblock_fn(engine, &eager.codomain(), &eager.domain(), |_, _| {
+                Tensor::from_subblock_fn(engine, &eager.codomain(), &eager.domain(), |_, _| {
                     next += 0.375;
                     D::from_real(if beta == 0.0 { f64::NAN } else { next })
                 })
@@ -3056,13 +3055,13 @@ fn compact_contract_into_is_alpha_eager_plus_beta_destination_in_every_mode() {
 /// over `(0, 1)`), each on a fresh checked fZ2 rule `salt`.
 const TRACE_INTO_SOURCES: [&str; 3] = ["dense", "lazy", "compact"];
 
-fn trace_into_source(salt: u8, kind: &str) -> TensorMap<CheckedZ2, f64> {
+fn trace_into_source(salt: u8, kind: &str) -> Tensor<CheckedZ2, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if kind == "compact" {
         return z2_diagonal(checked_fermionic(salt), |x: f64| x).0;
     }
     let leg = z2_leg(checked_fermionic(salt));
-    let dense = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, index| {
+    let dense = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, index| {
         index.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -3084,7 +3083,7 @@ fn trace_into_pairs(kind: &str) -> &'static [(usize, usize)] {
 /// A destination for `kind`'s trace on rule `salt`, built without tracing
 /// that source: `[W] ← [W]` on the legs directly; the scalar one as the full
 /// trace of a differently shaped dense `[W₁] ← [W₁]`.
-fn trace_into_destination(salt: u8, kind: &str) -> TensorMap<CheckedZ2, f64> {
+fn trace_into_destination(salt: u8, kind: &str) -> Tensor<CheckedZ2, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if kind == "compact" {
         let leg = GradedSpace::new(
@@ -3092,13 +3091,13 @@ fn trace_into_destination(salt: u8, kind: &str) -> TensorMap<CheckedZ2, f64> {
             [(FermionParityIrrep::EVEN, 1), (FermionParityIrrep::ODD, 1)],
         )
         .unwrap();
-        return TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0)
+        return Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0)
             .unwrap()
             .trace_pairs(engine, &[(0, 1)])
             .unwrap();
     }
     let leg = z2_leg(checked_fermionic(salt));
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 0.0).unwrap()
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 0.0).unwrap()
 }
 
 #[test]
@@ -3161,7 +3160,7 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
     use symtn::error::CheckedGenericPlanError;
     use symtn::Error;
     use symtn_core::{structure_cache_info, StructureCacheKind};
-    let bits = |t: &TensorMap<CheckedZ2, f64>| {
+    let bits = |t: &Tensor<CheckedZ2, f64>| {
         t.dense_data()
             .unwrap()
             .iter()
@@ -3237,13 +3236,13 @@ fn checked_trace_pairs_into_reports_the_same_error_cold_and_warm() {
     let dual = leg.dual().unwrap();
     // `(0, 2)` joins `W` with `W'`: the untraced legs are those of a valid
     // trace, the pair is not dual.
-    let source = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&dual, &leg], |_, index| {
+    let source = Tensor::from_subblock_fn(engine, [&leg, &leg], [&dual, &leg], |_, index| {
         index.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
     let eager = report(&source.trace_pairs(engine, &[(0, 2)]).unwrap_err());
-    let mut right = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 0.0).unwrap();
-    let mut wrong = TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 0.0).unwrap();
+    let mut right = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 0.0).unwrap();
+    let mut wrong = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 0.0).unwrap();
     let mut seen = Vec::new();
     for pass in ["cold", "warm"] {
         let right_error = report(

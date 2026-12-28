@@ -8,12 +8,12 @@ fn hx() -> HeteroEngine {
 
 /// Three coupled sectors of distinct sizes: 9, 1 and 4 elements in block
 /// (sector id) order.
-fn fixture(engine: &mut CpuEngine) -> TensorMap<U1, f64> {
+fn fixture(engine: &mut CpuEngine) -> Tensor<U1, f64> {
     let leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 3), (charge(1), 2)]).unwrap();
-    TensorMap::rand_with_seed(engine, [&leg], [&leg], 7).unwrap()
+    Tensor::rand_with_seed(engine, [&leg], [&leg], 7).unwrap()
 }
 
-fn bits(engine: &mut CpuEngine, tensor: &TensorMap<U1, f64>) -> Vec<u64> {
+fn bits(engine: &mut CpuEngine, tensor: &Tensor<U1, f64>) -> Vec<u64> {
     let dense = tensor.materialize(engine).unwrap();
     dense
         .dense_data()
@@ -57,7 +57,7 @@ fn no_mixed_stack() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
-    let stack = StackedTensorMap::pack(&[&tensor, &tensor]).unwrap();
+    let stack = StackedTensor::pack(&[&tensor, &tensor]).unwrap();
     assert!(matches!(
         stack.place(&mut hx.by(|_| Device::Host)),
         Err(Error::UnsupportedOnDevice(_))
@@ -105,7 +105,7 @@ fn rule_sees_blocks() {
     let mut hx = hx();
     let rows = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
     let cols = GradedSpace::new(U1, [(charge(0), 5), (charge(1), 1)]).unwrap();
-    let tensor = TensorMap::<U1, f64>::rand_with_seed(cpu, [&rows], [&cols], 1).unwrap();
+    let tensor = Tensor::<U1, f64>::rand_with_seed(cpu, [&rows], [&cols], 1).unwrap();
     for source in [tensor.clone(), tensor.adjoint(cpu).unwrap()] {
         let expected: Vec<_> = source
             .blocks()
@@ -126,7 +126,7 @@ fn rule_sees_blocks() {
 }
 
 /// The values of a Mixed tensor, gathered on the Host.
-fn mixed_bits(tensor: TensorMap<U1, f64, Mixed<f64>>) -> Vec<u64> {
+fn mixed_bits(tensor: Tensor<U1, f64, Mixed<f64>>) -> Vec<u64> {
     let cpu = &mut CpuEngine::serial();
     let host = tensor.place(cpu).unwrap();
     bits(cpu, &host)
@@ -142,9 +142,8 @@ fn host_part_elementwise() {
     let x = fixture(cpu);
     let transposed = x.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     let y = x.axpby(cpu, -0.5, &transposed, 0.25).unwrap();
-    let on_host = |t: &TensorMap<U1, f64>, hx: &mut HeteroEngine| {
-        t.place(&mut hx.by(|_| Device::Host)).unwrap()
-    };
+    let on_host =
+        |t: &Tensor<U1, f64>, hx: &mut HeteroEngine| t.place(&mut hx.by(|_| Device::Host)).unwrap();
     let (mx, my) = (on_host(&x, &mut hx), on_host(&y, &mut hx));
 
     let expected = x.scale(cpu, 3.0).unwrap();
@@ -441,11 +440,10 @@ fn host_part_inner() {
         .unwrap()
     };
     let small = leg(2);
-    let x = TensorMap::<_, f64>::rand_with_seed(cpu, [&small, &small], [&small], 3).unwrap();
-    let y = TensorMap::<_, f64>::rand_with_seed(cpu, [&small, &small], [&small], 4).unwrap();
-    let on_host = |t: &TensorMap<_, f64>, hx: &mut HeteroEngine| {
-        t.place(&mut hx.by(|_| Device::Host)).unwrap()
-    };
+    let x = Tensor::<_, f64>::rand_with_seed(cpu, [&small, &small], [&small], 3).unwrap();
+    let y = Tensor::<_, f64>::rand_with_seed(cpu, [&small, &small], [&small], 4).unwrap();
+    let on_host =
+        |t: &Tensor<_, f64>, hx: &mut HeteroEngine| t.place(&mut hx.by(|_| Device::Host)).unwrap();
     let (mx, my) = (on_host(&x, &mut hx), on_host(&y, &mut hx));
     assert_eq!(
         mx.inner(&mut hx, &my).unwrap().to_bits(),
@@ -453,8 +451,8 @@ fn host_part_inner() {
     );
 
     let large = leg(24);
-    let x = TensorMap::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 5).unwrap();
-    let y = TensorMap::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 6).unwrap();
+    let x = Tensor::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 5).unwrap();
+    let y = Tensor::<_, f64>::rand_with_seed(cpu, [&large, &large], [&large], 6).unwrap();
     let pool = crate::Pool::builder().threads(4).build().unwrap();
     let mut team = HeteroEngine::new(CpuEngine::new(pool), []).unwrap();
     let (mx, my) = (on_host(&x, &mut team), on_host(&y, &mut team));
@@ -481,14 +479,14 @@ fn fermionic_legs() -> (GradedSpace<FermionicRule>, GradedSpace<FermionicRule>) 
 
 /// A fermionic `[V, W] ← [V]` tensor with several coupled sectors, whose
 /// twist is not the identity on every block.
-fn fermionic<D>(engine: &mut CpuEngine) -> TensorMap<FermionicRule, D>
+fn fermionic<D>(engine: &mut CpuEngine) -> Tensor<FermionicRule, D>
 where
     D: TensorScalar,
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
 {
     let (v, w) = fermionic_legs();
-    TensorMap::rand_with_seed(engine, [&v, &w], [&v], 9).unwrap()
+    Tensor::rand_with_seed(engine, [&v, &w], [&v], 9).unwrap()
 }
 
 /// The twist body on two compacted parts (alternating blocks), reassembled,
@@ -546,7 +544,7 @@ fn host_part_twist() {
         .unwrap();
     assert_eq!(twisted.residency(), mixed.residency());
     let back = twisted.place(cpu).unwrap();
-    let bits = |t: &TensorMap<_, f64>| {
+    let bits = |t: &Tensor<_, f64>| {
         t.dense_data()
             .unwrap()
             .iter()
@@ -646,7 +644,7 @@ fn host_part_materialize() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fermionic::<f64>(cpu);
-    let bits = |t: &TensorMap<_, f64>| {
+    let bits = |t: &Tensor<_, f64>| {
         t.dense_data()
             .unwrap()
             .iter()
@@ -710,7 +708,7 @@ fn eigh_body<D: FactorizationScalar>(
 /// A factorization's Host body on two compacted parts (alternating input
 /// blocks), each on its part of the plan with its factors on the sector map,
 /// reassembled, equals the body on the whole payload, bit for bit.
-fn factor_body_reassembles<D>(tensor: &TensorMap<FermionicRule, D>, body: FactorBody<D>)
+fn factor_body_reassembles<D>(tensor: &Tensor<FermionicRule, D>, body: FactorBody<D>)
 where
     D: CudaPayload + FactorizationScalar + Bits,
 {
@@ -813,14 +811,14 @@ fn svd_body_reassembles() {
 
 /// A fermionic endomorphism `V ⊗ W ← V ⊗ W`, so it and its adjoint share a
 /// space.
-fn fermionic_square<D>(engine: &mut CpuEngine, seed: u64) -> TensorMap<FermionicRule, D>
+fn fermionic_square<D>(engine: &mut CpuEngine, seed: u64) -> Tensor<FermionicRule, D>
 where
     D: TensorScalar,
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
 {
     let (v, w) = fermionic_legs();
-    TensorMap::rand_with_seed(engine, [&v, &w], [&v, &w], seed).unwrap()
+    Tensor::rand_with_seed(engine, [&v, &w], [&v, &w], seed).unwrap()
 }
 
 /// One lazy-adjoint operand of `axpby` (either side) and of `axpby_into`
@@ -850,7 +848,7 @@ where
         b.place(&mut hx.by(|_| Device::Host)).unwrap(),
     );
     let (alpha, beta) = (D::from_real(2.0), D::from_real(-0.75));
-    let bits = |t: &TensorMap<FermionicRule, D>| {
+    let bits = |t: &Tensor<FermionicRule, D>| {
         t.materialize(&mut CpuEngine::serial())
             .unwrap()
             .dense_data()
@@ -859,8 +857,7 @@ where
             .map(Bits::bits)
             .collect::<Vec<_>>()
     };
-    let back =
-        |t: TensorMap<FermionicRule, D, Mixed<D>>| t.place(&mut CpuEngine::serial()).unwrap();
+    let back = |t: Tensor<FermionicRule, D, Mixed<D>>| t.place(&mut CpuEngine::serial()).unwrap();
 
     let (lazy_b, lazy_mb) = (b.adjoint(cpu).unwrap(), mb.adjoint(&mut hx).unwrap());
     let expected = a.axpby(cpu, alpha, &lazy_b, beta).unwrap();
@@ -1018,8 +1015,8 @@ fn oriented_kernels_reassemble() {
 macro_rules! hermitian {
     ($cpu:expr, $scalar:ty) => {{
         let (v, w) = fermionic_legs();
-        let a = TensorMap::<FermionicRule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v, &w], 5)
-            .unwrap();
+        let a =
+            Tensor::<FermionicRule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v, &w], 5).unwrap();
         let adjoint = a.adjoint($cpu).unwrap().materialize($cpu).unwrap();
         let one = <$scalar>::from(1.0);
         a.axpby($cpu, one, &adjoint, one).unwrap()
@@ -1055,7 +1052,7 @@ fn host_part_qr() {
             back.logical_space().space(),
             expected.logical_space().space()
         );
-        let bits = |t: &TensorMap<_, f64>| {
+        let bits = |t: &Tensor<_, f64>| {
             t.dense_data()
                 .unwrap()
                 .iter()
@@ -1073,7 +1070,7 @@ fn host_part_qr() {
 fn host_part_svd_eigh() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let bits = |t: &TensorMap<FermionicRule, f64>| {
+    let bits = |t: &Tensor<FermionicRule, f64>| {
         t.materialize(&mut CpuEngine::serial())
             .unwrap()
             .dense_data()
@@ -1082,7 +1079,7 @@ fn host_part_svd_eigh() {
             .map(|x| x.to_bits())
             .collect::<Vec<_>>()
     };
-    let on_host = |t: TensorMap<FermionicRule, f64, Mixed<f64>>| {
+    let on_host = |t: Tensor<FermionicRule, f64, Mixed<f64>>| {
         assert!(t.residency().devices().iter().all(|&d| d == Device::Host));
         t.place(&mut CpuEngine::serial()).unwrap()
     };
@@ -1111,13 +1108,13 @@ fn host_part_svd_eigh() {
 mod eigh_ranking;
 
 /// The shared ranking payload ([`eigh_ranking::entry`]) and its data.
-fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1, f64>, Vec<f64>) {
+fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (Tensor<U1, f64>, Vec<f64>) {
     let leg = GradedSpace::new(U1, (-2..4).map(|q| (charge(q), 2))).unwrap();
-    let probe = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
+    let probe = Tensor::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
     let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
-    let h = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
+    let h = Tensor::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
         eigh_ranking::entry(block(trees.coupled()), index[0], index[1])
     })
     .unwrap();
@@ -1260,7 +1257,7 @@ fn checked_generic_host_part_qr() {
         [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
     )
     .unwrap();
-    let tensor = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
+    let tensor = Tensor::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
     let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
     let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
     let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
@@ -1270,7 +1267,7 @@ fn checked_generic_host_part_qr() {
             back.logical_space().space(),
             expected.logical_space().space()
         );
-        let bits = |t: &TensorMap<_, f64>| {
+        let bits = |t: &Tensor<_, f64>| {
             t.dense_data()
                 .unwrap()
                 .iter()
@@ -1283,10 +1280,10 @@ fn checked_generic_host_part_qr() {
 
 /// A rank-(2, 1) U(1) tensor with a dual leg, so a permute moves blocks
 /// between coupled sectors.
-fn rank3(engine: &mut CpuEngine) -> TensorMap<U1, f64> {
+fn rank3(engine: &mut CpuEngine) -> Tensor<U1, f64> {
     let leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap();
     let dual = leg.dual().unwrap();
-    TensorMap::rand_with_seed(engine, [&leg, &dual], [&leg], 11).unwrap()
+    Tensor::rand_with_seed(engine, [&leg, &dual], [&leg], 11).unwrap()
 }
 
 /// The transforms of an all-Host Mixed payload, owned, lazy-adjoint and
@@ -1298,10 +1295,10 @@ fn transforms_of_a_host_part() {
     let mut hx = hx();
     let x = rank3(cpu);
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
-    let all_host = |t: &TensorMap<U1, f64, Mixed<f64>>| {
+    let all_host = |t: &Tensor<U1, f64, Mixed<f64>>| {
         assert!(t.residency().devices().iter().all(|&d| d == Device::Host));
     };
-    let check = |mixed: TensorMap<U1, f64, Mixed<f64>>, host: TensorMap<U1, f64>| {
+    let check = |mixed: Tensor<U1, f64, Mixed<f64>>, host: Tensor<U1, f64>| {
         all_host(&mixed);
         let cpu = &mut CpuEngine::serial();
         assert_eq!(mixed_bits(mixed), bits(cpu, &host));
@@ -1353,10 +1350,9 @@ fn trace_of_a_host_part() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let leg = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2), (charge(1), 2)]).unwrap();
-    let x: TensorMap<U1, f64> =
-        TensorMap::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 13).unwrap();
+    let x: Tensor<U1, f64> = Tensor::rand_with_seed(cpu, [&leg, &leg], [&leg, &leg], 13).unwrap();
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
-    let check = |mixed: TensorMap<U1, f64, Mixed<f64>>, host: TensorMap<U1, f64>| {
+    let check = |mixed: Tensor<U1, f64, Mixed<f64>>, host: Tensor<U1, f64>| {
         assert!(mixed
             .residency()
             .devices()
@@ -1440,8 +1436,8 @@ macro_rules! same_on_host_part {
 
 /// Equal payloads, element for element.
 fn assert_same<R, D: TensorScalar + std::fmt::Debug>(
-    actual: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
+    actual: &Tensor<R, D>,
+    expected: &Tensor<R, D>,
 ) {
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
 }
@@ -1479,7 +1475,7 @@ fn contractions_of_a_host_part() {
             [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let s = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
+        let s = Tensor::<_, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
         let sa = s.adjoint(cpu).unwrap();
         same_on_host_part!(cpu, hx, s, sa, compose);
         same_on_host_part!(cpu, hx, s, sa, ContractSpec::new(&[1], &[2], &[0, 3], &[2, 1]), into: f64);
@@ -1507,8 +1503,8 @@ fn contractions_of_a_host_part() {
         let rule = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
         let octet =
             GradedSpace::new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)]).unwrap();
-        let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&octet, &octet], [&octet], 5).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&octet], [&octet, &octet], 6).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed(cpu, [&octet, &octet], [&octet], 5).unwrap();
+        let b = Tensor::<_, f64>::rand_with_seed(cpu, [&octet], [&octet, &octet], 6).unwrap();
         same_on_host_part!(cpu, hx, a, b, compose);
     }
 }

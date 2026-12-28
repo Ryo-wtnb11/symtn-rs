@@ -4,7 +4,7 @@
 //! the same calls run serially on one thread.
 
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Eigh, Engine, GradedSpace, HermitianTol, Lq, TensorMap};
+use symtn::{CpuEngine, Eigh, Engine, GradedSpace, HermitianTol, Lq, Tensor};
 
 fn centered(count: i32) -> impl Iterator<Item = i32> {
     let low = -((count - 1) / 2);
@@ -13,7 +13,7 @@ fn centered(count: i32) -> impl Iterator<Item = i32> {
 
 /// The bits of every factor of `tensor`'s LQ, left null space and the
 /// eigendecomposition of `tensor tensor†`.
-fn run(engine: &mut dyn Engine, tensor: &TensorMap<U1, f64>) -> Vec<u64> {
+fn run(engine: &mut dyn Engine, tensor: &Tensor<U1, f64>) -> Vec<u64> {
     let Lq { l, q } = tensor.lq_compact(engine, &[0, 1], &[2]).unwrap();
     let null = tensor.left_null(engine, &[0, 1], &[2]).unwrap();
     let adjoint = tensor.adjoint(engine).unwrap();
@@ -43,7 +43,7 @@ fn streaming_factorizations_from_rayon_workers_and_threads_match_serial_results(
     let _serial = crate::counting_alloc::serial();
     let leg = GradedSpace::new(U1, centered(5).map(|q| (charge(q.into()), 2))).unwrap();
     let tensors = (0..6)
-        .map(|seed| TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed))
+        .map(|seed| Tensor::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed))
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     let serial = tensors

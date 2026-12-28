@@ -19,7 +19,7 @@ use contract_cases::{
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, PhysicalFusionBasis, SectorCodec,
 };
-use symtn::{ContractSpec, Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{ContractSpec, Error, GradedSpace, StackedTensor, Tensor};
 
 fn check<R, D>(case: Case<R, D>)
 where
@@ -56,8 +56,8 @@ where
             .collect();
         let left: Vec<_> = members.iter().map(|member| &member.lhs).collect();
         let right: Vec<_> = members.iter().map(|member| &member.rhs).collect();
-        let lhs = StackedTensorMap::pack(&left).unwrap();
-        let rhs = StackedTensorMap::pack(&right).unwrap();
+        let lhs = StackedTensor::pack(&left).unwrap();
+        let rhs = StackedTensor::pack(&right).unwrap();
         let result = lhs.contract(engine, &rhs, case.spec()).unwrap();
         for (i, member_case) in members.iter().enumerate() {
             let member = result.member(engine, i).unwrap();
@@ -82,7 +82,7 @@ where
             assert_eq!(member.codomain_rank(), eager.codomain_rank());
             assert_eq!(
                 result.signature(),
-                StackedTensorMap::pack(&[&eager]).unwrap().signature(),
+                StackedTensor::pack(&[&eager]).unwrap().signature(),
                 "{} member {i}: full output structure differs",
                 case.name,
             );
@@ -97,7 +97,7 @@ where
             .iter()
             .map(|case| poisoned_destination(engine, case))
             .collect();
-        let mut destination = StackedTensorMap::pack(&poison).unwrap();
+        let mut destination = StackedTensor::pack(&poison).unwrap();
         lhs.contract_into(engine, &rhs, case.spec(), Dest::overwrite(&mut destination))
             .unwrap();
         for (i, member_case) in members.iter().enumerate() {
@@ -173,8 +173,8 @@ fn swapped_core_uses_rhs_member_length_and_nondefault_output_split() {
     let v = u1(&[(0, 2), (1, 1)]);
     let w = u1(&[(0, 1), (1, 2)]);
     let x = u1(&[(0, 2), (1, 3)]);
-    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
-    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
+    let lhs = Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
+    let rhs = Tensor::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
     let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
     let eager = lhs.contract(engine, &rhs, spec).unwrap();
     let reference = rhs.compose(engine, &lhs).unwrap();
@@ -184,8 +184,8 @@ fn swapped_core_uses_rhs_member_length_and_nondefault_output_split() {
         reference.dense_data().unwrap(),
         64,
     );
-    let left = StackedTensorMap::pack(&[&lhs, &lhs]).unwrap();
-    let right = StackedTensorMap::pack(&[&rhs, &rhs]).unwrap();
+    let left = StackedTensor::pack(&[&lhs, &lhs]).unwrap();
+    let right = StackedTensor::pack(&[&rhs, &rhs]).unwrap();
     assert_ne!(
         lhs.dense_data().unwrap().len(),
         rhs.dense_data().unwrap().len()
@@ -213,8 +213,8 @@ fn rejected_calls_do_not_write_the_destination() {
         .0;
     rejected_calls_case(core);
     let v = u1(&[(0, 2), (1, 2)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
     rejected_calls_case(Case {
         name: "copyC bindings",
         lhs: a,
@@ -228,14 +228,14 @@ fn rejected_calls_do_not_write_the_destination() {
 
 fn rejected_calls_case(case: Case<symtn::sector::U1, f64>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let lhs = StackedTensorMap::pack(&[&case.lhs, &case.lhs]).unwrap();
-    let rhs = StackedTensorMap::pack(&[&case.rhs, &case.rhs]).unwrap();
-    let mut destination = StackedTensorMap::pack(&[
+    let lhs = StackedTensor::pack(&[&case.lhs, &case.lhs]).unwrap();
+    let rhs = StackedTensor::pack(&[&case.rhs, &case.rhs]).unwrap();
+    let mut destination = StackedTensor::pack(&[
         poisoned_destination(engine, &case),
         poisoned_destination(engine, &case),
     ])
     .unwrap();
-    let bits = |engine: &mut dyn Engine, stack: &StackedTensorMap<_, f64>| {
+    let bits = |engine: &mut dyn Engine, stack: &StackedTensor<_, f64>| {
         (0..stack.len())
             .flat_map(|i| {
                 stack
@@ -276,8 +276,8 @@ fn rejected_calls_case(case: Case<symtn::sector::U1, f64>) {
         .contains("destination member count differs"));
     assert_eq!(bits(engine, &wrong_destination), wrong_before);
     let v = u1(&[(0, 1)]);
-    let wrong_member = TensorMap::<_, f64>::zeros(engine, [&v], [&v]).unwrap();
-    let mut wrong = StackedTensorMap::pack(&[&wrong_member, &wrong_member]).unwrap();
+    let wrong_member = Tensor::<_, f64>::zeros(engine, [&v], [&v]).unwrap();
+    let mut wrong = StackedTensor::pack(&[&wrong_member, &wrong_member]).unwrap();
     assert!(wrong
         .contract_into(engine, &rhs, case.spec(), Dest::overwrite(&mut destination))
         .is_err());
@@ -305,10 +305,10 @@ fn rejected_calls_case(case: Case<symtn::sector::U1, f64>) {
 fn public_copy_c_matches_eager() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = u1(&[(0, 2), (1, 2)]);
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
-    let lhs = StackedTensorMap::pack(&[&a]).unwrap();
-    let rhs = StackedTensorMap::pack(&[&b]).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap();
+    let lhs = StackedTensor::pack(&[&a]).unwrap();
+    let rhs = StackedTensor::pack(&[&b]).unwrap();
     for split in [1, 2, 3] {
         let output = [1, 0, 2, 3];
         let (codomain, domain) = output.split_at(split);
@@ -321,8 +321,8 @@ fn public_copy_c_matches_eager() {
             .unwrap();
         assert_eq!(result.codomain_rank(), split);
         assert_eq!(
-            StackedTensorMap::pack(&[&expected]).unwrap().signature(),
-            StackedTensorMap::pack(&[&result]).unwrap().signature(),
+            StackedTensor::pack(&[&expected]).unwrap().signature(),
+            StackedTensor::pack(&[&result]).unwrap().signature(),
         );
         numerics::assert_nonzero_slices_close(
             "copyC",
@@ -389,7 +389,7 @@ fn public_copy_c_small_output_winners() {
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let mut tensor = |codomain: [&GradedSpace<R>; 2], domain: [&GradedSpace<R>; 2], salt| {
-            TensorMap::<R, D>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
+            Tensor::<R, D>::from_subblock_fn(engine, codomain, domain, fill(salt)).unwrap()
         };
         check(Case {
             name: "S1",
@@ -438,7 +438,7 @@ fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
         ($engine:ident, $rule:ty, $dtype:ty, $space:expr) => {{
             let space = $space;
             let twist =
-                |engine: &mut dyn Engine, tensor: &TensorMap<$rule, $dtype>, legs: &[usize]| {
+                |engine: &mut dyn Engine, tensor: &Tensor<$rule, $dtype>, legs: &[usize]| {
                     tensor
                         .twist(engine, legs, symtn::Direction::Forward)
                         .unwrap()
@@ -485,7 +485,7 @@ fn twist_bearing_dynamic_tree_matches_literal_tensorkit_steps() {
 fn check_twisted_members<R, D>(
     case: Case<R, D>,
     role: TwistRole,
-    twist: impl Fn(&mut dyn Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
+    twist: impl Fn(&mut dyn Engine, &Tensor<R, D>, &[usize]) -> Tensor<R, D> + Copy,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -532,8 +532,8 @@ fn check_twisted_members<R, D>(
             .collect();
         let lhs_refs: Vec<_> = members.iter().map(|member| &member.lhs).collect();
         let rhs_refs: Vec<_> = members.iter().map(|member| &member.rhs).collect();
-        let lhs = StackedTensorMap::pack(&lhs_refs).unwrap();
-        let rhs = StackedTensorMap::pack(&rhs_refs).unwrap();
+        let lhs = StackedTensor::pack(&lhs_refs).unwrap();
+        let rhs = StackedTensor::pack(&rhs_refs).unwrap();
         let output = lhs.contract(engine, &rhs, case.spec()).unwrap();
         for (i, member) in members.iter().enumerate() {
             let actual = output.member(engine, i).unwrap();
@@ -545,7 +545,7 @@ fn check_twisted_members<R, D>(
                 member.lhs.dense_data().unwrap().len() * member.rhs.dense_data().unwrap().len();
             assert_eq!(
                 output.signature(),
-                StackedTensorMap::pack(&[&eager]).unwrap().signature(),
+                StackedTensor::pack(&[&eager]).unwrap().signature(),
                 "{}: output structure",
                 case.name
             );
@@ -585,7 +585,7 @@ fn check_twisted_members<R, D>(
             .map(|case| poisoned_destination(engine, case))
             .collect();
         let refs: Vec<_> = poisoned.iter().collect();
-        let mut dst = StackedTensorMap::pack(&refs).unwrap();
+        let mut dst = StackedTensor::pack(&refs).unwrap();
         lhs.contract_into(engine, &rhs, case.spec(), Dest::overwrite(&mut dst))
             .unwrap();
         for (i, member) in members.iter().enumerate() {
@@ -606,7 +606,7 @@ fn check_twisted_members<R, D>(
                         .to_vec()
                 })
                 .collect();
-            let short_rhs = StackedTensorMap::pack(&[&members[0].rhs]).unwrap();
+            let short_rhs = StackedTensor::pack(&[&members[0].rhs]).unwrap();
             assert!(lhs
                 .contract_into(engine, &short_rhs, case.spec(), Dest::overwrite(&mut dst))
                 .is_invalid_argument("different member counts"));
@@ -620,7 +620,7 @@ fn check_twisted_members<R, D>(
 fn check_fermionic_unit_batch<R, D>(
     case: Case<R, D>,
     split: usize,
-    twist: impl Fn(&mut dyn Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
+    twist: impl Fn(&mut dyn Engine, &Tensor<R, D>, &[usize]) -> Tensor<R, D> + Copy,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -652,8 +652,8 @@ fn check_fermionic_unit_batch<R, D>(
             .collect();
         let left: Vec<_> = members.iter().map(|member| &member.lhs).collect();
         let right: Vec<_> = members.iter().map(|member| &member.rhs).collect();
-        let lhs = StackedTensorMap::pack(&left).unwrap();
-        let rhs = StackedTensorMap::pack(&right).unwrap();
+        let lhs = StackedTensor::pack(&left).unwrap();
+        let rhs = StackedTensor::pack(&right).unwrap();
         let spec = ContractSpec::new(
             &case.lhs_axes,
             &case.rhs_axes,
@@ -697,7 +697,7 @@ fn check_fermionic_unit_batch<R, D>(
             assert_eq!(actual.codomain_rank(), split);
             assert_eq!(
                 result.signature(),
-                StackedTensorMap::pack(&[&eager]).unwrap().signature(),
+                StackedTensor::pack(&[&eager]).unwrap().signature(),
                 "{} member {index}: output structure",
                 case.name
             );
@@ -720,7 +720,7 @@ fn check_fermionic_unit_batch<R, D>(
                 .map(|member| member.lhs.contract(engine, &member.rhs, spec).unwrap())
                 .collect();
             let refs: Vec<_> = outputs.iter().collect();
-            let mut destination = StackedTensorMap::pack(&refs).unwrap();
+            let mut destination = StackedTensor::pack(&refs).unwrap();
             let before: Vec<Vec<D>> = (0..count)
                 .map(|i| {
                     destination
@@ -731,7 +731,7 @@ fn check_fermionic_unit_batch<R, D>(
                         .to_vec()
                 })
                 .collect();
-            let short_rhs = StackedTensorMap::pack(&[&members[0].rhs]).unwrap();
+            let short_rhs = StackedTensor::pack(&[&members[0].rhs]).unwrap();
             assert!(lhs
                 .contract_into(engine, &short_rhs, spec, Dest::overwrite(&mut destination))
                 .is_invalid_argument("different member counts"));
@@ -751,7 +751,7 @@ fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
     macro_rules! cases {
         ($engine:ident, $rule:ty, $dtype:ty, $space:expr) => {{
             let space = $space;
-            let twist = |engine: &mut dyn Engine, t: &TensorMap<$rule, $dtype>, legs: &[usize]| {
+            let twist = |engine: &mut dyn Engine, t: &Tensor<$rule, $dtype>, legs: &[usize]| {
                 t.twist(engine, legs, symtn::Direction::Forward).unwrap()
             };
             for (mut case, _) in candidate_core_probes::<$rule, $dtype>($engine, &space) {
@@ -802,7 +802,7 @@ fn fermionic_unit_direct_and_copy_c_match_tensorkit_steps() {
 fn check_mixed_signed_members<R, D>(
     v: &GradedSpace<R>,
     swapped: bool,
-    twist: impl Fn(&mut dyn Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
+    twist: impl Fn(&mut dyn Engine, &Tensor<R, D>, &[usize]) -> Tensor<R, D> + Copy,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -815,8 +815,8 @@ fn check_mixed_signed_members<R, D>(
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dual = v.dual().unwrap();
-    let lhs = TensorMap::<R, D>::from_subblock_fn(engine, [v], [&dual], fill(201)).unwrap();
-    let rhs = TensorMap::<R, D>::from_subblock_fn(engine, [&dual], [v], fill(202)).unwrap();
+    let lhs = Tensor::<R, D>::from_subblock_fn(engine, [v], [&dual], fill(201)).unwrap();
+    let rhs = Tensor::<R, D>::from_subblock_fn(engine, [&dual], [v], fill(202)).unwrap();
     let base = Case {
         name: if swapped {
             "mixed signed swapped"
@@ -850,13 +850,13 @@ fn check_mixed_signed_members<R, D>(
             .collect();
         let left: Vec<_> = members.iter().map(|member| &member.lhs).collect();
         let right: Vec<_> = members.iter().map(|member| &member.rhs).collect();
-        let lhs = StackedTensorMap::pack(&left).unwrap();
-        let rhs = StackedTensorMap::pack(&right).unwrap();
+        let lhs = StackedTensor::pack(&left).unwrap();
+        let rhs = StackedTensor::pack(&right).unwrap();
         let result = lhs.contract(engine, &rhs, base.spec()).unwrap();
         let eager: Vec<_> = members.iter().map(|case| case.host(engine)).collect();
         assert_eq!(
             result.signature(),
-            StackedTensorMap::pack(&[&eager[0]]).unwrap().signature()
+            StackedTensor::pack(&[&eager[0]]).unwrap().signature()
         );
         for (i, member) in members.iter().enumerate() {
             let oracle = fermionic_blas_contract_oracle_partitioned(
@@ -933,7 +933,7 @@ fn check_mixed_signed_members<R, D>(
             .map(|case| poisoned_destination(engine, case))
             .collect();
         let refs: Vec<_> = poisoned.iter().collect();
-        let mut dst = StackedTensorMap::pack(&refs).unwrap();
+        let mut dst = StackedTensor::pack(&refs).unwrap();
         lhs.contract_into(engine, &rhs, base.spec(), Dest::overwrite(&mut dst))
             .unwrap();
         for (i, expected) in eager.iter().enumerate() {
@@ -945,7 +945,7 @@ fn check_mixed_signed_members<R, D>(
             );
         }
         if count == 2 {
-            let short_rhs = StackedTensorMap::pack(&[&members[0].rhs]).unwrap();
+            let short_rhs = StackedTensor::pack(&[&members[0].rhs]).unwrap();
             let snapshot: Vec<Vec<D>> = (0..count)
                 .map(|i| {
                     dst.member(engine, i)
@@ -974,7 +974,7 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
                 check_mixed_signed_members(
                     &space,
                     swapped,
-                    |engine: &mut dyn Engine, tensor: &TensorMap<$rule, $dtype>, legs: &[usize]| {
+                    |engine: &mut dyn Engine, tensor: &Tensor<$rule, $dtype>, legs: &[usize]| {
                         tensor
                             .twist(engine, legs, symtn::Direction::Forward)
                             .unwrap()
@@ -1021,8 +1021,8 @@ fn mixed_signed_fermionic_members_match_literal_tensorkit_steps() {
 fn partitioned_output_uses_requested_codomain_rank() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let case = u1_reordered::<f64>(engine);
-    let lhs = StackedTensorMap::pack(&[&case.lhs]).unwrap();
-    let rhs = StackedTensorMap::pack(&[&case.rhs]).unwrap();
+    let lhs = StackedTensor::pack(&[&case.lhs]).unwrap();
+    let rhs = StackedTensor::pack(&[&case.rhs]).unwrap();
     let mut admitted = 0;
     for split in [0, 1, 3] {
         let (codomain, domain) = case.output_axes.split_at(split);
@@ -1103,8 +1103,8 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spec = case.spec();
-    let stack = |members: &[Case<R, D>], pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
-        StackedTensorMap::pack(&members.iter().map(pick).collect::<Vec<_>>()).unwrap()
+    let stack = |members: &[Case<R, D>], pick: fn(&Case<R, D>) -> &Tensor<R, D>| {
+        StackedTensor::pack(&members.iter().map(pick).collect::<Vec<_>>()).unwrap()
     };
     for sequence in [&[1usize, 2, 17, 1][..], &[4, 2, 4]] {
         for (call, &count) in sequence.iter().enumerate() {
@@ -1136,7 +1136,7 @@ where
                 .iter()
                 .map(|case| poisoned_destination(engine, case))
                 .collect();
-            let mut dst = StackedTensorMap::pack(&poison).unwrap();
+            let mut dst = StackedTensor::pack(&poison).unwrap();
             lhs.contract_into(engine, &rhs, spec, Dest::overwrite(&mut dst))
                 .unwrap();
             for (i, oracle) in oracles.iter().enumerate() {
@@ -1180,8 +1180,8 @@ fn reused_scratch_follows_changed_inputs_on_every_route() {
 fn reject_braiding<const ANYONIC: bool>() -> bool {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(RealBraidingProbe::<ANYONIC>, [(ProbeSector, 2)]).unwrap();
-    let tensor = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
-    let stack = StackedTensorMap::pack(&[tensor]).unwrap();
+    let tensor = Tensor::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
+    let stack = StackedTensor::pack(&[tensor]).unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     matches!(stack.contract(engine, &stack, spec), Err(Error::Operation(error)) if matches!(*error, symtn::error::OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, style, } if !style.is_symmetric()))
 }
@@ -1196,8 +1196,8 @@ fn reject_braiding<const ANYONIC: bool>() -> bool {
 fn assert_dest_modes<R, D>(
     engine: &mut symtn_dense::CpuEngine,
     what: &str,
-    lhs: &[TensorMap<R, D>],
-    rhs: &[TensorMap<R, D>],
+    lhs: &[Tensor<R, D>],
+    rhs: &[Tensor<R, D>],
     spec: ContractSpec<'_>,
     modes: &[(D, D)],
 ) where
@@ -1212,8 +1212,8 @@ fn assert_dest_modes<R, D>(
 {
     let (zero, one) = (D::entry(0.0, 0.0), D::entry(1.0, 0.0));
     let nan = D::entry(f64::NAN, f64::NAN);
-    let pack = |members: &[TensorMap<R, D>]| {
-        StackedTensorMap::pack(&members.iter().collect::<Vec<_>>()).unwrap()
+    let pack = |members: &[Tensor<R, D>]| {
+        StackedTensor::pack(&members.iter().collect::<Vec<_>>()).unwrap()
     };
     let eager: Vec<_> = lhs
         .iter()
@@ -1225,7 +1225,7 @@ fn assert_dest_modes<R, D>(
         .enumerate()
         .map(|(i, out)| {
             let (codomain, domain) = (out.codomain(), out.domain());
-            TensorMap::<R, D>::rand_with_seed(engine, codomain.iter(), domain.iter(), 90 + i as u64)
+            Tensor::<R, D>::rand_with_seed(engine, codomain.iter(), domain.iter(), 90 + i as u64)
                 .unwrap()
         })
         .collect();
@@ -1287,7 +1287,7 @@ fn contract_into_applies_every_dest_mode_per_member() {
     {
         let nan = D::entry(f64::NAN, f64::NAN);
         let members =
-            |engine: &mut symtn_dense::CpuEngine, t: &TensorMap<R, D>, salt: f64, count: usize| {
+            |engine: &mut symtn_dense::CpuEngine, t: &Tensor<R, D>, salt: f64, count: usize| {
                 (0..count)
                     .map(|i| {
                         t.scale(
@@ -1328,8 +1328,8 @@ fn contract_into_applies_every_dest_mode_per_member() {
         let s = su2();
         let multi = Case {
             name: "SU(2) inner-line recoupling (Multi scatter)",
-            lhs: TensorMap::from_subblock_fn(engine, [&s, &s, &s], [&s], fill(311)).unwrap(),
-            rhs: TensorMap::from_subblock_fn(engine, [&s], [&s], fill(312)).unwrap(),
+            lhs: Tensor::from_subblock_fn(engine, [&s, &s, &s], [&s], fill(311)).unwrap(),
+            rhs: Tensor::from_subblock_fn(engine, [&s], [&s], fill(312)).unwrap(),
             lhs_axes: vec![3],
             rhs_axes: vec![0],
             output_axes: vec![0, 2, 1, 3],

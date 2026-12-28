@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::sector::{charge, ProductSector, U1Irrep, U1};
-use symtn::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -120,10 +120,10 @@ fn u1_su2_owned_transforms_are_bit_identical_across_thread_counts() {
     let parallel_engine = &mut parallel_engine();
     let provider = Arc::new(symtn_sectors::Product::new(U1, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
-    let real: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1217).unwrap();
-    let complex: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1218).unwrap();
+    let real: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 1217).unwrap();
+    let complex: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 1218).unwrap();
 
     let expected_real = transforms!(engine, real);
     let expected_complex = transforms!(engine, complex);
@@ -142,10 +142,10 @@ fn u1_owned_transforms_are_bit_identical_across_thread_counts() {
     let parallel_engine = &mut parallel_engine();
     let provider = Arc::new(U1);
     let space = u1_space(&provider);
-    let real: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1219).unwrap();
-    let complex: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1220).unwrap();
+    let real: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 1219).unwrap();
+    let complex: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 1220).unwrap();
 
     let expected_real = transforms!(engine, real);
     let expected_complex = transforms!(engine, complex);
@@ -182,8 +182,8 @@ fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     let parallel_engine = &mut parallel_engine();
     let provider = Arc::new(symtn_sectors::Product::new(U1, su2_rule()).unwrap());
     let space = u1_su2_space(&provider);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 1221).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 1221).unwrap();
     let payload_bytes = size_of_val(source.dense_data().unwrap());
 
     let warm_serial = source.permute(engine, &[1], &[2, 0]).unwrap();

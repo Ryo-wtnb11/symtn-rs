@@ -10,7 +10,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, SectorCodec,
     TypedSectorAdmission, U1,
 };
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 use crate::network_support;
 use network_support::{conj, net, op};
@@ -32,8 +32,8 @@ where
 {
     let l = p.clone();
     let r = p.dual().unwrap();
-    let psi = TensorMap::<R, Complex64>::rand_with_seed(engine, [p], [&l, &r], 71).unwrap();
-    let h0 = TensorMap::<R, Complex64>::rand_with_seed(engine, [p], [p], 72).unwrap();
+    let psi = Tensor::<R, Complex64>::rand_with_seed(engine, [p], [&l, &r], 71).unwrap();
+    let h0 = Tensor::<R, Complex64>::rand_with_seed(engine, [p], [p], 72).unwrap();
     let h0_adjoint = &h0.adjoint(engine).unwrap();
     let h = h0
         .axpby(engine, one() * 0.5, h0_adjoint, one() * 0.5)

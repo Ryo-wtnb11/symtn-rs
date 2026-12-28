@@ -23,7 +23,7 @@ use symtn_core as sector_types;
 
 use symtn::bounds::TensorScalar;
 use symtn::sector::{charge, U1};
-use symtn::{Complex32, Complex64, GradedSpace, TensorMap as TypedTensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, Tensor};
 
 #[path = "../../tests/support/isolation.rs"]
 mod isolation;
@@ -52,10 +52,9 @@ fn warm_cached_pool_reuses_receiver_sized_dense_payloads() {
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), 5)]).unwrap();
     let right = GradedSpace::new(provider, [(charge(0), 11)]).unwrap();
     let left_dual = left.dual().unwrap();
-    let a = TypedTensorMap::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 750_001).unwrap();
-    let b = TypedTensorMap::<U1, f64>::rand_with_seed(engine, [&bond], [&right], 750_002).unwrap();
-    let c =
-        TypedTensorMap::<U1, f64>::rand_with_seed(engine, [&left_dual], [&right], 750_003).unwrap();
+    let a = Tensor::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 750_001).unwrap();
+    let b = Tensor::<U1, f64>::rand_with_seed(engine, [&bond], [&right], 750_002).unwrap();
+    let c = Tensor::<U1, f64>::rand_with_seed(engine, [&left_dual], [&right], 750_003).unwrap();
     for _ in 0..3 {
         drop(
             net(
@@ -453,7 +452,7 @@ fn record_dealloc_result(pointer: *mut u8) -> bool {
     true
 }
 
-type U1Tensor = TypedTensorMap<U1, f64>;
+type U1Tensor = Tensor<U1, f64>;
 type U1Legs<'a> = &'a [&'a GradedSpace<U1>];
 
 /// `X[a,b|i]`, `Y[i|c]`, the probe `Z[d|c*,b]`, `W[b*,c|d]`,
@@ -726,7 +725,7 @@ impl AllocationScalar for Complex64 {
 }
 
 fn measure_typed_overwrite_witness<R, D>(
-    execute: impl FnOnce() -> TypedTensorMap<R, D>,
+    execute: impl FnOnce() -> Tensor<R, D>,
     oracle: &[D],
 ) -> AllocationSample
 where
@@ -827,7 +826,7 @@ const OVERWRITE_SECOND_SPEC: ContractSpec<'static> = ContractSpec::new(&[1], &[0
 fn sample_overwrite_replays<R, D>(
     chi: usize,
     reuse: bool,
-    mut execute: impl FnMut(&mut NetworkExecutionWorkspace<R, D>) -> TypedTensorMap<R, D>,
+    mut execute: impl FnMut(&mut NetworkExecutionWorkspace<R, D>) -> Tensor<R, D>,
     oracle: &[D],
 ) where
     D: AllocationScalar,
@@ -876,13 +875,13 @@ where
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(0), chi + 1)]).unwrap();
     let right = GradedSpace::new(provider, [(charge(0), chi + 1)]).unwrap();
     let left_dual = left.dual().unwrap();
-    let tensors: [TypedTensorMap<U1, D>; 3] = std::array::from_fn(|index| {
+    let tensors: [Tensor<U1, D>; 3] = std::array::from_fn(|index| {
         let (codomain, domain) = match index {
             0 => (&left, &bond),
             1 => (&bond, &right),
             _ => (&left_dual, &right),
         };
-        TypedTensorMap::rand_with_seed(
+        Tensor::rand_with_seed(
             engine,
             [codomain],
             [domain],
@@ -929,13 +928,13 @@ where
     let left = GradedSpace::new(Arc::clone(&provider), [(fundamental(), chi + 1)]).unwrap();
     let right = GradedSpace::new(provider, [(fundamental(), chi + 1)]).unwrap();
     let left_dual = left.dual().unwrap();
-    let tensors: [TypedTensorMap<Lie<GenericFusion>, D>; 3] = std::array::from_fn(|index| {
+    let tensors: [Tensor<Lie<GenericFusion>, D>; 3] = std::array::from_fn(|index| {
         let (codomain, domain) = match index {
             0 => (&left, &bond),
             1 => (&bond, &right),
             _ => (&left_dual, &right),
         };
-        TypedTensorMap::rand_with_seed(
+        Tensor::rand_with_seed(
             engine,
             [codomain],
             [domain],
@@ -983,9 +982,9 @@ where
     let fundamental = provider.category().irrep(&[1]).unwrap();
     let leg = GradedSpace::new(provider, [(fundamental, chi + 1)]).unwrap();
     let leg_dual = leg.dual().unwrap();
-    let tensors: [TypedTensorMap<Lie<GenericFusion>, D>; 3] = std::array::from_fn(|index| {
+    let tensors: [Tensor<Lie<GenericFusion>, D>; 3] = std::array::from_fn(|index| {
         let codomain = if index == 2 { &leg_dual } else { &leg };
-        TypedTensorMap::rand_with_seed(
+        Tensor::rand_with_seed(
             engine,
             [codomain],
             [&leg],
@@ -1080,8 +1079,8 @@ fn lazy_conj_worker(engine: &mut dyn Engine) {
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let (left, bond, right) = (space(5), space(7), space(11));
-    let lhs = TypedTensorMap::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 74_700).unwrap();
-    let rhs = TypedTensorMap::<U1, f64>::rand_with_seed(engine, [&left], [&right], 74_701).unwrap();
+    let lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 74_700).unwrap();
+    let rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&left], [&right], 74_701).unwrap();
     let label = TemporaryLabel::from;
     let network = Network::new(
         vec![vec![label("x"), label("k")], vec![label("x"), label("r")]],
@@ -1118,7 +1117,7 @@ fn lazy_conj_worker(engine: &mut dyn Engine) {
     assert_eq!(REGISTRY_OVERFLOWS.load(Ordering::Relaxed), 0);
 
     let compact_bond = space(13);
-    let compact = TypedTensorMap::<U1, f64>::diagonal(
+    let compact = Tensor::<U1, f64>::diagonal(
         engine,
         &compact_bond,
         [(charge(0), (1..=13).map(|value| value as f64).collect())],

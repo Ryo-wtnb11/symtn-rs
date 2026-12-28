@@ -29,7 +29,7 @@ use symtn::Engine;
 use num_complex::Complex64;
 use symtn::{
     ContractSpec, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar, SectorSpectrum,
-    StackedTensorMap, Svd, TensorMap, Truncation,
+    StackedTensor, Svd, Tensor, Truncation,
 };
 
 use crate::tables::*;
@@ -37,7 +37,7 @@ use crate::tables::*;
 use crate::table_fixture;
 use table_fixture::*;
 
-type Table = TensorMap<TableCategoryRule, Complex64>;
+type Table = Tensor<TableCategoryRule, Complex64>;
 
 /// Spectral values are backward stable to a few dozen ulps of the largest
 /// one; `64 · 64 · ε` leaves room for a few dozen accumulated terms.
@@ -66,7 +66,7 @@ fn assert_near(what: &str, x: &Table, y: &Table) {
 
 fn identity(legs: &[GradedSpace<TableCategoryRule>]) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::isomorphism(engine, legs, legs).unwrap()
+    Tensor::isomorphism(engine, legs, legs).unwrap()
 }
 
 /// `w^H w = id` on the domain of `w`.
@@ -157,7 +157,7 @@ impl Case {
     fn filled(&self, tag: &'static str, codomain: usize, domain: usize) -> Table {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let v = &self.v;
-        TensorMap::from_subblock_fn(
+        Tensor::from_subblock_fn(
             engine,
             vec![v; codomain],
             vec![v; domain],
@@ -737,7 +737,7 @@ fn exact_cutoff_is_inclusive(
             .map(|&(label, values)| (table_object(&rule, label), values.len())),
     )
     .unwrap();
-    let t: Table = TensorMap::diagonal(
+    let t: Table = Tensor::diagonal(
         engine,
         &bond,
         values
@@ -915,7 +915,7 @@ fn ising_planar_contraction_then_factorization() {
 fn projector_chain(w: &GradedSpace<TableCategoryRule>, length: usize) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // AnyonWiki label 1 is every table's unit.
-    let projector: Table = TensorMap::from_subblock_fn(engine, [w, w], [w, w], |trees, _| {
+    let projector: Table = Tensor::from_subblock_fn(engine, [w, w], [w, w], |trees, _| {
         Complex64::new(
             (table_label(w.rule(), trees.coupled()) == 1) as u8 as f64,
             0.0,
@@ -923,7 +923,7 @@ fn projector_chain(w: &GradedSpace<TableCategoryRule>, length: usize) -> Table {
     })
     .unwrap();
     let identity = |engine: &mut dyn Engine, n: usize| -> Table {
-        TensorMap::isomorphism(engine, vec![w; n], vec![w; n]).unwrap()
+        Tensor::isomorphism(engine, vec![w; n], vec![w; n]).unwrap()
     };
     let mut hamiltonian: Option<Table> = None;
     for i in 1..length {
@@ -975,7 +975,7 @@ fn golden_chain_by_hand(w: &GradedSpace<TableCategoryRule>, length: usize) -> Ta
         path.push(coupled);
         path
     };
-    TensorMap::from_subblock_fn(engine, vec![w; length], vec![w; length], |trees, _| {
+    Tensor::from_subblock_fn(engine, vec![w; length], vec![w; length], |trees, _| {
         let x = path(trees.codomain_innerlines(), *trees.coupled());
         let y = path(trees.domain_innerlines(), *trees.coupled());
         let mut value = 0.0;
@@ -1225,7 +1225,7 @@ fn a_stacked_eigh_equals_eager_on_table_rule_members() {
         t.axpby(engine, Complex64::ONE, &t_adjoint, Complex64::ONE)
             .unwrap()
     });
-    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = StackedTensor::pack(&members).unwrap();
     let output = stack
         .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
         .unwrap();

@@ -12,7 +12,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -42,7 +42,7 @@ macro_rules! assert_null_space {
             residual <= TOL * (1.0 + a.norm($engine).unwrap()),
             "the null space does not annihilate the input: {residual}"
         );
-        let identity = TensorMap::isomorphism($engine, &bond, &bond).unwrap();
+        let identity = Tensor::isomorphism($engine, &bond, &bond).unwrap();
         let defect = gram
             .axpby($engine, $one, &identity, -$one)
             .unwrap()
@@ -60,12 +60,12 @@ macro_rules! check_both_sides {
         let legs = [$(&$leg),+];
         let many: Vec<usize> = (0..legs.len()).collect();
         let shifted: Vec<usize> = (1..=legs.len()).collect();
-        let tall: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed($engine, legs, [w], 2309).unwrap();
+        let tall: Tensor<_, $scalar> =
+            Tensor::rand_with_seed($engine, legs, [w], 2309).unwrap();
         let left = tall.left_null($engine, &many, &[legs.len()]).unwrap();
         assert_null_space!($engine, tall, left, true, $one);
-        let wide: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed($engine, [w], legs, 2310).unwrap();
+        let wide: Tensor<_, $scalar> =
+            Tensor::rand_with_seed($engine, [w], legs, 2310).unwrap();
         let right = wide.right_null($engine, &[0], &shifted).unwrap();
         assert_null_space!($engine, wide, right, false, $one);
         for (sector, nullity) in $expected {
@@ -157,7 +157,7 @@ fn su3_null_spaces_annihilate_and_are_orthonormal_with_outer_multiplicity() {
         [(su_irrep(&[0i64, 0]), 2), (su_irrep(&[1, 1]), 3)],
     )
     .unwrap();
-    let probe = TensorMap::<_, f64>::zeros(engine, [&a, &a_dual], [&b]).unwrap();
+    let probe = Tensor::<_, f64>::zeros(engine, [&a, &a_dual], [&b]).unwrap();
     assert!(
         (0..probe.subblock_count()).any(|index| probe
             .subblock_fusion_trees(index)

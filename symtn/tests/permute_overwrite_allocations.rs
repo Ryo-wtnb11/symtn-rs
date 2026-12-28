@@ -6,7 +6,7 @@ use symtn::sector::LieIrrep;
 use symtn::Dest;
 
 use symtn::sector::{charge, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::Lie;
@@ -49,8 +49,8 @@ fn cached_permute_overwrite_does_not_allocate_on_the_caller_thread() {
         ],
     )
     .unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 197).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 197).unwrap();
     let mut destination = source.permute(engine, &[1], &[2, 0]).unwrap();
 
     source
@@ -82,8 +82,8 @@ fn cached_u1_permute_overwrite_does_not_allocate_on_the_caller_thread() {
         [(charge(-1), 4), (charge(0), 8), (charge(1), 4)],
     )
     .unwrap();
-    let source: TensorMap<U1, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 418).unwrap();
+    let source: Tensor<U1, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 418).unwrap();
     let mut destination = source.permute(engine, &[1], &[2, 0]).unwrap();
 
     source
@@ -128,8 +128,8 @@ fn warm_recoupling_permute_into_allocations_do_not_grow_with_block_count() {
             (0..spins).map(|twice_spin| (su2_irrep(twice_spin), 2)),
         )
         .unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 2184).unwrap();
+        let source: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 2184).unwrap();
         let mut destination = source.permute(engine, &[1, 3], &[0, 2]).unwrap();
         let calls = warm_calls(|| {
             source
@@ -163,8 +163,8 @@ fn warm_checked_generic_permute_into_allocations_do_not_grow_with_block_count() 
             labels.iter().map(|label| (label.clone(), 2)),
         )
         .unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 2184).unwrap();
+        let source: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 2184).unwrap();
         let mut destination = source.permute(engine, &[1, 3], &[0, 2]).unwrap();
         let calls = warm_calls(|| {
             source
@@ -198,8 +198,8 @@ fn warm_checked_generic_permute_of_an_evicted_source_does_not_readmit_its_trees(
             labels.iter().map(|label| (label.clone(), 2)),
         )
         .unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 2233).unwrap();
+        let source: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 2233).unwrap();
         symtn::cache::clear();
         let calls =
             warm_calls(|| drop(black_box(source.permute(engine, &[1, 3], &[0, 2]).unwrap())));
@@ -224,8 +224,8 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
         [(charge(-1), 2), (charge(0), 3), (charge(1), 2)],
     )
     .unwrap();
-    let source: TensorMap<U1, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 779).unwrap();
+    let source: Tensor<U1, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 779).unwrap();
 
     let mut full = source.transpose(engine, &[2], &[1, 0]).unwrap();
     source

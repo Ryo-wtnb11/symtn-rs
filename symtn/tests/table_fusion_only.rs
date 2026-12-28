@@ -12,7 +12,7 @@ use symtn::{Dest, Engine};
 use crate::tables::*;
 use num_complex::Complex64;
 use symtn::error::{CoreError, OperationError};
-use symtn::{ContractSpec, Error, GradedSpace, TensorMap};
+use symtn::{ContractSpec, Error, GradedSpace, Tensor};
 use symtn_sectors::{BraidingStyleKind, FusionRule, SectorCodec, SectorId, ZN};
 
 /// Rep(S₃), `anyonwiki_code [3,1,0,2,2,0,1]`: objects `1` (trivial), `2`
@@ -49,8 +49,8 @@ fn leg(rule: &Arc<TableCategoryRule>, sectors: &[(u16, usize)]) -> GradedSpace<T
 }
 
 fn assert_close(
-    actual: &TensorMap<TableCategoryRule, Complex64>,
-    expected: &TensorMap<TableCategoryRule, Complex64>,
+    actual: &Tensor<TableCategoryRule, Complex64>,
+    expected: &Tensor<TableCategoryRule, Complex64>,
 ) {
     let (a, e) = (actual.dense_data().unwrap(), expected.dense_data().unwrap());
     assert_eq!(a.len(), e.len());
@@ -63,9 +63,9 @@ fn seeded(
     codomain: &[&GradedSpace<TableCategoryRule>],
     domain: &[&GradedSpace<TableCategoryRule>],
     seed: u64,
-) -> TensorMap<TableCategoryRule, Complex64> {
+) -> Tensor<TableCategoryRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::rand_with_seed(
+    Tensor::rand_with_seed(
         engine,
         codomain.iter().copied(),
         domain.iter().copied(),
@@ -118,9 +118,9 @@ fn crossing_free_operations_work_without_braiding() {
     let basis = |engine: &mut dyn Engine,
                  space: &GradedSpace<TableCategoryRule>,
                  channel: SectorId|
-     -> TensorMap<TableCategoryRule, Complex64> {
+     -> Tensor<TableCategoryRule, Complex64> {
         let label = rule.decode_sector(channel).unwrap();
-        TensorMap::from_subblock_fn(engine, [space, space, space], [space], |trees, _| {
+        Tensor::from_subblock_fn(engine, [space, space, space], [space], |trees, _| {
             Complex64::new((trees.codomain_innerlines() == [label]) as u8 as f64, 0.0)
         })
         .unwrap()
@@ -281,10 +281,10 @@ fn product_with_a_fusion_only_factor_rejects_braid_into_untouched() {
         ],
     )
     .unwrap();
-    let source: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 15).unwrap();
-    let mut destination: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg], 16).unwrap();
+    let source: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&leg, &leg], [&leg], 15).unwrap();
+    let mut destination: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&leg, &leg], [&leg], 16).unwrap();
     let before = destination.dense_data().unwrap().to_vec();
     let error = source
         .braid_into(

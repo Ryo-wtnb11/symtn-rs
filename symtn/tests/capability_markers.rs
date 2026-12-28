@@ -15,10 +15,10 @@
 
 use symtn::bounds::{AdvancedLinalgScalar, FactorizationScalar, TensorScalar};
 use symtn::sector::U1;
-use symtn::{Direction, HermitianTol, TensorMap};
+use symtn::{Direction, HermitianTol, Tensor};
 
 /// Base family: everything admitted by [`TensorScalar`] alone.
-fn base_family<D: TensorScalar>(tensor: &TensorMap<U1, D>) {
+fn base_family<D: TensorScalar>(tensor: &Tensor<U1, D>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _ = tensor.norm(engine);
     let _ = tensor.norm_with(engine, f64::INFINITY);
@@ -38,7 +38,7 @@ fn base_family<D: TensorScalar>(tensor: &TensorMap<U1, D>) {
 }
 
 /// Factorization family: needs [`FactorizationScalar`], not more.
-fn factorization_family<D: FactorizationScalar>(tensor: &TensorMap<U1, D>) {
+fn factorization_family<D: FactorizationScalar>(tensor: &Tensor<U1, D>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _ = tensor.qr_compact(engine, &[0], &[1]);
     let _ = tensor.qr_full(engine, &[0], &[1]);
@@ -56,7 +56,7 @@ fn factorization_family<D: FactorizationScalar>(tensor: &TensorMap<U1, D>) {
 }
 
 /// Advanced linear algebra: needs [`AdvancedLinalgScalar`].
-fn advanced_family<D: AdvancedLinalgScalar>(tensor: &TensorMap<U1, D>) {
+fn advanced_family<D: AdvancedLinalgScalar>(tensor: &Tensor<U1, D>) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _ = tensor.exp(engine, &[0], &[1]);
     let _ = tensor.inv(engine, &[0], &[1]);
@@ -67,7 +67,7 @@ fn advanced_family<D: AdvancedLinalgScalar>(tensor: &TensorMap<U1, D>) {
 /// The general (non-Hermitian) eigendecomposition also needs its factor dtype
 /// `D::Eig` to be a payload, so it gets its own helper rather than widening
 /// the marker.
-fn general_eig_family<D>(tensor: &TensorMap<U1, D>)
+fn general_eig_family<D>(tensor: &Tensor<U1, D>)
 where
     D: AdvancedLinalgScalar,
     D::Eig: TensorScalar,
@@ -81,22 +81,22 @@ where
 /// assertion: it type-checks each body under exactly one marker bound.
 #[test]
 fn each_family_is_callable_under_exactly_its_marker() {
-    let _: fn(&TensorMap<U1, f64>) = base_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex64>) = base_family;
+    let _: fn(&Tensor<U1, f64>) = base_family;
+    let _: fn(&Tensor<U1, num_complex::Complex64>) = base_family;
     // Single precision reaches every family: base, factorization
     // and advanced.
-    let _: fn(&TensorMap<U1, f32>) = base_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex32>) = base_family;
-    let _: fn(&TensorMap<U1, f64>) = factorization_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex64>) = factorization_family;
-    let _: fn(&TensorMap<U1, f32>) = factorization_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex32>) = factorization_family;
-    let _: fn(&TensorMap<U1, f64>) = advanced_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex64>) = advanced_family;
-    let _: fn(&TensorMap<U1, f64>) = general_eig_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex64>) = general_eig_family;
-    let _: fn(&TensorMap<U1, f32>) = advanced_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex32>) = advanced_family;
-    let _: fn(&TensorMap<U1, f32>) = general_eig_family;
-    let _: fn(&TensorMap<U1, num_complex::Complex32>) = general_eig_family;
+    let _: fn(&Tensor<U1, f32>) = base_family;
+    let _: fn(&Tensor<U1, num_complex::Complex32>) = base_family;
+    let _: fn(&Tensor<U1, f64>) = factorization_family;
+    let _: fn(&Tensor<U1, num_complex::Complex64>) = factorization_family;
+    let _: fn(&Tensor<U1, f32>) = factorization_family;
+    let _: fn(&Tensor<U1, num_complex::Complex32>) = factorization_family;
+    let _: fn(&Tensor<U1, f64>) = advanced_family;
+    let _: fn(&Tensor<U1, num_complex::Complex64>) = advanced_family;
+    let _: fn(&Tensor<U1, f64>) = general_eig_family;
+    let _: fn(&Tensor<U1, num_complex::Complex64>) = general_eig_family;
+    let _: fn(&Tensor<U1, f32>) = advanced_family;
+    let _: fn(&Tensor<U1, num_complex::Complex32>) = advanced_family;
+    let _: fn(&Tensor<U1, f32>) = general_eig_family;
+    let _: fn(&Tensor<U1, num_complex::Complex32>) = general_eig_family;
 }

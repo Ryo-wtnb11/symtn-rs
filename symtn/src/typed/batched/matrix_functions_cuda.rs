@@ -125,10 +125,10 @@ where
     fn inv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         rows: &[usize],
         cols: &[usize],
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             require_isomorphic(t.logical_space(), INV_NOT_ISOMORPHIC)?;
             let source = t.cuda_factor_source(engines, "inv", None)?;
@@ -138,16 +138,16 @@ where
             let data = solved.map_err(|_| singular_block::<R>("inv"))?;
             let output = routes.payload.into_iter().next();
             let space = output.ok_or_else(missing_factor)?.space;
-            Ok(TensorMap::published(space, data))
+            Ok(Tensor::published(space, data))
         })
     }
 
     fn solve(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        (divisor, rows, cols): (&TensorMap<R, D, Self>, &[usize], &[usize]),
-        (rhs, rhs_rows, rhs_cols): (&TensorMap<R, D, Self>, &[usize], &[usize]),
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        (divisor, rows, cols): (&Tensor<R, D, Self>, &[usize], &[usize]),
+        (rhs, rhs_rows, rhs_cols): (&Tensor<R, D, Self>, &[usize], &[usize]),
+    ) -> Result<Tensor<R, D, Self>, Error> {
         divisor.with_leg_roles(engines, rows, cols, |divisor, engines| {
             rhs.with_leg_roles(engines, rhs_rows, rhs_cols, |rhs, engines| {
                 let (space, rhs_space) = (divisor.logical_space(), rhs.logical_space());
@@ -159,7 +159,7 @@ where
                 let source = (source, op.member_len, &op.blocks[..]);
                 let solved = solve_blocks(engines, "solve", source, Some(rhs), &routes, 1)?;
                 let data = solved.map_err(|_| singular_block::<R>("solve"))?;
-                Ok(TensorMap::published(op.solution_space(space)?, data))
+                Ok(Tensor::published(op.solution_space(space)?, data))
             })
         })
     }
@@ -167,7 +167,7 @@ where
     fn stack_inv(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &StackedTensorMap<R, D, Self>,
+        source: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError> {
         let divisor = (&source.storage, source.member_len, &routes.sources[..]);
@@ -178,7 +178,7 @@ where
         _: ExecToken,
         engines: &mut Engines<'_>,
         op: &LeftSolve<'_, Self>,
-        rhs: &StackedTensorMap<R, D, Self>,
+        rhs: &StackedTensor<R, D, Self>,
         routes: &StackRoutes<R>,
     ) -> Result<Self, BatchError> {
         let divisor = (op.divisor, op.member_len, &op.blocks[..]);

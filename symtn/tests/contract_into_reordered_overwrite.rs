@@ -11,9 +11,9 @@ use symtn::sector::{
     charge, CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeFusion,
     MultiplicityFreeRigidSymbols, ProductSector, SectorCodec, TypedSectorAdmission, U1Irrep, U1,
 };
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
-fn assert_same<R, D>(actual: &TensorMap<R, D>, expected: &TensorMap<R, D>)
+fn assert_same<R, D>(actual: &Tensor<R, D>, expected: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -93,7 +93,7 @@ fn matrix<R, D>(
     domain: &GradedSpace<R>,
     salt: f64,
     sector_tag: &impl Fn(&<R as TypedSectorAdmission>::Sector) -> f64,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -102,7 +102,7 @@ where
     D: OracleScalar,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::from_subblock_fn(engine, [codomain], [domain], |trees, ij| {
+    Tensor::from_subblock_fn(engine, [codomain], [domain], |trees, ij| {
         D::sample(salt + sector_tag(trees.coupled()) + 0.1 * ij[0] as f64 + 0.01 * ij[1] as f64)
     })
     .unwrap()
@@ -134,7 +134,7 @@ fn assert_reordered_overwrite<R, D>(
     let expected = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[1], &[0]))
         .unwrap();
-    let assert_oracle = |actual: &TensorMap<R, D>| {
+    let assert_oracle = |actual: &Tensor<R, D>| {
         assert_eq!(actual.subblock_count(), space.sectors().unwrap().len());
         let lhs_blocks = lhs.subblocks().unwrap().collect::<Vec<_>>();
         let rhs_blocks = rhs.subblocks().unwrap().collect::<Vec<_>>();

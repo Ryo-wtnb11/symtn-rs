@@ -10,7 +10,7 @@ use symtn::{ContractSpec, Direction, Duality, Side};
 use symtn::sector::{
     spin, CU1Irrep, FermionParity, FermionParityIrrep, ProductSector, U1Irrep, CU1, U1, ZN,
 };
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 use symtn::sector::ZNIrrep;
 
@@ -24,11 +24,10 @@ fn zn3_index_flip_and_units_keep_the_original_provider() {
         [(charge(0), 1), (charge(1), 1), (charge(2), 1)],
     )
     .unwrap();
-    let source: TensorMap<ZN, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
-            10.0 + sectors.coupled().charge() as f64
-        })
-        .unwrap();
+    let source: Tensor<ZN, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
+        10.0 + sectors.coupled().charge() as f64
+    })
+    .unwrap();
 
     // Independent label/value oracle: the three diagonal charge blocks are
     // ordered by their Z3 charge, not merely restored by an inverse operation.
@@ -79,11 +78,11 @@ fn z2_cat_and_absorb_have_hand_computed_slabs() {
         GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 1)]).unwrap();
     let rhs_domain =
         GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 2)]).unwrap();
-    let lhs: TensorMap<ZN, f64> =
-        TensorMap::from_subblock_fn(engine, [&codomain], [&lhs_domain], |_, i| (i[0] + 1) as f64)
+    let lhs: Tensor<ZN, f64> =
+        Tensor::from_subblock_fn(engine, [&codomain], [&lhs_domain], |_, i| (i[0] + 1) as f64)
             .unwrap();
-    let rhs: TensorMap<ZN, f64> =
-        TensorMap::from_subblock_fn(engine, [&codomain], [&rhs_domain], |_, i| {
+    let rhs: Tensor<ZN, f64> =
+        Tensor::from_subblock_fn(engine, [&codomain], [&rhs_domain], |_, i| {
             (3 + i[0] + 2 * i[1]) as f64
         })
         .unwrap();
@@ -96,14 +95,14 @@ fn z2_cat_and_absorb_have_hand_computed_slabs() {
     );
     assert_eq!(joined.domain()[0].degeneracies(), &[3]);
 
-    let destination: TensorMap<ZN, f64> = TensorMap::from_subblock_fn(
+    let destination: Tensor<ZN, f64> = Tensor::from_subblock_fn(
         engine,
         [&GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 2)]).unwrap()],
         [&GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 3)]).unwrap()],
         |_, i| (10 * (i[0] + 1) + i[1] + 1) as f64,
     )
     .unwrap();
-    let source: TensorMap<ZN, f64> = TensorMap::from_subblock_fn(
+    let source: Tensor<ZN, f64> = Tensor::from_subblock_fn(
         engine,
         [&GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 3)]).unwrap()],
         [&GradedSpace::new(Arc::clone(&provider), [(ZNIrrep::new(0, 2).unwrap(), 2)]).unwrap()],
@@ -124,10 +123,8 @@ fn fermionic_product_contract_otimes_and_reductions_keep_provider_and_signs() {
     let provider = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
     let odd = ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(1).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(odd, 1)]).unwrap();
-    let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 3.0).unwrap();
+    let lhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
+    let rhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 3.0).unwrap();
 
     let contracted = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -161,9 +158,8 @@ fn nested_fermionic_su2_product_and_complex_adjoint_are_publicly_conformant() {
         su2_irrep(1),
     );
     let leg = GradedSpace::new(Arc::clone(&provider), [(spin_half.clone(), 1)]).unwrap();
-    let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| Complex64::new(2.0, 3.0))
-            .unwrap();
+    let source: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| Complex64::new(2.0, 3.0)).unwrap();
     let adjoint = source.adjoint(engine).unwrap();
     assert!(std::ptr::eq(adjoint.rule(), provider.as_ref()));
     assert!(std::ptr::eq(
@@ -200,8 +196,8 @@ fn zn3_extended_structural_paths_execute_on_the_original_arc() {
         [(charge(0), 1), (charge(1), 2), (charge(2), 1)],
     )
     .unwrap();
-    let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, index| {
+    let source: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, index| {
             Complex64::new(
                 100.0 * trees.coupled().charge() as f64 + 10.0 * index[0] as f64 + index[1] as f64,
                 index[2] as f64,
@@ -265,9 +261,8 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
     let provider = Arc::new(CU1);
     let charged = CU1Irrep::new(spin(1) / 2, 2).unwrap();
     let leg = GradedSpace::new(Arc::clone(&provider), [(charged, 1)]).unwrap();
-    let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| Complex64::new(2.0, 3.0))
-            .unwrap();
+    let source: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| Complex64::new(2.0, 3.0)).unwrap();
     for output in [
         source.adjoint(engine).unwrap(),
         source.twist(engine, &[0, 1], Direction::Forward).unwrap(),
@@ -310,8 +305,8 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
         [(CU1Irrep::new(spin(0), 1).unwrap(), 1)],
     )
     .unwrap();
-    let braid_source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&pseudo], |_, _| 1.0).unwrap();
+    let braid_source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&pseudo], |_, _| 1.0).unwrap();
     let permuted = braid_source.permute(engine, &[1, 0], &[2]).unwrap();
     let braided = braid_source
         .braid(engine, &[1, 0], &[2], &[0, 1, 2])
@@ -339,8 +334,8 @@ fn su2_and_exact_products_keep_their_provider_through_flip_and_units() {
         ($engine:ident, $provider:expr, $label:expr) => {{
             let provider = Arc::new($provider);
             let leg = GradedSpace::new(Arc::clone(&provider), [($label, 1)]).unwrap();
-            let source: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, _| 1.0).unwrap();
+            let source: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&leg], [&leg], |_, _| 1.0).unwrap();
             let flipped = source.flip($engine, &[1], Direction::Forward).unwrap();
             let inserted = source
                 .insert_unit($engine, Side::Domain, 0, Duality::Dual)
@@ -381,8 +376,8 @@ fn dual_nonabelian_flip_pins_the_pivotal_phase() {
             let provider = Arc::new($provider);
             let plain = GradedSpace::new(Arc::clone(&provider), [($label, 1)]).unwrap();
             let dual = plain.dual().unwrap();
-            let source: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&dual], [&plain], |_, _| 1.0).unwrap();
+            let source: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&dual], [&plain], |_, _| 1.0).unwrap();
             let flipped = source.flip($engine, &[$axis], Direction::Forward).unwrap();
             assert!(std::ptr::eq(flipped.rule(), provider.as_ref()));
             assert!(std::ptr::eq(
@@ -424,10 +419,10 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
             let codomain = GradedSpace::new(Arc::clone(&provider), [($label, 1)]).unwrap();
             let left = GradedSpace::new(Arc::clone(&provider), [($label, 1)]).unwrap();
             let right = GradedSpace::new(Arc::clone(&provider), [($label, 1)]).unwrap();
-            let a: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&codomain], [&left], |_, _| 1.0).unwrap();
-            let b: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&codomain], [&right], |_, _| 2.0).unwrap();
+            let a: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&codomain], [&left], |_, _| 1.0).unwrap();
+            let b: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&codomain], [&right], |_, _| 2.0).unwrap();
             let domain = a.cat($engine, &b, Side::Domain).unwrap();
             let b_adjoint = &b.adjoint($engine).unwrap();
             let codomain_join = a
@@ -477,10 +472,10 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
         ($engine:ident, $provider:expr, $label:expr, $qdim:expr) => {{
             let provider = Arc::new($provider);
             let leg = GradedSpace::new(Arc::clone(&provider), [($label, 1)]).unwrap();
-            let a: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, _| 2.0).unwrap();
-            let b: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&leg], [&leg], |_, _| 3.0).unwrap();
+            let a: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&leg], [&leg], |_, _| 2.0).unwrap();
+            let b: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&leg], [&leg], |_, _| 3.0).unwrap();
             let ordered = a
                 .contract($engine, &b, ContractSpec::new(&[1], &[0], &[1], &[0]))
                 .unwrap();
@@ -524,9 +519,7 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
 
     let provider = Arc::new(FermionParity);
     let leg = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
-    let a: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
-    let b: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 3.0).unwrap();
+    let a: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
+    let b: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 3.0).unwrap();
     assert_eq!(a.inner(engine, &b).unwrap(), 6.0);
 }

@@ -233,8 +233,8 @@ fn eigh_derivatives() {
 /// degeneracy tolerance, the diagonal included.
 pub(super) fn gauge_residuals<R, D>(
     engine: &mut CpuEngine,
-    f: &Eigh<TensorMap<R, D>, TensorMap<R, D>>,
-    c_v: &TensorMap<R, D>,
+    f: &Eigh<Tensor<R, D>, Tensor<R, D>>,
+    c_v: &Tensor<R, D>,
 ) -> Vec<(crate::sector::SectorId, f64)>
 where
     R: TensorRule<D>,
@@ -503,7 +503,7 @@ fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
     let indicators: Vec<_> = energies
         .iter()
         .map(|&e| {
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+            Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
                 let parity = if *trees.coupled() == even { 1.0 } else { -1.0 };
                 let hit = |flip| {
                     f64::from(u8::from(
@@ -523,7 +523,7 @@ fn ising_cylinder<const L: usize>(engine: &mut CpuEngine) {
         let s = &mut ad.session(engine).unwrap();
         s.set_factorization_tol(tol).unwrap();
         let beta = s.scalar_variable(beta_value).unwrap();
-        let mut t: Option<TensorMap<_, f64, Tracked>> = None;
+        let mut t: Option<Tensor<_, f64, Tracked>> = None;
         for (&e, m) in energies.iter().zip(&indicators) {
             let weight = beta.mul(s, j * f64::from(e) / 2.0).unwrap().exp(s).unwrap();
             let term = s.constant(m).unwrap().scale(s, &weight).unwrap();

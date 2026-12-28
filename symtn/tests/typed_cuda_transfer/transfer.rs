@@ -2,7 +2,7 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::sector::charge;
 
-fn assert_roundtrip<R>(cuda: &mut symtn::CudaEngine, source: TensorMap<R, f64>)
+fn assert_roundtrip<R>(cuda: &mut symtn::CudaEngine, source: Tensor<R, f64>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -36,7 +36,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| indices[0] as f64 + 1.0)
+        Tensor::from_subblock_fn(engine, [&u1], [&u1], |_, indices| indices[0] as f64 + 1.0)
             .unwrap(),
     );
 
@@ -48,7 +48,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     .unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, [&fz2], [&fz2], |_, indices| indices[0] as f64 + 2.0)
+        Tensor::from_subblock_fn(engine, [&fz2], [&fz2], |_, indices| indices[0] as f64 + 2.0)
             .unwrap(),
     );
 
@@ -60,7 +60,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     .unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, [&su2], [&su2], |_, indices| indices[0] as f64 + 3.0)
+        Tensor::from_subblock_fn(engine, [&su2], [&su2], |_, indices| indices[0] as f64 + 3.0)
             .unwrap(),
     );
 
@@ -81,14 +81,14 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     .unwrap();
     assert_roundtrip(
         cuda,
-        TensorMap::from_subblock_fn(engine, [&product], [&product], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&product], [&product], |_, indices| {
             indices[0] as f64 + 4.0
         })
         .unwrap(),
     );
 }
 
-fn assert_c64_roundtrip<R>(cuda: &mut symtn::CudaEngine, source: TensorMap<R, Complex64>)
+fn assert_c64_roundtrip<R>(cuda: &mut symtn::CudaEngine, source: Tensor<R, Complex64>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -127,7 +127,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     let u1 = GradedSpace::new(U1, [(charge(-1), 1), (charge(0), 2)]).unwrap();
     assert_c64_roundtrip(
         cuda,
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
             complex_entry(indices, 1.0)
         })
         .unwrap(),
@@ -140,7 +140,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     .unwrap();
     assert_c64_roundtrip(
         cuda,
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&fz2], [&fz2], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&fz2], [&fz2], |_, indices| {
             complex_entry(indices, 2.0)
         })
         .unwrap(),
@@ -149,7 +149,7 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
     assert_c64_roundtrip(
         cuda,
-        TensorMap::<_, Complex64>::from_subblock_fn(
+        Tensor::<_, Complex64>::from_subblock_fn(
             engine,
             [&su2, &su2, &su2],
             [&su2, &su2],
@@ -174,12 +174,9 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
     .unwrap();
     assert_c64_roundtrip(
         cuda,
-        TensorMap::<_, Complex64>::from_subblock_fn(
-            engine,
-            [&product],
-            [&product],
-            |_, indices| complex_entry(indices, 4.0),
-        )
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&product], [&product], |_, indices| {
+            complex_entry(indices, 4.0)
+        })
         .unwrap(),
     );
 }
@@ -200,7 +197,7 @@ fn oversized_place_refused() {
     let charge = U1Irrep::new(0).unwrap();
     let leg = GradedSpace::new(U1, [(charge, dim)]).unwrap();
     let spectrum = (charge, vec![1.0_f64; dim]);
-    let huge = TensorMap::diagonal(cpu, &leg, [spectrum]).unwrap();
+    let huge = Tensor::diagonal(cpu, &leg, [spectrum]).unwrap();
 
     reset_cuda_transfer_stats();
     let Err(Error::DeviceMemory {

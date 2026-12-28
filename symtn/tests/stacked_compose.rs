@@ -1,4 +1,4 @@
-//! Host gates of `StackedTensorMap::compose`.
+//! Host gates of `StackedTensor::compose`.
 //!
 //! Every member must equal eager `compose` of its operands and the tree-keyed
 //! `mul!` oracle of `prepared/mod.rs`, over U(1), SU(2) and fZ2xU(1), f64 and
@@ -25,7 +25,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParityIrrep, MultiplicityFreeRigidSymbols, ProductSector,
     SectorCodec, U1Irrep,
 };
-use symtn::{ContractSpec, Dest, Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{ContractSpec, Dest, Error, GradedSpace, StackedTensor, Tensor};
 
 use common::Payload;
 use prepared::{block_matrix, compose_oracle, fz2u1_legs, members, su2_legs, u1_legs, Fz2U1Rule};
@@ -50,8 +50,8 @@ where
         let label = format!("{label} {} B={count}", D::NAME);
         let a = members::<R, D>(&[&v, &v], &[&w], count, 1);
         let b = members::<R, D>(&[&w], &[&v], count, 2);
-        let lhs = StackedTensorMap::pack(&a).unwrap();
-        let rhs = StackedTensorMap::pack(&b).unwrap();
+        let lhs = StackedTensor::pack(&a).unwrap();
+        let rhs = StackedTensor::pack(&b).unwrap();
 
         // `terms` = len(A), an upper bound on the inner dimension of a block.
         let terms = a[0].dense_data().unwrap().len();
@@ -104,7 +104,7 @@ fn incompatible_stacks_are_typed_errors() {
     let (v, w) = u1_legs();
     let lhs = members::<_, f64>(&[&v, &v], &[&w], 3, 1);
     let rhs = members::<_, f64>(&[&w], &[&v], 3, 2);
-    let stack = |tensors: &[TensorMap<_, f64>]| StackedTensorMap::pack(tensors).unwrap();
+    let stack = |tensors: &[Tensor<_, f64>]| StackedTensor::pack(tensors).unwrap();
     assert!(matches!(
         stack(&lhs).compose(engine, &stack(&rhs[..2])),
         Err(Error::InvalidArgument(m)) if m.contains("operand stacks have different member counts")
@@ -120,10 +120,10 @@ fn incompatible_stacks_are_typed_errors() {
 /// `mul!` oracle; returns the eager results.
 fn assert_members_compose<R, D>(
     label: &str,
-    output: &StackedTensorMap<R, D>,
-    a: &[TensorMap<R, D>],
-    b: &[TensorMap<R, D>],
-) -> Vec<TensorMap<R, D>>
+    output: &StackedTensor<R, D>,
+    a: &[Tensor<R, D>],
+    b: &[Tensor<R, D>],
+) -> Vec<Tensor<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -183,8 +183,8 @@ fn fermionic_composition_is_not_the_contraction_over_the_same_legs() {
         let a = members::<_, f64>(&[&v], &[&wd], count, 7);
         let b = members::<_, f64>(&[&wd], &[&v], count, 8);
         let (lhs, rhs) = (
-            StackedTensorMap::pack(&a).unwrap(),
-            StackedTensorMap::pack(&b).unwrap(),
+            StackedTensor::pack(&a).unwrap(),
+            StackedTensor::pack(&b).unwrap(),
         );
         let composed = lhs.compose(engine, &rhs).unwrap();
         let eager = assert_members_compose(&label, &composed, &a, &b);
@@ -230,8 +230,8 @@ fn non_symmetric_composition<const ANYONIC: bool>() {
         let a = members::<_, f64>(&[&v, &v], &[&w], count, 3);
         let b = members::<_, f64>(&[&w], &[&v], count, 4);
         let (lhs, rhs) = (
-            StackedTensorMap::pack(&a).unwrap(),
-            StackedTensorMap::pack(&b).unwrap(),
+            StackedTensor::pack(&a).unwrap(),
+            StackedTensor::pack(&b).unwrap(),
         );
         let output = lhs.compose(engine, &rhs).unwrap();
         assert_members_compose(&label, &output, &a, &b);

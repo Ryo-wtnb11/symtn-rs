@@ -53,7 +53,7 @@ mod device {
     };
     use symtn::{
         Complex32, Complex64, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh,
-        GradedSpace, Qr, Svd, TensorMap, Truncation,
+        GradedSpace, Qr, Svd, Tensor, Truncation,
     };
     use symtn_network::Network;
 
@@ -598,10 +598,10 @@ mod device {
     {
         /// Keeps the row's Host tensors alive; the field itself is never read.
         #[allow(dead_code)]
-        host: Vec<TensorMap<R, D>>,
-        device: Vec<TensorMap<R, D, CudaStorage<D>>>,
-        hermitian_host: Option<TensorMap<R, D>>,
-        hermitian_device: Option<TensorMap<R, D, CudaStorage<D>>>,
+        host: Vec<Tensor<R, D>>,
+        device: Vec<Tensor<R, D, CudaStorage<D>>>,
+        hermitian_host: Option<Tensor<R, D>>,
+        hermitian_device: Option<Tensor<R, D, CudaStorage<D>>>,
     }
 
     /// The CUDA engine every row opens on the configured device.
@@ -633,10 +633,10 @@ mod device {
         symtn::expert::CudaDenseContext::new(&mut cuda)
             .and_then(|mut context| context.warm_up())
             .expect("CUDA engine warm-up");
-        let host: Vec<TensorMap<R, D>> = (0..count)
+        let host: Vec<Tensor<R, D>> = (0..count)
             .map(|index| {
                 let shift = index as f64;
-                TensorMap::from_subblock_fn(&mut cpu, [space], [space], move |_, indices| {
+                Tensor::from_subblock_fn(&mut cpu, [space], [space], move |_, indices| {
                     let row = indices[0] as f64;
                     let column = indices[1] as f64;
                     D::entry(
@@ -652,7 +652,7 @@ mod device {
             .map(|tensor| tensor.place(&mut cuda).expect("fixture upload"))
             .collect();
         let hermitian_host =
-            TensorMap::<R, D>::from_subblock_fn(&mut cpu, [space], [space], |_, indices| {
+            Tensor::<R, D>::from_subblock_fn(&mut cpu, [space], [space], |_, indices| {
                 let (row, column) = (indices[0], indices[1]);
                 if row == column {
                     D::entry(row as f64 + 1.0, 0.0)

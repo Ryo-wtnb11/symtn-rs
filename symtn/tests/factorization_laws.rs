@@ -20,7 +20,7 @@ use symtn::sector::{
 use symtn::{expert::cuda_transfer_stats, CudaEngine};
 use symtn::{
     CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
-    StackedTensorMap, Svd, TensorMap, Truncation,
+    StackedTensor, Svd, Tensor, Truncation,
 };
 #[cfg(feature = "cuda")]
 use symtn_dense::{
@@ -60,24 +60,24 @@ trait Scalar:
     /// A spectrum factor as a tensor of the payload's scalar.
     fn spectrum<R: Rule>(
         engine: &mut CpuEngine,
-        s: TensorMap<R, f64>,
-    ) -> Result<TensorMap<R, Self>, Error>;
+        s: Tensor<R, f64>,
+    ) -> Result<Tensor<R, Self>, Error>;
     /// The tensor in the scalar of its general eigendecomposition.
-    fn widen<R: Rule>(engine: &mut CpuEngine, t: &TensorMap<R, Self>) -> TensorMap<R, Complex64>;
+    fn widen<R: Rule>(engine: &mut CpuEngine, t: &Tensor<R, Self>) -> Tensor<R, Complex64>;
 }
 macro_rules! scalar {
     ($($d:ty),+) => {$(
         impl Scalar for $d {
             fn spectrum<R: Rule>(
                 engine: &mut CpuEngine,
-                s: TensorMap<R, f64>,
-            ) -> Result<TensorMap<R, Self>, Error> {
+                s: Tensor<R, f64>,
+            ) -> Result<Tensor<R, Self>, Error> {
                 s.convert(engine)
             }
             fn widen<R: Rule>(
                 engine: &mut CpuEngine,
-                t: &TensorMap<R, Self>,
-            ) -> TensorMap<R, Complex64> {
+                t: &Tensor<R, Self>,
+            ) -> Tensor<R, Complex64> {
                 t.convert(engine).unwrap()
             }
         }
@@ -86,7 +86,7 @@ macro_rules! scalar {
 scalar!(f64, Complex64);
 
 /// The factors of one tensor, dense and of scalar `F`.
-type Factors<R, F> = Vec<TensorMap<R, F>>;
+type Factors<R, F> = Vec<Tensor<R, F>>;
 type Split<'a> = (&'a [usize], &'a [usize]);
 
 /// The tensors an operation is defined on.
@@ -105,26 +105,17 @@ struct Row<R: Rule, D: Scalar, F: Scalar = D> {
     name: &'static str,
     on: Domain,
     #[allow(clippy::type_complexity)]
-    tensor: Option<fn(&mut CpuEngine, &TensorMap<R, D>, Split) -> Result<Factors<R, F>, Error>>,
+    tensor: Option<fn(&mut CpuEngine, &Tensor<R, D>, Split) -> Result<Factors<R, F>, Error>>,
     /// The factors of every member.
     #[allow(clippy::type_complexity)]
     stack: Option<
-        fn(
-            &mut CpuEngine,
-            &StackedTensorMap<R, D>,
-            Split,
-        ) -> Result<Vec<Factors<R, F>>, BatchError>,
+        fn(&mut CpuEngine, &StackedTensor<R, D>, Split) -> Result<Vec<Factors<R, F>>, BatchError>,
     >,
     /// `tensor` on the tensor's copy on the device.
     #[cfg(feature = "cuda")]
     #[allow(clippy::type_complexity)]
     cuda_tensor: Option<
-        fn(
-            &mut CpuEngine,
-            &mut CudaEngine,
-            &TensorMap<R, D>,
-            Split,
-        ) -> Result<Factors<R, F>, Error>,
+        fn(&mut CpuEngine, &mut CudaEngine, &Tensor<R, D>, Split) -> Result<Factors<R, F>, Error>,
     >,
     /// `stack` on the stack's copy on the device.
     #[cfg(feature = "cuda")]
@@ -133,12 +124,12 @@ struct Row<R: Rule, D: Scalar, F: Scalar = D> {
         fn(
             &mut CpuEngine,
             &mut CudaEngine,
-            &StackedTensorMap<R, D>,
+            &StackedTensor<R, D>,
             Split,
         ) -> Result<Vec<Factors<R, F>>, BatchError>,
     >,
     #[allow(clippy::type_complexity)]
-    law: fn(&mut CpuEngine, &str, &TensorMap<R, D>, &[TensorMap<R, F>]),
+    law: fn(&mut CpuEngine, &str, &Tensor<R, D>, &[Tensor<R, F>]),
 }
 
 macro_rules! dense {
@@ -254,7 +245,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
             positive(engine, what, &f[0]);
         }),
         row!(eigh_full(HermitianTol::DEFAULT), Eigh { d, v } => [d spectrum, v], Hermitian, [tensor stack], |engine, what, t, f| {
-            let (d, v): (&TensorMap<R, D>, _) = (&f[0], &f[1]);
+            let (d, v): (&Tensor<R, D>, _) = (&f[0], &f[1]);
             unitary(engine, what, v);
             let tv = t.compose(engine, v).unwrap();
             product(engine, what, v, d, &tv);
@@ -264,7 +255,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
             }
         }),
         row!(inv(), x => [x], Endomorphism, [tensor stack], |engine, what, t, f| {
-            let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+            let one = Tensor::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
             product(engine, what, t, &f[0], &one);
             product(engine, what, &f[0], t, &one);
         }),
@@ -273,7 +264,7 @@ fn table<R: Rule, D: Scalar>() -> Vec<Row<R, D>> {
             let minus = t.scale(engine, D::entry(-1.0, 0.0)).unwrap();
             let minus = minus.exp(engine, &rows, &cols).unwrap();
             let unit = f[0].compose(engine, &minus).unwrap();
-            let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+            let one = Tensor::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
             let (a, b) = (f[0].norm(engine).unwrap(), minus.norm(engine).unwrap());
             let error = unit
                 .axpby(engine, D::entry(1.0, 0.0), &one, D::entry(-1.0, 0.0))
@@ -306,15 +297,15 @@ fn general_table<R: Rule, D: Scalar>() -> Vec<Row<R, D, Complex64>> {
     ]
 }
 
-fn dagger<R: Rule, D: Scalar>(engine: &mut CpuEngine, t: &TensorMap<R, D>) -> TensorMap<R, D> {
+fn dagger<R: Rule, D: Scalar>(engine: &mut CpuEngine, t: &Tensor<R, D>) -> Tensor<R, D> {
     t.adjoint(engine).unwrap().materialize(engine).unwrap()
 }
 
 fn close<R: Rule, D: Scalar>(
     engine: &mut CpuEngine,
     what: &str,
-    actual: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
+    actual: &Tensor<R, D>,
+    expected: &Tensor<R, D>,
 ) {
     let (one, minus) = (D::entry(1.0, 0.0), D::entry(-1.0, 0.0));
     let error = actual.axpby(engine, one, expected, minus).unwrap();
@@ -325,21 +316,21 @@ fn close<R: Rule, D: Scalar>(
 fn product<R: Rule, D: Scalar>(
     engine: &mut CpuEngine,
     what: &str,
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
+    a: &Tensor<R, D>,
+    b: &Tensor<R, D>,
+    expected: &Tensor<R, D>,
 ) {
     let actual = a.compose(engine, b).unwrap();
     close(engine, &format!("{what} product"), &actual, expected);
 }
 
-fn isometry<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, x: &TensorMap<R, D>) {
-    let one = TensorMap::isomorphism(engine, &x.domain(), &x.domain()).unwrap();
+fn isometry<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, x: &Tensor<R, D>) {
+    let one = Tensor::isomorphism(engine, &x.domain(), &x.domain()).unwrap();
     let x_dagger = dagger(engine, x);
     product(engine, &format!("{what} isometry"), &x_dagger, x, &one);
 }
 
-fn unitary<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, x: &TensorMap<R, D>) {
+fn unitary<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, x: &Tensor<R, D>) {
     isometry(engine, what, x);
     let x_dagger = dagger(engine, x);
     isometry(engine, what, &x_dagger);
@@ -350,8 +341,8 @@ fn unitary<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, x: &TensorMap
 fn singular_values<R: Rule, D: Scalar>(
     engine: &mut CpuEngine,
     what: &str,
-    t: &TensorMap<R, D>,
-    f: &[TensorMap<R, D>],
+    t: &Tensor<R, D>,
+    f: &[Tensor<R, D>],
 ) {
     let us = f[0].compose(engine, &f[1]).unwrap();
     product(engine, what, &us, &f[2], t);
@@ -382,8 +373,8 @@ const RCOND: f64 = 0.4;
 fn moore_penrose<R: Rule, D: Scalar>(
     engine: &mut CpuEngine,
     what: &str,
-    t: &TensorMap<R, D>,
-    p: &TensorMap<R, D>,
+    t: &Tensor<R, D>,
+    p: &Tensor<R, D>,
 ) {
     let (rows, cols) = split(t);
     let truncation = Truncation::relative_inf_cutoff(RCOND);
@@ -403,7 +394,7 @@ fn moore_penrose<R: Rule, D: Scalar>(
 }
 
 /// `p` is Hermitian with no negative eigenvalue.
-fn positive<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, p: &TensorMap<R, D>) {
+fn positive<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, p: &Tensor<R, D>) {
     let p_dagger = dagger(engine, p);
     close(engine, &format!("{what} Hermitian"), &p_dagger, p);
     let (rows, cols) = split(p);
@@ -420,7 +411,7 @@ fn positive<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, p: &TensorMa
 
 /// Every sector matrix of `r : W <- domain` is upper triangular with a real
 /// positive diagonal, in the stored column-major order of the sector.
-fn triangular<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, r: &TensorMap<R, D>) {
+fn triangular<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, r: &Tensor<R, D>) {
     let r = snapshot!(engine, r);
     for (trees, block) in &r.blocks {
         let sector = r
@@ -453,16 +444,15 @@ fn triangular<R: Rule, D: Scalar>(engine: &mut CpuEngine, what: &str, r: &Tensor
 fn null<R: Rule, D: Scalar>(
     engine: &mut CpuEngine,
     what: &str,
-    t: &TensorMap<R, D>,
-    n: &TensorMap<R, D>,
+    t: &Tensor<R, D>,
+    n: &Tensor<R, D>,
 ) {
     isometry(engine, what, n);
     let annihilated = dagger(engine, n).compose(engine, t).unwrap();
     let zero = annihilated.zeros_like(engine).unwrap();
     close(engine, &format!("{what} annihilates"), &annihilated, &zero);
 
-    let codomain: TensorMap<R, D> =
-        TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+    let codomain: Tensor<R, D> = Tensor::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
     let blocks = sector_matrices!(engine, t);
     let expected: Vec<_> = sector_matrices!(engine, &codomain)
         .into_iter()
@@ -488,14 +478,14 @@ fn null<R: Rule, D: Scalar>(
 fn groups<R: Rule, D: Scalar>(
     v: &GradedSpace<R>,
     w: &GradedSpace<R>,
-) -> Vec<(String, bool, Vec<TensorMap<R, D>>)> {
+) -> Vec<(String, bool, Vec<Tensor<R, D>>)> {
     let engine = &mut CpuEngine::serial();
     let dual = v.dual().unwrap();
     let mut group = |name: &str, codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>]| {
         let members = (1..18)
             .map(|seed| {
                 let (codomain, domain) = (codomain.iter().copied(), domain.iter().copied());
-                TensorMap::rand_with_seed(engine, codomain, domain, seed).unwrap()
+                Tensor::rand_with_seed(engine, codomain, domain, seed).unwrap()
             })
             .collect::<Vec<_>>();
         (name.to_owned(), false, members)
@@ -554,7 +544,7 @@ macro_rules! for_each_group {
     }};
 }
 
-fn split<R: Rule, D: Scalar>(t: &TensorMap<R, D>) -> (Vec<usize>, Vec<usize>) {
+fn split<R: Rule, D: Scalar>(t: &Tensor<R, D>) -> (Vec<usize>, Vec<usize>) {
     let nout = t.codomain_rank();
     (
         (0..nout).collect(),
@@ -564,10 +554,10 @@ fn split<R: Rule, D: Scalar>(t: &TensorMap<R, D>) -> (Vec<usize>, Vec<usize>) {
 
 /// Whether `on` holds `t`, one of the members of a group that is or is not
 /// `hermitian`.
-fn defined<R: Rule, D: Scalar>(on: Domain, hermitian: bool, t: &TensorMap<R, D>) -> bool {
+fn defined<R: Rule, D: Scalar>(on: Domain, hermitian: bool, t: &Tensor<R, D>) -> bool {
     let engine = &mut CpuEngine::serial();
     let mut orders = |space: &[GradedSpace<R>]| {
-        let one: TensorMap<R, D> = TensorMap::isomorphism(engine, space, space).unwrap();
+        let one: Tensor<R, D> = Tensor::isomorphism(engine, space, space).unwrap();
         let blocks = sector_matrices!(engine, &one).into_iter();
         blocks
             .map(|(sector, m)| (sector, m.rows))
@@ -588,7 +578,7 @@ fn defined<R: Rule, D: Scalar>(on: Domain, hermitian: bool, t: &TensorMap<R, D>)
     }
 }
 
-fn check_laws<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+fn check_laws<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tensor<R, D>]) {
     check_rows_laws(table(), what, hermitian, members);
     check_rows_laws(general_table(), what, hermitian, members);
 }
@@ -597,7 +587,7 @@ fn check_rows_laws<R: Rule, D: Scalar, F: Scalar>(
     table: Vec<Row<R, D, F>>,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
@@ -618,7 +608,7 @@ fn host_tensor_laws() {
     for_each_group!(check_laws);
 }
 
-fn check_members<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+fn check_members<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tensor<R, D>]) {
     check_rows_members(table(), what, hermitian, members);
     check_rows_members(general_table(), what, hermitian, members);
 }
@@ -627,7 +617,7 @@ fn check_rows_members<R: Rule, D: Scalar, F: Scalar>(
     table: Vec<Row<R, D, F>>,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     // One engine, whose scratch a larger or smaller stack used before.
     let engine = &mut CpuEngine::serial();
@@ -640,7 +630,7 @@ fn check_rows_members<R: Rule, D: Scalar, F: Scalar>(
             continue;
         }
         for count in [1, members.len(), 3] {
-            let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+            let packed = StackedTensor::pack(&members[..count]).unwrap();
             let factors = stack(engine, &packed, (&rows, &cols)).unwrap();
             for (i, (actual, t)) in factors.iter().zip(members).enumerate() {
                 let expected = tensor(engine, t, (&rows, &cols)).unwrap();
@@ -696,7 +686,7 @@ macro_rules! check_values {
         let (rows, cols) = split(&$members[0]);
         for count in [1, $members.len(), 3] {
             let what = format!("{} {} of {count}", stringify!($vals), $what);
-            let stack = StackedTensorMap::pack(&$members[..count]).unwrap();
+            let stack = StackedTensor::pack(&$members[..count]).unwrap();
             let spectra = stack.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
             for (i, t) in $members[..count].iter().enumerate() {
                 let own = t.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
@@ -723,7 +713,7 @@ macro_rules! check_values {
     }};
 }
 
-fn check_spectra<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+fn check_spectra<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tensor<R, D>]) {
     check_values!(what, members, svd_vals, svd_compact.s);
     if hermitian {
         let tol = HermitianTol::DEFAULT;
@@ -737,17 +727,17 @@ fn check_spectra<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Ten
 /// One right-hand side per divisor, on fewer sectors.
 fn right_hand_sides<R: Rule, D: Scalar>(
     engine: &mut CpuEngine,
-    divisors: &[TensorMap<R, D>],
-) -> Vec<TensorMap<R, D>> {
+    divisors: &[Tensor<R, D>],
+) -> Vec<Tensor<R, D>> {
     let (codomain, domain) = (divisors[0].codomain(), &divisors[0].domain()[..1]);
     (0..divisors.len() as u64)
-        .map(|seed| TensorMap::rand_with_seed(engine, &codomain, domain, 100 + seed).unwrap())
+        .map(|seed| Tensor::rand_with_seed(engine, &codomain, domain, 100 + seed).unwrap())
         .collect()
 }
 
 /// `a x = b` for right-hand sides on fewer sectors than `a`, and member `i`
 /// of a stacked solve is the solve of the members `i`.
-fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[TensorMap<R, D>]) {
+fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tensor<R, D>]) {
     if !defined(Domain::Endomorphism, hermitian, &members[0]) {
         return;
     }
@@ -756,8 +746,8 @@ fn check_solve<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tenso
     let rhs = right_hand_sides(engine, members);
     let (rhs_rows, rhs_cols) = split(&rhs[0]);
     for count in [1, members.len(), 3] {
-        let a = StackedTensorMap::pack(&members[..count]).unwrap();
-        let b = StackedTensorMap::pack(&rhs[..count]).unwrap();
+        let a = StackedTensor::pack(&members[..count]).unwrap();
+        let b = StackedTensor::pack(&rhs[..count]).unwrap();
         let x = a.solve(engine, &rows, &cols, &b, &rhs_rows, &rhs_cols);
         let x = x.unwrap();
         for (i, (a, b)) in members.iter().zip(&rhs).take(count).enumerate() {
@@ -791,7 +781,7 @@ fn check_cuda_solve<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     if !defined(Domain::Endomorphism, hermitian, &members[0]) {
         return;
@@ -811,7 +801,7 @@ fn check_cuda_solve<R: Rule, D: Scalar>(
 
     let calls = [1, members.len()].map(|count| {
         let [a, b] = [members, &rhs[..]].map(|all| {
-            let stack = StackedTensorMap::pack(&all[..count]).unwrap();
+            let stack = StackedTensor::pack(&all[..count]).unwrap();
             stack.place(cuda).unwrap()
         });
         let before = cuda_transfer_stats();
@@ -845,9 +835,9 @@ fn cuda_solve() {
 }
 
 /// `[a b; c d]` on one leg of charge 0, next to a sector `[1]`.
-fn square(engine: &mut CpuEngine, [a, b, c, d]: [f64; 4]) -> TensorMap<U1, f64> {
+fn square(engine: &mut CpuEngine, [a, b, c, d]: [f64; 4]) -> Tensor<U1, f64> {
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
         if *trees.coupled() == U1Irrep::new(1).unwrap() {
             1.0
         } else {
@@ -869,7 +859,7 @@ fn every_singular_member_is_named() {
                 square(engine, [1.0, 2.0, 2.0, last])
             })
             .collect();
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         let split: Split = (&[0], &[1]);
         let expected = Some(BatchError::MemberRejected {
             members: vec![(2, MemberFault::Singular), (7, MemberFault::Singular)],
@@ -891,11 +881,11 @@ fn a_failed_call_leaves_the_engine_usable() {
         let stack = |engine: &mut CpuEngine, last: f64| {
             let good = square(engine, [1.0, 2.0, 2.0, 5.0]);
             let other = square(engine, [1.0, 2.0, 2.0, last]);
-            StackedTensorMap::pack(&[good.clone(), other, good]).unwrap()
+            StackedTensor::pack(&[good.clone(), other, good]).unwrap()
         };
         let good = stack(engine, 6.0);
         let (singular, infinite) = (stack(engine, 4.0), stack(engine, f64::INFINITY));
-        let mut call = |stack: &StackedTensorMap<_, f64>, cols: &[usize]| {
+        let mut call = |stack: &StackedTensor<_, f64>, cols: &[usize]| {
             let results = [
                 stack.inv(engine, &[0], cols),
                 stack.solve(engine, &[0], cols, &good, &[0], &[1]),
@@ -929,7 +919,7 @@ fn cuda_every_singular_member_is_named() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
     let members = [5.0, 5.0, 4.0, 5.0, 4.0].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
     let (rows, cols): Split = (&[0], &[1]);
-    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = StackedTensor::pack(&members).unwrap();
     let stack = stack.place(cuda).unwrap();
     let expected = Some(BatchError::MemberRejected {
         members: vec![(2, MemberFault::Singular), (4, MemberFault::Singular)],
@@ -967,10 +957,10 @@ fn cuda_solves_after_refused_and_non_finite_calls() {
     let singular = [5.0, 4.0, 5.5].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
     let odd = [f64::NAN, 5.0, f64::INFINITY].map(|last| square(engine, [1.0, 2.0, 2.0, last]));
     let [good_stack, singular, odd_stack] = [&good, &singular, &odd].map(|members| {
-        let stack = StackedTensorMap::pack(members).unwrap();
+        let stack = StackedTensor::pack(members).unwrap();
         stack.place(cuda).unwrap()
     });
-    let one = TensorMap::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
+    let one = Tensor::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
     let allocations: Vec<_> = (0..4)
         .map(|round| {
             let before = cuda_transfer_stats();
@@ -1033,7 +1023,7 @@ fn cuda_solves_on_both_lu_routes() {
     // Nearly a cyclic shift, so that every pivot is off the diagonal, but for
     // what `change` replaces, by sector, row and column.
     let mut tensor = |seed: usize, change: &dyn Fn(usize, usize, usize) -> Option<f64>| {
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
             let sector = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
             let (n, row, col) = (orders[sector], at[0], at[1]);
             let small = ((7 * row + 3 * col + seed) % 11) as f64 / (22 * n) as f64;
@@ -1061,14 +1051,14 @@ fn cuda_solves_on_both_lu_routes() {
         let inside = corner.get(row).and_then(|row| row.get(col));
         (sector == 1).then(|| inside.copied().unwrap_or(f64::from(row == col)))
     });
-    let one = TensorMap::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
+    let one = Tensor::isomorphism(engine, &good[0].codomain(), &good[0].codomain()).unwrap();
     let mixed = [nan[0].clone(), singular[1].clone()];
     let [good_stack, singular, mixed] = [&good, &singular, &mixed].map(|members| {
-        let stack = StackedTensorMap::pack(members).unwrap();
+        let stack = StackedTensor::pack(members).unwrap();
         stack.place(cuda).unwrap()
     });
     let odd = [&nan[0], &nan[1], &overflow].map(|bad| {
-        let stack = StackedTensorMap::pack(&[bad.clone(), good[1].clone()]).unwrap();
+        let stack = StackedTensor::pack(&[bad.clone(), good[1].clone()]).unwrap();
         stack.place(cuda).unwrap()
     });
     for round in 0..2 {
@@ -1139,7 +1129,7 @@ fn cuda_inverses_refuse_a_lazy_adjoint() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
     let (rows, cols): Split = (&[0], &[1]);
     let t = square(engine, [1.0, 2.0, 0.0, 4.0]);
-    let one = TensorMap::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
+    let one = Tensor::isomorphism(engine, &t.codomain(), &t.codomain()).unwrap();
     let device = t.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     let before = cuda_transfer_stats();
@@ -1180,10 +1170,10 @@ fn cuda_solve_refuses_what_does_not_fit() {
     ];
     for ([m, n, k, l], [many, single], rows) in cases {
         let [a, b] = [[m, n], [k, l]].map(|[m, n]| {
-            TensorMap::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
+            Tensor::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
         });
         let [a_stack, b_stack] = [(&a, many), (&b, single)]
-            .map(|(t, count)| StackedTensorMap::pack(&vec![t.clone(); count]).unwrap());
+            .map(|(t, count)| StackedTensor::pack(&vec![t.clone(); count]).unwrap());
         let [a_device, b_device] = [&a, &b].map(|t| t.place(cuda).unwrap());
         let [a_stack_device, b_stack_device] =
             [&a_stack, &b_stack].map(|stack| stack.place(cuda).unwrap());
@@ -1212,10 +1202,10 @@ fn stacked_solve_refuses_what_does_not_fit() {
     let mut check = |case: &str, legs: [usize; 4]| {
         let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
         let [a, b] = [[legs[0], legs[1]], [legs[2], legs[3]]].map(|[m, n]| {
-            TensorMap::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
+            Tensor::<_, f64>::rand_with_seed(engine, [&leg(m)], [&leg(n)], 1).unwrap()
         });
         let own = a.solve(engine, split.0, split.1, &b, split.0, split.1);
-        let [a, b] = [a, b].map(|t| StackedTensorMap::pack(&[t]).unwrap());
+        let [a, b] = [a, b].map(|t| StackedTensor::pack(&[t]).unwrap());
         let stacked = a.solve(engine, split.0, split.1, &b, split.0, split.1);
         assert_eq!(
             stacked.err(),
@@ -1227,8 +1217,8 @@ fn stacked_solve_refuses_what_does_not_fit() {
     check("divisor", [2, 3, 2, 1]);
 
     let one = square(engine, [1.0, 0.0, 0.0, 1.0]);
-    let single = StackedTensorMap::pack(std::slice::from_ref(&one)).unwrap();
-    let pair = StackedTensorMap::pack(&[one.clone(), one]).unwrap();
+    let single = StackedTensor::pack(std::slice::from_ref(&one)).unwrap();
+    let pair = StackedTensor::pack(&[one.clone(), one]).unwrap();
     let error = pair.solve(engine, split.0, split.1, &single, split.0, split.1);
     assert!(matches!(
         error,
@@ -1238,8 +1228,8 @@ fn stacked_solve_refuses_what_does_not_fit() {
     let [a, b] = [2, 3].map(|order| {
         let rule = ZN::new(order).unwrap();
         let leg = GradedSpace::new(rule, [(ZNIrrep::new(0, order).unwrap(), 1)]).unwrap();
-        let t: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
-        StackedTensorMap::pack(&[t]).unwrap()
+        let t: Tensor<_, f64> = Tensor::isomorphism(engine, [&leg], [&leg]).unwrap();
+        StackedTensor::pack(&[t]).unwrap()
     });
     let error = a.solve(engine, split.0, split.1, &b, split.0, split.1);
     assert_eq!(
@@ -1263,7 +1253,7 @@ fn stacked_exp_of_hermitian_and_other_members() {
         .zip(lower)
         .map(|(&x, hermitian)| square(engine, [0.0, x, if hermitian { x } else { 0.0 }, 0.0]))
         .collect();
-    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = StackedTensor::pack(&members).unwrap();
     let exp = stack.exp(engine, split.0, split.1).unwrap();
     for (i, (t, (x, hermitian))) in members.iter().zip(xs.into_iter().zip(lower)).enumerate() {
         let own = t.exp(engine, split.0, split.1).unwrap();
@@ -1289,7 +1279,7 @@ fn stacked_exp_of_hermitian_and_other_members() {
     }
 
     let members_overflow = overflowing(engine);
-    let stack = StackedTensorMap::pack(&members_overflow).unwrap();
+    let stack = StackedTensor::pack(&members_overflow).unwrap();
     let exp = stack.exp(engine, split.0, split.1).unwrap();
     overflow_stays_in_its_block(engine, &members_overflow, &exp);
 
@@ -1298,7 +1288,7 @@ fn stacked_exp_of_hermitian_and_other_members() {
     for bad in [[f64::INFINITY, 0.0, 0.0, 1.0], [f64::NAN, 1.0, 0.0, 1.0]] {
         let bad = square(engine, bad);
         let own = bad.exp(engine, split.0, split.1).err().unwrap();
-        let stack = StackedTensorMap::pack(&[members[0].clone(), bad, members[1].clone()]);
+        let stack = StackedTensor::pack(&[members[0].clone(), bad, members[1].clone()]);
         let error = stack.unwrap().exp(engine, split.0, split.1).err();
         assert_eq!(error, Some(BatchError::Operation(own)));
     }
@@ -1306,7 +1296,7 @@ fn stacked_exp_of_hermitian_and_other_members() {
 
 /// Members whose exponential overflows in the block of charge 0, between two
 /// whose does not.
-fn overflowing(engine: &mut CpuEngine) -> [TensorMap<U1, f64>; 5] {
+fn overflowing(engine: &mut CpuEngine) -> [Tensor<U1, f64>; 5] {
     [
         [0.1, 0.2, 0.3, 0.4],
         [800.0, 1.0, 0.0, 1.0],
@@ -1320,8 +1310,8 @@ fn overflowing(engine: &mut CpuEngine) -> [TensorMap<U1, f64>; 5] {
 /// An overflow reaches no other block and no other member of `exp`.
 fn overflow_stays_in_its_block(
     engine: &mut CpuEngine,
-    members: &[TensorMap<U1, f64>; 5],
-    exp: &StackedTensorMap<U1, f64>,
+    members: &[Tensor<U1, f64>; 5],
+    exp: &StackedTensor<U1, f64>,
 ) {
     for (i, t) in members.iter().enumerate() {
         let what = format!("overflow, member {i}");
@@ -1341,7 +1331,7 @@ fn overflow_stays_in_its_block(
 /// eigenvalue of 710 is exact to some `710 eps`, and so is the logarithm of the
 /// entries of its exponential.
 #[cfg(feature = "cuda")]
-fn near(what: &str, actual: &TensorMap<U1, f64>, expected: &TensorMap<U1, f64>) {
+fn near(what: &str, actual: &Tensor<U1, f64>, expected: &Tensor<U1, f64>) {
     let [actual, expected] = [actual, expected].map(|t| t.dense_data().unwrap());
     let largest = expected.iter().fold(0.0_f64, |max, x| max.max(x.abs()));
     for (x, y) in actual.iter().zip(expected) {
@@ -1350,9 +1340,9 @@ fn near(what: &str, actual: &TensorMap<U1, f64>, expected: &TensorMap<U1, f64>) 
 }
 
 /// Two blocks of order 2, `[a b; c d]` each, of charges 0 and 1.
-fn two_squares(engine: &mut CpuEngine, blocks: [[f64; 4]; 2]) -> TensorMap<U1, f64> {
+fn two_squares(engine: &mut CpuEngine, blocks: [[f64; 4]; 2]) -> Tensor<U1, f64> {
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
         let block = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
         blocks[block][2 * at[0] + at[1]]
     })
@@ -1376,7 +1366,7 @@ fn cuda_exp_of_blocks_with_different_squarings() {
     for route_to_kernel in [true, false] {
         route(cuda, route_to_kernel);
         for (count, squarings) in [(1, 2), (2, 2), (3, 3)] {
-            let stack = StackedTensorMap::pack(&members[..count]).unwrap();
+            let stack = StackedTensor::pack(&members[..count]).unwrap();
             let stack = stack.place(cuda).unwrap();
             let before = cuda_transfer_stats();
             let exp = stack.exp(cuda, rows, cols).unwrap();
@@ -1407,7 +1397,7 @@ fn cuda_exp_of_blocks_with_different_squarings() {
 
 /// Members with a non-finite entry, a 1-norm that overflows or both, one of
 /// them last, and whether each has a non-finite entry.
-fn exp_faults(engine: &mut CpuEngine) -> [(TensorMap<U1, f64>, bool); 3] {
+fn exp_faults(engine: &mut CpuEngine) -> [(Tensor<U1, f64>, bool); 3] {
     let (zero, nan) = ([0.0; 4], [f64::NAN, 1.0, 0.0, 1.0]);
     let over = [f64::MAX, f64::MAX / 2.0, 0.0, f64::MAX];
     [
@@ -1435,7 +1425,7 @@ fn exp_names_a_non_finite_entry_before_an_overflow() {
     }
     for [first, second] in [[1, 2], [2, 1]] {
         let stack = [&faults[first].0, &faults[second].0].map(Clone::clone);
-        let stack = StackedTensorMap::pack(&stack).unwrap();
+        let stack = StackedTensor::pack(&stack).unwrap();
         let expected = BatchError::Operation(nonfinite.clone());
         assert_eq!(stack.exp(engine, rows, cols).err(), Some(expected));
     }
@@ -1456,7 +1446,7 @@ fn cuda_exp_reports_the_fault_of_the_host() {
         assert_eq!(actual.err(), expected);
     }
     for members in [[over.clone(), nan.clone()], [nan, over]] {
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         let expected = stack.exp(engine, rows, cols).err();
         assert!(expected.is_some());
         let actual = stack.place(cuda).unwrap().exp(cuda, rows, cols);
@@ -1488,7 +1478,7 @@ fn cuda_exp_of_hermitian_and_other_members() {
         route(cuda, route_to_kernel);
         let counts = [1, 3].map(|copies| {
             let members = vec![members.clone(); copies].concat();
-            let stack = StackedTensorMap::pack(&members).unwrap();
+            let stack = StackedTensor::pack(&members).unwrap();
             let stack = stack.place(cuda).unwrap();
             let calls: Vec<_> = (0..3)
                 .map(|round| {
@@ -1508,7 +1498,7 @@ fn cuda_exp_of_hermitian_and_other_members() {
                     assert!(expected.is_some());
                     let device = bad.place(cuda).unwrap();
                     assert_eq!(device.exp(cuda, rows, cols).err(), expected);
-                    let bad = StackedTensorMap::pack(&[members[0].clone(), bad]).unwrap();
+                    let bad = StackedTensor::pack(&[members[0].clone(), bad]).unwrap();
                     let error = bad.place(cuda).unwrap().exp(cuda, rows, cols).err();
                     assert_eq!(error, expected.map(BatchError::Operation));
                     [
@@ -1532,7 +1522,7 @@ fn cuda_exp_of_hermitian_and_other_members() {
         near(&format!("tensor {i}"), &actual, &expected);
     }
     let members = overflowing(engine);
-    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = StackedTensor::pack(&members).unwrap();
     let exp = stack.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
     let exp = exp.place(engine).unwrap();
     overflow_stays_in_its_block(engine, &members, &exp);
@@ -1556,7 +1546,7 @@ macro_rules! check_cuda_values {
             route($cuda, kernel);
             let counts = [1, $members.len()].map(|count| {
                 let what = format!("{} {} of {count}, {kernel}", stringify!($vals), $what);
-                let stack = StackedTensorMap::pack(&$members[..count]).unwrap();
+                let stack = StackedTensor::pack(&$members[..count]).unwrap();
                 let host = stack.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
                 let stack = stack.place($cuda).unwrap();
                 let before = cuda_transfer_stats();
@@ -1599,7 +1589,7 @@ fn check_cuda_spectra<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     check_cuda_values!(cuda, what, members, svd_vals);
     if hermitian {
@@ -1646,7 +1636,7 @@ fn cuda_spectra_after_refused_calls() {
         let singular_values = device.svd_vals(cuda, rows, cols).unwrap();
         for (members, faults) in &refused {
             let members: Vec<_> = members.iter().map(|&t| t.clone()).collect();
-            let stack = StackedTensorMap::pack(&members).unwrap();
+            let stack = StackedTensor::pack(&members).unwrap();
             let stack = stack.place(cuda).unwrap();
             let expected = Some(BatchError::MemberRejected {
                 members: faults.clone(),
@@ -1666,7 +1656,7 @@ fn cuda_spectra_after_refused_calls() {
         let expected = nan.svd_vals(engine, rows, cols).err().unwrap();
         let actual = nan.place(cuda).unwrap().svd_vals(cuda, rows, cols);
         assert_eq!(actual.err().as_ref(), Some(&expected));
-        let stack = StackedTensorMap::pack(&[good.clone(), nan.clone()]).unwrap();
+        let stack = StackedTensor::pack(&[good.clone(), nan.clone()]).unwrap();
         let actual = stack.place(cuda).unwrap().svd_vals(cuda, rows, cols);
         assert_eq!(actual.err(), Some(BatchError::Operation(expected)));
         let again = device.svd_vals(cuda, rows, cols).unwrap();
@@ -1685,11 +1675,11 @@ fn cuda_stack_routes_by_its_member_count() {
     set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::SM80_QR[1]));
     let engine = &mut CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 64)]).unwrap();
-    let members: Vec<TensorMap<_, f64>> = (1..=16)
-        .map(|seed| TensorMap::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
+    let members: Vec<Tensor<_, f64>> = (1..=16)
+        .map(|seed| Tensor::rand_with_seed(engine, [&leg], [&leg], seed).unwrap())
         .collect();
     let calls = [1, 16].map(|count| {
-        let stack = StackedTensorMap::pack(&members[..count]).unwrap();
+        let stack = StackedTensor::pack(&members[..count]).unwrap();
         let stack = stack.place(cuda).unwrap();
         let before = cuda_transfer_stats();
         stack.qr_compact(cuda, &[0], &[1]).unwrap();
@@ -1707,7 +1697,7 @@ fn check_cuda_laws<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
@@ -1752,7 +1742,7 @@ fn check_cuda_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = split(&members[0]);
@@ -1766,10 +1756,10 @@ fn check_cuda_members<R: Rule, D: Scalar>(
         for (kernel, many) in [(true, members.len()), (false, 3)] {
             route(cuda, kernel);
             // The engine's scratch, which an inverse uses, grows here.
-            let packed = StackedTensorMap::pack(&members[..many]).unwrap();
+            let packed = StackedTensor::pack(&members[..many]).unwrap();
             let _ = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
             let counts = [1, many].map(|count| {
-                let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+                let packed = StackedTensor::pack(&members[..count]).unwrap();
                 let before = cuda_transfer_stats();
                 let factors = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
                 let after = cuda_transfer_stats();
@@ -1833,7 +1823,7 @@ macro_rules! check_common_bond {
     ($what:ident, $members:expr, $engine:ident, $cx:ident, |$x:ident| $to:expr, |$y:ident| $home:expr) => {{
         let members = $members;
         let (rows, cols) = split(&members[0]);
-        let stack = StackedTensorMap::pack(members).unwrap();
+        let stack = StackedTensor::pack(members).unwrap();
         let stack = {
             let $x = &stack;
             $to
@@ -1895,7 +1885,7 @@ macro_rules! check_common_bond {
     }};
 }
 
-fn check_host_common_bond<R: Rule, D: Scalar>(what: &str, _: bool, members: &[TensorMap<R, D>]) {
+fn check_host_common_bond<R: Rule, D: Scalar>(what: &str, _: bool, members: &[Tensor<R, D>]) {
     let (engine, cx) = (&mut CpuEngine::serial(), &mut CpuEngine::serial());
     check_common_bond!(what, members, engine, cx, |x| x, |x| x);
 }
@@ -1907,7 +1897,7 @@ fn check_cuda_common_bond<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
     what: &str,
     _: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::ALL_KERNEL));
@@ -1922,7 +1912,7 @@ fn check_cuda_common_bond<R: Rule, D: Scalar>(
 
     let (rows, cols) = split(&members[0]);
     let counts = [1, members.len()].map(|count| {
-        let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+        let packed = StackedTensor::pack(&members[..count]).unwrap();
         let packed = packed.place(cuda).unwrap();
         let before = cuda_transfer_stats();
         let _ = packed
@@ -1967,8 +1957,8 @@ fn stacked_svd_trunc_members() {
 fn common_bond_of_tied_spectra() {
     let engine = &mut CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 3)]).unwrap();
-    let mut diagonal = |values: [[f64; 3]; 2]| -> TensorMap<_, f64> {
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+    let mut diagonal = |values: [[f64; 3]; 2]| -> Tensor<_, f64> {
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
             let sector = usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
             if at[0] == at[1] {
                 values[sector][at[0]]
@@ -1986,7 +1976,7 @@ fn common_bond_of_tied_spectra() {
         // All of the first sector ties with the last of the second.
         diagonal([[1.0, 1.0, 1.0], [1.0, 1.0, 0.0]]),
     ];
-    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = StackedTensor::pack(&members).unwrap();
     let (_, kept) = stack
         .svd_trunc(engine, &[0], &[1], &Truncation::rank(2))
         .unwrap();
@@ -2023,11 +2013,7 @@ fn moved_split(rank: usize, hermitian: bool) -> (Vec<usize>, Vec<usize>) {
 
 /// On another split than the current one, member `i` is the tensor form's
 /// result on member `i`, to rounding, and meets the law of the permuted member.
-fn check_moved_members<R: Rule, D: Scalar>(
-    what: &str,
-    hermitian: bool,
-    members: &[TensorMap<R, D>],
-) {
+fn check_moved_members<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tensor<R, D>]) {
     check_rows_moved(table(), what, hermitian, members);
     check_rows_moved(general_table(), what, hermitian, members);
     check_spectra_and_solve_moved(what, hermitian, members);
@@ -2037,7 +2023,7 @@ fn check_rows_moved<R: Rule, D: Scalar, F: Scalar>(
     table: Vec<Row<R, D, F>>,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = moved_split(members[0].rank(), hermitian);
@@ -2050,7 +2036,7 @@ fn check_rows_moved<R: Rule, D: Scalar, F: Scalar>(
             continue;
         }
         for count in [1, 3] {
-            let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+            let packed = StackedTensor::pack(&members[..count]).unwrap();
             let factors = row.stack.unwrap()(engine, &packed, (&rows, &cols)).unwrap();
             assert_eq!(factors.len(), count);
             for (i, factors) in factors.iter().enumerate() {
@@ -2068,12 +2054,12 @@ fn check_rows_moved<R: Rule, D: Scalar, F: Scalar>(
 fn check_spectra_and_solve_moved<R: Rule, D: Scalar>(
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     let members = &members[..3];
     let (rows, cols) = moved_split(members[0].rank(), hermitian);
-    let stack = StackedTensorMap::pack(members).unwrap();
+    let stack = StackedTensor::pack(members).unwrap();
     macro_rules! same_values {
         ($vals:ident $(, $arg:expr)?) => {
             let spectra = stack.$vals(engine, &rows, &cols $(, $arg)?).unwrap();
@@ -2100,7 +2086,7 @@ fn check_spectra_and_solve_moved<R: Rule, D: Scalar>(
     let truncation = Truncation::rank(3);
     let (kept, _) = stack.svd_trunc(engine, &rows, &cols, &truncation).unwrap();
     let current = split(&permuted[0]);
-    let (own, _) = StackedTensorMap::pack(&permuted)
+    let (own, _) = StackedTensor::pack(&permuted)
         .unwrap()
         .svd_trunc(engine, &current.0, &current.1, &truncation)
         .unwrap();
@@ -2132,7 +2118,7 @@ fn check_spectra_and_solve_moved<R: Rule, D: Scalar>(
         2 => (&[1], &[0]),
         _ => (&[1, 2], &[0]),
     };
-    let b = StackedTensorMap::pack(&rhs).unwrap();
+    let b = StackedTensor::pack(&rhs).unwrap();
     let x = stack.solve(engine, &rows, &cols, &b, rhs_rows, rhs_cols);
     let x = x.unwrap();
     for (i, (a, b)) in members.iter().zip(&rhs).enumerate() {
@@ -2156,7 +2142,7 @@ fn check_cuda_moved_members<R: Rule, D: Scalar>(
     cuda: &mut CudaEngine,
     what: &str,
     hermitian: bool,
-    members: &[TensorMap<R, D>],
+    members: &[Tensor<R, D>],
 ) {
     let engine = &mut CpuEngine::serial();
     let (rows, cols) = moved_split(members[0].rank(), hermitian);
@@ -2173,7 +2159,7 @@ fn check_cuda_moved_members<R: Rule, D: Scalar>(
         }
         for count in [1, 3] {
             let what = format!("{} {what} moved, {count} members", row.name);
-            let packed = StackedTensorMap::pack(&members[..count]).unwrap();
+            let packed = StackedTensor::pack(&members[..count]).unwrap();
             let factors = stack(engine, cuda, &packed, (&rows, &cols)).unwrap();
             assert_eq!(factors.len(), count, "{what}");
             for (factors, t) in factors.iter().zip(&permuted) {
@@ -2199,8 +2185,8 @@ fn cuda_stack_members_on_another_split() {
 fn stack_refuses_malformed_legs_as_a_tensor() {
     let engine = &mut CpuEngine::serial();
     let (v, _) = u1_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
-    let stack = StackedTensorMap::pack(std::slice::from_ref(&t)).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+    let stack = StackedTensor::pack(std::slice::from_ref(&t)).unwrap();
     let (duplicate, out_of_range, missing): (Split, Split, Split) =
         ((&[0], &[0]), (&[0], &[2]), (&[0], &[]));
     for legs in [duplicate, out_of_range, missing] {
@@ -2264,9 +2250,9 @@ fn stack_refuses_malformed_legs_as_a_tensor() {
 fn stack_with_a_non_finite_member_fails_as_that_member() {
     let engine = &mut CpuEngine::serial();
     let (v, _) = u1_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1).unwrap();
     let bad = t.scale(engine, f64::NAN).unwrap();
-    let stack = StackedTensorMap::pack(&[t, bad.clone()]).unwrap();
+    let stack = StackedTensor::pack(&[t, bad.clone()]).unwrap();
     let split: Split = (&[0], &[1]);
     let mut cases = Vec::new();
     for row in table()
@@ -2308,9 +2294,9 @@ fn stacked_polar_refuses_the_other_direction() {
     let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (split_rows, split_cols) = (&[0], &[1]);
     let mut stack = |rows, cols| {
-        let t: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [&leg(rows)], [&leg(cols)], 1).unwrap();
-        StackedTensorMap::pack(&[t]).unwrap()
+        let t: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [&leg(rows)], [&leg(cols)], 1).unwrap();
+        StackedTensor::pack(&[t]).unwrap()
     };
     let (wide, tall) = (stack(2, 3), stack(3, 2));
     let left = wide.left_polar(engine, split_rows, split_cols).err();
@@ -2335,8 +2321,8 @@ fn cuda_polar_refuses_the_other_direction_before_any_launch() {
     let leg = |n| GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let (split_rows, split_cols) = (&[0], &[1]);
     let mut pair = |rows, cols| {
-        let t: TensorMap<_, f64> =
-            TensorMap::rand_with_seed(engine, [&leg(rows)], [&leg(cols)], 1).unwrap();
+        let t: Tensor<_, f64> =
+            Tensor::rand_with_seed(engine, [&leg(rows)], [&leg(cols)], 1).unwrap();
         let device = t.place(cuda).unwrap();
         (t, device)
     };
@@ -2363,9 +2349,9 @@ fn cuda_polar_refuses_the_other_direction_before_any_launch() {
 fn cuda_pinv_refuses_its_arguments_in_the_host_order_before_any_launch() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
     let (v, _) = u1_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1).unwrap();
     let t = t.scale(engine, f64::NAN).unwrap();
-    let stack = StackedTensorMap::pack(std::slice::from_ref(&t)).unwrap();
+    let stack = StackedTensor::pack(std::slice::from_ref(&t)).unwrap();
     let (device, device_stack) = (t.place(cuda).unwrap(), stack.place(cuda).unwrap());
     for (rows, cols, rcond) in [([1], [1], -1.0), ([0], [1], -1.0)] {
         let expected = t.pinv(engine, &rows, &cols, rcond).err();
@@ -2385,9 +2371,9 @@ fn cuda_pinv_refuses_its_arguments_in_the_host_order_before_any_launch() {
 fn cuda_refuses_a_non_finite_member_as_the_host_does() {
     let (engine, cuda) = (&mut CpuEngine::serial(), &mut crate::common::cuda_engine());
     let (v, _) = u1_legs();
-    let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1).unwrap();
+    let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1).unwrap();
     let bad = t.scale(engine, f64::NAN).unwrap();
-    let stack = StackedTensorMap::pack(&[t, bad.clone()]).unwrap();
+    let stack = StackedTensor::pack(&[t, bad.clone()]).unwrap();
     let split: Split = (&[0], &[1]);
     for row in table()
         .into_iter()

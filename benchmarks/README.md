@@ -4,7 +4,8 @@ Benchmark harnesses are executable measurement tools. Recorded reports are
 revision-specific evidence, not current performance claims.
 
 Records in `history/` before #2273 use `tenet-<x>` / `TENET_*`; they are now
-`symtn-<x>` / `SYMTN_*`.
+`symtn-<x>` / `SYMTN_*`. Records that name `TensorMap` or `StackedTensorMap`
+mean today's `Tensor` and `StackedTensor`.
 
 ## Current harnesses
 

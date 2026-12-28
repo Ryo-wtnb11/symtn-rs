@@ -64,7 +64,7 @@ struct Case<D> {
 /// `src_nout`: a lazy adjoint's parent's split) on the multiplicity-free
 /// lane.
 fn stage<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     src_nout: usize,
     operation: &TreeTransformOperation,
 ) -> Case<D>
@@ -326,13 +326,13 @@ fn u1_leg(sectors: &[(i32, usize)]) -> GradedSpace<U1> {
 }
 
 /// U(1) `[v, w̄] ← [v]` (one dual leg), repartitioned: Single blocks only.
-fn u1<D: TensorScalar + ScalarOps>() -> (TensorMap<U1, D>, TreeTransformOperation)
+fn u1<D: TensorScalar + ScalarOps>() -> (Tensor<U1, D>, TreeTransformOperation)
 where
     <U1 as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1, D>,
 {
     let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
     let w = u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap();
-    let tensor = TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &w], [&v], 31).unwrap();
+    let tensor = Tensor::rand_with_seed(&mut CpuEngine::serial(), [&v, &w], [&v], 31).unwrap();
     (tensor, TreeTransformOperation::permute([2, 0], [1]))
 }
 
@@ -346,18 +346,17 @@ fn su2_leg() -> GradedSpace<Su2Rule> {
 
 /// SU(2) `[V, V] ← [V, V]`, repartitioned: Multi blocks whose destination
 /// rows have several coupled sectors, so they straddle the groups.
-fn su2<D: TensorScalar + ScalarOps>() -> (TensorMap<Su2Rule, D>, TreeTransformOperation)
+fn su2<D: TensorScalar + ScalarOps>() -> (Tensor<Su2Rule, D>, TreeTransformOperation)
 where
     <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
 {
     let v = su2_leg();
-    let tensor =
-        TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v, &v], 37).unwrap();
+    let tensor = Tensor::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v, &v], 37).unwrap();
     (tensor, TreeTransformOperation::permute([2, 0], [3, 1]))
 }
 
 /// fZ2 ⊠ U(1) `[v, w] ← [v]`, repartitioned to `[v] ← [v, w]`.
-fn fermionic<D: TensorScalar + ScalarOps>() -> (TensorMap<FermionicRule, D>, TreeTransformOperation)
+fn fermionic<D: TensorScalar + ScalarOps>() -> (Tensor<FermionicRule, D>, TreeTransformOperation)
 where
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
@@ -375,7 +374,7 @@ where
         [(even(0), 1), (odd(1), 3), (even(1), 2), (odd(-2), 1)],
     )
     .unwrap();
-    let tensor = TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &w], [&v], 41).unwrap();
+    let tensor = Tensor::rand_with_seed(&mut CpuEngine::serial(), [&v, &w], [&v], 41).unwrap();
     (tensor, TreeTransformOperation::permute([0], [2, 1]))
 }
 
@@ -667,7 +666,7 @@ struct TraceCase<D> {
 /// Compiles `tensor` traced over `(lhs, rhs)` with `output` kept, the
 /// result split at `dst_nout`.
 fn compile_trace<R, D>(
-    tensor: &TensorMap<R, D>,
+    tensor: &Tensor<R, D>,
     output: &[usize],
     lhs: &[usize],
     rhs: &[usize],
@@ -970,8 +969,8 @@ fn spin_leg() -> GradedSpace<Su2Rule> {
 #[test]
 fn transform_follows_data() {
     let v = spin_leg();
-    let tensor: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v], 3).unwrap();
+    let tensor: Tensor<Su2Rule, f64> =
+        Tensor::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v], 3).unwrap();
     let case = stage(&tensor, 2, &TreeTransformOperation::permute([0], [2, 1]));
     let dst = regions(case.transform.dst_structure(), case.dst_nout);
     let src = regions(case.transform.src_structure(), case.src_nout);
@@ -993,8 +992,8 @@ fn transform_follows_data() {
 #[test]
 fn trace_follows_data() {
     let v = spin_leg();
-    let tensor: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v, &v], 3).unwrap();
+    let tensor: Tensor<Su2Rule, f64> =
+        Tensor::rand_with_seed(&mut CpuEngine::serial(), [&v, &v], [&v, &v], 3).unwrap();
     let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
     let dst = regions(case.trace.dst_structure(), case.dst_nout);
     let table = trace_contributions(&case.trace, case.dst_nout, case.src_nout).unwrap();
@@ -1018,7 +1017,7 @@ fn trace_follows_data() {
 #[test]
 fn trace_counts_each_block_once() {
     let v = spin_leg();
-    let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
+    let tensor: Tensor<Su2Rule, f64> = Tensor::rand_with_seed(
         &mut CpuEngine::serial(),
         [&v, &v, &v, &v],
         [&v, &v, &v, &v],

@@ -49,14 +49,14 @@ impl Num for Complex64 {
 
 /// The value of a derivative, which is tracked.
 fn detached<R, D: TensorScalar>(
-    derivative: Result<TensorMap<R, D, Tracked>, Error>,
+    derivative: Result<Tensor<R, D, Tracked>, Error>,
     s: &AdSession<'_>,
-) -> Result<TensorMap<R, D>, Error> {
+) -> Result<Tensor<R, D>, Error> {
     s.value(&derivative?)
 }
 
 /// `Σ_c dim(c) · Σ_ij conj(a_c[i,j]) b_c[i,j]`, TensorKit's `inner`.
-fn tk_inner<R, D>(a: &TensorMap<R, D>, b: &TensorMap<R, D>, dim: fn(&R::Sector) -> f64) -> Complex64
+fn tk_inner<R, D>(a: &Tensor<R, D>, b: &Tensor<R, D>, dim: fn(&R::Sector) -> f64) -> Complex64
 where
     R: TensorRule<D>,
     D: Num,
@@ -95,12 +95,12 @@ fn assert_all_close<D: Num>(what: &str, got: &[D], want: &[D]) {
 /// The operands of [`four`] (`x`, `y`, `z`, `w`) on one leg `V`, the
 /// cotangent `c` of its output, and the perturbation `delta` of `x`.
 struct Fixture<R: TypedSectorAdmission, D> {
-    x: TensorMap<R, D>,
-    y: TensorMap<R, D>,
-    z: TensorMap<R, D>,
-    w: TensorMap<R, D>,
-    c: TensorMap<R, D>,
-    delta: TensorMap<R, D>,
+    x: Tensor<R, D>,
+    y: Tensor<R, D>,
+    z: Tensor<R, D>,
+    w: Tensor<R, D>,
+    c: Tensor<R, D>,
+    delta: Tensor<R, D>,
     /// The perturbation directions: `1`, and `i` for a complex payload.
     phases: Vec<D>,
     dim: fn(&R::Sector) -> f64,
@@ -117,7 +117,7 @@ where
     D: Num,
 {
     let mut rand = |codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>], seed| {
-        TensorMap::<R, D>::rand_with_seed(
+        Tensor::<R, D>::rand_with_seed(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -175,26 +175,26 @@ where
     D: Num,
 {
     /// `x + step · phase · delta`.
-    fn moved(&self, engine: &mut CpuEngine, step: f64, phase: D) -> TensorMap<R, D> {
+    fn moved(&self, engine: &mut CpuEngine, step: f64, phase: D) -> Tensor<R, D> {
         let factor = phase * D::of_real(step);
         self.x
             .axpby(engine, D::of_real(1.0), &self.delta, factor)
             .unwrap()
     }
 
-    fn tangent(&self, engine: &mut CpuEngine, phase: D) -> TensorMap<R, D> {
+    fn tangent(&self, engine: &mut CpuEngine, phase: D) -> Tensor<R, D> {
         self.delta.scale(engine, phase).unwrap()
     }
 
     /// The untracked [`four`] of `x` with the fixture's other operands.
-    fn four_of(&self, engine: &mut CpuEngine, x: &TensorMap<R, D>) -> TensorMap<R, D> {
+    fn four_of(&self, engine: &mut CpuEngine, x: &Tensor<R, D>) -> Tensor<R, D> {
         four()
             .contract(engine, &[x, &self.y, &self.z, &self.w])
             .unwrap()
     }
 
     /// The untracked [`expectation`] of `x` with `h = y`, through `contract!`.
-    fn expectation_of(&self, engine: &mut CpuEngine, x: &TensorMap<R, D>) -> Complex64 {
+    fn expectation_of(&self, engine: &mut CpuEngine, x: &Tensor<R, D>) -> Complex64 {
         let h = &self.y;
         let value: D = contract!(engine, conj(x)[p; l, r] * h[p; q] * x[q; l, r]).unwrap();
         value.wide()
@@ -363,12 +363,12 @@ where
         .unwrap();
         for net in [permuted, conjugated] {
             // The untracked conj network returns a lazy adjoint.
-            let of = |engine: &mut CpuEngine, x: &TensorMap<R, D>| {
+            let of = |engine: &mut CpuEngine, x: &Tensor<R, D>| {
                 let out = net.contract(engine, &[x]).unwrap();
                 out.materialize(engine).unwrap()
             };
             let untracked = of(engine, &self.x);
-            let c = TensorMap::<R, D>::rand_with_seed(
+            let c = Tensor::<R, D>::rand_with_seed(
                 engine,
                 &untracked.codomain(),
                 &untracked.domain(),
@@ -430,8 +430,8 @@ where
 fn pairwise<R, D>(
     s: &mut AdSession<'_>,
     network: &Network,
-    tensors: &[&TensorMap<R, D, Tracked>],
-) -> TensorMap<R, D, Tracked>
+    tensors: &[&Tensor<R, D, Tracked>],
+) -> Tensor<R, D, Tracked>
 where
     R: TensorRule<D> + Send + Sync,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -443,7 +443,7 @@ where
         planned.schedule.steps.len() >= 2,
         "the network contracts pairwise more than once"
     );
-    let mut slots: Vec<Option<TensorMap<R, D, Tracked>>> =
+    let mut slots: Vec<Option<Tensor<R, D, Tracked>>> =
         (0..planned.schedule.slot_count).map(|_| None).collect();
     for (index, &tensor) in tensors.iter().enumerate() {
         slots[index] = Some(if planned.conj[index] {

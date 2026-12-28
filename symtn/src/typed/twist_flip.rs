@@ -1,7 +1,7 @@
 use super::*;
 
 #[allow(private_bounds)]
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTwistDispatch<R, D>,
@@ -160,7 +160,7 @@ where
 }
 
 /// θ of every sector that `legs` of `space` carry, staged once, or `None`
-/// when every one of them is one: what [`TensorMap::twist`] scales by.
+/// when every one of them is one: what [`Tensor::twist`] scales by.
 #[allow(clippy::type_complexity)]
 pub(super) fn staged_theta<'a, R, D>(
     space: &'a BoundDynamicFusionMapSpace<R>,
@@ -205,7 +205,7 @@ pub(super) fn twist_block_factor<'a, C: CategoricalScalar + Copy>(
     }
 }
 
-/// The twist kernel for one storage: [`TensorMap::twist`] owns
+/// The twist kernel for one storage: [`Tensor::twist`] owns
 /// admission, the representation arms and the θ authority, and calls this
 /// once, last, with the per-block factor.
 #[doc(hidden)]
@@ -215,19 +215,19 @@ pub(crate) trait TwistExec<R, D>: TypedStorage<R, D> {
     /// capability error.
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         operation: &'static str,
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 }
 
 impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         _: &'static str,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         admit_host_engine(engines)?;
         let space = t.logical_space();
         let mut data = t
@@ -242,11 +242,11 @@ impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
             &mut data,
             |_, key| super::block_layout::non_identity(factor_of(key)),
         )?;
-        Ok(TensorMap::published(space.clone(), data))
+        Ok(Tensor::published(space.clone(), data))
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorFlipDispatch<R, D>,
@@ -424,7 +424,7 @@ where
     }
 }
 
-/// The flip kernel for one storage: [`TensorMap::flip`] owns admission, the
+/// The flip kernel for one storage: [`Tensor::flip`] owns admission, the
 /// lazy-adjoint redirect and the pivotal authority, and calls this once,
 /// last, with the per-block factor (`None` for an identity block).
 #[doc(hidden)]
@@ -434,19 +434,19 @@ pub trait FlipExec<R, D>: TypedStorage<R, D> {
     /// space)`.
     fn scale_blocks_onto(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         space: BoundDynamicFusionMapSpace<R>,
         factor_of: &dyn Fn(&BlockKey) -> Option<D>,
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+    ) -> Result<Tensor<R, D, Self>, Error>;
 }
 
 impl<R, D: TensorScalar> FlipExec<R, D> for Vec<D> {
     fn scale_blocks_onto(
         _: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         space: BoundDynamicFusionMapSpace<R>,
         factor_of: &dyn Fn(&BlockKey) -> Option<D>,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         let mut data = t
             .owned_body()
             .ok_or_else(|| internal_layout_error("flip input is owned"))?
@@ -459,6 +459,6 @@ impl<R, D: TensorScalar> FlipExec<R, D> for Vec<D> {
             &mut data,
             |_, key| factor_of(key),
         )?;
-        Ok(TensorMap::published(space, data))
+        Ok(Tensor::published(space, data))
     }
 }

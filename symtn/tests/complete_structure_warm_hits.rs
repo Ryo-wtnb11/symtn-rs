@@ -9,7 +9,7 @@ use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 use crate::common::bits;
 use crate::common::structure_cache_info;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, LegSelection, TensorMap};
+use symtn::{GradedSpace, LegSelection, Tensor};
 
 fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
     let cold = call();
@@ -40,8 +40,7 @@ macro_rules! warm_ops {
     ($engine:ident, $label:literal, $provider:expr, $sectors:expr) => {{
         let sectors: Vec<_> = $sectors;
         let leg = GradedSpace::new($provider, sectors.iter().map(|s| (s.clone(), 2))).unwrap();
-        let a =
-            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 1).unwrap();
         let selection = LegSelection::new(&leg, sectors.iter().map(|s| (s.clone(), 0..1))).unwrap();
         assert_warm_hits(concat!($label, " permute"), || {
             bits(

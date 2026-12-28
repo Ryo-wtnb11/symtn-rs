@@ -5,9 +5,9 @@
 //! Run with `cargo run -p symtn --example matrix_functions`.
 
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, TensorMap};
+use symtn::{CpuEngine, Eigh, Error, GradedSpace, HermitianTol, Tensor};
 
-type T = TensorMap<U1, f64>;
+type T = Tensor<U1, f64>;
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

@@ -7,7 +7,12 @@
 
 Symmetric tensors in Rust, following TensorKit.jl's conventions.
 
-symtn provides graded spaces, tensor maps, transformations, contraction and
+A `Tensor` is a map from its domain to its codomain, `codomain <- domain`. A
+tensor without a domain is the same type built with an empty side:
+`Tensor::zeros(engine, [&v, &w], [])?`. TensorKit has two names for these,
+`TensorMap` and `Tensor`.
+
+symtn provides graded spaces, tensors, transformations, contraction and
 factorization. Applications compose these primitives into algorithms such as
 DMRG, TDVP and PEPS.
 
@@ -47,12 +52,12 @@ that the reported error is the residual norm.
 
 ```rust
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Error, GradedSpace, TensorMap, Truncation};
+use symtn::{CpuEngine, Error, GradedSpace, Tensor, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(0), 3)])?;
-    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 4)?;
+    let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 4)?;
     let (svd, info) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
     let approximation = svd.u.compose(engine, &svd.s)?.compose(engine, &svd.vh)?;
     let residual = a.sub(engine, &approximation)?.norm(engine)?;

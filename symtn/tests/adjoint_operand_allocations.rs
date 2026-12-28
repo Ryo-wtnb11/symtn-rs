@@ -4,7 +4,7 @@ use std::hint::black_box;
 
 use num_complex::Complex64;
 use symtn::sector::U1;
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -13,14 +13,14 @@ fn measure(f: impl FnOnce()) -> (u64, u64) {
     (allocs.calls, allocs.bytes)
 }
 
-fn tensor(degeneracy: usize, seed: u64) -> TensorMap<U1, Complex64> {
+fn tensor(degeneracy: usize, seed: u64) -> Tensor<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(
         U1,
         (-2..=2).map(|charge| (symtn::sector::charge(charge), degeneracy)),
     )
     .unwrap();
-    TensorMap::rand_with_seed(engine, [&space, &space], [&space], seed).unwrap()
+    Tensor::rand_with_seed(engine, [&space, &space], [&space], seed).unwrap()
 }
 
 /// What: building the lazy adjoint `&t.adjoint()?` and passing it to `inner`

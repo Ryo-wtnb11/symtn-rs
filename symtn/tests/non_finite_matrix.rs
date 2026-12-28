@@ -27,7 +27,7 @@ use symtn::HermitianTol;
 use num_complex::{Complex32, Complex64};
 use symtn::error::OperationError;
 use symtn::sector::charge;
-use symtn::{Error, SectorSpectrum, TensorMap, Truncation};
+use symtn::{Error, SectorSpectrum, Tensor, Truncation};
 
 use crate::nonfinite_factor_input;
 use nonfinite_factor_input::assert_finite_input_refusals;
@@ -59,12 +59,12 @@ macro_rules! storages {
                 _ => conv(finite(i, j)),
             }
         };
-        let dense = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg], [&leg], |trees, ix| {
+        let dense = Tensor::<_, $D>::from_subblock_fn($engine, [&leg], [&leg], |trees, ix| {
             value(*trees.coupled() == last, ix[0], ix[1])
         })
         .unwrap();
         let lazy = dense.adjoint($engine).unwrap();
-        let compact = TensorMap::<_, $D>::diagonal(
+        let compact = Tensor::<_, $D>::diagonal(
             $engine,
             &leg,
             leg.sectors().unwrap().into_iter().map(|sector| {
@@ -321,7 +321,7 @@ fn finite_extreme_input_passes_the_finite_input_stage() {
 #[test]
 fn compact_pinv_of_a_finite_diagonal_inverts_above_the_cutoff() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let diagonal: TensorMap<_, f64> = TensorMap::diagonal(
+    let diagonal: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &u1_leg_2_2(),
         [(charge(0), vec![4.0, 1.0]), (charge(1), vec![2.0, 0.5])],

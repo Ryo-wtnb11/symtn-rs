@@ -36,7 +36,7 @@ fn sorted(mut values: Vec<Vec<(u64, u64)>>) -> Vec<Vec<(u64, u64)>> {
     values
 }
 
-fn route<R, D: FactorScalar>(tensor: &TensorMap<R, D>) -> Route {
+fn route<R, D: FactorScalar>(tensor: &Tensor<R, D>) -> Route {
     match owned(tensor).data.as_ref() {
         TypedData::Diagonal(spectrum) => Route::Compact(sorted(
             spectrum
@@ -50,7 +50,7 @@ fn route<R, D: FactorScalar>(tensor: &TensorMap<R, D>) -> Route {
 
 /// Whether a compact `S`/`D` sits on a canonical, nondual bond: TensorKit's
 /// `fuse(V)`, a fresh bond whatever the input's layout or duality.
-fn on_fresh_bond<R, D>(tensor: &TensorMap<R, D>) -> bool {
+fn on_fresh_bond<R, D>(tensor: &Tensor<R, D>) -> bool {
     let space = owned(tensor).space.space();
     let leg = &space.homspace().codomain().legs()[0];
     !leg.is_dual()
@@ -189,16 +189,14 @@ where
     let u1 = Arc::new(U1);
     let bond = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
     for (name, bond) in [("u1", bond.clone()), ("u1 dual", bond.dual().unwrap())] {
-        let t: TensorMap<_, D> =
-            TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
+        let t: Tensor<_, D> = Tensor::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
         all.push((name, matrix!(engine, t, rcond)));
     }
 
     let su2 = Arc::new(su2_rule());
     let (zero, half) = (su2_irrep(0), su2_irrep(1));
     let bond = GradedSpace::new(Arc::clone(&su2), [(zero, 2), (half.clone(), 3)]).unwrap();
-    let t: TensorMap<_, D> =
-        TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
+    let t: Tensor<_, D> = Tensor::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
     all.push(("su2", matrix!(engine, t, rcond)));
 
     let su3 = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
@@ -208,8 +206,7 @@ where
     )
     .unwrap();
     for (name, bond) in [("su3", bond.clone()), ("su3 dual", bond.dual().unwrap())] {
-        let t: TensorMap<_, D> =
-            TensorMap::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
+        let t: Tensor<_, D> = Tensor::diagonal(engine, &bond, spectra(&bond, two, three)).unwrap();
         all.push((name, matrix!(engine, t, rcond)));
     }
 

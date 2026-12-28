@@ -29,16 +29,16 @@ use symtn::expert::CudaTransferStats;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{
     ContractSpec, CpuEngine, CudaEngine, CudaStorage, Direction, Engine, Error, GradedSpace,
-    StackedTensorMap, TensorMap,
+    StackedTensor, Tensor,
 };
 
-type DeviceStack<R, D> = StackedTensorMap<R, D, CudaStorage<D>>;
+type DeviceStack<R, D> = StackedTensor<R, D, CudaStorage<D>>;
 
 fn stack<'a, R: DeviceRule, D: DevicePayload>(
     cuda: &mut CudaEngine,
-    members: impl IntoIterator<Item = &'a TensorMap<R, D>>,
+    members: impl IntoIterator<Item = &'a Tensor<R, D>>,
 ) -> DeviceStack<R, D> {
-    StackedTensorMap::pack(&members.into_iter().collect::<Vec<_>>())
+    StackedTensor::pack(&members.into_iter().collect::<Vec<_>>())
         .unwrap()
         .place(cuda)
         .unwrap()
@@ -86,7 +86,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn Engine,
     cuda: &mut CudaEngine,
     case: &Case<R, D>,
-    oracle: impl Fn(&mut dyn Engine, &Case<R, D>) -> TensorMap<R, D>,
+    oracle: impl Fn(&mut dyn Engine, &Case<R, D>) -> Tensor<R, D>,
 ) {
     let spec = case.spec();
     let mut submissions = Vec::new();
@@ -117,12 +117,11 @@ fn check<R: DeviceRule, D: DevicePayload>(
         assert_eq!(transfers(&into), [0, 0, 0], "{what}: contract_into");
         submissions.push([launches(&owned), launches(&into)]);
 
-        let host = StackedTensorMap::pack(&members.iter().map(|m| &m.lhs).collect::<Vec<_>>())
+        let host = StackedTensor::pack(&members.iter().map(|m| &m.lhs).collect::<Vec<_>>())
             .unwrap()
             .contract(
                 engine,
-                &StackedTensorMap::pack(&members.iter().map(|m| &m.rhs).collect::<Vec<_>>())
-                    .unwrap(),
+                &StackedTensor::pack(&members.iter().map(|m| &m.rhs).collect::<Vec<_>>()).unwrap(),
                 spec,
             )
             .unwrap();
@@ -166,7 +165,7 @@ fn signed_core_oracle<R: DeviceRule, D: DevicePayload>(
     member: &Case<R, D>,
     swapped: bool,
     role: TwistRole,
-) -> TensorMap<R, D> {
+) -> Tensor<R, D> {
     let (a, b) = if swapped {
         (&member.rhs, &member.lhs)
     } else {
@@ -196,8 +195,8 @@ fn signed_core_case<R: DeviceRule, D: DevicePayload>(
     swapped: bool,
 ) -> Case<R, D> {
     let dual = space.dual().unwrap();
-    let a = TensorMap::<R, D>::from_subblock_fn(engine, [space], [&dual], fill(201)).unwrap();
-    let b = TensorMap::<R, D>::from_subblock_fn(engine, [&dual], [space], fill(202)).unwrap();
+    let a = Tensor::<R, D>::from_subblock_fn(engine, [space], [&dual], fill(201)).unwrap();
+    let b = Tensor::<R, D>::from_subblock_fn(engine, [&dual], [space], fill(202)).unwrap();
     let (lhs, rhs) = if swapped { (b, a) } else { (a, b) };
     let case = Case {
         name: "signed core",
@@ -280,14 +279,14 @@ fn signed_fixture_twist_is_nonvacuous_without_a_device() {
     let dual = odd.dual().unwrap();
     let case = Case {
         name: "negative-only signed core",
-        lhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&odd], [&dual], |_, _| 1.0).unwrap(),
-        rhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&odd], |_, _| 1.0).unwrap(),
+        lhs: Tensor::<_, f64>::from_subblock_fn(engine, [&odd], [&dual], |_, _| 1.0).unwrap(),
+        rhs: Tensor::<_, f64>::from_subblock_fn(engine, [&dual], [&odd], |_, _| 1.0).unwrap(),
         lhs_axes: vec![1],
         rhs_axes: vec![0],
         output_axes: vec![0, 1],
         dense: false,
     };
-    let twist = |engine: &mut dyn symtn::Engine, tensor: &TensorMap<_, f64>, legs: &[usize]| {
+    let twist = |engine: &mut dyn symtn::Engine, tensor: &Tensor<_, f64>, legs: &[usize]| {
         tensor.twist(engine, legs, Direction::Forward).unwrap()
     };
     let signed = fermionic_blas_contract_oracle_partitioned(engine, &case, TwistRole::B, 1, twist);
@@ -349,8 +348,8 @@ fn a_signed_core_keeps_inactive_blocks_zero() {
     let wd = w.dual().unwrap();
     let case = Case {
         name: "signed inactive",
-        lhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&wd], fill(201)).unwrap(),
-        rhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&wd], [&v], fill(202)).unwrap(),
+        lhs: Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&wd], fill(201)).unwrap(),
+        rhs: Tensor::<_, f64>::from_subblock_fn(engine, [&wd], [&v], fill(202)).unwrap(),
         lhs_axes: vec![1],
         rhs_axes: vec![0],
         output_axes: vec![0, 1],
@@ -383,10 +382,8 @@ fn a_negative_only_signed_core_matches_the_oracle() {
     )
     .unwrap();
     let odd_dual = odd.dual().unwrap();
-    let lhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 1.0).unwrap();
-    let rhs =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&odd_dual], [&odd], |_, _| 1.0).unwrap();
+    let lhs = Tensor::<_, f64>::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 1.0).unwrap();
+    let rhs = Tensor::<_, f64>::from_subblock_fn(engine, [&odd_dual], [&odd], |_, _| 1.0).unwrap();
     let case = Case {
         name: "negative-only signed core",
         lhs,
@@ -440,8 +437,8 @@ fn swapped_core_uses_rhs_stride_and_nondefault_split() {
     let v = u1(&[(0, 2), (1, 1)]);
     let w = u1(&[(0, 1), (1, 2)]);
     let x = u1(&[(0, 2), (1, 3)]);
-    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
-    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
+    let lhs = Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&w], fill(171)).unwrap();
+    let rhs = Tensor::<_, f64>::from_subblock_fn(engine, [&x, &x], [&v], fill(172)).unwrap();
     let spec = ContractSpec::new(&[0], &[2], &[1, 2], &[0]);
     let (left, right) = (stack(cuda, [&lhs, &lhs]), stack(cuda, [&rhs, &rhs]));
     let actual = left.contract(cuda, &right, spec).unwrap();
@@ -466,8 +463,8 @@ fn copy_c_routes_match_the_oracle() {
     let _serial = crate::counting_alloc::serial();
     fn run<D: DevicePayload>(engine: &mut dyn Engine, cuda: &mut CudaEngine) {
         let v = su2();
-        let a = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(3)).unwrap();
-        let b = TensorMap::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(4)).unwrap();
+        let a = Tensor::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(3)).unwrap();
+        let b = Tensor::<_, D>::from_subblock_fn(engine, [&v, &v], [&v, &v], fill(4)).unwrap();
         for (lhs_axes, rhs_axes, output_axes) in [
             ([2, 3], [0, 1], [1, 0, 2, 3]),
             ([0, 1], [2, 3], [3, 2, 1, 0]),
@@ -507,7 +504,7 @@ fn dynamic_tree_routes_match_the_oracle() {
     }
     fn fermionic<D: DevicePayload>(cuda: &mut symtn::CudaEngine, engine: &mut dyn symtn::Engine) {
         let twist =
-            |engine: &mut dyn symtn::Engine, tensor: &TensorMap<FermionU1, D>, legs: &[usize]| {
+            |engine: &mut dyn symtn::Engine, tensor: &Tensor<FermionU1, D>, legs: &[usize]| {
                 tensor.twist(engine, legs, Direction::Forward).unwrap()
             };
         let roles = fermionic_twist_roles::<FermionU1, D>(
@@ -556,10 +553,10 @@ fn dynamic_tree_routes_match_the_oracle() {
 fn transformed_cases(engine: &mut dyn Engine, sectors: i32) -> [Case<U1, f64>; 2] {
     let v = u1(&(0..sectors).map(|charge| (charge, 2)).collect::<Vec<_>>());
     let dual = v.dual().unwrap();
-    let a = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(301)).unwrap();
-    let b = TensorMap::from_subblock_fn(engine, [&v], [&v], fill(302)).unwrap();
+    let a = Tensor::from_subblock_fn(engine, [&v], [&v], fill(301)).unwrap();
+    let b = Tensor::from_subblock_fn(engine, [&v], [&v], fill(302)).unwrap();
     let none: [&GradedSpace<U1>; 0] = [];
-    let bent = TensorMap::from_subblock_fn(engine, [&v, &dual], none, fill(303)).unwrap();
+    let bent = Tensor::from_subblock_fn(engine, [&v, &dual], none, fill(303)).unwrap();
     let case = |name, rhs, output_axes| Case {
         name,
         lhs: a.clone(),
@@ -730,11 +727,8 @@ fn nonsymmetric_braiding_is_rejected_before_cuda_execution() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let leg = GradedSpace::new(RealBraidingProbe::<true>, [(ProbeSector, 2)]).unwrap();
-    let tensor = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
-    let stack = StackedTensorMap::pack(&[tensor])
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let tensor = Tensor::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
+    let stack = StackedTensor::pack(&[tensor]).unwrap().place(cuda).unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     assert!(matches!(stack.contract(cuda, &stack, spec),
     Err(Error::Operation(error)) if matches!(*error,
@@ -756,8 +750,8 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
     engine: &mut CpuEngine,
     cuda: &mut CudaEngine,
     what: &str,
-    lhs: &[TensorMap<R, D>],
-    rhs: &[TensorMap<R, D>],
+    lhs: &[Tensor<R, D>],
+    rhs: &[Tensor<R, D>],
     spec: ContractSpec<'_>,
     modes: &[(D, D)],
 ) -> Vec<[u64; 4]> {
@@ -773,7 +767,7 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
         .enumerate()
         .map(|(i, out)| {
             let (codomain, domain) = (out.codomain(), out.domain());
-            TensorMap::<R, D>::rand_with_seed(engine, codomain.iter(), domain.iter(), 90 + i as u64)
+            Tensor::<R, D>::rand_with_seed(engine, codomain.iter(), domain.iter(), 90 + i as u64)
                 .unwrap()
         })
         .collect();
@@ -893,8 +887,8 @@ fn contract_into_applies_every_dest_mode_per_member_on_device() {
         let w = u1(&[(0, 1), (1, 3)]);
         let compose = Case {
             name: "U(1) composition",
-            lhs: TensorMap::from_subblock_fn(engine, [&v, &v], [&w], fill(301)).unwrap(),
-            rhs: TensorMap::from_subblock_fn(engine, [&w], [&v], fill(302)).unwrap(),
+            lhs: Tensor::from_subblock_fn(engine, [&v, &v], [&w], fill(301)).unwrap(),
+            rhs: Tensor::from_subblock_fn(engine, [&w], [&v], fill(302)).unwrap(),
             lhs_axes: vec![2],
             rhs_axes: vec![0],
             output_axes: vec![0, 1, 2],
@@ -938,14 +932,14 @@ fn stacked_host_empty_product_accumulate_refuses_a_cuda_engine() {
     let good = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (q0, q1) = (u1(&[(0, 2)]), u1(&[(1, 2)]));
-    let a: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q0], [&q1], 7).unwrap();
-    let b: TensorMap<_, f64> = TensorMap::rand_with_seed(good, [&q1], [&q0], 8).unwrap();
+    let a: Tensor<_, f64> = Tensor::rand_with_seed(good, [&q0], [&q1], 7).unwrap();
+    let b: Tensor<_, f64> = Tensor::rand_with_seed(good, [&q1], [&q0], 8).unwrap();
     assert_eq!((a.subblock_count(), b.subblock_count()), (0, 0));
-    let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
-    let rhs = StackedTensorMap::pack(&[&b, &b]).unwrap();
+    let lhs = StackedTensor::pack(&[&a, &a]).unwrap();
+    let rhs = StackedTensor::pack(&[&b, &b]).unwrap();
     let spec = symtn::ContractSpec::new(&[1], &[0], &[0], &[1]);
-    let member = TensorMap::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
-    let mut dst = StackedTensorMap::pack(&[&member, &member]).unwrap();
+    let member = Tensor::<_, f64>::rand_with_seed(good, [&q0], [&q0], 9).unwrap();
+    let mut dst = StackedTensor::pack(&[&member, &member]).unwrap();
     let before = member.dense_data().unwrap().to_vec();
     assert!(lhs
         .contract_into(cuda, &rhs, spec, Dest::accumulate(&mut dst))

@@ -11,7 +11,7 @@
 //! Symmetric tensor algorithms lower to this crate through symtn-owned storage
 //! views and executors. The storage placement determines the execution path:
 //! host views use host kernels, and device views use the CUDA kernels of
-//! `cuda_adapter` without exposing concrete runtimes to TensorMap-level code.
+//! `cuda_adapter` without exposing concrete runtimes to `symtn::Tensor`'s code.
 
 mod dot;
 mod dtype;

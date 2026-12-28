@@ -16,7 +16,7 @@ use symtn::sector::{
     MultiplicityFreeRigidSymbols, Product, ProductSector, SectorCodec, TypedSectorAdmission,
     U1Irrep, U1,
 };
-use symtn::{Complex64, CpuEngine, GradedSpace, TensorMap};
+use symtn::{Complex64, CpuEngine, GradedSpace, Tensor};
 use symtn_network::{
     LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TensorId,
 };
@@ -244,7 +244,7 @@ fn chain_network() -> Network {
     .unwrap()
 }
 
-fn chain_plan<R, D>(tensors: &[TensorMap<R, D>; 3]) -> PlannedNetwork
+fn chain_plan<R, D>(tensors: &[Tensor<R, D>; 3]) -> PlannedNetwork
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -274,7 +274,7 @@ where
     planned
 }
 
-fn fixture<R, D>(engine: &mut dyn Engine, space: &GradedSpace<R>, seed: u64) -> [TensorMap<R, D>; 3]
+fn fixture<R, D>(engine: &mut dyn Engine, space: &GradedSpace<R>, seed: u64) -> [Tensor<R, D>; 3]
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -283,7 +283,7 @@ where
     D: BenchScalar,
 {
     let tensors = std::array::from_fn(|index| {
-        TensorMap::rand_with_seed(engine, [space], [space], seed + index as u64).unwrap()
+        Tensor::rand_with_seed(engine, [space], [space], seed + index as u64).unwrap()
     });
     if D::COMPLEX {
         assert!(
@@ -298,7 +298,7 @@ where
     tensors
 }
 
-fn block_value<R, D>(tensor: &TensorMap<R, D>, block: usize, row: usize, column: usize) -> D
+fn block_value<R, D>(tensor: &Tensor<R, D>, block: usize, row: usize, column: usize) -> D
 where
     R: TypedSectorAdmission,
     D: BenchScalar,
@@ -308,7 +308,7 @@ where
         [metadata.offset() + row * metadata.strides()[0] + column * metadata.strides()[1]]
 }
 
-fn assert_indexed_chain<R, D>(tensors: &[TensorMap<R, D>; 3], actual: &TensorMap<R, D>)
+fn assert_indexed_chain<R, D>(tensors: &[Tensor<R, D>; 3], actual: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -368,9 +368,9 @@ where
 fn execute_once<R, D>(
     engine: &mut dyn Engine,
     planned: &PlannedNetwork,
-    tensors: &[TensorMap<R, D>; 3],
+    tensors: &[Tensor<R, D>; 3],
     workspace: Option<&mut NetworkExecutionWorkspace<R, D>>,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -390,10 +390,10 @@ where
 fn run_batch<R, D>(
     engine: &mut dyn Engine,
     planned: &PlannedNetwork,
-    fixtures: &[[TensorMap<R, D>; 3]],
+    fixtures: &[[Tensor<R, D>; 3]],
     mut workspace: Option<&mut NetworkExecutionWorkspace<R, D>>,
     iterations: usize,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
@@ -417,7 +417,7 @@ where
 fn assert_fixtures<R, D>(
     engine: &mut dyn Engine,
     planned: &PlannedNetwork,
-    fixtures: &[[TensorMap<R, D>; 3]],
+    fixtures: &[[Tensor<R, D>; 3]],
     workspace_mode: &str,
 ) where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>

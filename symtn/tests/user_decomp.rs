@@ -2,7 +2,7 @@
 //! factorization suites.
 
 use symtn::sector::{charge, U1Irrep, U1};
-use symtn::{Complex64, GradedSpace, Svd, TensorMap, Truncation};
+use symtn::{Complex64, GradedSpace, Svd, Tensor, Truncation};
 
 use crate::numerics;
 
@@ -17,7 +17,7 @@ fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
 
     // Spectra: charge 0 -> {4, 3}, charge 1 -> {1}, charge 2 -> {2}.
     let tensor =
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, indices| {
+        Tensor::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, indices| {
             if *trees.coupled() == U1Irrep::new(0).unwrap() {
                 match indices {
                     [0, 0] => 4.0,
@@ -89,7 +89,7 @@ fn truncated_svd_restores_dropped_sector_in_non_dual_closed_space() {
 fn right_solve_composes_adjoints_around_left_solve_for_real_and_complex_u1() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)]).unwrap();
-    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, _| {
+    let lhs = Tensor::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, _| {
         if *trees.coupled() == U1Irrep::new(0).unwrap() {
             6.0
         } else {
@@ -97,7 +97,7 @@ fn right_solve_composes_adjoints_around_left_solve_for_real_and_complex_u1() {
         }
     })
     .unwrap();
-    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, _| {
+    let rhs = Tensor::<_, f64>::from_subblock_fn(engine, [&space], [&space], |trees, _| {
         if *trees.coupled() == U1Irrep::new(0).unwrap() {
             2.0
         } else {

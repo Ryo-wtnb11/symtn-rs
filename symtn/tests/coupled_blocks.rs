@@ -1,4 +1,4 @@
-//! `TensorMap::block(&c)` / `blocks()` (TensorKit `block(t, c)` /
+//! `Tensor::block(&c)` / `blocks()` (TensorKit `block(t, c)` /
 //! `blocks(t)`) against oracles that never read the coupled payload layout:
 //!
 //! - the label oracle: a tensor filled by `from_subblock_fn` with a function of
@@ -27,7 +27,7 @@ use symtn::sector::{
     U1Irrep, U1,
 };
 use symtn::{
-    BlockFusionTrees, CoupledBlock, CoupledBlockPayload, GradedSpace, MultiplicityIndex, TensorMap,
+    BlockFusionTrees, CoupledBlock, CoupledBlockPayload, GradedSpace, MultiplicityIndex, Tensor,
 };
 
 #[cfg(feature = "cgc-gen")]
@@ -165,7 +165,7 @@ fn tree_key<S: Debug>(uncoupled: &[S], innerlines: &[S], vertices: &[Multiplicit
 /// first-appearance order over `subblocks()`, column trees likewise; each tree
 /// spans its degeneracy extent, column-major in its legs.
 fn expected_blocks<R, D>(
-    t: &TensorMap<R, D>,
+    t: &Tensor<R, D>,
     mut value: impl FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> Complex64,
 ) -> Vec<Expected<R::Sector>>
 where
@@ -304,7 +304,7 @@ where
 
 /// `blocks()` and every `block(&c)` equal `expected` exactly, sector for
 /// sector and in the same (storage) order.
-fn assert_blocks_equal<R, D>(what: &str, t: &TensorMap<R, D>, expected: &[Expected<R::Sector>])
+fn assert_blocks_equal<R, D>(what: &str, t: &Tensor<R, D>, expected: &[Expected<R::Sector>])
 where
     R: symtn::bounds::TensorRule<D>,
     D: Val,
@@ -345,7 +345,7 @@ where
 
 /// The subblock values of `t` (pre-existing accessor) placed by labels.
 fn subblock_value<'a, R, D>(
-    t: &'a TensorMap<R, D>,
+    t: &'a Tensor<R, D>,
 ) -> impl FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> Complex64 + 'a
 where
     R: symtn::bounds::TensorRule<D>,
@@ -364,13 +364,13 @@ fn label_case<R, D>(
     what: &str,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: symtn::bounds::TensorRule<D>,
     D: Val,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let t = TensorMap::<R, D>::from_subblock_fn(
+    let t = Tensor::<R, D>::from_subblock_fn(
         engine,
         codomain.iter().copied(),
         domain.iter().copied(),
@@ -391,7 +391,7 @@ where
 /// The lazy adjoint's blocks are `block(t, c)'` over the parent's own payload,
 /// read without materializing; afterwards they also match the materialized
 /// adjoint's subblocks.
-fn adjoint_case<R, D>(what: &str, t: &TensorMap<R, D>)
+fn adjoint_case<R, D>(what: &str, t: &Tensor<R, D>)
 where
     R: symtn::bounds::TensorRule<D> + symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: Val,
@@ -401,7 +401,7 @@ where
     lazy_adjoint_case(what, t, &lazy);
 }
 
-fn lazy_adjoint_case<R, D>(what: &str, t: &TensorMap<R, D>, lazy: &TensorMap<R, D>)
+fn lazy_adjoint_case<R, D>(what: &str, t: &Tensor<R, D>, lazy: &Tensor<R, D>)
 where
     R: symtn::bounds::TensorRule<D>,
     D: Val,
@@ -433,7 +433,7 @@ where
 }
 
 /// Returns whether some factor block was TensorKit's empty view.
-fn compose_case<R, D>(what: &str, a: &TensorMap<R, D>, b: &TensorMap<R, D>) -> bool
+fn compose_case<R, D>(what: &str, a: &Tensor<R, D>, b: &Tensor<R, D>) -> bool
 where
     R: symtn::bounds::TensorRule<D>,
     D: Val,
@@ -574,7 +574,7 @@ fn compact_diagonal_block_is_its_stored_spectrum() {
         (0, vec![0.25]),
         (1, vec![3.0, -0.5, 4.0]),
     ];
-    let d = TensorMap::<_, Complex64>::diagonal(
+    let d = Tensor::<_, Complex64>::diagonal(
         engine,
         &v,
         spectra.iter().map(|(q, values)| {
@@ -613,7 +613,7 @@ fn compact_diagonal_block_is_its_stored_spectrum() {
 fn absent_coupled_sector_is_tensorkits_empty_view() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = u1_legs();
-    let t = TensorMap::<_, f64>::from_subblock_fn(engine, [&v, &w], [&v], label_value).unwrap();
+    let t = Tensor::<_, f64>::from_subblock_fn(engine, [&v, &w], [&v], label_value).unwrap();
     let lazy = t.clone().adjoint(engine).unwrap();
     // `-2` fuses in the codomain `v ⊗ w'` (3·2 = 6 states) but not in the
     // domain `v`; `7` fuses nowhere.
@@ -639,7 +639,7 @@ fn absent_coupled_sector_is_tensorkits_empty_view() {
         .unwrap()
         .all(|(sector, _)| sector != U1Irrep::new(-2).unwrap()));
 
-    let d = TensorMap::<_, f64>::diagonal(
+    let d = Tensor::<_, f64>::diagonal(
         engine,
         &v,
         [(-1, 2), (0, 1), (1, 3)].map(|(q, n)| (charge(q), vec![1.0; n])),
@@ -707,7 +707,7 @@ mod su3 {
         );
 
         let values = |n: usize| (0..n).map(|i| D::make(i as u64 + 11)).collect::<Vec<_>>();
-        let d = TensorMap::<_, D>::diagonal(
+        let d = Tensor::<_, D>::diagonal(
             engine,
             &octet,
             [
@@ -750,12 +750,12 @@ mod cuda {
     /// names holds the Host block's entries. The device buffer is read back
     /// verbatim through `place`, which downloads the canonical payload (the
     /// parent's, for a lazy adjoint) without relayout.
-    fn device_case<R, D>(cuda: &mut symtn::CudaEngine, what: &str, host: &TensorMap<R, D>)
+    fn device_case<R, D>(cuda: &mut symtn::CudaEngine, what: &str, host: &Tensor<R, D>)
     where
         R: symtn::bounds::TensorRule<D>,
         D: Val + symtn::bounds::CudaPayload + symtn::bounds::CudaScalar,
     {
-        let device: TensorMap<R, D, CudaStorage<D>> = host.place(cuda).unwrap();
+        let device: Tensor<R, D, CudaStorage<D>> = host.place(cuda).unwrap();
         let back = device.place(&mut symtn::CpuEngine::serial()).unwrap();
         let host_blocks: Vec<_> = host.blocks().unwrap().collect();
         let device_blocks: Vec<_> = device.blocks().unwrap().collect();

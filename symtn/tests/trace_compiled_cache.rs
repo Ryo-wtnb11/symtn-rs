@@ -20,7 +20,7 @@ use crate::common::structure_cache_info as info;
 use crate::common::su_irrep;
 use symtn::cache::StructureCacheKind;
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 type Fz2U1 = Product<FermionParity, U1>;
 
@@ -128,7 +128,7 @@ fn su3_leg(
 macro_rules! trace_source {
     ($engine:ident, $leg:expr, $sectors:expr, $scalar:ty, $seed:expr) => {{
         let legs: Vec<_> = (0..4).map(|leg| $leg(leg, $sectors)).collect();
-        TensorMap::<_, $scalar>::rand_with_seed(
+        Tensor::<_, $scalar>::rand_with_seed(
             $engine,
             [&legs[0], &legs[1]],
             [&legs[0], &legs[3]],
@@ -261,7 +261,7 @@ macro_rules! check_values {
         symtn::cache::clear();
         let rebuilt = trace_source!($engine, $leg, $sectors, $scalar, 2417);
         let cold = rebuilt.trace_pairs($engine, PAIRS).unwrap();
-        let data = |t: &TensorMap<_, $scalar>| t.dense_data().unwrap().to_vec();
+        let data = |t: &Tensor<_, $scalar>| t.dense_data().unwrap().to_vec();
         assert!(!data(&warm).is_empty(), "{label}");
         assert!(same_bits(&data(&warm), &data(&first)), "{label}: warm");
         assert!(

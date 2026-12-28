@@ -5,7 +5,7 @@ pub(in crate::typed) const INV_NOT_ISOMORPHIC: &str = "inv requires isomorphic c
 pub(in crate::typed) const SOLVE_NOT_ISOMORPHIC: &str =
     "solve requires an isomorphic divisor codomain and domain";
 
-/// Refuses a relative cutoff that [`TensorMap::pinv`] cannot apply.
+/// Refuses a relative cutoff that [`Tensor::pinv`] cannot apply.
 pub(in crate::typed) fn admit_rcond(rcond: f64) -> Result<(), Error> {
     if rcond.is_finite() && rcond >= 0.0 {
         return Ok(());
@@ -64,7 +64,7 @@ where
     )
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R>,
@@ -171,7 +171,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,

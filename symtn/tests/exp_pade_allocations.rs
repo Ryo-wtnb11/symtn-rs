@@ -11,7 +11,7 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1};
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -60,19 +60,19 @@ fn u1_space(sectors: i32, order: usize) -> GradedSpace<U1> {
     .unwrap()
 }
 
-fn fixture_f64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1, f64> {
+fn fixture_f64(sectors: i32, order: usize, scale: f64) -> Tensor<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = u1_space(sectors, order);
-    TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         scale * (1.0 + indices[0] as f64 - 0.5 * indices[1] as f64)
     })
     .unwrap()
 }
 
-fn fixture_c64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1, Complex64> {
+fn fixture_c64(sectors: i32, order: usize, scale: f64) -> Tensor<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = u1_space(sectors, order);
-    TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         scale
             * Complex64::new(
                 1.0 + indices[0] as f64 - 0.5 * indices[1] as f64,
@@ -82,13 +82,13 @@ fn fixture_c64(sectors: i32, order: usize, scale: f64) -> TensorMap<U1, Complex6
     .unwrap()
 }
 
-fn warmed_f64(tensor: &TensorMap<U1, f64>) -> Sample {
+fn warmed_f64(tensor: &Tensor<U1, f64>) -> Sample {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.exp(engine, &[0], &[1]).unwrap());
     measure(|| tensor.exp(engine, &[0], &[1]).unwrap())
 }
 
-fn warmed_c64(tensor: &TensorMap<U1, Complex64>) -> Sample {
+fn warmed_c64(tensor: &Tensor<U1, Complex64>) -> Sample {
     let engine = &mut symtn_dense::CpuEngine::serial();
     black_box(tensor.exp(engine, &[0], &[1]).unwrap());
     measure(|| tensor.exp(engine, &[0], &[1]).unwrap())
@@ -179,7 +179,7 @@ fn typed_u1_general_exp_matches_the_upper_triangular_oracle() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(U1);
     let space = GradedSpace::new(Arc::clone(&provider), (0..3).map(|q| (charge(q), 2))).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         match (indices[0], indices[1]) {
             (0, 0) => 1.0,
             (0, 1) => 2.0,

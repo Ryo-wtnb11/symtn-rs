@@ -29,7 +29,7 @@ use super::{dense_err, CudaFactorizationPayload, CudaPayload, CudaStorage};
 use super::{
     owned_repr, require_restriction_set, restricted_space, restriction_runs,
     BoundDynamicFusionMapSpace, FactorExec, FactorizationScalar, FusionMode, GradedSpace,
-    LegSelection, RealOf, SectorSpectrum, TensorMap, TensorScalar, TypedData, TypedSectorAdmission,
+    LegSelection, RealOf, SectorSpectrum, Tensor, TensorScalar, TypedData, TypedSectorAdmission,
     TypedTensorBody, TypedTensorRepr, TypedTensorRootDispatch,
 };
 use crate::tensor_product::internal_layout_error;
@@ -185,7 +185,7 @@ impl std::fmt::Debug for StructureSignature {
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     S: StackExec<D>,
@@ -233,10 +233,10 @@ impl StructureSignature {
 /// ```compile_fail
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1;
-/// use symtn::StackedTensorMap;
+/// use symtn::StackedTensor;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
-/// fn reject(stack: &StackedTensorMap<U1, f64>) {
+/// fn reject(stack: &StackedTensor<U1, f64>) {
 ///     as_storage(stack);
 /// }
 /// ```
@@ -246,15 +246,15 @@ impl StructureSignature {
 /// ```
 /// use symtn::expert::TensorStorage;
 /// use symtn::sector::U1;
-/// use symtn::StackedTensorMap;
+/// use symtn::StackedTensor;
 ///
 /// fn as_storage<S: TensorStorage<f64>>(_: &S) {}
-/// fn accept(stack: &StackedTensorMap<U1, f64>) {
+/// fn accept(stack: &StackedTensor<U1, f64>) {
 ///     let _ = stack.signature();
 ///     as_storage(&vec![0.0_f64]);
 /// }
 /// ```
-pub struct StackedTensorMap<R, D, S = Vec<D>> {
+pub struct StackedTensor<R, D, S = Vec<D>> {
     pub(super) space: BoundDynamicFusionMapSpace<R>,
     signature: StructureSignature,
     pub(super) storage: S,
@@ -263,10 +263,10 @@ pub struct StackedTensorMap<R, D, S = Vec<D>> {
     _payload: PhantomData<D>,
 }
 
-impl<R, D, S> core::fmt::Debug for StackedTensorMap<R, D, S> {
+impl<R, D, S> core::fmt::Debug for StackedTensor<R, D, S> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter
-            .debug_struct("StackedTensorMap")
+            .debug_struct("StackedTensor")
             .field("signature", &self.signature)
             .field("members", &self.members)
             .field("member_len", &self.member_len)
@@ -274,7 +274,7 @@ impl<R, D, S> core::fmt::Debug for StackedTensorMap<R, D, S> {
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S> {
+impl<R, D, S> StackedTensor<R, D, S> {
     /// The signature every member shares, with the stack's placement.
     pub fn signature(&self) -> &StructureSignature {
         &self.signature
@@ -318,11 +318,11 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
         &self,
         space: BoundDynamicFusionMapSpace<R>,
         storage: T,
-    ) -> Result<StackedTensorMap<R, E, T>, Error>
+    ) -> Result<StackedTensor<R, E, T>, Error>
     where
         R: TypedSectorAdmission,
     {
-        Ok(StackedTensorMap {
+        Ok(StackedTensor {
             signature: StructureSignature::of_space(&space, storage.placement()),
             member_len: space.space().required_len(),
             space,
@@ -338,8 +338,8 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
         &self,
         storage: T,
         members: usize,
-    ) -> StackedTensorMap<R, D, T> {
-        StackedTensorMap {
+    ) -> StackedTensor<R, D, T> {
+        StackedTensor {
             space: self.space.clone(),
             signature: StructureSignature {
                 placement: storage.placement(),
@@ -353,7 +353,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
     }
 }
 
-impl<R, D> StackedTensorMap<R, D>
+impl<R, D> StackedTensor<R, D>
 where
     R: TypedSectorAdmission,
     D: Copy,
@@ -368,7 +368,7 @@ where
     /// differing field. An empty batch is an [`Error::InvalidArgument`].
     ///
     /// Lazy adjoints are not packed: materialize one first.
-    pub fn pack<T: AsRef<TensorMap<R, D>>>(members: &[T]) -> Result<Self, Error> {
+    pub fn pack<T: AsRef<Tensor<R, D>>>(members: &[T]) -> Result<Self, Error> {
         let first = members
             .first()
             .ok_or_else(|| Error::InvalidArgument("a stack needs at least one member".into()))?
@@ -421,12 +421,12 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         i: usize,
-    ) -> Result<TensorMap<R, D>, Error> {
+    ) -> Result<Tensor<R, D>, Error> {
         let engines = &mut cx.engines();
         self.member_impl(engines, i)
     }
 
-    fn member_impl(&self, engines: &mut Engines<'_>, i: usize) -> Result<TensorMap<R, D>, Error> {
+    fn member_impl(&self, engines: &mut Engines<'_>, i: usize) -> Result<Tensor<R, D>, Error> {
         super::admit_host_engine(engines)?;
         if i >= self.members {
             return Err(Error::BatchMemberOutOfRange {
@@ -436,13 +436,13 @@ where
         }
         let start = i * self.member_len;
         let data = self.storage[start..start + self.member_len].to_vec();
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(self.space.clone(), data)),
         })
     }
 }
 
-impl<R, D, S: StackExec<D>> StackedTensorMap<R, D, S> {
+impl<R, D, S: StackExec<D>> StackedTensor<R, D, S> {
     /// A new stack whose member `j` is member `members[j]` of this one, with
     /// the same signature and placement.
     ///
@@ -478,7 +478,7 @@ impl<R, D, S: StackExec<D>> StackedTensorMap<R, D, S> {
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -509,7 +509,7 @@ where
     ///
     /// # Errors
     ///
-    /// Exactly the eager [`TensorMap::restrict_leg`] errors for a dense
+    /// Exactly the eager [`Tensor::restrict_leg`] errors for a dense
     /// payload: an empty set, an out-of-range or repeated axis, or a leg
     /// other than [`LegSelection::parent`] is an [`Error::InvalidArgument`],
     /// a selection of another rule is [`Error::RuleMismatch`]. Nothing is
@@ -540,7 +540,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -548,25 +548,25 @@ where
     S: StackExec<D>,
 {
     /// The diagonal of every member of a stack of one-leg maps
-    /// `W_out <- W_in`, on the host: [`TensorMap::diagview`] of all members.
+    /// `W_out <- W_in`, on the host: [`Tensor::diagview`] of all members.
     /// It is how the eigenvalues of a stacked [`Self::eigh_full`] and the
     /// singular values of a stacked [`Self::svd_compact`] are read.
     ///
-    /// One entry per coupled sector, in the order of `TensorMap::diagview`.
+    /// One entry per coupled sector, in the order of `Tensor::diagview`.
     /// Its `values` hold that sector's diagonal of every member in member
     /// order: with `n = values.len() / self.len()`, member `i` has
     /// `values[i * n..(i + 1) * n]`.
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let member = |engine: &mut _, x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| x + at[0] as f64)
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| x + at[0] as f64)
     /// };
-    /// let stack = StackedTensorMap::pack(&[member(engine, 1.0)?, member(engine, 5.0)?])?;
+    /// let stack = StackedTensor::pack(&[member(engine, 1.0)?, member(engine, 5.0)?])?;
     /// let diagonals = stack.diagview(engine)?;
     /// assert_eq!(diagonals[0].values, [1.0, 2.0, 5.0, 6.0]);
     /// # Ok::<(), symtn::Error>(())
@@ -582,7 +582,7 @@ where
     ///
     /// # Errors
     ///
-    /// Those of `TensorMap::diagview`: [`Error::InvalidArgument`] for
+    /// Those of `Tensor::diagview`: [`Error::InvalidArgument`] for
     /// members that are not rank-(1,1) maps, and the rule's own error for a
     /// sector it cannot decode.
     pub fn diagview(
@@ -608,8 +608,8 @@ where
 }
 
 /// The member kernels of a stack for one storage:
-/// [`StackedTensorMap::select`], [`StackedTensorMap::restrict_leg`] and
-/// [`StackedTensorMap::diagview`] own the checks and the result's structure,
+/// [`StackedTensor::select`], [`StackedTensor::restrict_leg`] and
+/// [`StackedTensor::diagview`] own the checks and the result's structure,
 /// and call one of these.
 ///
 /// Why not a subtrait of [`super::TypedStorage`]: these kernels move member
@@ -622,19 +622,19 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     /// length is `len`.
     fn select_members<R>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         members: &[usize],
         len: usize,
-    ) -> Result<StackedTensorMap<R, D, Self>, Error>;
+    ) -> Result<StackedTensor<R, D, Self>, Error>;
 
     /// The stack over the checked `destination` holding every member of
     /// `stack` restricted by `legs`.
     fn restrict_members<R: TypedSectorAdmission>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         destination: BoundDynamicFusionMapSpace<R>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<StackedTensorMap<R, D, Self>, Error>
+    ) -> Result<StackedTensor<R, D, Self>, Error>
     where
         D: TensorScalar;
 
@@ -642,7 +642,7 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     /// in member order.
     fn member_diagonals<R>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         diagonals: &[super::inspection::BlockDiagonal],
     ) -> Result<Vec<Vec<D>>, Error>;
 
@@ -680,10 +680,10 @@ impl<D: Copy> StackExec<D> for Vec<D> {
 
     fn select_members<R>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D>,
+        stack: &StackedTensor<R, D>,
         members: &[usize],
         len: usize,
-    ) -> Result<StackedTensorMap<R, D>, Error> {
+    ) -> Result<StackedTensor<R, D>, Error> {
         super::admit_host_engine(engines)?;
         let mut storage = Vec::with_capacity(len);
         for &member in members {
@@ -695,10 +695,10 @@ impl<D: Copy> StackExec<D> for Vec<D> {
 
     fn restrict_members<R: TypedSectorAdmission>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D>,
+        stack: &StackedTensor<R, D>,
         destination: BoundDynamicFusionMapSpace<R>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<StackedTensorMap<R, D>, Error>
+    ) -> Result<StackedTensor<R, D>, Error>
     where
         D: TensorScalar,
     {
@@ -716,7 +716,7 @@ impl<D: Copy> StackExec<D> for Vec<D> {
 
     fn member_diagonals<R>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D>,
+        stack: &StackedTensor<R, D>,
         diagonals: &[super::inspection::BlockDiagonal],
     ) -> Result<Vec<Vec<D>>, Error> {
         super::admit_host_engine(engines)?;
@@ -810,7 +810,7 @@ impl std::error::Error for BatchError {
 /// The owned dense payload of `tensor`, or its representation when it is not
 /// an owned dense buffer.
 pub(super) fn dense_payload<R, D, S>(
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
 ) -> Result<&S, PayloadRepresentation> {
     match &tensor.repr {
         TypedTensorRepr::Adjoint(_) => Err(PayloadRepresentation::LazyAdjoint),
@@ -855,10 +855,10 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
 
     fn select_members<R>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         members: &[usize],
         _len: usize,
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         let mut lease =
             crate::engine_lease::cuda_call(crate::typed::cuda_engine(engines, &stack.storage))?;
         let storage =
@@ -870,10 +870,10 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
 
     fn restrict_members<R: TypedSectorAdmission>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         destination: BoundDynamicFusionMapSpace<R>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<StackedTensorMap<R, D, Self>, Error>
+    ) -> Result<StackedTensor<R, D, Self>, Error>
     where
         D: TensorScalar,
     {
@@ -901,7 +901,7 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
 
     fn member_diagonals<R>(
         engines: &mut Engines<'_>,
-        stack: &StackedTensorMap<R, D, Self>,
+        stack: &StackedTensor<R, D, Self>,
         diagonals: &[super::inspection::BlockDiagonal],
     ) -> Result<Vec<Vec<D>>, Error> {
         super::cuda_ops::cuda_diagonals(

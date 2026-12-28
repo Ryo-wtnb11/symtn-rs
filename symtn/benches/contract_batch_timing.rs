@@ -30,7 +30,7 @@ use contract_cases::{
 };
 use std::hint::black_box;
 use std::time::{Duration, Instant};
-use symtn::{StackedTensorMap, TensorMap};
+use symtn::{StackedTensor, Tensor};
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
@@ -70,8 +70,8 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spec = case.spec();
     for count in [1, 2, 17] {
-        let lhs = StackedTensorMap::pack(&vec![&case.lhs; count]).unwrap();
-        let rhs = StackedTensorMap::pack(&vec![&case.rhs; count]).unwrap();
+        let lhs = StackedTensor::pack(&vec![&case.lhs; count]).unwrap();
+        let rhs = StackedTensor::pack(&vec![&case.rhs; count]).unwrap();
         symtn::scratch::trim(engine);
         let (mut dst, cold, cold_calls, cold_bytes) =
             measure(|| lhs.contract(engine, &rhs, spec).unwrap());
@@ -101,8 +101,8 @@ fn main() {
         "CopyC",
         &Case {
             name: "copyC",
-            lhs: TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap(),
-            rhs: TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap(),
+            lhs: Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap(),
+            rhs: Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 4).unwrap(),
             lhs_axes: vec![2, 3],
             rhs_axes: vec![0, 1],
             output_axes: vec![1, 0, 2, 3],
@@ -122,8 +122,8 @@ fn main() {
         "SignedDirect",
         &Case {
             name: "signed direct fZ2xU1",
-            lhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&dual], fill(201)).unwrap(),
-            rhs: TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [&v], fill(202)).unwrap(),
+            lhs: Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&dual], fill(201)).unwrap(),
+            rhs: Tensor::<_, f64>::from_subblock_fn(engine, [&dual], [&v], fill(202)).unwrap(),
             lhs_axes: vec![1],
             rhs_axes: vec![0],
             output_axes: vec![0, 1],

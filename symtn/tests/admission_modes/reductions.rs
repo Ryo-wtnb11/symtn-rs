@@ -25,8 +25,8 @@ in_both_modes! {
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 hand_value(&M::unit(), trees.coupled(), ij)
             })
             .unwrap();
@@ -85,8 +85,8 @@ in_both_modes! {
         let provider = M::provider();
         let bond = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
-        let x: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
+        let x: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     -0.5
                 } else {
@@ -94,8 +94,8 @@ in_both_modes! {
                 }
             })
             .unwrap();
-        let y: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
+        let y: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 if trees.coupled() == &M::unit() {
                     4.0
                 } else {
@@ -132,8 +132,8 @@ in_both_modes! {
             same(assigned.dense_data().unwrap(), &want);
         }
 
-        let finite: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
+        let finite: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |_, ij| {
                 Complex64::new(ij[0] as f64 + 1.0, 2.0 - ij[1] as f64)
             })
             .unwrap();
@@ -163,16 +163,16 @@ in_both_modes! {
         let provider = M::provider();
         let narrow = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let wide = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
-        let mut left: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
+        let mut left: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&narrow], [&narrow], |_, _| 1.0)
                 .unwrap();
-        let mismatched: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, _| 2.0).unwrap();
-        let non_endomorphism: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 2.0).unwrap();
+        let mismatched: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&wide], [&wide], |_, _| 2.0).unwrap();
+        let non_endomorphism: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&wide], [&narrow], |_, _| 2.0).unwrap();
         let lazy_non_endomorphism = non_endomorphism.adjoint(engine).unwrap();
         let before = left.dense_data().unwrap().to_vec();
-        let trees = |tensor: &TensorMap<_, f64>| {
+        let trees = |tensor: &Tensor<_, f64>| {
             (0..tensor.subblock_count())
                 .map(|index| tensor.subblock_fusion_trees(index).unwrap())
                 .collect::<Vec<_>>()
@@ -208,8 +208,8 @@ in_both_modes! {
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let mut next = 0.0;
-        let tall: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
+        let tall: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| {
                 next += 1.0;
                 Complex64::new(next, 0.5 - next * next / 7.0)
             })
@@ -237,8 +237,8 @@ in_both_modes! {
         assert_ne!(got, sorted(tall.dense_data().unwrap().to_vec()));
 
         let bond = leg;
-        let endomorphism: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
+        let endomorphism: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, ij| {
                 Complex64::new(hand_value(&M::unit(), trees.coupled(), ij), ij[0] as f64 + 0.5)
             })
             .unwrap();

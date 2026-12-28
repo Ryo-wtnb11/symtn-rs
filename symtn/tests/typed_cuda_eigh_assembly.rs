@@ -13,7 +13,7 @@ use symtn::HermitianTol;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1;
-use symtn::{Eigh, TensorMap};
+use symtn::{Eigh, Tensor};
 
 use crate::fixtures;
 
@@ -21,7 +21,7 @@ use fixtures::{codomain_axes, domain_axes};
 
 use crate::legs::u1_leg;
 
-fn close(engine: &mut dyn symtn::Engine, got: &TensorMap<U1, f64>, want: &TensorMap<U1, f64>) {
+fn close(engine: &mut dyn symtn::Engine, got: &Tensor<U1, f64>, want: &Tensor<U1, f64>) {
     assert_eq!(
         got.materialize(engine).unwrap().dense_data().unwrap().len(),
         want.materialize(engine)
@@ -57,9 +57,8 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
     // 4), reached through one codomain tree each (`fused`) or through nine
     // trees in total (`small x small`).
     let fused = u1_leg(&[(-2, 4), (-1, 4), (0, 9), (1, 4), (2, 4)]);
-    let one_tree = TensorMap::rand_with_seed(engine, [&fused], [&fused], 7).unwrap();
-    let many_trees =
-        TensorMap::rand_with_seed(engine, [&small, &small], [&small, &small], 7).unwrap();
+    let one_tree = Tensor::rand_with_seed(engine, [&fused], [&fused], 7).unwrap();
+    let many_trees = Tensor::rand_with_seed(engine, [&small, &small], [&small, &small], 7).unwrap();
 
     let mut counts = Vec::new();
     for source in [one_tree, many_trees] {

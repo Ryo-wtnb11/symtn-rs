@@ -9,11 +9,10 @@ fn sun_checked_generic_compact_svd_preserves_provider_and_reconstructs() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
-            trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
+    })
+    .unwrap();
 
     let Svd { u, s, vh } = source.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(u.rule(), provider.as_ref()));
@@ -57,7 +56,7 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -83,7 +82,7 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
     assert_eq!(s.diagview(engine).unwrap()[1].values, [3.0, 1.0, 1.0]);
 
-    let expected_u: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+    let expected_u: Tensor<_, Complex64> = Tensor::from_subblock_fn(
         engine,
         u.codomain().iter(),
         u.domain().iter(),
@@ -97,7 +96,7 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
         },
     )
     .unwrap();
-    let expected_vh: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+    let expected_vh: Tensor<_, Complex64> = Tensor::from_subblock_fn(
         engine,
         vh.codomain().iter(),
         vh.domain().iter(),
@@ -143,7 +142,7 @@ fn checked_compact_diagonal_svd_matches_hand_permutation_and_phase() {
             .unwrap(),
         vh.compose(engine, vh_adjoint).unwrap(),
     ] {
-        let identity: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let identity: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine,
             gram.codomain().iter(),
             gram.domain().iter(),
@@ -235,8 +234,8 @@ fn checked_compact_diagonal_svd_preserves_dual_and_changed_roles() {
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &dual_bond, [(Label::X, vec![-2.0, 0.0])]).unwrap();
+    let input: Tensor<_, f64> =
+        Tensor::diagonal(engine, &dual_bond, [(Label::X, vec![-2.0, 0.0])]).unwrap();
     let Svd { u, s, vh } = input.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(u.rule(), provider.as_ref()));
     assert_eq!(s.diagview(engine).unwrap()[0].values, [2.0, 0.0]);
@@ -282,15 +281,14 @@ fn checked_generic_full_svd_keeps_dense_s_for_equal_total_but_unequal_sector_bon
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
     let cols =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 3), (Label::X, 2)]).unwrap();
-    let input: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&rows], [&cols], |_, ij| {
-            if ij[0] == ij[1] {
-                2.0
-            } else {
-                0.25
-            }
-        })
-        .unwrap();
+    let input: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&rows], [&cols], |_, ij| {
+        if ij[0] == ij[1] {
+            2.0
+        } else {
+            0.25
+        }
+    })
+    .unwrap();
     let Svd { u, s, vh } = input.svd_full(engine, &[0], &[1]).unwrap();
     assert_ne!(s.codomain(), s.domain());
     assert_eq!(s.codomain(), u.domain());
@@ -314,11 +312,10 @@ fn sun_checked_generic_full_svd_preserves_provider_reconstructs_and_accepts_lazy
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
-            trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
+    })
+    .unwrap();
 
     let Svd { u, s, vh } = source.svd_full(engine, &[0], &[1]).unwrap();
     assert!(std::ptr::eq(u.rule(), provider.as_ref()));
@@ -399,11 +396,10 @@ fn sun_checked_generic_svd_vals_matches_compact_spectrum() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
-            trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
-        })
-        .unwrap();
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+        trees.coupled().dynkin().sum::<i64>() as f64 + 1.0
+    })
+    .unwrap();
     let spectra = source.svd_vals(engine, &[0], &[1]).unwrap();
     assert!(!spectra.is_empty());
     assert!(spectra.iter().all(|spectrum| spectrum
@@ -424,7 +420,7 @@ fn checked_compact_svd_vals_refuses_bent_leg_roles_and_surfaces_a_decode_failure
 
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
-    let compact: TensorMap<_, f64> = TensorMap::diagonal(
+    let compact: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -458,8 +454,8 @@ fn checked_generic_compact_svd_failure_is_typed_and_nonpublishing() {
     let _cache = cache_exclusive();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(122));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     // The construction published the layouts this operation walks; a
     // provider whose answers change is not one identity, so the cached
@@ -482,7 +478,7 @@ fn checked_generic_full_svd_failure_is_typed_and_nonpublishing() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         if ij[0] == ij[1] {
             2.0
         } else {
@@ -512,8 +508,8 @@ macro_rules! assert_sun_compact_laws {
     ($engine:ident, $source:expr) => {{
         let source = $source;
         let assert_close = |$engine: &mut dyn Engine,
-                            actual: &TensorMap<_, _>,
-                            expected: &TensorMap<_, _>,
+                            actual: &Tensor<_, _>,
+                            expected: &Tensor<_, _>,
                             what: &str| {
             let error = actual
                 .axpby($engine, 1.0.into(), expected, (-1.0).into())
@@ -525,29 +521,25 @@ macro_rules! assert_sun_compact_laws {
                 "{what}: {error}"
             );
         };
-        let owned_adjoint = |$engine: &mut dyn Engine, tensor: &TensorMap<_, _>| {
+        let owned_adjoint = |$engine: &mut dyn Engine, tensor: &Tensor<_, _>| {
             tensor
                 .adjoint($engine)
                 .unwrap()
                 .materialize($engine)
                 .unwrap()
         };
-        let assert_identity = |$engine: &mut dyn Engine, gram: &TensorMap<_, _>, what: &str| {
+        let assert_identity = |$engine: &mut dyn Engine, gram: &Tensor<_, _>, what: &str| {
             let (codomain, domain) = (gram.codomain(), gram.domain());
             let rank = codomain.iter().count();
-            let identity = TensorMap::from_subblock_fn(
-                $engine,
-                codomain.iter(),
-                domain.iter(),
-                |trees, ij| {
+            let identity =
+                Tensor::from_subblock_fn($engine, codomain.iter(), domain.iter(), |trees, ij| {
                     let same_tree = trees.codomain_uncoupled() == trees.domain_uncoupled()
                         && trees.codomain_innerlines() == trees.domain_innerlines()
                         && trees.codomain_vertices() == trees.domain_vertices();
                     let (row, col) = ij.split_at(rank);
                     if same_tree && row == col { 1.0 } else { 0.0 }.into()
-                },
-            )
-            .unwrap();
+                })
+                .unwrap();
             assert_close($engine, gram, &identity, what);
         };
         let by_sector = |spectra: Vec<SectorSpectrum<_>>| {
@@ -688,7 +680,7 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
     ];
     for (codomain, domain) in cases {
         let mut salt = 0;
-        let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+        let real: Tensor<_, f64> = Tensor::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -699,7 +691,7 @@ fn sun_checked_generic_compact_factors_and_spectra_on_facade_layouts() {
         )
         .unwrap();
         assert_sun_compact_laws!(engine, &real);
-        let complex: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let complex: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),

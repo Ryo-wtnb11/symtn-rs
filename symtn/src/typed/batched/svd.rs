@@ -16,12 +16,10 @@ use symtn_matrixalgebra::seam::{
 };
 
 /// The factors of a stacked SVD on storage `S`; `s` is real.
-type StackSvd<R, D, S> = Svd<
-    StackedTensorMap<R, D, S>,
-    StackedTensorMap<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>,
->;
+type StackSvd<R, D, S> =
+    Svd<StackedTensor<R, D, S>, StackedTensor<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>>;
 
-/// What a stacked truncation keeps ([`StackedTensorMap::svd_trunc`]): one bond
+/// What a stacked truncation keeps ([`StackedTensor::svd_trunc`]): one bond
 /// for all members, and what each member would keep alone.
 pub struct StackTruncation<R> {
     /// The common bond subspace: every state in one of [`Self::members`].
@@ -60,7 +58,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -73,7 +71,7 @@ where
     S: FactorExec<R, D> + StackExec<D>,
 {
     /// The compact SVD `t = u s vh` of every member: member `i` of `u`, `s`
-    /// and `vh` is [`TensorMap::svd_compact`] of member `i`, with its spaces,
+    /// and `vh` is [`Tensor::svd_compact`] of member `i`, with its spaces,
     /// its descending order in each coupled sector and its gauge. `s` is a
     /// dense real stack; read its singular values with [`Self::diagview`].
     ///
@@ -84,17 +82,17 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, Svd, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Svd, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// // Singular values `x + 1` and `x - 1`.
     /// let mut member = |x: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { x } else { 1.0 }
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[member(1.0)?, member(5.0)?])?;
+    /// let stack = StackedTensor::pack(&[member(1.0)?, member(5.0)?])?;
     ///
     /// let Svd { u, s, vh } = stack.svd_compact(engine, &[0], &[1])?;
     /// // One entry per sector, the members one after the other.
@@ -128,8 +126,8 @@ where
     /// # CUDA storage
     ///
     /// Each member is the device tensor's factorization, by one body with it:
-    /// see [`TensorMap::svd_compact`], [`TensorMap::svd_full`] and
-    /// [`TensorMap::left_polar`]. On given routes the member count changes no
+    /// see [`Tensor::svd_compact`], [`Tensor::svd_full`] and
+    /// [`Tensor::left_polar`]. On given routes the member count changes no
     /// launch, transfer or solver call: the finite-input scan is one device pass and one
     /// download for the whole stack, the small-block kernel one job-table
     /// upload, one launch and one status download, and every other block one
@@ -154,7 +152,7 @@ where
     ///
     /// Members that keep different states have different bond spaces and are
     /// not one stack. `truncation` therefore decides every member alone, as
-    /// [`TensorMap::svd_trunc`] does, and the common bond keeps every state
+    /// [`Tensor::svd_trunc`] does, and the common bond keeps every state
     /// that at least one member keeps. In a sector where every member keeps its
     /// leading states, that is the largest rank any of them asked for. All
     /// members are cut to that bond. A member that alone would keep fewer
@@ -170,18 +168,18 @@ where
     /// - a member's factors depend on the other members. They are its
     ///   [`Self::svd_compact`] restricted to `kept.selection`. With
     ///   [`Truncation::space`] every member keeps the same given states, and
-    ///   member `i` is [`TensorMap::svd_trunc`] of member `i`.
+    ///   member `i` is [`Tensor::svd_trunc`] of member `i`.
     ///
     /// ```
     /// use symtn::sector::{charge, U1, U1Irrep};
-    /// use symtn::{GradedSpace, StackedTensorMap, Svd, TensorMap, Truncation};
+    /// use symtn::{GradedSpace, StackedTensor, Svd, Tensor, Truncation};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 1)])?;
     /// // Three singular values in sector 0 and one in sector 1.
     /// let sector_zero = U1Irrep::new(0)?;
     /// let mut member = |zero: [f64; 3], one: f64| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
     ///         match (*trees.coupled() == sector_zero, at[0] == at[1]) {
     ///             (_, false) => 0.0,
     ///             (true, true) => zero[at[0]],
@@ -189,7 +187,7 @@ where
     ///         }
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[
+    /// let stack = StackedTensor::pack(&[
     ///     member([4.0, 3.0, 1.0], 2.0)?,
     ///     member([5.0, 1.0, 0.5], 2.0)?,
     /// ])?;
@@ -273,7 +271,7 @@ where
 
     /// The full SVD `t = u s vh` of every member, with square `u` and `vh` in
     /// every coupled sector of the codomain and of the domain:
-    /// [`TensorMap::svd_full`] of each member, `s` in the dense layout.
+    /// [`Tensor::svd_full`] of each member, `s` in the dense layout.
     ///
     /// Leg roles, bits, cost, errors and storages are
     /// [`Self::svd_compact`]'s. A codomain (domain) sector the members have
@@ -291,7 +289,7 @@ where
     }
 
     /// The left polar decomposition `t = w p` of every member:
-    /// [`TensorMap::left_polar`] of each member, with its requirement that
+    /// [`Tensor::left_polar`] of each member, with its requirement that
     /// every coupled-sector block has at least as many rows as columns.
     ///
     /// Leg roles, bits, cost, errors and storages are
@@ -313,7 +311,7 @@ where
     }
 
     /// The right polar decomposition `t = p wh` of every member:
-    /// [`TensorMap::right_polar`] of each member, with its requirement that
+    /// [`Tensor::right_polar`] of each member, with its requirement that
     /// every coupled-sector block has at least as many columns as rows.
     ///
     /// As [`Self::left_polar`], with `p = u s u†`; a block with fewer columns
@@ -331,7 +329,7 @@ where
     }
 }
 
-impl<R, D, S> StackedTensorMap<R, D, S>
+impl<R, D, S> StackedTensor<R, D, S>
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -344,7 +342,7 @@ where
     S: SpectraExec<R, D>,
 {
     /// The singular values of every member, without singular vectors:
-    /// [`TensorMap::svd_vals`] of member `i`, descending within each sector.
+    /// [`Tensor::svd_vals`] of member `i`, descending within each sector.
     ///
     /// One entry per coupled sector, in that method's order. As in
     /// [`Self::diagview`], its `values` hold every member's singular values in
@@ -358,16 +356,16 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, StackedTensorMap, TensorMap};
+    /// use symtn::{GradedSpace, StackedTensor, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
     /// let mut member = |values: [f64; 2]| {
-    ///     TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
     ///         if at[0] == at[1] { values[at[0]] } else { 0.0 }
     ///     })
     /// };
-    /// let stack = StackedTensorMap::pack(&[member([3.0, -4.0])?, member([2.0, 1.0])?])?;
+    /// let stack = StackedTensor::pack(&[member([3.0, -4.0])?, member([2.0, 1.0])?])?;
     ///
     /// let spectra = stack.svd_vals(engine, &[0], &[1])?;
     /// let expected: [f64; 4] = [4.0, 3.0, 2.0, 1.0];
@@ -389,7 +387,7 @@ where
     ///
     /// # CUDA storage
     ///
-    /// One body with the device tensor's [`TensorMap::svd_vals`]. The spectra
+    /// One body with the device tensor's [`Tensor::svd_vals`]. The spectra
     /// of all sectors and members are one download. On given routes the member
     /// count changes no transfer, kernel launch or solver call; inside its one
     /// call per block the solver takes one member after the other.

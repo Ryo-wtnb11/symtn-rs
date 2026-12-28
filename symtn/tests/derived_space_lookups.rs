@@ -13,7 +13,7 @@ use symtn::Engine;
 
 use symtn::cache::StructureCacheKind;
 use symtn::sector::U1;
-use symtn::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
+use symtn::{Eigh, GradedSpace, HermitianTol, Qr, Svd, Tensor};
 
 use crate::common::structure_cache_info as info;
 #[cfg(feature = "cgc-gen")]
@@ -75,10 +75,9 @@ fn assert_one_lookup_per_space<T>(
 macro_rules! warm_derived {
     ($engine:ident, $label:literal, $leg:expr, $contract_spaces:expr, $eigh_spaces:expr) => {{
         let leg = $leg;
-        let a = TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg], 1).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed($engine, [&leg], [&leg, &leg], 2).unwrap();
-        let t =
-            TensorMap::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 3).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg], 1).unwrap();
+        let b = Tensor::<_, f64>::rand_with_seed($engine, [&leg], [&leg, &leg], 2).unwrap();
+        let t = Tensor::<_, f64>::rand_with_seed($engine, [&leg, &leg], [&leg, &leg], 3).unwrap();
         let t_adjoint = &t.adjoint($engine).unwrap().materialize($engine).unwrap();
         let h = t.axpby($engine, 1.0.into(), t_adjoint, 1.0.into()).unwrap();
         let (rows, cols) = (&[0, 1][..], &[2, 3][..]);

@@ -25,7 +25,7 @@ use symtn::HermitianTol;
 
 use num_complex::Complex64;
 use symtn::sector::{GenericFusion, Lie};
-use symtn::{Eig, Eigh, GradedSpace, SectorSpectrum, Svd, TensorMap, Truncation};
+use symtn::{Eig, Eigh, GradedSpace, SectorSpectrum, Svd, Tensor, Truncation};
 
 use crate::numerics;
 use crate::truncation_oracle;
@@ -70,7 +70,7 @@ macro_rules! assert_isometry {
     ($engine:ident, $gram:expr, $bond:expr, $one:expr, $terms:expr, $what:expr) => {{
         let gram = $gram;
         let (one, zero) = ($one, $one - $one);
-        let identity = TensorMap::from_subblock_fn($engine, [&$bond], [&$bond], |_, index| {
+        let identity = Tensor::from_subblock_fn($engine, [&$bond], [&$bond], |_, index| {
             if index[0] == index[1] {
                 one
             } else {
@@ -345,8 +345,8 @@ fn su3_svd_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2701u64;
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], move |_, _| fill(&mut state))
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], move |_, _| fill(&mut state))
             .unwrap();
     assert!(
         (0..source.subblock_count()).any(|index| source
@@ -365,8 +365,8 @@ fn su3_complex_svd_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2703u64;
-    let source: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], move |_, _| {
+    let source: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -384,8 +384,8 @@ fn su3_eigh_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2702u64;
-    let raw: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
+    let raw: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], move |_, _| fill(&mut state)).unwrap();
     let raw_adjoint = &raw.adjoint(engine).unwrap();
     let source = raw.axpby(engine, 1.0, raw_adjoint, 1.0).unwrap();
     assert_su3_eigh_composition!(engine, source, 1.0, su3_target(&provider), "su3 eigh f64");
@@ -396,8 +396,8 @@ fn su3_complex_eigh_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2704u64;
-    let raw: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
+    let raw: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
             Complex64::new(fill(&mut state), fill(&mut state))
         })
         .unwrap();
@@ -418,8 +418,8 @@ fn su3_eig_composition_matches_the_oracle_for_every_policy() {
     let engine = &mut symtn::CpuEngine::serial();
     let (provider, leg) = su3_legs();
     let mut state = 0x5150_2705u64;
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, indices| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], move |_, indices| {
             match indices[0].cmp(&indices[1]) {
                 std::cmp::Ordering::Equal => 4.0 * fill(&mut state),
                 std::cmp::Ordering::Less => 0.5 * fill(&mut state),

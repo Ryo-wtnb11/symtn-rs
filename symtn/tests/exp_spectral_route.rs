@@ -15,7 +15,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::U1;
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 const N: usize = 3;
 
@@ -87,7 +87,7 @@ fn taylor_exp(a: &[Complex64]) -> Vec<Complex64> {
 }
 
 /// Every stored block of `image`, column-major, widened.
-fn blocks<R, D>(image: &TensorMap<R, D>) -> Vec<Vec<Complex64>>
+fn blocks<R, D>(image: &Tensor<R, D>) -> Vec<Vec<Complex64>>
 where
     R: symtn::bounds::TensorRule<D>,
     D: symtn::bounds::TensorScalar + Scalar,
@@ -139,8 +139,8 @@ fn u1_leg() -> GradedSpace<U1> {
 macro_rules! exp_of {
     ($engine:ident, $leg:expr, $dtype:ty, $fill:expr) => {{
         let fill = $fill;
-        let tensor: TensorMap<_, $dtype> =
-            TensorMap::from_subblock_fn($engine, [$leg], [$leg], |_, index| {
+        let tensor: Tensor<_, $dtype> =
+            Tensor::from_subblock_fn($engine, [$leg], [$leg], |_, index| {
                 let value: Complex64 = fill(index[0], index[1]);
                 <$dtype as Scalar>::from_parts(value.re, value.im)
             })

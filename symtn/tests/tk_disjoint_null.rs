@@ -7,7 +7,7 @@ include!("common/predicate_chain_coefficients.rs");
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[test]
 fn direct_and_lazy_adjoint_disjoint_null_spaces_match_tensorkit() {
@@ -15,7 +15,7 @@ fn direct_and_lazy_adjoint_disjoint_null_spaces_match_tensorkit() {
     let rule = Arc::new(U1);
     let codomain = GradedSpace::new(Arc::clone(&rule), [(charge(0), 2)]).unwrap();
     let domain = GradedSpace::new(rule, [(charge(1), 3)]).unwrap();
-    let source: TensorMap<_, f64> = TensorMap::zeros(engine, [&codomain], [&domain]).unwrap();
+    let source: Tensor<_, f64> = Tensor::zeros(engine, [&codomain], [&domain]).unwrap();
 
     assert!(source.dense_data().unwrap().is_empty());
     for (tensor, left_dim, right_dim) in [

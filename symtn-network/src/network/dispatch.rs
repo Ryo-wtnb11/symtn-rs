@@ -30,7 +30,7 @@ where
     /// contracts is admitted at all.
     fn braiding_style(provider: &R) -> symtn::sector::BraidingStyleKind;
 
-    fn leg_dims<B: TensorStorage<D>>(tensor: &TensorMap<R, D, B>) -> Result<Vec<usize>, Error>;
+    fn leg_dims<B: TensorStorage<D>>(tensor: &Tensor<R, D, B>) -> Result<Vec<usize>, Error>;
 }
 
 pub(super) enum StepOutput<T> {
@@ -72,11 +72,11 @@ impl<T> StepOutput<T> {
 /// `PlannedNetwork::execute` (`cuda_operand_admission`).
 pub(super) fn contract_step<R, D, S>(
     engines: &mut symtn::Engines<'_>,
-    lhs: &TensorMap<R, D, S>,
-    rhs: &TensorMap<R, D, S>,
-    destination: &mut Option<TensorMap<R, D, S>>,
+    lhs: &Tensor<R, D, S>,
+    rhs: &Tensor<R, D, S>,
+    destination: &mut Option<Tensor<R, D, S>>,
     spec: ContractSpec<'_>,
-) -> Result<StepOutput<TensorMap<R, D, S>>, Error>
+) -> Result<StepOutput<Tensor<R, D, S>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -111,7 +111,7 @@ where
         symtn::sector::FusionRule::braiding_style(provider)
     }
 
-    fn leg_dims<B: TensorStorage<D>>(tensor: &TensorMap<R, D, B>) -> Result<Vec<usize>, Error> {
+    fn leg_dims<B: TensorStorage<D>>(tensor: &Tensor<R, D, B>) -> Result<Vec<usize>, Error> {
         tensor.leg_dims()
     }
 }
@@ -129,7 +129,7 @@ where
         CheckedGenericFusion::braiding_style(provider)
     }
 
-    fn leg_dims<B: TensorStorage<D>>(tensor: &TensorMap<R, D, B>) -> Result<Vec<usize>, Error> {
+    fn leg_dims<B: TensorStorage<D>>(tensor: &Tensor<R, D, B>) -> Result<Vec<usize>, Error> {
         tensor
             .codomain()
             .into_iter()

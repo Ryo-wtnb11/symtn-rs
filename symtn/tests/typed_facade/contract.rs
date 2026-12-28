@@ -68,8 +68,8 @@ fn contract_carries_a_simple_fusion_provider_with_a_complex_payload() {
     let mut next = Complex64::new(0.0, 0.0);
     let mut build = |next: &mut Complex64| {
         let mut step = *next;
-        let tensor: TensorMap<ExternalSu2Rule, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| {
+        let tensor: Tensor<ExternalSu2Rule, Complex64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| {
                 step += Complex64::new(1.0, 0.5);
                 step
             })
@@ -182,17 +182,17 @@ fn otimes_matches_tensorkit_planar_trivial_without_requesting_braiding() {
         .and_then(|space| space.dual())
         .unwrap();
     let rhs_dom = GradedSpace::new(Arc::clone(&provider), [(PlanarTrivialSector, 2)]).unwrap();
-    let lhs: TensorMap<PlanarTrivialRule, f64> =
-        TensorMap::from_subblock_fn(engine, [&lhs_cod], [&lhs_dom], |_, indices| {
+    let lhs: Tensor<PlanarTrivialRule, f64> =
+        Tensor::from_subblock_fn(engine, [&lhs_cod], [&lhs_dom], |_, indices| {
             (1 + indices[0] + 10 * indices[1]) as f64
         })
         .unwrap();
-    let rhs: TensorMap<PlanarTrivialRule, f64> =
-        TensorMap::from_subblock_fn(engine, [&rhs_cod], [&rhs_dom], |_, indices| {
+    let rhs: Tensor<PlanarTrivialRule, f64> =
+        Tensor::from_subblock_fn(engine, [&rhs_cod], [&rhs_dom], |_, indices| {
             (2 + indices[0] + 10 * indices[1]) as f64
         })
         .unwrap();
-    let expected: TensorMap<PlanarTrivialRule, f64> = TensorMap::from_subblock_fn(
+    let expected: Tensor<PlanarTrivialRule, f64> = Tensor::from_subblock_fn(
         engine,
         [&lhs_cod, &rhs_cod],
         [&lhs_dom, &rhs_dom],
@@ -241,8 +241,8 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
         ],
     )
     .unwrap();
-    let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
+    let lhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
             if *sectors.coupled() == symtn::sector::FermionParityIrrep::EVEN {
                 Complex64::new(2.0, 1.0)
             } else {
@@ -250,8 +250,8 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
             }
         })
         .unwrap();
-    let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
+    let rhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |sectors, _| {
             if *sectors.coupled() == symtn::sector::FermionParityIrrep::EVEN {
                 Complex64::new(5.0, -1.0)
             } else {
@@ -259,8 +259,8 @@ fn otimes_fz2_complex_oracle_has_no_crossing_phase() {
             }
         })
         .unwrap();
-    let expected: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, _| {
+    let expected: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |sectors, _| {
             let codomain = sectors.codomain_uncoupled();
             let domain = sectors.domain_uncoupled();
             if codomain != domain {
@@ -302,8 +302,8 @@ fn typed_deligne_product_uses_the_explicit_component_order() {
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&charge], [&charge], |_, _| 2.0).unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&parity], [&parity], |_, _| 3.0).unwrap();
+    let lhs = Tensor::from_subblock_fn(engine, [&charge], [&charge], |_, _| 2.0).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&parity], [&parity], |_, _| 3.0).unwrap();
     let product = Arc::new(
         symtn_sectors::Product::new(symtn::sector::U1, symtn::sector::FermionParity).unwrap(),
     );
@@ -345,7 +345,7 @@ fn typed_deligne_product_rejects_a_component_identity_mismatch() {
         [(symtn::sector::U1Irrep::new(0).unwrap(), 1)],
     )
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, _| 3.0).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&u1], [&u1], |_, _| 3.0).unwrap();
     let wrong =
         Arc::new(symtn_sectors::Product::new(external_z3_tagged(1), symtn::sector::U1).unwrap());
 
@@ -427,13 +427,13 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
         ],
     )
     .unwrap();
-    let lhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&charge_cod], [&charge_dom], |sectors, _| {
+    let lhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&charge_cod], [&charge_dom], |sectors, _| {
             Complex64::new(sectors.coupled().charge() as f64, 2.0)
         })
         .unwrap();
-    let rhs: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&parity_cod], [&parity_dom], |sectors, _| {
+    let rhs: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&parity_cod], [&parity_dom], |sectors, _| {
             if *sectors.coupled() == symtn::sector::FermionParityIrrep::EVEN {
                 Complex64::new(3.0, -1.0)
             } else {
@@ -449,7 +449,7 @@ fn typed_deligne_product_preserves_duals_multiblocks_and_complex_values() {
     let codomain = actual.codomain();
     let domain = actual.domain();
     let expected =
-        TensorMap::from_subblock_fn(engine, codomain.iter(), domain.iter(), |sectors, _| {
+        Tensor::from_subblock_fn(engine, codomain.iter(), domain.iter(), |sectors, _| {
             let codomain = sectors.codomain_uncoupled();
             let domain = sectors.domain_uncoupled();
             if codomain[0].left() == domain[0].left() && codomain[1].right() == domain[1].right() {
@@ -495,8 +495,8 @@ fn typed_deligne_product_accepts_a_nondefault_product_codec() {
         [(symtn::sector::FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&charge], [&charge], |_, _| 2.0).unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&parity], [&parity], |_, _| 5.0).unwrap();
+    let lhs = Tensor::from_subblock_fn(engine, [&charge], [&charge], |_, _| 2.0).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&parity], [&parity], |_, _| 5.0).unwrap();
     let product = Arc::new(
         symtn::sector::Product::with_codec(symtn::sector::U1, symtn::sector::FermionParity, Codec)
             .unwrap(),
@@ -538,8 +538,8 @@ fn typed_deligne_product_maps_component_innerlines_into_the_product_tree() {
     )
     .unwrap();
     let lhs =
-        TensorMap::from_subblock_fn(engine, charges.iter(), [&charge_total], |_, _| 2.0).unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&odd, &odd, &odd], [&odd], |_, _| 3.0).unwrap();
+        Tensor::from_subblock_fn(engine, charges.iter(), [&charge_total], |_, _| 2.0).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&odd, &odd, &odd], [&odd], |_, _| 3.0).unwrap();
     let product = Arc::new(
         symtn_sectors::Product::new(symtn::sector::U1, symtn::sector::FermionParity).unwrap(),
     );
@@ -583,10 +583,8 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
         [(symtn::sector::U1Irrep::new(1).unwrap(), 1)],
     )
     .unwrap();
-    let lhs =
-        TensorMap::from_subblock_fn(engine, [&charge_one], [&charge_one], |_, _| 2.0).unwrap();
-    let rhs =
-        TensorMap::from_subblock_fn(engine, [&charge_one], [&charge_one], |_, _| 3.0).unwrap();
+    let lhs = Tensor::from_subblock_fn(engine, [&charge_one], [&charge_one], |_, _| 2.0).unwrap();
+    let rhs = Tensor::from_subblock_fn(engine, [&charge_one], [&charge_one], |_, _| 3.0).unwrap();
     let product = Arc::new(
         symtn::sector::Product::with_codec(symtn::sector::U1, symtn::sector::U1, WrongCodec)
             .unwrap(),
@@ -612,7 +610,7 @@ fn typed_deligne_product_prepares_both_embeddings_before_publishing_either() {
 }
 
 // ---------------------------------------------------------------------------
-// `TensorMap::braid`.
+// `Tensor::braid`.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -621,10 +619,10 @@ fn contract_ordered_delegates_with_a_nonidentity_output_order() {
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(symtn::sector::U1);
     let leg = u1_leg(&provider, &[(-1, 1), (0, 2), (1, 1)]);
-    let lhs: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::rand_with_seed(engine, [], [&leg], 224_303).unwrap();
-    let rhs: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::rand_with_seed(engine, [&leg], [&leg, &leg], 224_304).unwrap();
+    let lhs: Tensor<symtn::sector::U1, f64> =
+        Tensor::rand_with_seed(engine, [], [&leg], 224_303).unwrap();
+    let rhs: Tensor<symtn::sector::U1, f64> =
+        Tensor::rand_with_seed(engine, [&leg], [&leg, &leg], 224_304).unwrap();
 
     let actual = lhs
         .contract(engine, &rhs, ContractSpec::new(&[0], &[0], &[], &[1, 0]))
@@ -654,10 +652,10 @@ fn typed_contract_parallel_su2_replay_matches_serial() {
             [(su2_irrep(0), 2), (su2_irrep(1), 3), (su2_irrep(2), 2)],
         )
         .unwrap();
-        let lhs: TensorMap<Su2Rule, f64> =
-            TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 224_401).unwrap();
-        let rhs: TensorMap<Su2Rule, f64> =
-            TensorMap::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 224_402).unwrap();
+        let lhs: Tensor<Su2Rule, f64> =
+            Tensor::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 224_401).unwrap();
+        let rhs: Tensor<Su2Rule, f64> =
+            Tensor::rand_with_seed(engine, [&leg, &leg], [&leg, &leg], 224_402).unwrap();
         lhs.contract(
             engine,
             &rhs,
@@ -698,9 +696,9 @@ fn contract_error_classes_and_their_both_defect_precedence() {
             ],
         )
         .unwrap();
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], typed_fill_value).unwrap()
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], typed_fill_value).unwrap()
     };
-    let typed: TensorMap<symtn::sector::ZN, f64> = typed_fixture(engine);
+    let typed: Tensor<symtn::sector::ZN, f64> = typed_fixture(engine);
 
     use symtn::error::{CoreError, OperationError};
     fn axis_count(error: &OperationError) -> bool {
@@ -752,7 +750,7 @@ fn contract_error_classes_and_their_both_defect_precedence() {
         ],
     )
     .unwrap();
-    let typed_narrow: TensorMap<symtn::sector::ZN, f64> = TensorMap::from_subblock_fn(
+    let typed_narrow: Tensor<symtn::sector::ZN, f64> = Tensor::from_subblock_fn(
         engine,
         [&narrow_leg, &narrow_leg],
         [&narrow_leg],
@@ -818,10 +816,10 @@ fn probe_value(offset: f64, row: usize, column: usize) -> f64 {
     offset + (2 * row + column) as f64
 }
 
-fn probe_matrix<const ANYONIC: bool>(offset: f64) -> TensorMap<RealBraidingProbe<ANYONIC>, f64> {
+fn probe_matrix<const ANYONIC: bool>(offset: f64) -> Tensor<RealBraidingProbe<ANYONIC>, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = probe_leg::<ANYONIC>();
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         probe_value(offset, index[0], index[1])
     })
     .unwrap()
@@ -891,8 +889,8 @@ fn assert_host_contract_entries_reject_but_compose_admits<const ANYONIC: bool>()
 
     let composed = lhs.compose(engine, &rhs).unwrap();
     let leg = probe_leg::<ANYONIC>();
-    let expected: TensorMap<RealBraidingProbe<ANYONIC>, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let expected: Tensor<RealBraidingProbe<ANYONIC>, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             probe_composition(index[0], index[1])
         })
         .unwrap();
@@ -921,14 +919,14 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
         [(symtn::sector::U1Irrep::new(0).unwrap(), 2)],
     )
     .unwrap();
-    let matrix = |engine: &mut dyn Engine, offset: f64| -> TensorMap<symtn::sector::U1, f64> {
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let matrix = |engine: &mut dyn Engine, offset: f64| -> Tensor<symtn::sector::U1, f64> {
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             probe_value(offset, index[0], index[1])
         })
         .unwrap()
     };
-    let expected: TensorMap<symtn::sector::U1, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    let expected: Tensor<symtn::sector::U1, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             probe_composition(index[0], index[1])
         })
         .unwrap();
@@ -945,7 +943,7 @@ fn symmetric_canonical_contract_is_admitted_as_the_negative_control() {
 fn assert_compact_trace_rejects_like_dense_trace<const ANYONIC: bool>() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dense = probe_matrix::<ANYONIC>(1.0);
-    let compact: TensorMap<RealBraidingProbe<ANYONIC>, f64> = TensorMap::diagonal(
+    let compact: Tensor<RealBraidingProbe<ANYONIC>, f64> = Tensor::diagonal(
         engine,
         &probe_leg::<ANYONIC>(),
         [(ProbeSector, vec![1.0, 2.0])],

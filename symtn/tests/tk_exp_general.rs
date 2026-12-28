@@ -3,7 +3,7 @@
 #![allow(clippy::excessive_precision)]
 
 //! TensorKit `exp(::AbstractTensorMap)` correspondence for the general
-//! (non-Hermitian) arm of `TensorMap::exp`.
+//! (non-Hermitian) arm of `Tensor::exp`.
 //!
 //! TensorKit 0.17 `src/tensors/linalg.jl`, `exp` at line 44 and `exp!` at
 //! lines 420-428:
@@ -45,7 +45,7 @@
 //! `symtn-matrixalgebra`'s `exp_of_a_multisector_u1_endomorphism_matches_the_series`.
 
 use symtn::sector::{charge, U1Irrep, U1};
-use symtn::{BlockFusionTrees, Complex64, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, GradedSpace, Tensor};
 
 /// Floating terms per norm: one per stored entry of the fixtures (13). The
 /// two engines evaluate the same approximant at different Padé degrees for
@@ -69,10 +69,10 @@ fn typed_space() -> GradedSpace<U1> {
     GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap()
 }
 
-fn typed_real(scale: f64) -> TensorMap<U1, f64> {
+fn typed_real(scale: f64) -> Tensor<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_space();
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         [&leg],
         [&leg],
@@ -83,10 +83,10 @@ fn typed_real(scale: f64) -> TensorMap<U1, f64> {
     .unwrap()
 }
 
-fn typed_complex(scale: f64) -> TensorMap<U1, Complex64> {
+fn typed_complex(scale: f64) -> Tensor<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = typed_space();
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         [&leg],
         [&leg],
@@ -159,7 +159,7 @@ fn general_exp_balances_a_badly_scaled_block_like_julia() {
     // evaluated directly. The exact answer is the same either way, so only the
     // balancing shows up in the values.
     let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let tensor = TensorMap::from_subblock_fn(engine, [&space], [&space], |_, indices| {
+    let tensor = Tensor::from_subblock_fn(engine, [&space], [&space], |_, indices| {
         BALANCE_FIXTURE[indices[0] + 2 * indices[1]]
     })
     .unwrap();

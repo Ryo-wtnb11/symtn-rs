@@ -1,4 +1,4 @@
-//! `TensorMap` as a `krylov::Vector` (feature `krylov`): Host, and with
+//! `Tensor` as a `krylov::Vector` (feature `krylov`): Host, and with
 //! feature `cuda` a `Mixed` and a `CudaStorage` payload.
 //!
 //! Every oracle is independent of the impl under test:
@@ -31,7 +31,7 @@ use symtn::error::OperationError;
 use symtn::krylov::{self, Lanczos, Vector, Which, Workspace};
 use symtn::sector::{U1Irrep, U1};
 use symtn::{
-    BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, Pool, TensorMap,
+    BlockFusionTrees, ContractSpec, CpuEngine, Error, ExecContext, GradedSpace, Pool, Tensor,
 };
 
 use crate::tables::*;
@@ -89,7 +89,7 @@ impl Sample for Complex64 {
 macro_rules! filled {
     ($engine:ident, $codomain:expr, $domain:expr, $d:ty, $salt:expr) => {{
         let mut k = 0usize;
-        TensorMap::<_, $d>::from_subblock_fn($engine, $codomain, $domain, |_, _| {
+        Tensor::<_, $d>::from_subblock_fn($engine, $codomain, $domain, |_, _| {
             k += 1;
             <$d as Sample>::sample(k, $salt)
         })
@@ -162,7 +162,7 @@ macro_rules! vector_contract {
         );
 
         // `b = 0` overwrites a NaN-filled destination without reading it.
-        let mut nan = TensorMap::<_, $d>::from_subblock_fn(engine, [&v, &w], [&v], |_, _| {
+        let mut nan = Tensor::<_, $d>::from_subblock_fn(engine, [&v, &w], [&v], |_, _| {
             <$d as Sample>::real(f64::NAN)
         })
         .unwrap();
@@ -227,7 +227,7 @@ fn lazy_and_compact_receivers_are_refused_by_similar() {
         }
     };
     assert!(names_materialize(&lazy.similar(engine).unwrap_err()));
-    let compact = TensorMap::<_, Complex64>::diagonal(
+    let compact = Tensor::<_, Complex64>::diagonal(
         engine,
         &v,
         [(0, 2), (1, 2), (2, 1)].map(|(s, n)| {
@@ -269,9 +269,9 @@ fn krylov_reports_operation_errors_as_vector_errors() {
     let x0 = filled!(engine, [&v], [&v], f64, 6);
     let mut ws = Workspace::with_capacity(&b, 5, engine).unwrap();
     let mut op =
-        |engine: &mut (dyn ExecContext + 'static),
-         x: &TensorMap<U1, f64>,
-         y: &mut TensorMap<U1, f64>| { x.axpby_into(engine, Dest::scaled(y, 2.0, 0.0)) };
+        |engine: &mut (dyn ExecContext + 'static), x: &Tensor<U1, f64>, y: &mut Tensor<U1, f64>| {
+            x.axpby_into(engine, Dest::scaled(y, 2.0, 0.0))
+        };
     let result = krylov::linsolve(
         &mut op,
         &b,
@@ -306,9 +306,9 @@ fn su2_heisenberg<D: Sample>(
     engine: &mut dyn ExecContext,
     v: &GradedSpace<Su2Rule>,
     twice: usize,
-) -> TensorMap<Su2Rule, D> {
+) -> Tensor<Su2Rule, D> {
     let lambda = heisenberg_eigenvalues(twice);
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         [v, v],
         [v, v],
@@ -329,11 +329,11 @@ fn u1_heisenberg<D: Sample>(
     engine: &mut dyn ExecContext,
     v: &GradedSpace<U1>,
     twice: usize,
-) -> TensorMap<U1, D> {
+) -> Tensor<U1, D> {
     let s = twice as f64 / 2.0;
     let raise = |m: f64| (s * (s + 1.0) - m * (m + 1.0)).sqrt();
     let lower = |m: f64| (s * (s + 1.0) - m * (m - 1.0)).sqrt();
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         [v, v],
         [v, v],
@@ -646,8 +646,8 @@ fn fibonacci_vectors_carry_the_golden_ratio_weight() {
     let x = filled!(engine, [&t, &t], [&w], Complex64, 11);
     let y = filled!(engine, [&t, &t], [&w], Complex64, 12);
     let phi = (1.0 + 5f64.sqrt()) / 2.0;
-    let weighted = |a: &TensorMap<TableCategoryRule, Complex64>,
-                    b: &TensorMap<TableCategoryRule, Complex64>| {
+    let weighted = |a: &Tensor<TableCategoryRule, Complex64>,
+                    b: &Tensor<TableCategoryRule, Complex64>| {
         let mut sum = Complex64::new(0.0, 0.0);
         for (sector, ab) in a.blocks().unwrap() {
             let bb = b.block(sector).unwrap();
@@ -674,13 +674,13 @@ fn fibonacci_vectors_carry_the_golden_ratio_weight() {
     );
 
     // H = -P_𝟙 on τ ⊗ τ: eigenvalue -1 on channel 𝟙, 0 on channel τ.
-    let h = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&t, &t], [&t, &t], |trees, _| {
+    let h = Tensor::<_, Complex64>::from_subblock_fn(engine, [&t, &t], [&t, &t], |trees, _| {
         Complex64::new(if *trees.coupled() == one { -1.0 } else { 0.0 }, 0.0)
     })
     .unwrap();
     let mut op = |engine: &mut (dyn ExecContext + 'static),
-                  x: &TensorMap<TableCategoryRule, Complex64>,
-                  y: &mut TensorMap<TableCategoryRule, Complex64>| {
+                  x: &Tensor<TableCategoryRule, Complex64>,
+                  y: &mut Tensor<TableCategoryRule, Complex64>| {
         h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
     };
     let mut ws = Workspace::with_capacity(&x, 6, engine).unwrap();
@@ -712,7 +712,7 @@ fn warm_eigsolve_allocates_only_its_results() {
         ],
     )
     .unwrap();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 3).unwrap();
     let adjoint = a.adjoint(engine).unwrap();
     let h = a.axpby(engine, 1.0, &adjoint, 1.0).unwrap();
     let x0 = filled!(engine, [&v, &v], [&w], f64, 13);
@@ -720,11 +720,10 @@ fn warm_eigsolve_allocates_only_its_results() {
     let howmany = 2;
     let alg = Lanczos::new(12, 20, 1e-12);
     let mut ws = Workspace::with_capacity(&x0, 12, engine).unwrap();
-    let mut op = |engine: &mut (dyn ExecContext + 'static),
-                  x: &TensorMap<U1, f64>,
-                  y: &mut TensorMap<U1, f64>| {
-        h.contract_into(engine, x, APPLY, Dest::overwrite(y))
-    };
+    let mut op =
+        |engine: &mut (dyn ExecContext + 'static), x: &Tensor<U1, f64>, y: &mut Tensor<U1, f64>| {
+            h.contract_into(engine, x, APPLY, Dest::overwrite(y))
+        };
     // Warm the contraction plan and the dense backend.
     krylov::eigsolve(
         &mut op,
@@ -797,8 +796,8 @@ fn eigsolve_runs_on_the_callers_engine() {
     let want = heisenberg_eigenvalues(twice);
     let solve = |engine: &mut (dyn ExecContext + 'static)| {
         let mut op = |engine: &mut (dyn ExecContext + 'static),
-                      x: &TensorMap<U1, f64>,
-                      y: &mut TensorMap<U1, f64>| {
+                      x: &Tensor<U1, f64>,
+                      y: &mut Tensor<U1, f64>| {
             h.contract_into(engine, x, APPLY, Dest::overwrite(y))
         };
         let mut ws = Workspace::with_capacity(&x0, 10, engine).map_err(krylov::Error::Vector)?;
@@ -845,7 +844,7 @@ fn eigsolve_runs_on_the_callers_engine() {
 /// same block index in both. The ground state is the `S = 2` multiplet at
 /// `λ = −1`, with weight in every block.
 #[cfg(feature = "cuda")]
-fn spin_one(engine: &mut dyn ExecContext) -> (TensorMap<U1, f64>, TensorMap<U1, f64>) {
+fn spin_one(engine: &mut dyn ExecContext) -> (Tensor<U1, f64>, Tensor<U1, f64>) {
     let u1 = |charges: std::ops::RangeInclusive<i32>| {
         GradedSpace::new(U1, charges.map(|k| (charge(2 * i64::from(k)), 2))).unwrap()
     };
@@ -936,7 +935,7 @@ fn device_davidson_equals_the_host_solve() {
     let cpu = &mut CpuEngine::serial();
     let (h, x0) = spin_one(cpu);
     let (theta_host, x_host, _, _) = davidson!(cpu, h, x0);
-    let agrees = |cpu: &mut CpuEngine, what: &str, theta: f64, x: TensorMap<U1, f64>| {
+    let agrees = |cpu: &mut CpuEngine, what: &str, theta: f64, x: Tensor<U1, f64>| {
         assert!(
             (theta - theta_host).abs() < 1e-10,
             "{what}: {theta} vs {theta_host}"

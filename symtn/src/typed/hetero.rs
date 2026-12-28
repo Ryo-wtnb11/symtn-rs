@@ -162,7 +162,7 @@ impl ExecContext for HeteroEngine {
 
 /// One coupled-sector block as a placement rule sees it: its position in
 /// the tensor's block order and its matrix shape, both as
-/// [`TensorMap::blocks`] reports them (a lazy adjoint's blocks are its
+/// [`Tensor::blocks`] reports them (a lazy adjoint's blocks are its
 /// parent's, transposed).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockShape {
@@ -356,9 +356,9 @@ impl Eq for Residency {}
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::{HeteroEngine, Mixed, TensorMap};
+/// use symtn::{HeteroEngine, Mixed, Tensor};
 ///
-/// fn mixed_elementwise(hx: &mut HeteroEngine, t: &TensorMap<U1, f64, Mixed<f64>>) {
+/// fn mixed_elementwise(hx: &mut HeteroEngine, t: &Tensor<U1, f64, Mixed<f64>>) {
 ///     let _ = t.scale(hx, 2.0);
 ///     let _ = t.axpby(hx, 2.0, t, -1.0);
 ///     let _ = t.add(hx, t);
@@ -384,11 +384,11 @@ impl Eq for Residency {}
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::{ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
+/// use symtn::{ContractSpec, HeteroEngine, Mixed, StackedTensor};
 ///
 /// fn no_mixed_stack(
 ///     hx: &mut HeteroEngine,
-///     s: &StackedTensorMap<U1, f64, Mixed<f64>>,
+///     s: &StackedTensor<U1, f64, Mixed<f64>>,
 ///     spec: ContractSpec<'_>,
 /// ) {
 ///     let _ = s.contract(hx, s, spec);
@@ -397,9 +397,9 @@ impl Eq for Residency {}
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::{Mixed, TensorMap};
+/// use symtn::{Mixed, Tensor};
 ///
-/// fn no_mixed_slice(t: &TensorMap<U1, f64, Mixed<f64>>) {
+/// fn no_mixed_slice(t: &Tensor<U1, f64, Mixed<f64>>) {
 ///     let _ = t.dense_data();
 /// }
 /// ```
@@ -488,7 +488,7 @@ impl<D: CudaPayload> super::tensor_repr::NetworkPayloadStorage<D> for Mixed<D> {
 pub(super) fn admit_tensors<R, D: CudaPayload>(
     engines: &mut Engines<'_>,
     operation: &'static str,
-    tensors: &[&TensorMap<R, D, Mixed<D>>],
+    tensors: &[&Tensor<R, D, Mixed<D>>],
 ) -> Result<(), Error> {
     let payloads = tensors
         .iter()
@@ -502,7 +502,7 @@ pub(super) fn admit_tensors<R, D: CudaPayload>(
 type Stored<'t, R, D> = (&'t Mixed<D>, Option<&'t symtn_tensors::LazyAdjointSpace<R>>);
 
 /// The `Mixed` a tensor stores (its parent's for a lazy adjoint).
-fn stored<R, D: CudaPayload>(t: &TensorMap<R, D, Mixed<D>>) -> Result<Stored<'_, R, D>, Error> {
+fn stored<R, D: CudaPayload>(t: &Tensor<R, D, Mixed<D>>) -> Result<Stored<'_, R, D>, Error> {
     let (body, lazy) = match &t.repr {
         TypedTensorRepr::Owned(body) => (body, None),
         TypedTensorRepr::Adjoint(view) => (&view.parent, Some(&view.adjoint)),
@@ -513,7 +513,7 @@ fn stored<R, D: CudaPayload>(t: &TensorMap<R, D, Mixed<D>>) -> Result<Stored<'_,
     }
 }
 
-impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
+impl<R, D: CudaPayload> Tensor<R, D, Mixed<D>> {
     /// Where each coupled-sector block lives. A lazy adjoint reports its
     /// parent's blocks, which it reads.
     pub fn residency(&self) -> &Residency {
@@ -632,9 +632,9 @@ fn assemble<D: CudaPayload>(
 /// Rebuilds `tensor` with each stored body's payload replaced by `place`,
 /// keeping a lazy adjoint a view of its placed parent.
 fn map_payloads<R, D, S, T>(
-    tensor: &TensorMap<R, D, S>,
+    tensor: &Tensor<R, D, S>,
     place: impl FnOnce(&TypedTensorBody<R, D, S>) -> Result<T, Error>,
-) -> Result<TensorMap<R, D, T>, Error> {
+) -> Result<Tensor<R, D, T>, Error> {
     let body = |body: &Arc<TypedTensorBody<R, D, S>>| {
         Ok::<_, Error>(Arc::new(TypedTensorBody::dense(
             body.space.clone(),
@@ -647,7 +647,7 @@ fn map_payloads<R, D, S, T>(
             TypedAdjointView::new(body(&view.parent)?, view.adjoint.clone()),
         )),
     };
-    Ok(TensorMap { repr })
+    Ok(Tensor { repr })
 }
 
 impl<F: Fn(BlockShape) -> Device> By<'_, F> {
@@ -687,7 +687,7 @@ impl<F: Fn(BlockShape) -> Device> By<'_, F> {
     }
 }
 
-fn is_adjoint<R, D, S>(tensor: &TensorMap<R, D, S>) -> bool {
+fn is_adjoint<R, D, S>(tensor: &Tensor<R, D, S>) -> bool {
     matches!(tensor.repr, TypedTensorRepr::Adjoint(_))
 }
 
@@ -702,8 +702,8 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Ve
 
     fn place_tensor<R>(
         by: &mut By<'_, F>,
-        tensor: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D, Mixed<D>>, Error> {
+        tensor: &Tensor<R, D>,
+    ) -> Result<Tensor<R, D, Mixed<D>>, Error> {
         map_payloads(tensor, |body| {
             let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
             let densified;
@@ -725,8 +725,8 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Ve
 
     fn place_stack<R>(
         _: &mut By<'_, F>,
-        _: &StackedTensorMap<R, D>,
-    ) -> Result<StackedTensorMap<R, D, Mixed<D>>, Error> {
+        _: &StackedTensor<R, D>,
+    ) -> Result<StackedTensor<R, D, Mixed<D>>, Error> {
         Err(no_mixed_stack())
     }
 }
@@ -736,8 +736,8 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Cu
 
     fn place_tensor<R>(
         by: &mut By<'_, F>,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Mixed<D>>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Mixed<D>>, Error> {
         map_payloads(tensor, |body| {
             let TypedData::Dense(storage) = body.data.as_ref() else {
                 unreachable!("typed CUDA storage is never compact")
@@ -751,8 +751,8 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Cu
 
     fn place_stack<R>(
         _: &mut By<'_, F>,
-        _: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D, Mixed<D>>, Error> {
+        _: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D, Mixed<D>>, Error> {
         Err(no_mixed_stack())
     }
 }
@@ -762,8 +762,8 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
 
     fn place_tensor<R>(
         by: &mut By<'_, F>,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let body = tensor.storage_body();
         let (mixed, _) = stored(tensor)?;
         let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
@@ -787,8 +787,8 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
 
     fn place_stack<R>(
         _: &mut By<'_, F>,
-        _: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
+        _: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D, Self>, Error> {
         Err(no_mixed_stack())
     }
 }
@@ -798,8 +798,8 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for Mixed<D> {
 
     fn place_tensor<R>(
         engine: &mut CpuEngine,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
         map_payloads(tensor, |_| {
             let (mixed, _) = stored(tensor)?;
@@ -827,8 +827,8 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for Mixed<D> {
 
     fn place_stack<R>(
         _: &mut CpuEngine,
-        _: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D>, Error> {
+        _: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D>, Error> {
         Err(no_mixed_stack())
     }
 }
@@ -838,8 +838,8 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
 
     fn place_tensor<R>(
         engine: &mut CudaEngine,
-        tensor: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
+        tensor: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, CudaStorage<D>>, Error> {
         let mut cuda = crate::engine_lease::cuda_context(engine)?;
         map_payloads(tensor, |_| {
             let (mixed, _) = stored(tensor)?;
@@ -871,8 +871,8 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
 
     fn place_stack<R>(
         _: &mut CudaEngine,
-        _: &StackedTensorMap<R, D, Self>,
-    ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
+        _: &StackedTensor<R, D, Self>,
+    ) -> Result<StackedTensor<R, D, CudaStorage<D>>, Error> {
         Err(no_mixed_stack())
     }
 }

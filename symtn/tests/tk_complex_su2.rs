@@ -5,7 +5,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 fn close(got: f64, expected: f64) {
     assert!((got - expected).abs() <= 1e-10 * expected.abs().max(1.0));
@@ -27,10 +27,10 @@ fn fill(c0: i64, labels: [i64; 5], idx: &[usize]) -> f64 {
 }
 
 /// The fixture TensorKit's values below were computed on.
-pub fn source(engine: &mut dyn symtn::Engine) -> TensorMap<Su2Rule, Complex64> {
+pub fn source(engine: &mut dyn symtn::Engine) -> Tensor<Su2Rule, Complex64> {
     let rule = Arc::new(su2_rule());
     let space = GradedSpace::new(rule, [(su2_irrep(0), 1), (su2_irrep(1), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&space, &space], [&space, &space], |trees, idx| {
+    Tensor::from_subblock_fn(engine, [&space, &space], [&space, &space], |trees, idx| {
         let label = |sector: &symtn_core::LieIrrep| {
             usize::try_from(sector.dynkin().next().unwrap()).unwrap() as i64
         };

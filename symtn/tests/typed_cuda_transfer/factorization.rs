@@ -5,15 +5,15 @@ use symtn::sector::ZNIrrep;
 
 /// [`HostSvdTrunc`] for the Hermitian eigendecomposition.
 struct HostEighTrunc<R: SectorCodec, D: FactorScalar> {
-    d: TensorMap<R, D::Real>,
-    v: TensorMap<R, D>,
+    d: Tensor<R, D::Real>,
+    v: Tensor<R, D>,
     eigenvalues: Vec<symtn::SectorSpectrum<R::Sector, f64>>,
     error: f64,
 }
 
 fn host_eigh_trunc<R, D>(
     engine: &mut dyn symtn::Engine,
-    source: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
     truncation: &Truncation,
     to_f64: impl Fn(<D as FactorScalar>::Real) -> f64,
 ) -> HostEighTrunc<R, D>
@@ -53,8 +53,8 @@ where
 fn assert_reduction_parity<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    lhs: &TensorMap<R, f64>,
-    rhs: &TensorMap<R, f64>,
+    lhs: &Tensor<R, f64>,
+    rhs: &Tensor<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -81,7 +81,7 @@ fn assert_reduction_parity<R>(
 fn assert_typed_cuda_qr_matches_host<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    source: &TensorMap<R, f64>,
+    source: &Tensor<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -162,7 +162,7 @@ fn assert_typed_cuda_qr_matches_host<R>(
     );
 }
 
-fn assert_finite_r_diagonal_nonnegative<R>(right: &TensorMap<R, f64>)
+fn assert_finite_r_diagonal_nonnegative<R>(right: &Tensor<R, f64>)
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
 {
@@ -188,8 +188,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let u1_provider = Arc::new(U1);
     let u1_leg =
         GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 1), (charge(1), 1)]).unwrap();
-    let u1_lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |trees, _| {
+    let u1_lhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |trees, _| {
             if trees.coupled() == &U1Irrep::new(0).unwrap() {
                 1.0
             } else {
@@ -197,8 +197,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
             }
         })
         .unwrap();
-    let u1_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |trees, _| {
+    let u1_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1_leg], [&u1_leg], |trees, _| {
             if trees.coupled() == &U1Irrep::new(0).unwrap() {
                 3.0
             } else {
@@ -231,8 +231,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         [(spin0.clone(), 1), (spin_half.clone(), 1)],
     )
     .unwrap();
-    let su2_lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
+    let su2_lhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
             if trees.coupled() == &spin0 {
                 1.0
             } else {
@@ -240,8 +240,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
             }
         })
         .unwrap();
-    let su2_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
+    let su2_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |trees, _| {
             if trees.coupled() == &spin0 {
                 3.0
             } else {
@@ -253,14 +253,14 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     assert_eq!(su2_lhs.inner(engine, &su2_rhs).unwrap(), 19.0);
     assert_reduction_parity(engine, cuda, &su2_lhs, &su2_rhs);
 
-    let su2_rank5_lhs = TensorMap::from_subblock_fn(
+    let su2_rank5_lhs = Tensor::from_subblock_fn(
         engine,
         [&su2_leg, &su2_leg, &su2_leg],
         [&su2_leg, &su2_leg],
         |_, indices| indices.iter().sum::<usize>() as f64 + 1.0,
     )
     .unwrap();
-    let su2_rank5_rhs = TensorMap::from_subblock_fn(
+    let su2_rank5_rhs = Tensor::from_subblock_fn(
         engine,
         [&su2_leg, &su2_leg, &su2_leg],
         [&su2_leg, &su2_leg],
@@ -275,11 +275,11 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
     )
     .unwrap();
-    let fz2_lhs = TensorMap::from_subblock_fn(engine, [&fz2_leg], [&fz2_leg], |_, indices| {
+    let fz2_lhs = Tensor::from_subblock_fn(engine, [&fz2_leg], [&fz2_leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let fz2_rhs = TensorMap::from_subblock_fn(engine, [&fz2_leg], [&fz2_leg], |_, indices| {
+    let fz2_rhs = Tensor::from_subblock_fn(engine, [&fz2_leg], [&fz2_leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 3.0
     })
     .unwrap();
@@ -301,12 +301,12 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     )
     .unwrap();
     let product_lhs =
-        TensorMap::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 2.0
         })
         .unwrap();
     let product_rhs =
-        TensorMap::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 5.0
         })
         .unwrap();
@@ -317,10 +317,10 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         calls: Arc::clone(&callback_count),
     });
     let probe_leg = GradedSpace::new(Arc::clone(&probe_provider), [(ProbeSector, 1)]).unwrap();
-    let probe_lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&probe_leg], [&probe_leg], |_, _| 2.0).unwrap();
-    let probe_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&probe_leg], [&probe_leg], |_, _| 3.0).unwrap();
+    let probe_lhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&probe_leg], [&probe_leg], |_, _| 2.0).unwrap();
+    let probe_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&probe_leg], [&probe_leg], |_, _| 3.0).unwrap();
     let calls_before_reduction = callback_count.load(Ordering::SeqCst);
     let probe_rhs_device = probe_rhs.place(cuda).unwrap();
     assert_eq!(
@@ -352,7 +352,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
 
     let wider =
         GradedSpace::new(Arc::clone(&u1_provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let mismatched = TensorMap::from_subblock_fn(engine, [&wider], [&wider], |_, _| 1.0)
+    let mismatched = Tensor::from_subblock_fn(engine, [&wider], [&wider], |_, _| 1.0)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -381,8 +381,8 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| 1.0).unwrap();
+    let empty: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
     let empty_device = empty.place(cuda).unwrap();
     assert_eq!(empty_device.norm(cuda).unwrap(), 0.0);
@@ -398,7 +398,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     let u1 = Arc::new(U1);
     let tall = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3), (charge(1), 1)]).unwrap();
     let wide = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let mixed = TensorMap::from_subblock_fn(engine, [&tall], [&wide], |_, indices| {
+    let mixed = Tensor::from_subblock_fn(engine, [&tall], [&wide], |_, indices| {
         if indices[0] == indices[1] {
             6.0 + indices[0] as f64
         } else {
@@ -409,18 +409,17 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     assert_typed_cuda_qr_matches_host(engine, cuda, &mixed);
 
     let charge_zero_only = GradedSpace::new(Arc::clone(&u1), [(charge(0), 2)]).unwrap();
-    let unmatched =
-        TensorMap::from_subblock_fn(engine, [&tall], [&charge_zero_only], |_, indices| {
-            if indices[0] == indices[1] {
-                4.0 + indices[0] as f64
-            } else {
-                1.0
-            }
-        })
-        .unwrap();
+    let unmatched = Tensor::from_subblock_fn(engine, [&tall], [&charge_zero_only], |_, indices| {
+        if indices[0] == indices[1] {
+            4.0 + indices[0] as f64
+        } else {
+            1.0
+        }
+    })
+    .unwrap();
     assert_typed_cuda_qr_matches_host(engine, cuda, &unmatched);
 
-    let square = TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, indices| {
+    let square = Tensor::from_subblock_fn(engine, [&wide], [&wide], |_, indices| {
         if indices[0] == indices[1] {
             8.0 + indices[0] as f64
         } else {
@@ -433,7 +432,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     let su2 = Arc::new(su2_rule());
     let su2_leg =
         GradedSpace::new(Arc::clone(&su2), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-    let su2_tensor = TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
+    let su2_tensor = Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, indices| {
         if indices[0] == indices[1] {
             7.0 + indices[0] as f64
         } else {
@@ -459,7 +458,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     )
     .unwrap();
     let product_tensor =
-        TensorMap::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&product_leg], [&product_leg], |_, indices| {
             if indices[0] == indices[1] {
                 5.0 + indices[0] as f64
             } else {
@@ -470,7 +469,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     assert_typed_cuda_qr_matches_host(engine, cuda, &product_tensor);
 
     let multi_tree =
-        TensorMap::from_subblock_fn(engine, [&su2_leg, &su2_leg], [&su2_leg], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&su2_leg, &su2_leg], [&su2_leg], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
@@ -510,7 +509,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
         FACTOR_TERMS,
     );
 
-    let zero = TensorMap::from_subblock_fn(engine, [&wide], [&wide], |_, _| 0.0).unwrap();
+    let zero = Tensor::from_subblock_fn(engine, [&wide], [&wide], |_, _| 0.0).unwrap();
     let zero_device = zero.place(cuda).unwrap();
     let Qr {
         q: zero_left,
@@ -534,7 +533,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     assert_finite_r_diagonal_nonnegative(&zero_right);
 
     let rank_deficient_leg = GradedSpace::new(Arc::clone(&u1), [(charge(0), 3)]).unwrap();
-    let rank_deficient = TensorMap::from_subblock_fn(
+    let rank_deficient = Tensor::from_subblock_fn(
         engine,
         [&rank_deficient_leg],
         [&rank_deficient_leg],
@@ -568,7 +567,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     );
     assert_finite_r_diagonal_nonnegative(&rank_right);
 
-    let tiny_negative = TensorMap::from_subblock_fn(
+    let tiny_negative = Tensor::from_subblock_fn(
         engine,
         [&charge_zero_only],
         [&charge_zero_only],
@@ -618,8 +617,8 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
         [(ZNIrrep::new(1, zn3.category().modulus()).unwrap(), 3)],
     )
     .unwrap();
-    let empty: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| 1.0).unwrap();
+    let empty: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
     assert_typed_cuda_qr_matches_host(engine, cuda, &empty);
 
@@ -667,8 +666,8 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
 /// transpose-only admission rule would reject it.
 fn hermitian_c64<R>(
     engine: &mut dyn symtn::Engine,
-    source: &TensorMap<R, Complex64>,
-) -> TensorMap<R, Complex64>
+    source: &Tensor<R, Complex64>,
+) -> Tensor<R, Complex64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -711,7 +710,7 @@ where
 fn assert_c64_eigh_trunc_composition_matches_host<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    source: &TensorMap<R, Complex64>,
+    source: &Tensor<R, Complex64>,
     truncation: &Truncation,
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -799,7 +798,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     let cuda = &mut crate::common::cuda_engine();
     let u1 = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap();
     let host_result =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], distinct_c64_fill())
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], distinct_c64_fill())
             .unwrap();
     let hermitian = hermitian_c64(engine, &host_result);
     assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::full());
@@ -833,7 +832,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     );
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
-    let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
+    let host_result = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [&su2, &su2],
         [&su2, &su2],
@@ -850,7 +849,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
 
     // `a^T = a` but `a^H != a`: a transpose-only admission rule would accept.
     let complex_symmetric =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
             let (row, col) = (indices[0].min(indices[1]), indices[0].max(indices[1]));
             Complex64::new(1.0 + row as f64, 1.0 + col as f64)
         })
@@ -895,7 +894,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     // complex-symmetric and must be rejected.
     let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let hand_hermitian =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             match (indices[0], indices[1]) {
                 (0, 1) => Complex64::new(0.0, 1.0),
                 (1, 0) => Complex64::new(0.0, -1.0),
@@ -923,7 +922,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     numerics::assert_slices_close("values", &values, &[0.0, 0.0, 0.0, 2.0], FACTOR_TERMS);
 
     let hand_symmetric =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             if indices[0] == indices[1] {
                 Complex64::new(1.0, 0.0)
             } else {

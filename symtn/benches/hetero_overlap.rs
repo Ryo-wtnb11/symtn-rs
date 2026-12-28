@@ -50,7 +50,7 @@ use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1Irrep, U1};
 #[cfg(feature = "cuda")]
 use symtn::{BlockShape, CudaDeviceId, CudaEngine, CudaStorage, Device, HeteroEngine};
-use symtn::{Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, TensorMap};
+use symtn::{Complex64, CpuEngine, Direction, GradedSpace, HermitianTol, Pool, Tensor};
 
 struct Config {
     threads: usize,
@@ -116,7 +116,7 @@ struct Ctx {
     #[cfg(feature = "cuda")]
     hx: HeteroEngine,
     #[cfg(feature = "cuda")]
-    tiny: TensorMap<U1, f64, CudaStorage<f64>>,
+    tiny: Tensor<U1, f64, CudaStorage<f64>>,
     #[cfg(not(feature = "cuda"))]
     cpu: CpuEngine,
 }
@@ -133,7 +133,7 @@ impl Ctx {
             let cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
             let mut hx = HeteroEngine::new(cpu, [cuda]).unwrap();
             let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
-            let tiny = TensorMap::<U1, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
+            let tiny = Tensor::<U1, f64>::rand_with_seed(hx.cpu_mut(), [&leg], [&leg], 1)
                 .unwrap()
                 .place(hx.cuda_mut(0).unwrap())
                 .unwrap();
@@ -394,7 +394,7 @@ macro_rules! case {
             };
             let tensor = |cpu: &mut CpuEngine, sectors: &[_], seed| {
                 let w = space(sectors);
-                TensorMap::<_, $scalar>::rand_with_seed(cpu, [&w], [&w], seed).unwrap()
+                Tensor::<_, $scalar>::rand_with_seed(cpu, [&w], [&w], seed).unwrap()
             };
             let cpu = $ctx.cpu();
             let full = tensor(cpu, &all, 7);

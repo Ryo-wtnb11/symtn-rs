@@ -79,7 +79,7 @@ where
 {
     payload_ceiling: usize,
     last_slice_stats: Option<SymmetricSliceStats>,
-    pub(super) slots: Vec<Option<TensorMap<R, D, S>>>,
+    pub(super) slots: Vec<Option<Tensor<R, D, S>>>,
     pub(super) producers: Vec<Option<usize>>,
     pub(super) intermediates: Vec<TypedIntermediateBuffers<R, D, S>>,
     pub(super) owner_token: Option<u64>,
@@ -109,8 +109,8 @@ pub(super) struct TypedIntermediateBuffers<R, D, S = Vec<D>>
 where
     S: NetworkPayloadStorage<D>,
 {
-    pub(super) output: Option<TensorMap<R, D, S>>,
-    pub(super) parked: Option<ProviderDetachedTensorMap<D, S>>,
+    pub(super) output: Option<Tensor<R, D, S>>,
+    pub(super) parked: Option<ProviderDetachedTensor<D, S>>,
     /// The block residencies of the operands `output` was last made from.
     pub(super) operands: Option<OperandResidencies<D, S>>,
 }
@@ -169,7 +169,7 @@ impl PayloadMeterError {
 impl PayloadMeter {
     pub(super) fn new<R, D: TensorScalar, S: NetworkPayloadStorage<D>>(
         limit: usize,
-        destination: &TensorMap<R, D, S>,
+        destination: &Tensor<R, D, S>,
     ) -> std::result::Result<Self, PayloadMeterError> {
         let destination = __network::network_owned_payload(destination)
             .ok_or(PayloadMeterError::overflow(limit))?;
@@ -192,7 +192,7 @@ impl PayloadMeter {
 
     pub(super) fn set_base<'a, R: 'a, D: TensorScalar + 'a, S: NetworkPayloadStorage<D> + 'a>(
         &mut self,
-        tensors: impl IntoIterator<Item = &'a TensorMap<R, D, S>>,
+        tensors: impl IntoIterator<Item = &'a Tensor<R, D, S>>,
     ) {
         self.base.clear();
         self.base.extend(
@@ -204,7 +204,7 @@ impl PayloadMeter {
 
     pub(super) fn observe<R, D: TensorScalar, S: NetworkPayloadStorage<D>>(
         &mut self,
-        slots: &[Option<TensorMap<R, D, S>>],
+        slots: &[Option<Tensor<R, D, S>>],
         producers: &[Option<usize>],
         extra: &[Option<(usize, usize)>],
     ) -> std::result::Result<(), PayloadMeterError> {
@@ -376,7 +376,7 @@ where
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
-        let mut foreign = |tensor: &TensorMap<R, D, S>| {
+        let mut foreign = |tensor: &Tensor<R, D, S>| {
             S::admit_operands(engines, std::slice::from_ref(&tensor), false).is_err()
         };
         for buffers in &mut self.intermediates {
@@ -415,7 +415,7 @@ where
         let mut bytes = self
             .slots
             .capacity()
-            .saturating_mul(std::mem::size_of::<Option<TensorMap<R, D, S>>>())
+            .saturating_mul(std::mem::size_of::<Option<Tensor<R, D, S>>>())
             .saturating_add(
                 self.producers
                     .capacity()
@@ -477,7 +477,7 @@ where
 
     pub(super) fn activate_parked(
         &mut self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         steps: &[CompiledStep],
     ) -> Result<(), Error> {
         // Validate the complete idle set before consuming any payload. A
@@ -541,7 +541,7 @@ impl PlannedNetwork {
 #[cfg(feature = "cuda")]
 pub(super) fn cuda_operand_admission<R, D>(
     engines: &mut symtn::Engines<'_>,
-    tensors: &[&TensorMap<R, D, CudaStorage<D>>],
+    tensors: &[&Tensor<R, D, CudaStorage<D>>],
     contracts: bool,
 ) -> Result<(), Error>
 where
@@ -557,7 +557,7 @@ where
 /// engine ownership check.
 #[cfg(feature = "cuda")]
 pub(super) fn device_preflight<R, D, S>(
-    tensors: &[&TensorMap<R, D, S>],
+    tensors: &[&Tensor<R, D, S>],
     contracts: bool,
 ) -> Result<(), Error>
 where
@@ -642,9 +642,9 @@ impl PlannedNetwork {
     pub fn execute<R, D, S>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error>
+    ) -> Result<Tensor<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -672,9 +672,9 @@ impl PlannedNetwork {
     fn execute_impl<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error>
+    ) -> Result<Tensor<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -698,9 +698,9 @@ impl PlannedNetwork {
     pub(crate) fn execute_admitted<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error>
+    ) -> Result<Tensor<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -713,10 +713,10 @@ impl PlannedNetwork {
     fn execute_unmetered<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         preflighted: bool,
-    ) -> Result<TensorMap<R, D, S>, Error>
+    ) -> Result<Tensor<R, D, S>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -735,11 +735,11 @@ impl PlannedNetwork {
     pub(super) fn execute_with_workspace_meter<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         mut meter: Option<&mut PayloadMeter>,
         preflighted: bool,
-    ) -> std::result::Result<TensorMap<R, D, S>, MeteredNetworkError<Error>>
+    ) -> std::result::Result<Tensor<R, D, S>, MeteredNetworkError<Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -962,7 +962,7 @@ fn scheduled<T>(slot: Option<T>) -> T {
 
 fn return_typed_intermediate<R, D, S>(
     intermediates: &mut [TypedIntermediateBuffers<R, D, S>],
-    tensor: TensorMap<R, D, S>,
+    tensor: Tensor<R, D, S>,
     producer: Option<usize>,
     reuse_enabled: bool,
 ) where

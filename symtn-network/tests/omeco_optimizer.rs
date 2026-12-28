@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 use symtn_network::{
     ContractionPlan, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, NetworkExecutionWorkspace, NetworkIR, OmecoOptimizer, Sliced,
@@ -230,7 +230,7 @@ fn omeco_plans_execute_to_the_greedy_values() {
     let dims = [2, 16, 3, 16, 2];
     let tensors = (0..4)
         .map(|i| {
-            TensorMap::<_, f64>::rand_with_seed(
+            Tensor::<_, f64>::rand_with_seed(
                 engine,
                 [&space(dims[i])],
                 [&space(dims[i + 1])],
@@ -283,7 +283,7 @@ fn sliced_omeco_executes() {
     let dims = [2, 16, 3, 2];
     let tensors = (0..3)
         .map(|i| {
-            TensorMap::<_, f64>::rand_with_seed(
+            Tensor::<_, f64>::rand_with_seed(
                 engine,
                 [&space(dims[i])],
                 [&space(dims[i + 1])],

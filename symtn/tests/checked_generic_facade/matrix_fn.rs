@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "cgc-gen")]
-use symtn::{sector::LieIrrep, StackedTensorMap};
+use symtn::{sector::LieIrrep, StackedTensor};
 
 #[cfg(feature = "cgc-gen")]
 fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
@@ -14,8 +14,8 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 2)]).unwrap();
-    let source: TensorMap<_, D> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
+    let source: Tensor<_, D> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
             let row = ij[0] + 2 * ij[1];
             let col = ij[2] + 2 * ij[3];
             D::from_real(
@@ -44,8 +44,7 @@ fn assert_sun_checked_generic_inverse_outer_multiplicity<D>(
                 == D::from_real(1.0)
     }));
 
-    let identity: TensorMap<_, D> =
-        TensorMap::isomorphism(engine, [&leg, &leg], [&leg, &leg]).unwrap();
+    let identity: Tensor<_, D> = Tensor::isomorphism(engine, [&leg, &leg], [&leg, &leg]).unwrap();
     let terms = endomorphism_terms(source.dense_data().unwrap().len());
     let inverse = source.inv(engine, &[0, 1], &[2, 3]).unwrap();
     assert!(std::ptr::eq(inverse.rule(), provider.as_ref()));
@@ -82,8 +81,8 @@ fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, labe
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(label, 2)]).unwrap();
-    let divisor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let divisor: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             let row = indices[0] + 2 * indices[1];
             let col = indices[2] + 2 * indices[3];
             if row == col {
@@ -110,16 +109,16 @@ fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, labe
             )
             .any(|vertex| vertex.get() > 1)
     }));
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             (indices.iter().sum::<usize>()
                 + 1
                 + 3 * trees.codomain_vertices()[0].get()
                 + 5 * trees.domain_vertices()[0].get()) as f64
         })
         .unwrap();
-    let route_swapped_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let route_swapped_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             (indices.iter().sum::<usize>()
                 + 1
                 + 3 * trees.domain_vertices()[0].get()
@@ -167,8 +166,8 @@ fn assert_sun_checked_generic_left_solve(engine: &mut dyn Engine, n: usize, labe
 
     // Two members of a stack on the moved split, the second divisor doubled.
     let doubled = divisor.scale(engine, 2.0).unwrap();
-    let divisors = StackedTensorMap::pack(&[divisor.clone(), doubled]).unwrap();
-    let right = StackedTensorMap::pack(&[rhs.clone(), rhs.clone()]).unwrap();
+    let divisors = StackedTensor::pack(&[divisor.clone(), doubled]).unwrap();
+    let right = StackedTensor::pack(&[rhs.clone(), rhs.clone()]).unwrap();
     let stacked = divisors
         .solve(engine, &[1, 0], &[3, 2], &right, &[1, 0], &[3, 2])
         .unwrap();
@@ -252,7 +251,7 @@ fn sun_checked_generic_inv_preflight_counts_outer_multiplicity() {
         ],
     )
     .unwrap();
-    let accepted: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let accepted: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         [&codomain_leg, &codomain_leg],
         [&isomorphic_domain],
@@ -285,7 +284,7 @@ fn sun_checked_generic_inv_preflight_counts_outer_multiplicity() {
         ],
     )
     .unwrap();
-    let rejected: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let rejected: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         [&codomain_leg, &codomain_leg],
         [&nonisomorphic_domain],
@@ -309,8 +308,8 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(n).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(adjoint.clone(), 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, ij| {
             let left = trees.codomain_vertices()[0].get();
             let right = trees.domain_vertices()[0].get();
             if ij.iter().all(|&index| index == 0) {
@@ -354,8 +353,8 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
         .unwrap()
         .exp(engine, &[0, 1], &[2, 3])
         .unwrap();
-    let real_identity: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, _| {
+    let real_identity: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, _| {
             f64::from(trees.codomain_vertices() == trees.domain_vertices())
         })
         .unwrap();
@@ -395,8 +394,8 @@ fn assert_sun_checked_generic_exp_outer_multiplicity(
         .unwrap()
         .exp(engine, &[0, 1], &[2, 3])
         .unwrap();
-    let identity: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, _| {
+    let identity: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, _| {
             Complex64::new(
                 f64::from(trees.codomain_vertices() == trees.domain_vertices()),
                 0.0,
@@ -434,8 +433,8 @@ fn checked_generic_inv_isomorphism_preflight_failure_is_typed_and_nonpublishing(
     // Unequal sides, so the isomorphism is a provider question: equal sides
     // are isomorphic without one.
     let dual = leg.dual().unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&dual], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&dual], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.fail_algebra.store(true, Ordering::Relaxed);
     assert!(matches!(
@@ -453,8 +452,8 @@ fn checked_generic_inv_destination_admission_failure_is_typed_and_nonpublishing(
     let _serial = crate::counting_alloc::serial();
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 2.0).unwrap();
     let before = source.dense_data().unwrap().to_vec();
     provider.invalid_style.store(true, Ordering::Relaxed);
     assert!(matches!(
@@ -481,7 +480,7 @@ fn checked_generic_left_solve_accepts_distinct_provider_arcs_and_rectangular_rhs
         GradedSpace::new(Arc::clone(&lhs_provider), [(Label::Vacuum, 1)]).unwrap();
     let rhs_codomain = GradedSpace::new(Arc::clone(&rhs_provider), [(Label::X, 2)]).unwrap();
     let rhs_domain = GradedSpace::new(rhs_provider, [(Label::X, 3)]).unwrap();
-    let divisor: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let divisor: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         [&lhs_codomain],
         [&lhs_domain_x, &lhs_domain_unit],
@@ -494,8 +493,8 @@ fn checked_generic_left_solve_accepts_distinct_provider_arcs_and_rectangular_rhs
         },
     )
     .unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&rhs_codomain], [&rhs_domain], |_, indices| {
+    let rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&rhs_codomain], [&rhs_domain], |_, indices| {
             (indices[0] + 2 * indices[1] + 1) as f64
         })
         .unwrap();
@@ -542,10 +541,9 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let x = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
     let narrow = GradedSpace::new(Arc::clone(&provider), [(Label::X, 1)]).unwrap();
-    let lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&x], [&narrow], |_, _| 1.0).unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&x], [&x], |_, _| 1.0).unwrap();
+    let lhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&x], [&narrow], |_, _| 1.0).unwrap();
+    let rhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&x], [&x], |_, _| 1.0).unwrap();
     let before = lhs.dense_data().unwrap().to_vec();
     assert!(
         matches!(lhs.solve(engine, &[0], &[1], &rhs, &[0], &[1]), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::SpaceMismatch { message } if message.contains("isomorphic divisor")))
@@ -554,8 +552,8 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
 
     let foreign_provider = Arc::new(CheckedOnlyToy::new_product_probe(1));
     let foreign_x = GradedSpace::new(Arc::clone(&foreign_provider), [(Label::X, 2)]).unwrap();
-    let foreign_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&foreign_x], [&foreign_x], |_, _| 1.0).unwrap();
+    let foreign_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&foreign_x], [&foreign_x], |_, _| 1.0).unwrap();
     reset_provider_queries(&provider);
     reset_provider_queries(&foreign_provider);
     assert!(matches!(
@@ -566,8 +564,8 @@ fn checked_generic_left_solve_preflight_failures_are_nonpublishing() {
     assert_no_provider_queries(&foreign_provider);
 
     let wrong_codomain = GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1)]).unwrap();
-    let codomain_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&wrong_codomain], [&x], |_, _| 1.0).unwrap();
+    let codomain_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&wrong_codomain], [&x], |_, _| 1.0).unwrap();
     reset_provider_queries(&provider);
     assert!(matches!(
         lhs.solve(engine, &[0], &[1], &codomain_rhs, &[0], &[1]),
@@ -584,11 +582,11 @@ fn checked_generic_left_solve_singular_sectors_are_nonpublishing() {
     let provider = Arc::new(CheckedOnlyToy::new(0));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 1), (Label::X, 1)]).unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&bond], [&bond], |_, _| 1.0).unwrap();
+    let rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&bond], [&bond], |_, _| 1.0).unwrap();
     for target in [Label::Vacuum, Label::X] {
-        let divisor: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&bond], [&bond], |trees, _| {
+        let divisor: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&bond], [&bond], |trees, _| {
                 f64::from(trees.coupled() != &target)
             })
             .unwrap();
@@ -607,28 +605,26 @@ fn checked_generic_left_solve_covers_all_lazy_input_pairs() {
     let _cache = cache_shared();
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0));
     let leg = GradedSpace::new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let divisor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            if indices[0] == indices[1] {
-                2.0 + indices[0] as f64
-            } else {
-                0.0
-            }
-        })
-        .unwrap();
-    let rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            if indices[0] == indices[1] {
-                2.0 + indices[0] as f64
-            } else {
-                1.0
-            }
-        })
-        .unwrap();
+    let divisor: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        if indices[0] == indices[1] {
+            2.0 + indices[0] as f64
+        } else {
+            0.0
+        }
+    })
+    .unwrap();
+    let rhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        if indices[0] == indices[1] {
+            2.0 + indices[0] as f64
+        } else {
+            1.0
+        }
+    })
+    .unwrap();
     // Hand oracle: the divisor is diagonal and both fixtures are symmetric,
     // so every lazy/eager combination solves to `rhs[i][j] / (2 + i)`.
-    let expected: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let expected: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             let rhs = if indices[0] == indices[1] {
                 2.0 + indices[0] as f64
             } else {
@@ -681,8 +677,8 @@ fn sun_checked_generic_map_diagonal_keeps_svd_bond_and_principal_branch() {
             su_irrep(&[1, 0, 1])
         };
         let leg = GradedSpace::new(Arc::clone(&provider), [(label, 1)]).unwrap();
-        let source: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
+        let source: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |trees, _| {
                 trees.codomain_vertices()[0].get() as f64 + 1.0
             })
             .unwrap();
@@ -703,7 +699,7 @@ fn sun_checked_generic_map_diagonal_keeps_svd_bond_and_principal_branch() {
             .zip(s.materialize(engine).unwrap().dense_data().unwrap())
             .all(|(actual, expected)| (actual - expected).abs() < 1.0e-10));
 
-        let negative: TensorMap<_, Complex64> = TensorMap::diagonal(
+        let negative: Tensor<_, Complex64> = Tensor::diagonal(
             engine,
             &leg,
             leg.sectors()

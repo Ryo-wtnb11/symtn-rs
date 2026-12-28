@@ -57,8 +57,8 @@ fn composition_resolves_to_the_unswapped_unit_core() {
     // is the unit core while the contraction over the same legs is the
     // signed one: the kind, not the axes, decides the twist.
     let (v, w) = u1_legs();
-    let lhs = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 1).unwrap();
-    let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 2).unwrap();
+    let lhs = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 1).unwrap();
+    let rhs = Tensor::<_, f64>::rand_with_seed(engine, [&w], [&v], 2).unwrap();
     assert_unit_unswapped_core("U1", &route(engine, &lhs, &rhs, None).0);
 
     let rule = Arc::new(symtn_sectors::Product::new(FermionParity, U1).unwrap());
@@ -69,8 +69,8 @@ fn composition_resolves_to_the_unswapped_unit_core() {
         .unwrap()
         .dual()
         .unwrap();
-    let lhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&v], [&wd], |_, _| 1.0).unwrap();
-    let rhs = TensorMap::<_, f64>::from_subblock_fn(engine, [&wd], [&v], |_, _| 1.0).unwrap();
+    let lhs = Tensor::<_, f64>::from_subblock_fn(engine, [&v], [&wd], |_, _| 1.0).unwrap();
+    let rhs = Tensor::<_, f64>::from_subblock_fn(engine, [&wd], [&v], |_, _| 1.0).unwrap();
     let (compose, _) = route(engine, &lhs, &rhs, None);
     assert_unit_unswapped_core("fZ2xU1 dual leg", &compose);
     assert!(!compose
@@ -93,17 +93,17 @@ fn corrupted_stacks_fail_before_a_write_and_leave_the_engine_usable() {
     // and the CopyC route, writes no destination, and the engine's next call
     // is right.
     let (v, w) = u1_legs();
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
-    let lhs = StackedTensorMap::pack(&[&a, &a]).unwrap();
-    let rhs = StackedTensorMap::pack(&[&b, &b]).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&w], 5).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&w], [&v], 6).unwrap();
+    let lhs = StackedTensor::pack(&[&a, &a]).unwrap();
+    let rhs = StackedTensor::pack(&[&b, &b]).unwrap();
     // Length and structure shrunk together, and the payload alone.
-    let mut consistent = StackedTensorMap::pack(&[&a, &a]).unwrap();
+    let mut consistent = StackedTensor::pack(&[&a, &a]).unwrap();
     consistent.member_len -= 1;
     consistent
         .storage
         .truncate(consistent.member_len * consistent.members);
-    let mut short = StackedTensorMap::pack(&[&a, &a]).unwrap();
+    let mut short = StackedTensor::pack(&[&a, &a]).unwrap();
     short.storage.pop();
     for codomain in [[0, 1], [1, 0]] {
         let spec = ContractSpec::new(&[2], &[0], &codomain, &[2]);
@@ -148,11 +148,7 @@ fn positions(dims: &[usize], strides: &[usize], offset: usize, out: &mut Vec<usi
 /// alone: a block of the eager result whose coupled sector is not a coupled
 /// sector of both operands receives no product. Each position appears once.
 #[cfg(feature = "cuda")]
-fn hand_inactive_positions<R, D>(
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-    members: usize,
-) -> Vec<usize>
+fn hand_inactive_positions<R, D>(a: &Tensor<R, D>, b: &Tensor<R, D>, members: usize) -> Vec<usize>
 where
     R: symtn_core::TypedSectorAdmission<
             Sector = <R as symtn_core::SectorCodec>::Sector,
@@ -164,10 +160,9 @@ where
     D: TensorScalar,
 {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let coupled = |t: &TensorMap<R, D>, i: usize| {
-        format!("{:?}", t.subblock_fusion_trees(i).unwrap().coupled())
-    };
-    let sectors = |t: &TensorMap<R, D>| {
+    let coupled =
+        |t: &Tensor<R, D>, i: usize| format!("{:?}", t.subblock_fusion_trees(i).unwrap().coupled());
+    let sectors = |t: &Tensor<R, D>| {
         (0..t.subblock_count())
             .map(|i| coupled(t, i))
             .collect::<HashSet<_>>()
@@ -198,8 +193,8 @@ where
 fn assert_regions_cover<R, D>(
     what: &str,
     regions: &[symtn_dense::CudaRegion],
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
+    a: &Tensor<R, D>,
+    b: &Tensor<R, D>,
     members: usize,
 ) where
     R: symtn_core::TypedSectorAdmission<
@@ -250,8 +245,8 @@ where
         + SectorCodec,
 {
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let a = TensorMap::<_, f64>::rand_with_seed(cpu, [&v, &v], [&w], 11).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(cpu, [&w], [&v], 12).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(cpu, [&v, &v], [&w], 11).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(cpu, [&w], [&v], 12).unwrap();
     let (resolution, space) = route(cpu, &a, &b, None);
     let member_len = space.space().required_len();
     resolution.admit_cuda_members().unwrap();

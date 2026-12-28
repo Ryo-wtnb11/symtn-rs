@@ -23,7 +23,7 @@ use crate::common::su_irrep;
 use symtn::bounds::TensorScalar;
 use symtn::error::{CoreError, OperationError};
 use symtn::sector::{Product, ProductSector, U1Irrep, U1};
-use symtn::{Complex64, Error, GradedSpace, PhysicalDense, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, PhysicalDense, Tensor};
 
 /// Asserts that `dense` has `shape` and is zero except at the 1-based
 /// column-major `nonzeros`, as TensorKit prints `convert(Array, t)`.
@@ -58,7 +58,7 @@ fn assert_dense<D>(
 /// `(sector, rows, cols)` and that each is the leading-diagonal identity.
 fn assert_identity_blocks<R, D>(
     what: &str,
-    t: &TensorMap<R, D>,
+    t: &Tensor<R, D>,
     expected: &[(R::Sector, usize, usize)],
 ) where
     R: symtn::bounds::TensorRule<D>,
@@ -103,14 +103,14 @@ fn u1_isomorphism_and_isometry_are_block_identities_between_different_spaces() {
         let v = space(&[(0, 1), (1, 2)]);
         // V ⊗ V: q=0: 1·1; q=1: 1·2 + 2·1 = 4 (two trees); q=2: 2·2 = 4.
         let fused = space(&[(0, 1), (1, 4), (2, 4)]);
-        let iso: TensorMap<_, D> = TensorMap::isomorphism(engine, [&v, &v], [&fused]).unwrap();
+        let iso: Tensor<_, D> = Tensor::isomorphism(engine, [&v, &v], [&fused]).unwrap();
         let u = |charge| U1Irrep::new(charge).unwrap();
         assert_identity_blocks(
             &format!("{what} isomorphism V⊗V ← W"),
             &iso,
             &[(u(0), 1, 1), (u(1), 4, 4), (u(2), 4, 4)],
         );
-        let inverse: TensorMap<_, D> = TensorMap::isomorphism(engine, [&fused], [&v, &v]).unwrap();
+        let inverse: Tensor<_, D> = Tensor::isomorphism(engine, [&fused], [&v, &v]).unwrap();
         assert_identity_blocks(
             &format!("{what} isomorphism W ← V⊗V"),
             &inverse,
@@ -118,7 +118,7 @@ fn u1_isomorphism_and_isometry_are_block_identities_between_different_spaces() {
         );
         // q=0 lives only in the codomain, so it has no stored block.
         let small = space(&[(1, 3), (2, 1)]);
-        let w: TensorMap<_, D> = TensorMap::isometry(engine, [&v, &v], [&small]).unwrap();
+        let w: Tensor<_, D> = Tensor::isometry(engine, [&v, &v], [&small]).unwrap();
         assert_identity_blocks(
             &format!("{what} isometry V⊗V ← W'"),
             &w,
@@ -140,7 +140,7 @@ fn su2_isomorphism_and_isometry_are_block_identities_between_different_spaces() 
         // V ⊗ V, twice-spin labels: 0: 0⊗0 (1) + ½⊗½ (4) = 5 (two trees);
         // ½: 0⊗½ (2) + ½⊗0 (2) = 4 (two trees); 1: ½⊗½ (4).
         let fused = space(&[(0, 5), (1, 4), (2, 4)]);
-        let iso: TensorMap<_, D> = TensorMap::isomorphism(engine, [&v, &v], [&fused]).unwrap();
+        let iso: Tensor<_, D> = Tensor::isomorphism(engine, [&v, &v], [&fused]).unwrap();
         assert_identity_blocks(
             &format!("{what} isomorphism V⊗V ← W"),
             &iso,
@@ -148,7 +148,7 @@ fn su2_isomorphism_and_isometry_are_block_identities_between_different_spaces() 
         );
         // ½ lives only in the codomain, so it has no stored block.
         let small = space(&[(0, 2), (2, 3)]);
-        let w: TensorMap<_, D> = TensorMap::isometry(engine, [&v, &v], [&small]).unwrap();
+        let w: Tensor<_, D> = Tensor::isometry(engine, [&v, &v], [&small]).unwrap();
         assert_identity_blocks(
             &format!("{what} isometry V⊗V ← W'"),
             &w,
@@ -173,7 +173,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
         let w = space(&[(0, 2)]);
 
         // TensorKit trees of V ⊗ V at charge 0: (0,0), (-1,1), (1,-1).
-        let t: TensorMap<_, D> = TensorMap::isometry(engine, [&v, &v], [&w]).unwrap();
+        let t: Tensor<_, D> = Tensor::isometry(engine, [&v, &v], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry V⊗V ← U1(0=>2)"),
             &t.to_array(engine).unwrap(),
@@ -182,8 +182,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
         );
 
         // TensorKit trees of V ⊗ V' at charge 0: (0,0), (1,-1), (-1,1).
-        let t: TensorMap<_, D> =
-            TensorMap::isometry(engine, [&v, &v.dual().unwrap()], [&w]).unwrap();
+        let t: Tensor<_, D> = Tensor::isometry(engine, [&v, &v.dual().unwrap()], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry V⊗V' ← U1(0=>2)"),
             &t.to_array(engine).unwrap(),
@@ -193,7 +192,7 @@ fn u1_negative_charge_isometry_and_isomorphism_match_tensorkit_dense() {
 
         // W's physical order is 0 (×3), 1 (×2), -1 (×2), 2, -2.
         let fused = space(&[(0, 3), (1, 2), (-1, 2), (2, 1), (-2, 1)]);
-        let t: TensorMap<_, D> = TensorMap::isomorphism(engine, [&v, &v], [&fused]).unwrap();
+        let t: Tensor<_, D> = Tensor::isomorphism(engine, [&v, &v], [&fused]).unwrap();
         assert_dense(
             &format!("{what} isomorphism V⊗V ← W"),
             &t.to_array(engine).unwrap(),
@@ -230,7 +229,7 @@ fn su2_three_leg_isometry_matches_tensorkit_dense() {
         };
         let s = space(&[(0, 1), (1, 1)]);
         let w = space(&[(1, 4)]);
-        let t: TensorMap<_, D> = TensorMap::isometry(engine, [&s, &s, &s], [&w]).unwrap();
+        let t: Tensor<_, D> = Tensor::isometry(engine, [&s, &s, &s], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry S⊗S⊗S ← SU2(½=>4)"),
             &t.to_array(engine).unwrap(),
@@ -272,7 +271,7 @@ fn su2_three_leg_isometry_follows_tensorkit_inner_line_order() {
         let w = space(&[(1, 6)]);
         let (a, b) = ((1.0f64 / 3.0).sqrt(), (2.0f64 / 3.0).sqrt());
         let h = std::f64::consts::FRAC_1_SQRT_2;
-        let t: TensorMap<_, D> = TensorMap::isometry(engine, [&s, &s, &s], [&w]).unwrap();
+        let t: Tensor<_, D> = Tensor::isometry(engine, [&s, &s, &s], [&w]).unwrap();
         assert_dense(
             &format!("{what} isometry S⊗S⊗S ← SU2(½=>6)"),
             &t.to_array(engine).unwrap(),
@@ -324,7 +323,7 @@ fn su2_product_isometry_follows_tensorkit_inner_line_order() {
     };
     let y = space(&[((1, 1), 1)]);
     let w = space(&[((1, 1), 2), ((1, 3), 2), ((3, 1), 2), ((3, 3), 1)]);
-    let t: TensorMap<_, f64> = TensorMap::isometry(engine, [&y, &y, &y], [&w]).unwrap();
+    let t: Tensor<_, f64> = Tensor::isometry(engine, [&y, &y, &y], [&w]).unwrap();
     let mut got = Vec::new();
     for (trees, block) in t.subblocks().unwrap() {
         let columns = *block.shape().last().unwrap();
@@ -368,7 +367,7 @@ fn su3_isometry_is_the_block_identity_across_multiplicity_vertices() {
         // V ⊗ V: singlet: 8⊗8 (4) + 1⊗1 (1) = 5; octet: 8⊗8 twice (2·4)
         // + 8⊗1 (2) + 1⊗8 (2) = 12.
         let small = GradedSpace::new(provider, [(octet.clone(), 3), (singlet.clone(), 5)]).unwrap();
-        let w: TensorMap<_, D> = TensorMap::isometry(engine, [&v, &v], [&small]).unwrap();
+        let w: Tensor<_, D> = Tensor::isometry(engine, [&v, &v], [&small]).unwrap();
         assert_identity_blocks(
             &format!("{what} isometry V⊗V ← W"),
             &w,
@@ -390,18 +389,18 @@ fn an_empty_side_is_the_unit_space() {
     let unit = v.unitspace().unwrap();
     let empty: [&GradedSpace<U1>; 0] = [];
 
-    let iso: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&unit], empty).unwrap();
+    let iso: Tensor<_, f64> = Tensor::isomorphism(engine, [&unit], empty).unwrap();
     assert_identity_blocks("isomorphism one ← ()", &iso, &[(u(0), 1, 1)]);
-    let iso: TensorMap<_, f64> = TensorMap::isomorphism(engine, empty, [&unit]).unwrap();
+    let iso: Tensor<_, f64> = Tensor::isomorphism(engine, empty, [&unit]).unwrap();
     assert_identity_blocks("isomorphism () ← one", &iso, &[(u(0), 1, 1)]);
     // q=1 lives only in the codomain, so it has no stored block.
-    let w: TensorMap<_, f64> = TensorMap::isometry(engine, [&v], empty).unwrap();
+    let w: Tensor<_, f64> = Tensor::isometry(engine, [&v], empty).unwrap();
     assert_identity_blocks("isometry V ← ()", &w, &[(u(0), 2, 1)]);
 
-    let mismatch = |result: Result<TensorMap<U1, f64>, Error>| matches!(result, Err(Error::Operation(e)) if matches!(*e, OperationError::SpaceMismatch { .. }));
-    assert!(mismatch(TensorMap::isomorphism(engine, [&v], empty)));
+    let mismatch = |result: Result<Tensor<U1, f64>, Error>| matches!(result, Err(Error::Operation(e)) if matches!(*e, OperationError::SpaceMismatch { .. }));
+    assert!(mismatch(Tensor::isomorphism(engine, [&v], empty)));
     let charged = GradedSpace::new(U1, [(charge(1), 1)]).unwrap();
-    assert!(mismatch(TensorMap::isometry(engine, [&charged], empty)));
+    assert!(mismatch(Tensor::isometry(engine, [&charged], empty)));
 }
 
 /// A fused degeneracy past `usize` is a typed error, not a wrapped count.
@@ -410,17 +409,13 @@ fn an_empty_side_is_the_unit_space() {
 fn a_fused_degeneracy_overflow_is_an_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let huge = GradedSpace::new(U1, [(charge(0), 1usize << 33)]).unwrap();
-    let overflow = |result: Result<TensorMap<U1, f64>, Error>| matches!(result, Err(Error::Core(e)) if matches!(*e, CoreError::ElementCountOverflow));
-    assert!(overflow(TensorMap::isomorphism(
+    let overflow = |result: Result<Tensor<U1, f64>, Error>| matches!(result, Err(Error::Core(e)) if matches!(*e, CoreError::ElementCountOverflow));
+    assert!(overflow(Tensor::isomorphism(
         engine,
         [&huge, &huge],
         [&huge, &huge]
     )));
-    assert!(overflow(TensorMap::isometry(
-        engine,
-        [&huge, &huge],
-        [&huge]
-    )));
+    assert!(overflow(Tensor::isometry(engine, [&huge, &huge], [&huge])));
 }
 
 /// A channel the provider cannot represent (U(1) charge `i32::MAX` fused with
@@ -431,7 +426,7 @@ fn an_unrepresentable_channel_is_the_zeros_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = GradedSpace::new(U1, [(charge(i32::MAX.into()), 1)]).unwrap();
     let zeros = |codomain: &[&GradedSpace<U1>], domain: &[&GradedSpace<U1>]| {
-        TensorMap::<_, f64>::zeros(
+        Tensor::<_, f64>::zeros(
             &mut symtn_dense::CpuEngine::serial(),
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -441,11 +436,11 @@ fn an_unrepresentable_channel_is_the_zeros_error() {
     let expected = zeros(&[&v, &v], &[&v, &v]);
     assert!(matches!(expected, Error::FusionAlgebra(_)), "{expected:?}");
     assert_eq!(
-        TensorMap::<_, f64>::isomorphism(engine, [&v, &v], [&v, &v]).unwrap_err(),
+        Tensor::<_, f64>::isomorphism(engine, [&v, &v], [&v, &v]).unwrap_err(),
         expected
     );
     assert_eq!(
-        TensorMap::<_, f64>::isometry(engine, [&v, &v], [&v]).unwrap_err(),
+        Tensor::<_, f64>::isometry(engine, [&v, &v], [&v]).unwrap_err(),
         zeros(&[&v, &v], &[&v])
     );
 }

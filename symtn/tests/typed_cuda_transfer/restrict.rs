@@ -1,4 +1,4 @@
-//! `TensorMap::restrict_leg` and `embed_leg` on a real device.
+//! `Tensor::restrict_leg` and `embed_leg` on a real device.
 //!
 //! The Host operations are checked against dense expansion in
 //! `restrict_embed_leg.rs`. Here the device result must equal the Host result
@@ -188,10 +188,7 @@ fn device_embed_round_trip() {
 /// The U(1) fixture of the matrices above, real payload.
 fn u1_fixture(
     engine: &mut CpuEngine,
-) -> (
-    symtn::TensorMap<fixtures::U1, f64>,
-    GradedSpace<fixtures::U1>,
-) {
+) -> (symtn::Tensor<fixtures::U1, f64>, GradedSpace<fixtures::U1>) {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let a = GradedSpace::new(fixtures::U1, [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
     let dual = a.dual().unwrap();

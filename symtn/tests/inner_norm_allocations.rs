@@ -11,7 +11,7 @@ use symtn::bounds::TensorScalar;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::{CheckedGenericRigidSymbols, TypedSectorAdmission};
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, Tensor};
 
 type Fz2U1Rule = Product<FermionParity, U1>;
 type Fz2U1Su2Rule = Product<Fz2U1Rule, Su2Rule>;
@@ -54,10 +54,10 @@ fn warmed_non_abelian_inner_and_norm_do_not_allocate() {
     // What: cold region compilation is observable, while explicit warm-up
     // leaves both public reductions allocation-free on the caller thread.
     let space = non_abelian_space();
-    let lhs: TensorMap<Fz2U1Su2Rule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 282_401).unwrap();
-    let rhs: TensorMap<Fz2U1Su2Rule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 282_402).unwrap();
+    let lhs: Tensor<Fz2U1Su2Rule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 282_401).unwrap();
+    let rhs: Tensor<Fz2U1Su2Rule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 282_402).unwrap();
 
     let (cold, cold_allocations) = measure_calls(|| lhs.inner(engine, &rhs).unwrap());
     eprintln!("cold coupled-region initialization: {cold_allocations} allocations");
@@ -89,8 +89,8 @@ fn warmed_non_abelian_trace_does_not_allocate() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let space = non_abelian_space();
-    let owned: TensorMap<Fz2U1Su2Rule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 282_403).unwrap();
+    let owned: Tensor<Fz2U1Su2Rule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 282_403).unwrap();
     let lazy = owned.adjoint(engine).unwrap();
 
     black_box(owned.tr(engine).unwrap());
@@ -109,12 +109,12 @@ fn warmed_lazy_adjoint_inner_does_not_allocate_in_mixed_or_double_orientation() 
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let space = non_abelian_space();
-    let lhs_parent: TensorMap<Fz2U1Su2Rule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_301).unwrap();
-    let rhs_parent: TensorMap<Fz2U1Su2Rule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 666_302).unwrap();
-    let owned: TensorMap<Fz2U1Su2Rule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space], [&space, &space], 666_303).unwrap();
+    let lhs_parent: Tensor<Fz2U1Su2Rule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 666_301).unwrap();
+    let rhs_parent: Tensor<Fz2U1Su2Rule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 666_302).unwrap();
+    let owned: Tensor<Fz2U1Su2Rule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space], [&space, &space], 666_303).unwrap();
     let warm_lhs = lhs_parent.adjoint(engine).unwrap();
     let warm_rhs = rhs_parent.adjoint(engine).unwrap();
     black_box(warm_lhs.inner(engine, &owned).unwrap());
@@ -143,7 +143,7 @@ fn warmed_compact_dense_inner_does_not_allocate() {
     let spin0 = su2_irrep(0);
     let spin_half = su2_irrep(1);
     let space = GradedSpace::new(su2_rule(), [(spin0.clone(), 3), (spin_half.clone(), 2)]).unwrap();
-    let compact = TensorMap::diagonal(
+    let compact = Tensor::diagonal(
         engine,
         &space,
         [
@@ -152,8 +152,8 @@ fn warmed_compact_dense_inner_does_not_allocate() {
         ],
     )
     .unwrap();
-    let dense: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space], [&space], 1_616).unwrap();
+    let dense: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&space], [&space], 1_616).unwrap();
     let lazy = dense.adjoint(engine).unwrap();
 
     for (value, allocations) in [
@@ -217,10 +217,10 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
         [(GenericLabel::Vacuum, 1), (GenericLabel::X, 2)],
     )
     .unwrap();
-    let lhs: TensorMap<GenericToy, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], block_value).unwrap();
-    let rhs: TensorMap<GenericToy, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let lhs: Tensor<GenericToy, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], block_value).unwrap();
+    let rhs: Tensor<GenericToy, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             block_value::<Complex64>(trees, indices) * Complex64::new(0.5, -1.5)
         })
         .unwrap();
@@ -305,13 +305,13 @@ fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 0]), 2)]).unwrap();
-    let lhs: TensorMap<Lie<GenericFusion>, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let lhs: Tensor<Lie<GenericFusion>, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             trees.codomain_vertices()[0].get() as f64 + indices.iter().sum::<usize>() as f64
         })
         .unwrap();
-    let rhs: TensorMap<Lie<GenericFusion>, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let rhs: Tensor<Lie<GenericFusion>, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             2.0 * trees.domain_vertices()[0].get() as f64 - indices[0] as f64
         })
         .unwrap();
@@ -387,52 +387,50 @@ fn checked_generic_single_precision_norm() {
     )
     .unwrap();
 
-    let mut check = |what: &str,
-                     value: &dyn Fn(
-        &symtn::BlockFusionTrees<GenericLabel>,
-        &[usize],
-    ) -> Complex32| {
-        let real32: TensorMap<GenericToy, f32> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
-                value(trees, indices).re
-            })
-            .unwrap();
-        let real64: TensorMap<GenericToy, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
-                f64::from(value(trees, indices).re)
-            })
-            .unwrap();
-        let complex32: TensorMap<GenericToy, Complex32> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
-                value(trees, indices)
-            })
-            .unwrap();
-        let complex64: TensorMap<GenericToy, Complex64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
-                let z = value(trees, indices);
-                Complex64::new(z.re.into(), z.im.into())
-            })
-            .unwrap();
-        let terms = real64.dense_data().unwrap().len() as f64;
-        for (row, got, want) in [
-            (
-                "f32",
-                f64::from(real32.norm(engine).unwrap()),
-                real64.norm(engine).unwrap(),
-            ),
-            (
-                "c32",
-                f64::from(complex32.norm(engine).unwrap()),
-                complex64.norm(engine).unwrap(),
-            ),
-        ] {
-            let bound = 32.0 * terms.sqrt() * f64::from(f32::EPSILON) * want;
-            assert!(
-                want > 0.0 && (got - want).abs() <= bound,
-                "{what} {row}: {got:e} against {want:e} (tolerance {bound:e})"
-            );
-        }
-    };
+    let mut check =
+        |what: &str,
+         value: &dyn Fn(&symtn::BlockFusionTrees<GenericLabel>, &[usize]) -> Complex32| {
+            let real32: Tensor<GenericToy, f32> =
+                Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+                    value(trees, indices).re
+                })
+                .unwrap();
+            let real64: Tensor<GenericToy, f64> =
+                Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+                    f64::from(value(trees, indices).re)
+                })
+                .unwrap();
+            let complex32: Tensor<GenericToy, Complex32> =
+                Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+                    value(trees, indices)
+                })
+                .unwrap();
+            let complex64: Tensor<GenericToy, Complex64> =
+                Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+                    let z = value(trees, indices);
+                    Complex64::new(z.re.into(), z.im.into())
+                })
+                .unwrap();
+            let terms = real64.dense_data().unwrap().len() as f64;
+            for (row, got, want) in [
+                (
+                    "f32",
+                    f64::from(real32.norm(engine).unwrap()),
+                    real64.norm(engine).unwrap(),
+                ),
+                (
+                    "c32",
+                    f64::from(complex32.norm(engine).unwrap()),
+                    complex64.norm(engine).unwrap(),
+                ),
+            ] {
+                let bound = 32.0 * terms.sqrt() * f64::from(f32::EPSILON) * want;
+                assert!(
+                    want > 0.0 && (got - want).abs() <= bound,
+                    "{what} {row}: {got:e} against {want:e} (tolerance {bound:e})"
+                );
+            }
+        };
 
     for scale in [1.0_f32, 1e-24, 1e-25] {
         check(&format!("block values x{scale:e}"), &|trees, indices| {
@@ -462,7 +460,7 @@ fn warmed_checked_generic_compact_reductions_do_not_densify() {
     let _serial = crate::counting_alloc::serial();
     const K: usize = 16;
     let leg = GradedSpace::new(GenericToy, [(GenericLabel::X, K)]).unwrap();
-    let compact = TensorMap::<_, Complex64>::diagonal(
+    let compact = Tensor::<_, Complex64>::diagonal(
         engine,
         &leg,
         [(
@@ -473,8 +471,8 @@ fn warmed_checked_generic_compact_reductions_do_not_densify() {
         )],
     )
     .unwrap();
-    let dense: TensorMap<GenericToy, Complex64> =
-        TensorMap::rand_with_seed(engine, [&leg], [&leg], 1_867).unwrap();
+    let dense: Tensor<GenericToy, Complex64> =
+        Tensor::rand_with_seed(engine, [&leg], [&leg], 1_867).unwrap();
     let lazy = dense.adjoint(engine).unwrap();
     // One `K x K` complex payload: the result. A densified compact operand
     // would be a second allocation of exactly this size.
@@ -564,10 +562,10 @@ fn warmed_complex_symbol_reductions_do_not_allocate() {
         ],
     )
     .unwrap();
-    let lhs: TensorMap<TableCategoryRule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 228_101).unwrap();
-    let rhs: TensorMap<TableCategoryRule, Complex64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space, &space], 228_102).unwrap();
+    let lhs: Tensor<TableCategoryRule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 228_101).unwrap();
+    let rhs: Tensor<TableCategoryRule, Complex64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space, &space], 228_102).unwrap();
     let lazy = lhs.adjoint(engine).unwrap();
 
     black_box(lhs.inner(engine, &rhs).unwrap());

@@ -6,8 +6,8 @@ use symtn::Dest;
 fn assert_direct_contract_and_compose<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    lhs: &TensorMap<R, f64>,
-    rhs: &TensorMap<R, f64>,
+    lhs: &Tensor<R, f64>,
+    rhs: &Tensor<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -57,11 +57,11 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
 
     let u1_rule = Arc::new(U1);
     let u1 = GradedSpace::new(Arc::clone(&u1_rule), [(charge(0), 2), (charge(1), 1)]).unwrap();
-    let u1_lhs = TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+    let u1_lhs = Tensor::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let u1_rhs = TensorMap::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+    let u1_rhs = Tensor::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 2.0
     })
     .unwrap();
@@ -74,12 +74,12 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     )
     .unwrap();
     let su2_lhs =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2, &su2], [&su2, &su2], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&su2, &su2, &su2], [&su2, &su2], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
     let su2_rhs =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2, &su2], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2, &su2], |_, indices| {
             indices.iter().sum::<usize>() as f64 + 3.0
         })
         .unwrap();
@@ -100,11 +100,11 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
         ],
     )
     .unwrap();
-    let product_lhs = TensorMap::from_subblock_fn(engine, [&product], [&product], |_, indices| {
+    let product_lhs = Tensor::from_subblock_fn(engine, [&product], [&product], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let product_rhs = TensorMap::from_subblock_fn(engine, [&product], [&product], |_, indices| {
+    let product_rhs = Tensor::from_subblock_fn(engine, [&product], [&product], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 4.0
     })
     .unwrap();
@@ -125,14 +125,14 @@ fn typed_cuda_direct_execution_matches_host_providers_and_structure() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    let product_multileg_lhs = TensorMap::from_subblock_fn(
+    let product_multileg_lhs = Tensor::from_subblock_fn(
         engine,
         [&product],
         [&product_dual, &product_dual],
         |_, indices| indices.iter().sum::<usize>() as f64 + 1.0,
     )
     .unwrap();
-    let product_multileg_rhs = TensorMap::from_subblock_fn(
+    let product_multileg_rhs = Tensor::from_subblock_fn(
         engine,
         [&product_dual, &product_dual],
         [&product],
@@ -149,7 +149,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
     let cuda = &mut crate::common::cuda_engine();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
-    let host = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let host = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
@@ -236,10 +236,10 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         [(ZNIrrep::new(0, zn4.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let zn3_tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&zn3_leg], [&zn3_leg], |_, _| 1.0).unwrap();
-    let zn4_tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&zn4_leg], [&zn4_leg], |_, _| 1.0).unwrap();
+    let zn3_tensor: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&zn3_leg], [&zn3_leg], |_, _| 1.0).unwrap();
+    let zn4_tensor: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&zn4_leg], [&zn4_leg], |_, _| 1.0).unwrap();
     let zn3_device = zn3_tensor.place(cuda).unwrap();
     let zn4_device = zn4_tensor.place(cuda).unwrap();
     assert!(zn3_device
@@ -280,10 +280,10 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         [(ZNIrrep::new(2, zn3.category().modulus()).unwrap(), 1)],
     )
     .unwrap();
-    let zero_lhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&left_open], [&seam], |_, _| 1.0).unwrap();
-    let zero_rhs: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&seam], [&right_open], |_, _| 1.0).unwrap();
+    let zero_lhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&left_open], [&seam], |_, _| 1.0).unwrap();
+    let zero_rhs: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&seam], [&right_open], |_, _| 1.0).unwrap();
     assert_eq!(zero_lhs.subblock_count(), 0);
     assert_eq!(zero_rhs.subblock_count(), 0);
     let zero_rhs_device = zero_rhs.place(cuda).unwrap();
@@ -301,8 +301,8 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
 fn assert_c64_contract_and_compose<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    lhs: &TensorMap<R, Complex64>,
-    rhs: &TensorMap<R, Complex64>,
+    lhs: &Tensor<R, Complex64>,
+    rhs: &Tensor<R, Complex64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -391,26 +391,26 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
 
     let u1 = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)]).unwrap();
     let host_result =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
             complex_entry(indices, 1.0)
         })
         .unwrap();
     let host_result_2 =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+        Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
             complex_entry(indices, 2.0)
         })
         .unwrap();
     assert_c64_contract_and_compose(engine, cuda, &host_result, &host_result_2);
 
     let su2 = GradedSpace::new(su2_rule(), [(su2_irrep(0), 1), (su2_irrep(1), 2)]).unwrap();
-    let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
+    let host_result = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [&su2, &su2, &su2],
         [&su2, &su2],
         |_, indices| complex_entry(indices, 1.0),
     )
     .unwrap();
-    let host_result_2 = TensorMap::<_, Complex64>::from_subblock_fn(
+    let host_result_2 = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [&su2, &su2],
         [&su2, &su2, &su2],
@@ -432,14 +432,14 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     )
     .and_then(|space| space.dual())
     .unwrap();
-    let host_result = TensorMap::<_, Complex64>::from_subblock_fn(
+    let host_result = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [&fz2],
         [&fz2_dual, &fz2_dual],
         |_, indices| complex_entry(indices, 1.0),
     )
     .unwrap();
-    let host_result_2 = TensorMap::<_, Complex64>::from_subblock_fn(
+    let host_result_2 = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [&fz2_dual, &fz2_dual],
         [&fz2],
@@ -449,16 +449,14 @@ fn typed_cuda_c64_contract_and_compose_match_host() {
     assert_c64_contract_and_compose(engine, cuda, &host_result, &host_result_2);
 
     // General axes are admitted: these scopes agree with the Host.
-    let host_lhs =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
-            complex_entry(indices, 5.0)
-        })
-        .unwrap();
-    let host_rhs =
-        TensorMap::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
-            complex_entry(indices, 6.0)
-        })
-        .unwrap();
+    let host_lhs = Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+        complex_entry(indices, 5.0)
+    })
+    .unwrap();
+    let host_rhs = Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], |_, indices| {
+        complex_entry(indices, 6.0)
+    })
+    .unwrap();
     let lhs = host_lhs.place(cuda).unwrap();
     let rhs = host_rhs.place(cuda).unwrap();
     for spec in [
@@ -507,11 +505,11 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // of the plan's inactive blocks.
     let outer = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
     let inner = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&outer], [&inner], 761_000)
+    let lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&outer], [&inner], 761_000)
         .unwrap()
         .place(cuda)
         .unwrap();
-    let rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&inner], [&outer], 761_001)
+    let rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&inner], [&outer], 761_001)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -531,7 +529,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     );
 
     let poisoned = |engine: &mut dyn symtn::Engine, cuda: &mut symtn::CudaEngine| {
-        TensorMap::<U1, f64>::from_subblock_fn(engine, [&outer], [&outer], |_, _| 7.5)
+        Tensor::<U1, f64>::from_subblock_fn(engine, [&outer], [&outer], |_, _| 7.5)
             .unwrap()
             .place(cuda)
             .unwrap()
@@ -579,7 +577,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
         .unwrap()
         .to_vec();
     let assert_rejected =
-        |label: &str, result: Result<(), symtn::Error>, dst: &TensorMap<U1, f64, CudaStorage>| {
+        |label: &str, result: Result<(), symtn::Error>, dst: &Tensor<U1, f64, CudaStorage>| {
             assert!(result.is_err(), "{label} must be rejected");
             assert_eq!(
                 dst.place(&mut symtn::CpuEngine::serial())
@@ -642,7 +640,7 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // catch what the length check cannot.
     let drifted = GradedSpace::new(U1, [(charge(0), 2), (charge(4), 3)]).unwrap();
     let mut wrong_space =
-        TensorMap::<U1, f64>::from_subblock_fn(engine, [&drifted], [&drifted], |_, _| 7.5)
+        Tensor::<U1, f64>::from_subblock_fn(engine, [&drifted], [&drifted], |_, _| 7.5)
             .unwrap()
             .place(cuda)
             .unwrap();
@@ -717,11 +715,11 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // A destination whose blocks all exist but none of which any GEMM reaches:
     // the inactive-block zeroing alone produces the whole result.
     let disjoint = GradedSpace::new(U1, [(charge(7), 2)]).unwrap();
-    let empty_lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&outer], [&disjoint], 761_002)
+    let empty_lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&outer], [&disjoint], 761_002)
         .unwrap()
         .place(cuda)
         .unwrap();
-    let empty_rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&disjoint], [&outer], 761_003)
+    let empty_rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&disjoint], [&outer], 761_003)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -753,16 +751,16 @@ fn typed_cuda_contract_into_matches_the_returning_contraction() {
     // A destination space with no coupled sector at all: `required_len` is 0,
     // so the replay writes nothing.
     let single = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let zero_lhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&single], [&single], 761_004)
+    let zero_lhs = Tensor::<U1, f64>::rand_with_seed(engine, [&single], [&single], 761_004)
         .unwrap()
         .place(cuda)
         .unwrap();
-    let zero_rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&single], [&disjoint], 761_005)
+    let zero_rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&single], [&disjoint], 761_005)
         .unwrap()
         .place(cuda)
         .unwrap();
     let mut zero_destination =
-        TensorMap::<U1, f64>::from_subblock_fn(engine, [&single], [&disjoint], |_, _| 7.5)
+        Tensor::<U1, f64>::from_subblock_fn(engine, [&single], [&disjoint], |_, _| 7.5)
             .unwrap()
             .place(cuda)
             .unwrap();

@@ -21,7 +21,7 @@ use std::hash::{Hash, Hasher};
 use symtn::{Dest, Engine};
 
 use num_complex::Complex64;
-use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, Tensor};
 
 use crate::tables::*;
 
@@ -29,7 +29,7 @@ use crate::tables::*;
 /// entry of the `O(1)`-magnitude payload.
 const BOUND: f64 = 256.0 * f64::EPSILON;
 
-type Ising = TensorMap<TableCategoryRule, Complex64>;
+type Ising = Tensor<TableCategoryRule, Complex64>;
 type Transform<'a> = &'a dyn Fn(&mut dyn Engine, &Ising) -> Result<Ising, symtn::Error>;
 type Entries = BTreeMap<(BlockFusionTrees<TableObject>, Vec<usize>), Complex64>;
 
@@ -81,7 +81,7 @@ fn adjoint_entry(trees: &BlockFusionTrees<TableObject>, indices: &[usize], salt:
     Complex64::new(side(2 * salt), side(2 * salt + 1)).conj()
 }
 
-fn entries(tensor: &TensorMap<TableCategoryRule, Complex64>) -> Entries {
+fn entries(tensor: &Tensor<TableCategoryRule, Complex64>) -> Entries {
     let mut out = Entries::new();
     for (trees, block) in tensor.subblocks().unwrap() {
         let shape = block.shape().to_vec();
@@ -137,10 +137,10 @@ fn fixture() -> Fixture {
     Fixture { leg }
 }
 
-fn parent(fixture: &Fixture, salt: u8) -> TensorMap<TableCategoryRule, Complex64> {
+fn parent(fixture: &Fixture, salt: u8) -> Tensor<TableCategoryRule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let v = &fixture.leg;
-    TensorMap::from_subblock_fn(engine, [v, v, v], [v], |trees, indices| {
+    Tensor::from_subblock_fn(engine, [v, v, v], [v], |trees, indices| {
         entry(trees, indices, salt)
     })
     .unwrap()

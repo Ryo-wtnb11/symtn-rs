@@ -11,7 +11,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::U1;
-use symtn::{CpuEngine, CudaStorage, TensorMap};
+use symtn::{CpuEngine, CudaStorage, Tensor};
 
 use crate::fixtures::{alternating, hetero};
 use crate::legs::u1_leg;
@@ -23,14 +23,14 @@ macro_rules! check_pair {
         let cpu = &mut CpuEngine::serial();
         let mut hx = hetero();
         let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
-        let x: TensorMap<U1, $from> =
-            TensorMap::rand_with_seed(cpu, [&leg, &leg], [&leg], $seed).unwrap();
+        let x: Tensor<U1, $from> =
+            Tensor::rand_with_seed(cpu, [&leg, &leg], [&leg], $seed).unwrap();
         let want = x.convert::<$to>(cpu).unwrap();
         let want = want.dense_data().unwrap();
 
-        let device: TensorMap<U1, $from, CudaStorage<$from>> =
+        let device: Tensor<U1, $from, CudaStorage<$from>> =
             x.place(hx.cuda_mut(0).unwrap()).unwrap();
-        let got: TensorMap<U1, $to, CudaStorage<$to>> =
+        let got: Tensor<U1, $to, CudaStorage<$to>> =
             device.convert::<$to>(hx.cuda_mut(0).unwrap()).unwrap();
         assert_eq!(got.place(cpu).unwrap().dense_data().unwrap(), want, "CUDA");
 

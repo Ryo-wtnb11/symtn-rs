@@ -63,15 +63,15 @@ on_each_engine! {
 
         let leg = fz2_leg(false);
         let dual = fz2_leg(true);
-        let real: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg, &leg], real_fill)
+        let real: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &dual], [&leg, &leg], real_fill)
                 .unwrap();
         assert!(real.subblock_count() >= 2, "multi-block fixture");
         signs_only!(
             B, device, "fZ2/f64", real,
             [&[0usize][..], &[1][..], &[3][..], &[0, 3][..], &[1, 2, 3][..], &[0, 1, 1, 3][..]]
         );
-        let complex: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let complex: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine, [&leg, &dual], [&leg, &leg], complex_fill,
         )
         .unwrap();
@@ -90,7 +90,7 @@ on_each_engine! {
             ],
         )
         .unwrap();
-        let product_u1: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+        let product_u1: Tensor<_, f64> = Tensor::from_subblock_fn(
             engine, [&leg_u1, &leg_u1], [&leg_u1, &leg_u1], real_fill,
         )
         .unwrap();
@@ -112,7 +112,7 @@ on_each_engine! {
             ],
         )
         .unwrap();
-        let product_su2: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let product_su2: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine, [&leg_su2, &leg_su2], [&leg_su2, &leg_su2], complex_fill,
         )
         .unwrap();
@@ -134,7 +134,7 @@ on_each_engine! {
         let engine = &mut symtn::CpuEngine::serial();
         let leg = fz2_leg(false);
         let dual = fz2_leg(true);
-        let tensor: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+        let tensor: Tensor<_, Complex64> = Tensor::from_subblock_fn(
             engine, [&leg, &dual], [&leg, &leg], complex_fill,
         )
         .unwrap();
@@ -164,8 +164,8 @@ on_each_engine! {
         );
 
         let u1 = u1_leg_2_1_2();
-        let bosonic: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill)
+        let bosonic: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill)
                 .unwrap();
         let bosonic_source = B::upload(device, &bosonic);
         for legs in [&[0usize][..], &[1, 3][..]] {
@@ -191,16 +191,16 @@ on_each_engine! {
             GradedSpace::new(FermionParity, [(FermionParityIrrep::EVEN, 2)]).unwrap();
         let odd =
             GradedSpace::new(FermionParity, [(FermionParityIrrep::ODD, 1)]).unwrap();
-        let empty: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&even], [&odd], real_fill).unwrap();
+        let empty: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&even], [&odd], real_fill).unwrap();
         assert!(empty.dense_data().unwrap().is_empty(), "the fixture carries no element");
         let source = B::upload(device, &empty);
         let twisted = source.twist(device, &[0, 1], Direction::Forward).unwrap();
         assert!(B::download(device, &twisted).dense_data().unwrap().is_empty());
 
         let leg = fz2_leg(false);
-        let host: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg], real_fill).unwrap();
+        let host: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg], real_fill).unwrap();
         let source = B::upload(device, &host);
         for (axis, direction) in [(2, Direction::Forward), (7, Direction::Inverse)] {
             assert_eq!(

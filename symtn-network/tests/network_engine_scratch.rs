@@ -8,7 +8,7 @@
 //! the caller's workspace.
 
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, Tensor};
 use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork};
 
 use crate::counting_alloc;
@@ -28,9 +28,9 @@ fn warm_network_contract_allocates_no_route_scratch() {
         space(19),
         space(23),
     );
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [&x], [&c], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [&c], [&y, &z, &u], 2).unwrap();
-    let t = TensorMap::<_, f64>::rand_with_seed(engine, [&y, &z], [&w], 3).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&x], [&c], 1).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&c], [&y, &z, &u], 2).unwrap();
+    let t = Tensor::<_, f64>::rand_with_seed(engine, [&y, &z], [&w], 3).unwrap();
     let intermediate = 7 * 13 * 17 * 19 * size_of::<f64>();
     let network = || {
         net(

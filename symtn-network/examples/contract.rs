@@ -6,10 +6,10 @@
 //! Run with `cargo run -p symtn-network --example contract`.
 
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Error, GradedSpace, Tensor};
 use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace, Sliced};
 
-type T = TensorMap<U1, f64>;
+type T = Tensor<U1, f64>;
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

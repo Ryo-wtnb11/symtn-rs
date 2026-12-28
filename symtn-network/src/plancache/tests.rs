@@ -4,7 +4,7 @@ use crate::network::{NetworkExecutionWorkspace, PlannedNetwork};
 use crate::{Network, TemporaryLabel};
 use std::sync::Arc;
 use symtn::sector::U1;
-use symtn::{Complex64, ContractSpec, GradedSpace, TensorMap};
+use symtn::{Complex64, ContractSpec, GradedSpace, Tensor};
 
 /// Plan-cache state a metadata rejection must leave as it was: the process's
 /// plan counters, the engine's workspace statistics, and the network
@@ -144,10 +144,9 @@ struct Rejections<T, P> {
     cc_flag: T,
 }
 
-type ProbeMap<const ANYONIC: bool> =
-    TensorMap<crate::braiding_probe::RealBraidingProbe<ANYONIC>, f64>;
+type ProbeMap<const ANYONIC: bool> = Tensor<crate::braiding_probe::RealBraidingProbe<ANYONIC>, f64>;
 
-fn rejections(engine: &mut dyn symtn::Engine) -> Rejections<TensorMap<U1, f64>, ProbeMap<true>> {
+fn rejections(engine: &mut dyn symtn::Engine) -> Rejections<Tensor<U1, f64>, ProbeMap<true>> {
     use crate::braiding_probe::{ProbeSector, RealBraidingProbe};
     use symtn::sector::charge;
     let provider = Arc::new(U1);
@@ -173,7 +172,7 @@ fn rejections(engine: &mut dyn symtn::Engine) -> Rejections<TensorMap<U1, f64>, 
               codomain: &[&GradedSpace<U1>],
               domain: &[&GradedSpace<U1>],
               seed| {
-        TensorMap::<U1, f64>::rand_with_seed(
+        Tensor::<U1, f64>::rand_with_seed(
             engine,
             codomain.iter().copied(),
             domain.iter().copied(),
@@ -182,7 +181,7 @@ fn rejections(engine: &mut dyn symtn::Engine) -> Rejections<TensorMap<U1, f64>, 
         .unwrap()
     };
     let probe = |engine: &mut dyn symtn::Engine, rank: usize, seed| {
-        TensorMap::rand_with_seed(engine, vec![&p; rank], vec![&p; rank], seed).unwrap()
+        Tensor::rand_with_seed(engine, vec![&p; rank], vec![&p; rank], seed).unwrap()
     };
     Rejections {
         a: u1(engine, &[&v], &[&v], 1_371_000),
@@ -399,7 +398,7 @@ fn device_metadata_rejections_leave_state_untouched() {
         h.probe_a.place(&mut *cuda).unwrap(),
         h.probe_b.place(&mut *cuda).unwrap(),
     );
-    let mut lift = |tensor: &TensorMap<U1, f64>| tensor.place(&mut *cuda).unwrap();
+    let mut lift = |tensor: &Tensor<U1, f64>| tensor.place(&mut *cuda).unwrap();
     let (a, b, b_sector, b_dual) = (lift(&h.a), lift(&h.b), lift(&h.b_sector), lift(&h.b_dual));
     let (cc_a, cc_b, cc_degeneracy, cc_flag) = (
         lift(&h.cc_a),

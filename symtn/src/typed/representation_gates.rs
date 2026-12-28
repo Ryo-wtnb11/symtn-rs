@@ -143,7 +143,7 @@ impl HostReadableStorage<f64> for NonCloneHost {
     }
 }
 
-fn owned<R, D, S>(tensor: &TensorMap<R, D, S>) -> &Arc<TypedTensorBody<R, D, S>> {
+fn owned<R, D, S>(tensor: &Tensor<R, D, S>) -> &Arc<TypedTensorBody<R, D, S>> {
     tensor.owned_body().expect("test fixture must be owned")
 }
 
@@ -161,7 +161,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-fn u1_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<U1, f64> {
+fn u1_lazy_fixture(engine: &mut dyn Engine) -> Tensor<U1, f64> {
     let provider = Arc::new(U1);
     let left = GradedSpace::new(Arc::clone(&provider), [(charge(-1), 1), (charge(0), 2)]).unwrap();
     let right = GradedSpace::new(Arc::clone(&provider), [(charge(0), 3), (charge(1), 1)])
@@ -169,7 +169,7 @@ fn u1_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<U1, f64> {
         .unwrap();
     let domain =
         GradedSpace::new(provider, [(charge(-1), 2), (charge(0), 1), (charge(1), 2)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&left, &right], [&domain], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&left, &right], [&domain], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap()
@@ -179,7 +179,7 @@ fn u1_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<U1, f64> {
 fn storage_parameter_clone_shares_non_clone_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let source = u1_lazy_fixture(engine);
-    let tensor: TensorMap<_, _, NonCloneHost> = TensorMap {
+    let tensor: Tensor<_, _, NonCloneHost> = Tensor {
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             NonCloneHost(source.dense_data().unwrap().to_vec()),
@@ -214,13 +214,12 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
     let source = u1_lazy_fixture(engine);
     let values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0];
     let index = std::cell::Cell::new(0usize);
-    let dense =
-        TensorMap::from_subblock_fn(engine, &source.codomain(), &source.domain(), |_, _| {
-            let i = index.get();
-            index.set(i + 1);
-            values[i % values.len()]
-        })
-        .unwrap();
+    let dense = Tensor::from_subblock_fn(engine, &source.codomain(), &source.domain(), |_, _| {
+        let i = index.get();
+        index.set(i + 1);
+        values[i % values.len()]
+    })
+    .unwrap();
     let source_bits: Vec<_> = dense
         .dense_data()
         .unwrap()
@@ -302,7 +301,7 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
 
     let empty_leg = GradedSpace::new(U1, [(charge(0), 0)]).unwrap();
     let empty =
-        TensorMap::from_subblock_fn(engine, [&empty_leg], [&empty_leg], |_, _| f64::NAN).unwrap();
+        Tensor::from_subblock_fn(engine, [&empty_leg], [&empty_leg], |_, _| f64::NAN).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
     assert!(empty
         .zeros_like(engine)
@@ -312,10 +311,10 @@ fn typed_zeros_like_is_exact_and_representation_preserving() {
         .is_empty());
 }
 
-fn su2_lazy_fixture(engine: &mut dyn Engine) -> TensorMap<Su2Rule, f64> {
+fn su2_lazy_fixture(engine: &mut dyn Engine) -> Tensor<Su2Rule, f64> {
     let provider = Arc::new(su2_rule());
     let leg = GradedSpace::new(provider, [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, indices| {
         indices.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap()
@@ -325,7 +324,7 @@ fn u1_matrix_fixture(
     engine: &mut dyn Engine,
     codomain: impl IntoIterator<Item = (i32, usize)>,
     domain: impl IntoIterator<Item = (i32, usize)>,
-) -> TensorMap<U1, f64> {
+) -> Tensor<U1, f64> {
     let provider = Arc::new(U1);
     let codomain = GradedSpace::new(
         Arc::clone(&provider),
@@ -341,14 +340,14 @@ fn u1_matrix_fixture(
             .map(|(q, degeneracy)| (charge(q.into()), degeneracy)),
     )
     .unwrap();
-    TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, indices| {
+    Tensor::from_subblock_fn(engine, [&codomain], [&domain], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap()
 }
 
-fn genuinely_complex<R>(source: &TensorMap<R, f64>) -> TensorMap<R, num_complex::Complex64> {
-    TensorMap {
+fn genuinely_complex<R>(source: &Tensor<R, f64>) -> Tensor<R, num_complex::Complex64> {
+    Tensor {
         repr: owned_repr(TypedTensorBody::dense(
             source.logical_space().clone(),
             source
@@ -364,8 +363,8 @@ fn genuinely_complex<R>(source: &TensorMap<R, f64>) -> TensorMap<R, num_complex:
 
 fn assert_typed_map_close<R, D>(
     engine: &mut dyn Engine,
-    actual: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
+    actual: &Tensor<R, D>,
+    expected: &Tensor<R, D>,
     tolerance: f64,
 ) where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
@@ -389,10 +388,10 @@ fn assert_typed_map_close<R, D>(
 
 fn assert_polar_factors<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
-    target: &TensorMap<R, D>,
-    actual: &(TensorMap<R, D>, TensorMap<R, D>),
-    expected: &(TensorMap<R, D>, TensorMap<R, D>),
+    source: &Tensor<R, D>,
+    target: &Tensor<R, D>,
+    actual: &(Tensor<R, D>, Tensor<R, D>),
+    expected: &(Tensor<R, D>, Tensor<R, D>),
     left: bool,
 ) where
     R: TypedSectorAdmission<
@@ -440,7 +439,7 @@ fn assert_polar_factors<R, D>(
     );
 }
 
-fn eager_adjoint_oracle<R, D>(source: &TensorMap<R, D>) -> TensorMap<R, D>
+fn eager_adjoint_oracle<R, D>(source: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
     D: TensorScalar,
@@ -448,7 +447,7 @@ where
     let (space, data) =
         symtn_tensors::adjoint_bound_dyn(source.logical_space(), source.dense_data().unwrap())
             .unwrap();
-    TensorMap {
+    Tensor {
         repr: owned_repr(TypedTensorBody::dense(space, data)),
     }
 }
@@ -462,10 +461,10 @@ const GATE_TERMS: usize = 16;
 /// A rank-(1, 1) domain leg against a rank-(1, 1) codomain leg, default split.
 const RANK_TWO_COMPOSE: ContractSpec<'static> = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
-fn fixture(engine: &mut dyn Engine) -> TensorMap<ZN, f64> {
+fn fixture(engine: &mut dyn Engine) -> Tensor<ZN, f64> {
     let leg = GradedSpace::new(ZN::new(2).unwrap(), [(ZNIrrep::new(0, 2).unwrap(), 8)]).unwrap();
     let mut state = 0x5eed_0580u64;
-    TensorMap::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
+    Tensor::from_subblock_fn(engine, [&leg], [&leg], move |_, _| {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
         ((state >> 33) as f64) / (u32::MAX as f64) - 0.5
     })
@@ -495,7 +494,7 @@ fn clone_copies_no_payload_bytes() {
 /// sector (θ = 1 everywhere on it) while leg 1 and the domain leg carry
 /// the odd sector too — so one tensor exposes both twist short-circuit
 /// answers.
-fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParity, f64> {
+fn fz2_fixture(engine: &mut dyn Engine) -> Tensor<symtn_core::FermionParity, f64> {
     let provider = Arc::new(symtn_core::FermionParity);
     let even_only =
         GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::EVEN, 2)]).unwrap();
@@ -505,7 +504,7 @@ fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParity, 
     )
     .unwrap();
     let mut state = 0x5eed_0613u64;
-    TensorMap::from_subblock_fn(engine, [&even_only, &mixed], [&mixed], move |_, _| {
+    Tensor::from_subblock_fn(engine, [&even_only, &mixed], [&mixed], move |_, _| {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
         ((state >> 33) as f64) / (u32::MAX as f64) - 0.5
     })

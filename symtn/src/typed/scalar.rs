@@ -1,9 +1,9 @@
 use super::*;
 
-/// Scalar payloads supported by [`TensorMap`], base capability.
+/// Scalar payloads supported by [`Tensor`], base capability.
 ///
 /// Admits the payload-dtype-independent half of the typed API: construction
-/// and inspection, [`TensorMap::adjoint`], `scale`/`axpby`, the
+/// and inspection, [`Tensor::adjoint`], `scale`/`axpby`, the
 /// reductions (`norm`, `inner`, `tr`),
 /// contraction/`compose`/`otimes`/`cat`, the structural transforms
 /// (`permute`, `braid`, `transpose`, `repartition`, `twist`, `flip`),
@@ -31,11 +31,11 @@ use super::*;
 /// coefficients and a single-precision payload remains a compile-time
 /// boundary.
 ///
-/// [`TensorMap::norm`] returns the payload's real dtype (`f32` for `f32` and
-/// `Complex32`), [`TensorMap::inner`] and [`TensorMap::tr`] the payload type,
+/// [`Tensor::norm`] returns the payload's real dtype (`f32` for `f32` and
+/// `Complex32`), [`Tensor::inner`] and [`Tensor::tr`] the payload type,
 /// as TensorKit's do; all three also sum and weight in that type, so a
 /// single-precision reduction carries single-precision rounding, and an
-/// `f32` [`TensorMap::inner`] whose sum passes `f32::MAX` is infinite.
+/// `f32` [`Tensor::inner`] whose sum passes `f32::MAX` is infinite.
 ///
 /// Tolerances are the caller's: the predicates that take a `tol` have no
 /// default, and a tolerance chosen for `f64` (`1e-12` in the examples of this
@@ -53,19 +53,19 @@ use super::*;
 /// inference waits for the end-of-function `f64` fallback, which arrives too
 /// late for method resolution, so a payload dtype taken *solely* from float
 /// literals, whose result then has a method called on it, fails with `E0689 ambiguous numeric type {float}`. It affects
-/// [`TensorMap::diagonal`], [`TensorMap::from_subblock_fn`] closures returning
+/// [`Tensor::diagonal`], [`Tensor::from_subblock_fn`] closures returning
 /// literals, and `scale`/`axpby` coefficients on an un-annotated
 /// `zeros`/`isomorphism`/`rand_with_seed`:
 ///
 /// ```
 /// use symtn::sector::{charge, U1};
-/// use symtn::{GradedSpace, TensorMap};
+/// use symtn::{GradedSpace, Tensor};
 ///
 /// # fn main() -> Result<(), symtn::Error> {
 /// let engine = &mut symtn::CpuEngine::serial();
 /// let leg = GradedSpace::new(U1, [(charge(0), 2)])?;
 /// // Annotated, so the literals have a type to be.
-/// let t: TensorMap<U1, f64> = TensorMap::diagonal(
+/// let t: Tensor<U1, f64> = Tensor::diagonal(
 ///     engine,
 ///     &leg,
 ///     [(charge(0), vec![2.0, 3.0])],
@@ -101,13 +101,13 @@ use super::*;
     feature = "cuda",
     doc = "```
 use symtn::sector::U1;
-use symtn::TensorMap;
+use symtn::Tensor;
 
-fn single_precision_upload(engine: &mut symtn::CudaEngine, tensor: &TensorMap<U1, f32>) {
+fn single_precision_upload(engine: &mut symtn::CudaEngine, tensor: &Tensor<U1, f32>) {
     let _ = tensor.place(engine);
 }
 
-fn double_precision_upload(engine: &mut symtn::CudaEngine, tensor: &TensorMap<U1, f64>) {
+fn double_precision_upload(engine: &mut symtn::CudaEngine, tensor: &Tensor<U1, f64>) {
     let _ = tensor.place(engine);
 }
 ```"
@@ -235,10 +235,10 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::TensorScalar;
 ///
-/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -248,10 +248,10 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -260,20 +260,20 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::TensorScalar;
 ///
-/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn factorizing<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -287,13 +287,13 @@ pub(crate) type RealOf<D> = <D as FactorScalar>::Real;
     feature = "cuda",
     doc = "```
 use symtn::sector::U1;
-use symtn::{CudaStorage, TensorMap};
+use symtn::{CudaStorage, Tensor};
 
-fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f32, CudaStorage<f32>>) {
+fn f32_device_svd(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, f32, CudaStorage<f32>>) {
     let _ = tensor.svd_compact(engine, &[0], &[1]);
 }
 
-fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f64, CudaStorage<f64>>) {
+fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, f64, CudaStorage<f64>>) {
     let _ = tensor.svd_compact(engine, &[0], &[1]);
 }
 ```
@@ -301,9 +301,9 @@ fn f64_device_svd(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, f64, Cu
 ```
 use num_complex::Complex32;
 use symtn::sector::U1;
-use symtn::{CudaStorage, TensorMap};
+use symtn::{CudaStorage, Tensor};
 
-fn c32_device_qr(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, Complex32, CudaStorage<Complex32>>) {
+fn c32_device_qr(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, Complex32, CudaStorage<Complex32>>) {
     let _ = tensor.qr_compact(engine, &[0], &[1]);
 }
 ```"
@@ -317,8 +317,8 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// Scalar payloads admitted to the advanced linear-algebra family.
 ///
 /// Adds, on top of [`FactorizationScalar`]: the matrix functions
-/// ([`TensorMap::exp`]), [`TensorMap::inv`], [`TensorMap::pinv`],
-/// [`TensorMap::solve`], and the general (non-Hermitian)
+/// ([`Tensor::exp`]), [`Tensor::inv`], [`Tensor::pinv`],
+/// [`Tensor::solve`], and the general (non-Hermitian)
 /// eigendecomposition (`eig_full`, `eig_vals`).
 ///
 /// These are the operations whose accuracy depends on conditioning rather than
@@ -351,20 +351,20 @@ impl FactorizationScalar for num_complex::Complex32 {}
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::TensorScalar;
 ///
-/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn base_only<D: TensorScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.exp(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.exp(engine, &[0], &[1]);
 /// }
 /// ```
@@ -373,34 +373,34 @@ impl FactorizationScalar for num_complex::Complex32 {}
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::AdvancedLinalgScalar;
 ///
-/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.exp(engine, &[0], &[1]);
 ///     let _ = tensor.inv(engine, &[0], &[1]);
 ///     let _ = tensor.solve(engine, &[0], &[1], tensor, &[0], &[1]);
 /// }
 /// ```
 ///
-/// [`TensorMap::inv`] on its own, so the pair above cannot pass on `exp` alone:
+/// [`Tensor::inv`] on its own, so the pair above cannot pass on `exp` alone:
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::FactorizationScalar;
 ///
-/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn factorizing_only<D: FactorizationScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.inv(engine, &[0], &[1]);
 /// }
 /// ```
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::AdvancedLinalgScalar;
 ///
-/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>) {
+/// fn advanced<D: AdvancedLinalgScalar>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>) {
 ///     let _ = tensor.inv(engine, &[0], &[1]);
 /// }
 /// ```
@@ -410,10 +410,10 @@ impl FactorizationScalar for num_complex::Complex32 {}
 ///
 /// ```compile_fail
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::{FactorizationScalar, TensorScalar};
 ///
-/// fn factorizing_only<D>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>)
+/// fn factorizing_only<D>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>)
 /// where
 ///     D: FactorizationScalar,
 ///     D::Eig: TensorScalar,
@@ -424,10 +424,10 @@ impl FactorizationScalar for num_complex::Complex32 {}
 ///
 /// ```
 /// use symtn::sector::U1;
-/// use symtn::TensorMap;
+/// use symtn::Tensor;
 /// use symtn::bounds::{AdvancedLinalgScalar, TensorScalar};
 ///
-/// fn advanced<D>(engine: &mut dyn symtn::Engine, tensor: &TensorMap<U1, D>)
+/// fn advanced<D>(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, D>)
 /// where
 ///     D: AdvancedLinalgScalar,
 ///     D::Eig: TensorScalar,
@@ -535,7 +535,7 @@ pub(crate) trait ScalarOps:
     fn is_exact_one(self) -> bool;
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: MultiplicityFreeRigidSymbols
         + PhysicalFusionBasis<Scalar = <R as MultiplicityFreeFusionSymbols>::Scalar>,
@@ -574,11 +574,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [-1, 0, 1].map(|q| (charge(q), 1)))?;
-    /// let id = TensorMap::<U1, f64>::isomorphism(engine, [&v], [&v])?;
+    /// let id = Tensor::<U1, f64>::isomorphism(engine, [&v], [&v])?;
     ///
     /// // `V <- V`.
     /// let matrix = id.to_array(engine).expect("U(1) has a physical basis");
@@ -599,9 +599,9 @@ where
     ///
     /// ```compile_fail
     /// use symtn::sector::ZN;
-    /// use symtn::TensorMap;
+    /// use symtn::Tensor;
     ///
-    /// fn unsupported(engine: &mut dyn symtn::Engine, tensor: &TensorMap<ZN, f64>) {
+    /// fn unsupported(engine: &mut dyn symtn::Engine, tensor: &Tensor<ZN, f64>) {
     ///     let _ = tensor.to_array(engine);
     /// }
     /// ```

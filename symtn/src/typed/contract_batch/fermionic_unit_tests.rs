@@ -96,8 +96,8 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
 {
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, [v, v], [v, v], 61).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, [v, v], [v, v], 62).unwrap();
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [v, v], [v, v], 61).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [v, v], [v, v], 62).unwrap();
     let cases = [
         ("C0", [2, 3], [0, 1], [0, 1, 2, 3], 2, false, false),
         ("C1", [3, 2], [1, 0], [0, 1, 2, 3], 2, false, false),
@@ -260,8 +260,8 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
     )
     .unwrap();
     let wd = w.dual().unwrap();
-    let lhs = TensorMap::<_, f64>::from_subblock_fn(cpu, [&v], [&wd], |_, _| 1.0).unwrap();
-    let rhs = TensorMap::<_, f64>::from_subblock_fn(cpu, [&wd], [&v], |_, _| 1.0).unwrap();
+    let lhs = Tensor::<_, f64>::from_subblock_fn(cpu, [&v], [&wd], |_, _| 1.0).unwrap();
+    let rhs = Tensor::<_, f64>::from_subblock_fn(cpu, [&wd], [&v], |_, _| 1.0).unwrap();
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     let (signed, _) = route(cpu, &lhs, &rhs, Some(spec));
     let core = signed.direct_core().unwrap().0;
@@ -296,7 +296,7 @@ where
 {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let [a, b] = [0, 1].map(|i| {
-        TensorMap::<_, f64>::from_subblock_fn(
+        Tensor::<_, f64>::from_subblock_fn(
             &mut *cpu,
             codomains[i].iter().copied(),
             domains[i].iter().copied(),
@@ -424,8 +424,8 @@ fn check_signed_classes<R>(
         + SectorCodec,
 {
     let dual = v.dual().unwrap();
-    let a = TensorMap::<_, f64>::from_subblock_fn(engine, [v], [&dual], |_, _| 1.0).unwrap();
-    let b = TensorMap::<_, f64>::from_subblock_fn(engine, [&dual], [v], |_, _| 1.0).unwrap();
+    let a = Tensor::<_, f64>::from_subblock_fn(engine, [v], [&dual], |_, _| 1.0).unwrap();
+    let b = Tensor::<_, f64>::from_subblock_fn(engine, [&dual], [v], |_, _| 1.0).unwrap();
     let (lhs, rhs) = if swapped_expected { (b, a) } else { (a, b) };
     let lhs_axes = [usize::from(!swapped_expected)];
     let rhs_axes = [usize::from(swapped_expected)];

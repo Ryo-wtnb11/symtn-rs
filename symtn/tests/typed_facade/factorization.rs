@@ -27,8 +27,7 @@ fn a_spectrum_decode_failure_comes_back_as_the_codec_error() {
     // Two charge-1 codomain legs couple to charge 2, the id this codec refuses.
     // `zeros` never decodes, so the tensor builds and the failure lands in the
     // spectrum decode.
-    let tensor =
-        TensorMap::<ExternalZ3Rule, f64>::zeros(engine, [&leg, &leg], [&leg, &leg]).unwrap();
+    let tensor = Tensor::<ExternalZ3Rule, f64>::zeros(engine, [&leg, &leg], [&leg, &leg]).unwrap();
 
     assert!(matches!(
         tensor.svd_vals(engine, &[0, 1], &[2, 3]).unwrap_err(),
@@ -233,7 +232,7 @@ fn isometry_and_posdef_see_their_positive_cases() {
 
     // `2 * id` is Hermitian with every eigenvalue at 2: positive definite on
     // any provider, and the cheapest tensor that is.
-    let typed_positive = TensorMap::isomorphism(engine, &typed.domain(), &typed.domain())
+    let typed_positive = Tensor::isomorphism(engine, &typed.domain(), &typed.domain())
         .unwrap()
         .scale(engine, 2.0)
         .unwrap();
@@ -256,7 +255,7 @@ fn isometry_and_posdef_see_their_positive_cases() {
         ],
     )
     .unwrap();
-    let semidefinite = TensorMap::from_subblock_fn(
+    let semidefinite = Tensor::from_subblock_fn(
         engine,
         [&semidefinite_leg],
         [&semidefinite_leg],
@@ -331,8 +330,8 @@ fn typed_polar_carries_an_external_provider() {
     let wide = z3_leg(&provider, false);
     let narrow = z3_other_leg(&provider, false);
     let mut counter = 0.0;
-    let tensor: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::from_subblock_fn(engine, [&wide, &narrow], [&wide, &narrow], |_, _| {
+    let tensor: Tensor<ExternalZ3Rule, f64> =
+        Tensor::from_subblock_fn(engine, [&wide, &narrow], [&wide, &narrow], |_, _| {
             counter += 1.0;
             counter
         })
@@ -344,8 +343,8 @@ fn typed_polar_carries_an_external_provider() {
         tensor.dense_data().unwrap(),
     );
     let gram = w.adjoint(engine).unwrap().compose(engine, &w).unwrap();
-    let id: TensorMap<ExternalZ3Rule, f64> =
-        TensorMap::isomorphism(engine, [&wide, &narrow], [&wide, &narrow]).unwrap();
+    let id: Tensor<ExternalZ3Rule, f64> =
+        Tensor::isomorphism(engine, [&wide, &narrow], [&wide, &narrow]).unwrap();
     assert_data_close_f64(gram.dense_data().unwrap(), id.dense_data().unwrap());
 }
 

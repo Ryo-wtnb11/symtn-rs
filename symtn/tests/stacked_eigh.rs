@@ -1,4 +1,4 @@
-//! Host gates of `StackedTensorMap::eigh_full` and `StackedTensorMap::diagview`.
+//! Host gates of `StackedTensor::eigh_full` and `StackedTensor::diagview`.
 //!
 //! Per member the stack must equal Host eager `eigh_full` (gauge-fixed, so
 //! the eigenvectors themselves are compared) and the dense Jacobi oracle of
@@ -23,7 +23,7 @@ use symtn::HermitianTol;
 use num_complex::{Complex32, Complex64};
 use symtn::error::{BatchError, MemberFault, OperationError};
 use symtn::sector::{charge, CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, U1};
-use symtn::{Eigh, Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{Eigh, Error, GradedSpace, StackedTensor, Tensor};
 
 use prepared::eigh::{
     check_member, degenerate_entry, has_degenerate_group, has_plus_minus_tie, hermitian_members,
@@ -42,7 +42,7 @@ use fixtures::{codomain_axes, domain_axes};
 /// eager and the oracle. At `B = 1` the factors must equal eager bit for bit
 /// (IEEE `==`); at any `B` the stack runs eager's solver and gauge on every
 /// block, so its `v` equals eager's within the numerics rule.
-fn check_batch<R>(label: &str, inputs: &[TensorMap<R, f64>])
+fn check_batch<R>(label: &str, inputs: &[Tensor<R, f64>])
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -54,7 +54,7 @@ where
     <R as SectorCodec>::Sector: Debug,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let stack = StackedTensorMap::pack(inputs).unwrap();
+    let stack = StackedTensor::pack(inputs).unwrap();
     let output = stack
         .eigh_full(
             engine,
@@ -175,7 +175,7 @@ fn plus_minus_lambda_and_degenerate_groups_compare_by_value() {
 }
 
 /// Eager's verdict: `Some(fault)` when eager `eigh_full` rejects the member.
-fn eager_fault<R>(input: &TensorMap<R, f64>) -> Option<MemberFault>
+fn eager_fault<R>(input: &Tensor<R, f64>) -> Option<MemberFault>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -215,7 +215,7 @@ fn rejected_members<T>(result: Result<T, BatchError>) -> Vec<(usize, MemberFault
 }
 
 /// Members spanning ±1000 binary orders of magnitude, Hermitian and not.
-pub fn mixed_scale_members<R>(leg: &GradedSpace<R>) -> Vec<TensorMap<R, f64>>
+pub fn mixed_scale_members<R>(leg: &GradedSpace<R>) -> Vec<Tensor<R, f64>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -256,7 +256,7 @@ fn mixed_scale_admission_verdicts_equal_eager_per_member() {
         "the fixture rejects some members: {expected:?}"
     );
     assert!(expected.len() < inputs.len(), "and admits others");
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap();
     let got = rejected_members(stack.eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT));
     assert_eq!(got, expected);
 }
@@ -270,7 +270,7 @@ fn every_non_hermitian_or_non_finite_member_is_named() {
     inputs[1] = x.clone();
     inputs[4] = x;
     inputs[5] = inputs[5].scale(engine, f64::NAN).unwrap();
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap();
     let got = rejected_members(stack.eigh_full(engine, &[0, 1], &[2, 3], HermitianTol::DEFAULT));
     let fault = MemberFault::NotHermitian;
     assert_eq!(got, vec![(1, fault), (4, fault), (5, fault)]);
@@ -302,7 +302,7 @@ fn a_non_finite_eigenvalue_rejects_its_members() {
         ],
         "eager rejects the overflowing members"
     );
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap();
     assert_eq!(
         rejected_members(stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)),
         expected
@@ -333,12 +333,12 @@ fn first_failing_sector_decides_each_member() {
     let leg = GradedSpace::new(U1, legs).unwrap();
     let mut run = |scales: [[f64; 3]; 4]| {
         let inputs = scales.map(|scales| {
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+            Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
                 scales[trees.coupled().charge() as usize]
             })
             .unwrap()
         });
-        let stack = StackedTensorMap::pack(&inputs).unwrap();
+        let stack = StackedTensor::pack(&inputs).unwrap();
         stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
     };
     let (one, huge) = (1.0, f64::MAX / 1.5);
@@ -360,7 +360,7 @@ fn first_failing_sector_decides_each_member() {
 fn a_non_endomorphism_is_a_typed_error() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = u1_legs();
-    let rectangular = StackedTensorMap::pack(&members::<_, f64>(&[&v], &[&w], 1, 1)).unwrap();
+    let rectangular = StackedTensor::pack(&members::<_, f64>(&[&v], &[&w], 1, 1)).unwrap();
     let Err(BatchError::Operation(error)) =
         rectangular.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
     else {
@@ -384,9 +384,9 @@ fn bits<D: crate::numerics::Numeric>(data: &[D]) -> Vec<(u64, u64)> {
 /// [`check_spectral`] against `oracle`.
 fn check_complex_member<R, D>(
     what: &str,
-    input: &TensorMap<R, D>,
-    d: &TensorMap<R, <D as FactorScalar>::Real>,
-    v: &TensorMap<R, D>,
+    input: &Tensor<R, D>,
+    d: &Tensor<R, <D as FactorScalar>::Real>,
+    v: &Tensor<R, D>,
     oracle: Option<&[SectorOracle<<R as SectorCodec>::Sector>]>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -455,7 +455,7 @@ where
     for count in [1, 2, 17] {
         for salt in [0, 1] {
             let (inputs, oracles) = spectral_members::<R, D>(&leg, count, salt);
-            let stack = StackedTensorMap::pack(&inputs).unwrap();
+            let stack = StackedTensor::pack(&inputs).unwrap();
             let output = stack
                 .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
                 .unwrap();
@@ -492,12 +492,12 @@ fn complex_symmetric_member_is_rejected<D: ComplexPayload>() {
     let (mut inputs, _) = spectral_members::<_, D>(&leg, 17, 0);
     // `Sᵀ = S` with imaginary off-diagonal entries: equal to its transpose,
     // not to its conjugate transpose.
-    inputs[1] = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+    inputs[1] = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
         let (lo, hi) = (index[0].min(index[1]), index[0].max(index[1]));
         D::entry(1.0 + lo as f64, (hi - lo) as f64 / 2.0)
     })
     .unwrap();
-    let stack = StackedTensorMap::pack(&inputs).unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap();
     assert_eq!(
         rejected_members(stack.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)),
         vec![(1, MemberFault::NotHermitian)],
@@ -519,7 +519,7 @@ fn diagview_equals_each_members() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (v, w) = u1_legs();
     let inputs = members::<_, Complex64>(&[&v], &[&w], 3, 2);
-    let stacked = StackedTensorMap::pack(&inputs)
+    let stacked = StackedTensor::pack(&inputs)
         .unwrap()
         .diagview(engine)
         .unwrap();
@@ -532,7 +532,7 @@ fn diagview_equals_each_members() {
             assert_eq!(got.values[member * n..][..n], want.values);
         }
     }
-    let wide = StackedTensorMap::pack(&members::<_, f64>(&[&v, &v], &[&w], 2, 1)).unwrap();
+    let wide = StackedTensor::pack(&members::<_, f64>(&[&v, &v], &[&w], 2, 1)).unwrap();
     assert!(matches!(
         wide.diagview(engine),
         Err(Error::InvalidArgument(_))

@@ -301,7 +301,7 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     use symtn_dense::MatrixOp::{Adjoint, Identity};
     let fail = failure(SYLVESTER_FAMILY);
     let [x, _, vh, s] = exact(SYLVESTER_FAMILY, inputs)?;
@@ -476,10 +476,10 @@ pub(super) fn eigenbasis_derivative(
 #[cfg(test)]
 pub(in crate::typed::autodiff) fn sylvester<R, D>(
     engines: &mut Engines<'_>,
-    [x, p, vh, s]: [&TensorMap<R, D, Tracked>; 4],
+    [x, p, vh, s]: [&Tensor<R, D, Tracked>; 4],
     solve: Solve,
     tol: FactorizationAdTol,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorContractDispatch<R, D> + TypedAdjointSpace<R>,
@@ -495,7 +495,7 @@ where
     )?;
     let inputs = [payload(x)?, payload(p)?, payload(vh)?, payload(s)?];
     let value = record(engines, Arc::new(op), &inputs)?;
-    Ok(TensorMap::published(
+    Ok(Tensor::published(
         x.logical_space().clone(),
         Tracked { value },
     ))

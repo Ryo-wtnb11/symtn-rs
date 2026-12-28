@@ -15,7 +15,7 @@ use crate::sector::{
     TypedSectorAdmission,
 };
 use crate::typed::__network::NetworkReuseClass;
-use crate::typed::TensorMap;
+use crate::typed::Tensor;
 
 include!("../../../tests/common/checked_only_toy.rs");
 

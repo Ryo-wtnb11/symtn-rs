@@ -4,12 +4,12 @@
 use super::*;
 use symtn::{Dest, Error};
 
-type ToyTensor = TensorMap<CheckedOnlyToy, f64>;
+type ToyTensor = Tensor<CheckedOnlyToy, f64>;
 
 fn toy_source(provider: &Arc<CheckedOnlyToy>) -> ToyTensor {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let x = GradedSpace::new(Arc::clone(provider), [(Label::X, 2)]).unwrap();
-    TensorMap::from_subblock_fn(engine, [&x, &x, &x], [], |trees, indices| {
+    Tensor::from_subblock_fn(engine, [&x, &x, &x], [], |trees, indices| {
         trees.codomain_vertices()[0].get() as f64
             + indices
                 .iter()
@@ -71,13 +71,11 @@ fn checked_transform_into_makes_the_eager_provider_queries() {
         drop(eager(engine, &source).unwrap());
         let warm_eager = provider.queries_since_reset.load(Ordering::Relaxed);
 
-        let mut destination: ToyTensor = TensorMap::from_subblock_fn(
-            engine,
-            &expected.codomain(),
-            &expected.domain(),
-            |_, _| f64::NAN,
-        )
-        .unwrap();
+        let mut destination: ToyTensor =
+            Tensor::from_subblock_fn(engine, &expected.codomain(), &expected.domain(), |_, _| {
+                f64::NAN
+            })
+            .unwrap();
         let source = toy_source(&provider);
         forget_cached_structures();
         reset_provider_queries(&provider);

@@ -1,4 +1,4 @@
-//! Semantics of `TensorMap::restrict_leg` / `embed_leg`.
+//! Semantics of `Tensor::restrict_leg` / `embed_leg`.
 //!
 //! Two oracles, both independent of the restriction kernel under test:
 //!
@@ -7,7 +7,7 @@
 //!   offsets of the restricted leg recomputed (the physical order is
 //!   TensorKit's sector order, then degeneracy, then carrier index);
 //! * an **inclusion isometry**: `ι_σ` hand-filled with `from_subblock_fn`, padded
-//!   with `TensorMap::isomorphism(V, V)` through `otimes`, and applied with `compose`.
+//!   with `Tensor::isomorphism(V, V)` through `otimes`, and applied with `compose`.
 //!   `contract` is deliberately not used: it applies the fermionic supertrace
 //!   twist to every dual contracted right-hand axis, so it would test a
 //!   different map on odd sectors.
@@ -25,7 +25,7 @@ use symtn::ContractSpec;
 
 use num_complex::Complex64;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1, ZN};
-use symtn::{BlockFusionTrees, GradedSpace, LegSelection, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, LegSelection, Tensor};
 
 /// `(degeneracy, carrier dimension)` per sector, in the leg's physical order.
 type AxisLayout = Vec<(usize, usize)>;
@@ -231,8 +231,8 @@ fn restrict_matches_the_dense_gather_on_a_dual_u1_codomain_leg() {
     // survive by coincidence.
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 4)]).dual().unwrap();
     let other = u1_on(&provider, &[(-1, 1), (0, 2), (1, 3)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&other], 7).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&other], 7).unwrap();
 
     // Selection in the dual leg's own labels: the caller never dualises.
     let selected = [
@@ -281,8 +281,8 @@ fn restrict_keeps_su2_multiplets_intact_for_a_middle_sector_with_offset() {
     // of the last, and j = 1/2, 1 carry nontrivial multiplet dimensions.
     let leg = su2_on(&provider, &[(0, 2), (1, 3), (2, 2)]);
     let other = su2_on(&provider, &[(0, 1), (1, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg], [&other, &other], 11).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg], [&other, &other], 11).unwrap();
 
     let selected = [(su2_irrep(0), 1..2), (su2_irrep(2), 0..1)];
     let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
@@ -323,8 +323,8 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let spectator = u1_on(&provider, &[(-1, 1), (0, 2), (1, 1)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&spectator, &leg], [&leg, &spectator], 3).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&spectator, &leg], [&leg, &spectator], 3).unwrap();
 
     let selected = [
         (U1Irrep::new(-1).unwrap(), 0..1),
@@ -338,7 +338,7 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
             .map_or(0, |(_, range)| range.start)
     };
     // ι_σ : V <- W, a one on every selected degeneracy coordinate.
-    let iota = TensorMap::<_, f64>::from_subblock_fn(
+    let iota = Tensor::<_, f64>::from_subblock_fn(
         engine,
         [&leg],
         [selection.subspace()],
@@ -352,7 +352,7 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
     )
     .unwrap();
     // The adjoint isometry, hand-filled rather than taken from `adjoint()`.
-    let iota_dagger = TensorMap::<_, f64>::from_subblock_fn(
+    let iota_dagger = Tensor::<_, f64>::from_subblock_fn(
         engine,
         [selection.subspace()],
         [&leg],
@@ -365,8 +365,7 @@ fn restrict_equals_composition_with_the_inclusion_isometry_on_both_sides() {
         },
     )
     .unwrap();
-    let spectator_id =
-        TensorMap::<_, f64>::isomorphism(engine, [&spectator], [&spectator]).unwrap();
+    let spectator_id = Tensor::<_, f64>::isomorphism(engine, [&spectator], [&spectator]).unwrap();
 
     // Codomain leg 1: (id ⊗ ι†) ∘ t.
     let projector = spectator_id.otimes(engine, &iota_dagger).unwrap();
@@ -401,8 +400,8 @@ fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
     let provider = Arc::new(FermionParity);
     let leg = fz2(&provider, &[(false, 2), (true, 3)]).dual().unwrap();
     let spectator = fz2(&provider, &[(false, 2), (true, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &spectator], [&spectator], 5).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &spectator], [&spectator], 5).unwrap();
 
     let selected = [(FermionParityIrrep::ODD, 1..3)];
     let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
@@ -413,7 +412,7 @@ fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
             0
         }
     };
-    let iota_dagger = TensorMap::<_, f64>::from_subblock_fn(
+    let iota_dagger = Tensor::<_, f64>::from_subblock_fn(
         engine,
         [selection.subspace()],
         [&leg],
@@ -426,8 +425,7 @@ fn restrict_of_a_fermionic_odd_dual_leg_equals_the_isometry_composition() {
         },
     )
     .unwrap();
-    let spectator_id =
-        TensorMap::<_, f64>::isomorphism(engine, [&spectator], [&spectator]).unwrap();
+    let spectator_id = Tensor::<_, f64>::isomorphism(engine, [&spectator], [&spectator]).unwrap();
     let expected = iota_dagger
         .otimes(engine, &spectator_id)
         .unwrap()
@@ -449,8 +447,8 @@ fn restrict_reads_a_complex_lazy_adjoint_domain_leg_with_a_multi_sector_selectio
     let provider = Arc::new(U1);
     let rows = u1_on(&provider, &[(0, 2), (1, 3)]);
     let columns = u1_on(&provider, &[(0, 3), (1, 2)]);
-    let parent: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&rows], [&columns], 13).unwrap();
+    let parent: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&rows], [&columns], 13).unwrap();
     let lazy = parent.adjoint(engine).unwrap();
 
     // The lazy adjoint's domain leg 1 is the parent's codomain leg.
@@ -493,8 +491,8 @@ fn restrict_commutes_with_adjoint_under_the_codomain_domain_axis_map() {
     let provider = Arc::new(U1);
     let rows = u1_on(&provider, &[(0, 2), (1, 3)]);
     let columns = u1_on(&provider, &[(0, 3), (1, 2)]);
-    let source: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&rows], [&columns], 17).unwrap();
+    let source: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&rows], [&columns], 17).unwrap();
     let selection = LegSelection::new(&columns, [(charge(1), 0..1)]).unwrap();
 
     // Domain leg 1 of `t` is codomain leg 0 of `t†`.
@@ -524,8 +522,8 @@ fn full_selection_is_the_identity_and_round_trips_are_exact() {
     let provider = Arc::new(su2_rule());
     let leg = su2_on(&provider, &[(0, 2), (1, 2), (2, 1)]);
     let other = su2_on(&provider, &[(0, 1), (1, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&other], 23).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&other], 23).unwrap();
 
     let full = LegSelection::new(
         &leg,
@@ -565,8 +563,8 @@ fn embed_after_restrict_is_the_orthogonal_projector() {
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let other = u1_on(&provider, &[(0, 2), (1, 1)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg], [&other, &other], 29).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg], [&other, &other], 29).unwrap();
 
     let selected = [
         (U1Irrep::new(0).unwrap(), 1..3),
@@ -620,7 +618,7 @@ fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
     let provider = Arc::new(U1);
     // A rank-(1,0) map with a nonzero charge has no admissible fusion tree.
     let charged = u1_on(&provider, &[(1, 3)]);
-    let source = TensorMap::<_, f64>::zeros(engine, [&charged], []).unwrap();
+    let source = Tensor::<_, f64>::zeros(engine, [&charged], []).unwrap();
     assert_eq!(source.subblock_count(), 0);
 
     let selection = LegSelection::new(&charged, [(charge(1), 1..2)]).unwrap();
@@ -693,7 +691,7 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
     assert!(LegSelection::new(&dual, [(charge(-1), 0..1)]).is_ok());
 
     let selection = LegSelection::new(&leg, [(charge(0), 0..1)]).unwrap();
-    let source = TensorMap::<_, f64>::zeros(engine, [&leg], [&other]).unwrap();
+    let source = Tensor::<_, f64>::zeros(engine, [&leg], [&other]).unwrap();
     assert!(source
         .restrict_leg(engine, &[(2, &selection)])
         .err()
@@ -746,7 +744,7 @@ fn a_compact_diagonal_restriction_other_than_one_selection_on_both_legs_is_rejec
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(0, 3), (1, 2)]);
-    let source: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 31).unwrap();
+    let source: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg], [&leg], 31).unwrap();
     let diagonal = source.svd_compact(engine, &[0], &[1]).unwrap().s;
     let bond = diagonal.domain()[0].clone();
     let selection = LegSelection::new(&bond, [(charge(0), 0..1)]).unwrap();
@@ -812,9 +810,8 @@ fn embed_scatters_a_complex_lazy_adjoint_dual_domain_leg_per_sector() {
     // The parent already lives on the subspace, so the lazy adjoint itself is
     // the embed source: a dual leg, in the domain, complex, read through the
     // adjoint axis map, with a multi-sector table.
-    let parent: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [selection.subspace(), &spectator], [&columns], 53)
-            .unwrap();
+    let parent: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [selection.subspace(), &spectator], [&columns], 53).unwrap();
     let lazy = parent.adjoint(engine).unwrap();
     assert_eq!(lazy.domain()[0], *selection.subspace());
 
@@ -893,8 +890,8 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
         [(label(false, 0), 2), (label(true, 1), 1)],
     )
     .unwrap();
-    let source: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&leg, &other], [&other], 59).unwrap();
+    let source: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&leg, &other], [&other], 59).unwrap();
 
     let selected = [(label(true, 1), 1..3), (label(false, 2), 0..1)];
     let selection = LegSelection::new(&leg, selected.iter().cloned()).unwrap();
@@ -908,7 +905,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
 
     // The product rule has no physical-basis expansion, so the oracle here is
     // the inclusion isometry, applied with `compose` only.
-    let iota_dagger = TensorMap::<_, Complex64>::from_subblock_fn(
+    let iota_dagger = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [selection.subspace()],
         [&leg],
@@ -921,7 +918,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
         },
     )
     .unwrap();
-    let iota = TensorMap::<_, Complex64>::from_subblock_fn(
+    let iota = Tensor::<_, Complex64>::from_subblock_fn(
         engine,
         [&leg],
         [selection.subspace()],
@@ -934,7 +931,7 @@ fn restrict_and_embed_on_a_product_fz2_u1_leg_match_the_isometry_composition() {
         },
     )
     .unwrap();
-    let spectator_id = TensorMap::<_, Complex64>::isomorphism(engine, [&other], [&other]).unwrap();
+    let spectator_id = Tensor::<_, Complex64>::isomorphism(engine, [&other], [&other]).unwrap();
 
     let expected = iota_dagger
         .otimes(engine, &spectator_id)
@@ -970,8 +967,8 @@ fn a_rank_five_restriction_still_gathers_one_axis_only() {
     let provider = Arc::new(U1);
     let leg = u1_on(&provider, &[(-1, 2), (0, 2), (1, 3)]);
     let small = u1_on(&provider, &[(0, 1), (1, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&small, &leg, &small], [&small, &small], 61).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&small, &leg, &small], [&small, &small], 61).unwrap();
     assert_eq!(source.rank(), 5);
 
     let selected = [(U1Irrep::new(1).unwrap(), 1..3)];
@@ -1027,7 +1024,7 @@ fn a_selection_built_on_another_rule_is_a_rule_mismatch() {
         ],
     )
     .unwrap();
-    let source = TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
+    let source = Tensor::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap();
     let selection = LegSelection::new(
         &foreign,
         [(ZNIrrep::new(0, three.category().modulus()).unwrap(), 0..1)],
@@ -1051,10 +1048,10 @@ fn restriction_commutes_with_permute_and_with_a_contraction_over_an_untouched_le
     let leg = fz2(&provider, &[(false, 2), (true, 3)]);
     let spectator = fz2(&provider, &[(false, 2), (true, 2)]);
     let bond = fz2(&provider, &[(false, 1), (true, 2)]);
-    let source: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&leg, &spectator], [&bond], 67).unwrap();
-    let partner: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&bond], [&spectator], 71).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&leg, &spectator], [&bond], 67).unwrap();
+    let partner: Tensor<_, f64> =
+        Tensor::rand_with_seed(engine, [&bond], [&spectator], 71).unwrap();
     let selection = LegSelection::new(&leg, [(FermionParityIrrep::ODD, 1..3)]).unwrap();
 
     // Swapping two codomain legs and restricting are independent.
@@ -1256,13 +1253,13 @@ macro_rules! assert_exact_restrict_embed {
         let sub_codomain = replaced(&codomain, 0);
         let sub_domain = replaced(&domain, rank);
 
-        let source = TensorMap::<_, $dtype>::from_subblock_fn($engine,
+        let source = Tensor::<_, $dtype>::from_subblock_fn($engine,
             codomain.iter().copied(),
             domain.iter().copied(),
             |trees, indices| <$dtype as ExactEntry>::entry(trees, indices),
         )
         .unwrap();
-        let expected = TensorMap::<_, $dtype>::from_subblock_fn($engine,
+        let expected = Tensor::<_, $dtype>::from_subblock_fn($engine,
             &sub_codomain,
             &sub_domain,
             |trees, indices| {
@@ -1279,7 +1276,7 @@ macro_rules! assert_exact_restrict_embed {
         assert_eq!(exact_bits(restricted.dense_data().unwrap()), exact_bits(expected.dense_data().unwrap()));
 
         let embedded = restricted.embed_leg($engine, &[(axis, &selection)]).unwrap();
-        let projected = TensorMap::<_, $dtype>::from_subblock_fn($engine,
+        let projected = Tensor::<_, $dtype>::from_subblock_fn($engine,
             codomain.iter().copied(),
             domain.iter().copied(),
             |trees, indices| match selected_positions(trees, axis, rank, &selected) {
@@ -1439,13 +1436,13 @@ macro_rules! assert_exact_multi_restrict {
         };
         let sub_codomain = replaced(&codomain, 0);
         let sub_domain = replaced(&domain, rank);
-        let source = TensorMap::<_, $dtype>::from_subblock_fn($engine,
+        let source = Tensor::<_, $dtype>::from_subblock_fn($engine,
             codomain.iter().copied(),
             domain.iter().copied(),
             |trees, indices| <$dtype as ExactEntry>::entry(trees, indices),
         )
         .unwrap();
-        let expected = TensorMap::<_, $dtype>::from_subblock_fn($engine,
+        let expected = Tensor::<_, $dtype>::from_subblock_fn($engine,
             &sub_codomain,
             &sub_domain,
             |trees, indices| {
@@ -1603,7 +1600,7 @@ macro_rules! assert_compact_stays_compact {
     ($engine:ident, $dtype:ty, $leg:expr, $places:expr) => {{
         let leg = $leg;
         let source =
-            TensorMap::<_, $dtype>::from_subblock_fn($engine, [&leg], [&leg], |trees, indices| {
+            Tensor::<_, $dtype>::from_subblock_fn($engine, [&leg], [&leg], |trees, indices| {
                 <$dtype as ExactEntry>::entry(trees, indices)
             })
             .unwrap();
@@ -1731,8 +1728,8 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
     let provider = Arc::new(su2_rule());
     let leg = su2_on(&provider, &[(0, 4), (1, 5), (2, 3)]);
     let other = su2_on(&provider, &[(0, 1), (1, 2)]);
-    let source: TensorMap<_, Complex64> =
-        TensorMap::rand_with_seed(engine, [&other, &leg, &other], [&other], 23).unwrap();
+    let source: Tensor<_, Complex64> =
+        Tensor::rand_with_seed(engine, [&other, &leg, &other], [&other], 23).unwrap();
     let selected = [
         (su2_irrep(0), vec![0, 3]),
         (su2_irrep(1), vec![1, 2, 4]),
@@ -1758,7 +1755,7 @@ fn noncontiguous_positions_match_the_dense_gather_and_scatter_on_su2_and_a_lazy_
         &[],
     );
     let zero = Complex64::new(0.0, 0.0);
-    let check = |engine: &mut dyn Engine, tensor: &TensorMap<_, Complex64>, axis: usize| {
+    let check = |engine: &mut dyn Engine, tensor: &Tensor<_, Complex64>, axis: usize| {
         let restricted = tensor.restrict_leg(engine, &[(axis, &selection)]).unwrap();
         let dense = tensor.to_array(engine).unwrap();
         let maps: Vec<Vec<usize>> = (0..dense.shape.len())
@@ -1827,7 +1824,7 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
 
     // Equal sets spelled differently are one selection: a compact diagonal
     // restricted with both stays compact, which needs equal tables.
-    let source: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&leg], [&leg], 5).unwrap();
+    let source: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg], [&leg], 5).unwrap();
     let s = source.svd_compact(engine, &[0], &[1]).unwrap().s;
     let bond = s.domain()[0].clone();
     let split = LegSelection::new(&bond, [(zero, vec![1, 2, 3])]).unwrap();

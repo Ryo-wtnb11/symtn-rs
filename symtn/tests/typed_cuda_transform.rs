@@ -1,6 +1,6 @@
 //! Real-device gates for typed structural transforms on CUDA tensors:
 //! `permute`, `braid`, `transpose`
-//! and `repartition` on `TensorMap<R, D, CudaStorage<D>>`.
+//! and `repartition` on `Tensor<R, D, CudaStorage<D>>`.
 //!
 //! Evidence chain:
 //!
@@ -50,7 +50,7 @@ use symtn::sector::{
     CheckedFusionAlgebra, FermionParity, FermionParityIrrep, MultiplicityFreeRigidSymbols,
     ProductSector, SectorCodec, U1Irrep, U1,
 };
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::common::{assert_moved, Payload};
 use crate::legs::{fz2_leg, su2_leg_2_2_1, u1_leg};
@@ -85,7 +85,7 @@ fn assert_not_a_reordering<D: Payload>(source: &[D], transformed: &[D], what: &s
 
 type Layout<S> = (Vec<(bool, Vec<usize>)>, Vec<symtn::BlockFusionTrees<S>>);
 
-fn layout<R, D>(tensor: &TensorMap<R, D>) -> Layout<<R as SectorCodec>::Sector>
+fn layout<R, D>(tensor: &Tensor<R, D>) -> Layout<<R as SectorCodec>::Sector>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -145,10 +145,10 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
     let su2 = su2_leg_2_2_1();
 
     // U(1) with a dual leg and several coupled sectors, both dtypes.
-    let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], real_fill).unwrap();
-    let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], complex_fill).unwrap();
+    let real: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], real_fill).unwrap();
+    let complex: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], complex_fill).unwrap();
     assert!(real.subblock_count() >= 2, "multi-block fixture");
 
     let permuted = device_matches_host!(engine, cuda, "U1/f64 permute", real, |e, t| t.permute(
@@ -199,10 +199,10 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
         .transpose(e, &[1, 3], &[0, 2]));
 
     // SU(2): recoupling, so Multi blocks and coefficients other than 1.
-    let su2_real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill).unwrap();
-    let su2_complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], complex_fill).unwrap();
+    let su2_real: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill).unwrap();
+    let su2_complex: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], complex_fill).unwrap();
     let permuted = device_matches_host!(engine, cuda, "SU2/f64 permute", su2_real, |e, t| t
         .permute(e, &[1, 2], &[3, 0]));
     assert_not_a_reordering(
@@ -241,7 +241,7 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
         [(label(0), 2), (label(1), 2), (label(2), 1)],
     )
     .unwrap();
-    let lie_real: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let lie_real: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         [&lie_leg, &lie_leg],
         [&lie_leg, &lie_leg],
@@ -272,8 +272,7 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
         let u1_dual = u1_leg(&[(-1, inner), (0, outer), (1, inner)])
             .dual()
             .unwrap();
-        TensorMap::<_, f64>::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], real_fill)
-            .unwrap()
+        Tensor::<_, f64>::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], real_fill).unwrap()
     };
     let first = fixture(engine, 2, 1);
     device_matches_host!(
@@ -313,8 +312,8 @@ fn device_repartition_matches_the_host_at_every_split() {
     let cuda = &mut crate::common::cuda_engine();
     // The remaining case: codomain/domain repartition, i.e. bends, on device.
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
-    let host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
+    let host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
     let device = host.place(cuda).unwrap();
     for num_codomain in 0..=4 {
         let what = format!("U(1) repartition to {num_codomain}");
@@ -332,8 +331,8 @@ fn device_repartition_matches_the_host_at_every_split() {
     // SU(2): a bend carries a scalar that is neither 1 nor -1, so the payload
     // is not a reordering of the source.
     let su2 = su2_leg_2_2_1();
-    let su2_host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill).unwrap();
+    let su2_host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill).unwrap();
     for num_codomain in [0usize, 1, 3, 4] {
         let what = format!("SU(2) repartition to {num_codomain}");
         let moved = device_matches_host!(engine, cuda, &what, su2_host, |e, t| t
@@ -372,8 +371,8 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
         ],
     )
     .unwrap();
-    let host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], real_fill).unwrap();
+    let host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], real_fill).unwrap();
     let permuted = device_matches_host!(engine, cuda, "fZ2xU1 permute", host, |e, t| t.permute(
         e,
         &[2, 1],
@@ -417,8 +416,8 @@ fn device_product_providers_match_the_host_for_signs_and_recoupling() {
         ],
     )
     .unwrap();
-    let host: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], complex_fill).unwrap();
+    let host: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], complex_fill).unwrap();
     let permuted = device_matches_host!(engine, cuda, "fZ2xSU2 permute", host, |e, t| t.permute(
         e,
         &[1, 2],
@@ -451,8 +450,8 @@ fn device_rank_five_transforms_match_the_host() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 1)]);
-    let host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1, &u1], [&u1, &u1], real_fill).unwrap();
+    let host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1, &u1], [&u1, &u1], real_fill).unwrap();
     assert!(host.subblock_count() >= 3, "multi-block rank-5 fixture");
     let permuted = device_matches_host!(engine, cuda, "rank-5 permute", host, |e, t| t.permute(
         e,
@@ -475,8 +474,8 @@ fn device_rank_five_transforms_match_the_host() {
         .repartition(e, 1));
 
     let su2 = su2_leg_2_2_1();
-    let su2_host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2, &su2], [&su2, &su2], real_fill).unwrap();
+    let su2_host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2, &su2], [&su2, &su2], real_fill).unwrap();
     let permuted = device_matches_host!(engine, cuda, "rank-5 SU(2) permute", su2_host, |e, t| t
         .permute(e, &[4, 1, 0], &[3, 2]));
     assert_not_a_reordering(
@@ -502,22 +501,22 @@ fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
     let b = u1_leg(&[(0, 2), (1, 1)]).dual().unwrap();
     let c = u1_leg(&[(-1, 1), (1, 2)]);
     let d = u1_leg(&[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)]);
-    let u1_parent: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&a, &b, &c], [&d], complex_fill).unwrap();
+    let u1_parent: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&a, &b, &c], [&d], complex_fill).unwrap();
     assert!(u1_parent.subblock_count() >= 4, "multi-block lazy fixture");
     assert_lazy_adjoint_transforms_match_host(engine, cuda, &u1_parent, "U(1) c64 lazy", false);
 
     // SU(2): the lowered operation recouples, so the transformed adjoint is
     // not a reordering of the adjoint itself.
     let su2 = su2_leg_2_2_1();
-    let su2_parent: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2], complex_fill).unwrap();
+    let su2_parent: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2], complex_fill).unwrap();
     assert_lazy_adjoint_transforms_match_host(engine, cuda, &su2_parent, "SU(2) c64 lazy", true);
 
     // fZ2: fermionic signs under a lazy adjoint, real payload.
     let fz2 = fz2_leg(&[(false, 1), (true, 1)]);
-    let fz2_parent: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&fz2, &fz2], [&fz2], real_fill).unwrap();
+    let fz2_parent: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&fz2, &fz2], [&fz2], real_fill).unwrap();
     assert_lazy_adjoint_transforms_match_host(engine, cuda, &fz2_parent, "fZ2 f64 lazy", true);
 }
 
@@ -534,7 +533,7 @@ fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
 fn assert_lazy_adjoint_transforms_match_host<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    parent: &TensorMap<R, D>,
+    parent: &Tensor<R, D>,
     what: &str,
     recouples: bool,
 ) where
@@ -651,7 +650,7 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
 /// A destination whose every element is NaN, on the model's space. Overwrite
 /// mode must clear it — every inactive destination layout included — so a
 /// surviving NaN proves a block the replay failed to write.
-fn poisoned_like<R, D>(engine: &mut dyn symtn::Engine, model: &TensorMap<R, D>) -> TensorMap<R, D>
+fn poisoned_like<R, D>(engine: &mut dyn symtn::Engine, model: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -767,11 +766,11 @@ fn device_into_matches_the_host_for_every_alpha_and_method() {
     let engine = &mut symtn::CpuEngine::serial();
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     let u1_dual = u1_leg(&[(-1, 1), (0, 2), (1, 1)]).dual().unwrap();
-    let real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], real_fill).unwrap();
+    let real: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], real_fill).unwrap();
     assert!(real.subblock_count() >= 2, "multi-block fixture");
-    let complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], complex_fill).unwrap();
+    let complex: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1_dual], [&u1, &u1], complex_fill).unwrap();
 
     let permuted = real.permute(engine, &[2, 0], &[1, 3]).unwrap();
     let transposed = full_transpose!(engine, real).unwrap();
@@ -912,10 +911,10 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
     // SU(2): Multi blocks, so the caller scale reaches the scatter rather than
     // a Single move, and the coefficients are not 1.
     let su2 = su2_leg_2_2_1();
-    let su2_real: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill).unwrap();
-    let su2_complex: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], complex_fill).unwrap();
+    let su2_real: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], real_fill).unwrap();
+    let su2_complex: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2, &su2], complex_fill).unwrap();
     let permuted = su2_real.permute(engine, &[1, 2], &[3, 0]).unwrap();
     let transposed = full_transpose!(engine, su2_real).unwrap();
     let bent = su2_real.repartition(engine, 3).unwrap();
@@ -997,8 +996,8 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
         ],
     )
     .unwrap();
-    let host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], real_fill).unwrap();
+    let host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], real_fill).unwrap();
     let permuted = host.permute(engine, &[2, 1], &[0, 3]).unwrap();
     let cyclic = host.transpose(engine, &[1, 3], &[0, 2]).unwrap();
     let bent = host.repartition(engine, 1).unwrap();
@@ -1063,8 +1062,8 @@ fn device_into_matches_the_host_for_recoupling_and_fermionic_providers() {
         ],
     )
     .unwrap();
-    let host: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], complex_fill).unwrap();
+    let host: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], complex_fill).unwrap();
     let permuted = host.permute(engine, &[1, 2], &[3, 0]).unwrap();
     let transposed = full_transpose!(engine, host).unwrap();
     let bent = host.repartition(engine, 3).unwrap();
@@ -1125,8 +1124,8 @@ fn device_into_matches_the_hosts_nan_pattern_for_every_alpha() {
     // multiplies, so a NaN or infinite source poisons the destination
     // exactly where the Host's does.
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
-    let poisoned_source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], |trees, idx| {
+    let poisoned_source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], |trees, idx| {
             if idx.iter().sum::<usize>() % 3 == 0 {
                 f64::NAN
             } else if idx[0] == 1 {
@@ -1212,8 +1211,8 @@ fn device_into_has_no_identity_short_circuit() {
     // writes `alpha * self` into the caller's destination. A device clone
     // short circuit would silently leave the destination poisoned.
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
-    let host: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
+    let host: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
     let written = device_overwrite_matches_host!(
         engine,
         cuda,
@@ -1244,8 +1243,7 @@ fn device_into_has_no_identity_short_circuit() {
         host.scale(engine, 2.0).unwrap().dense_data().unwrap(),
     );
 
-    let square: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&u1], [&u1], real_fill).unwrap();
+    let square: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&u1], [&u1], real_fill).unwrap();
     let scalar = square.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(scalar.rank(), 0);
     let written = device_overwrite_matches_host!(
@@ -1277,14 +1275,14 @@ fn device_into_reads_a_lazy_source_through_its_parent_like_the_host() {
     let b = u1_leg(&[(0, 2), (1, 1)]).dual().unwrap();
     let c = u1_leg(&[(-1, 1), (1, 2)]);
     let d = u1_leg(&[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)]);
-    let u1: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&a, &b, &c], [&d], complex_fill).unwrap();
+    let u1: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&a, &b, &c], [&d], complex_fill).unwrap();
     let su2 = su2_leg_2_2_1();
-    let su2_parent: TensorMap<_, Complex64> =
-        TensorMap::from_subblock_fn(engine, [&su2, &su2], [&su2], complex_fill).unwrap();
+    let su2_parent: Tensor<_, Complex64> =
+        Tensor::from_subblock_fn(engine, [&su2, &su2], [&su2], complex_fill).unwrap();
     let fz2 = fz2_leg(&[(false, 1), (true, 1)]);
-    let fz2_parent: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&fz2, &fz2], [&fz2], real_fill).unwrap();
+    let fz2_parent: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&fz2, &fz2], [&fz2], real_fill).unwrap();
     for (alpha, beta) in [
         (Complex64::new(0.75, -0.25), Complex64::new(0.0, 0.0)),
         (Complex64::new(-2.5, 0.0), Complex64::new(0.5, 0.25)),
@@ -1310,7 +1308,7 @@ fn device_into_reads_a_lazy_source_through_its_parent_like_the_host() {
 fn assert_lazy_into_matches_host<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    parent: &TensorMap<R, D>,
+    parent: &Tensor<R, D>,
     alpha: D,
     beta: D,
     what: &str,

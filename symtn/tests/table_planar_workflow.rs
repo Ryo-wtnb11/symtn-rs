@@ -5,7 +5,7 @@
 
 use crate::tables::*;
 use num_complex::Complex64;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 use symtn_sectors::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
 /// One fixed bound for the planar workflow. At most three unit-norm 2x2
@@ -53,7 +53,7 @@ fn assert_matrix_close(actual: Matrix2, expected: Matrix2, what: &str) {
 }
 
 fn coordinates<R>(
-    state: &TensorMap<R, Complex64>,
+    state: &Tensor<R, Complex64>,
     channels: [<R as SectorCodec>::Sector; 2],
 ) -> [Complex64; 2]
 where
@@ -78,11 +78,7 @@ where
     values
 }
 
-fn sigma<R>(
-    state: &TensorMap<R, Complex64>,
-    generator: usize,
-    inverse: bool,
-) -> TensorMap<R, Complex64>
+fn sigma<R>(state: &Tensor<R, Complex64>, generator: usize, inverse: bool) -> Tensor<R, Complex64>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -128,7 +124,7 @@ where
 
     for (rank, expected) in [2, 3, 4].into_iter().zip(counts) {
         let legs = vec![&tau; rank];
-        let space: TensorMap<_, Complex64> = TensorMap::zeros(engine, legs, [&tau]).unwrap();
+        let space: Tensor<_, Complex64> = Tensor::zeros(engine, legs, [&tau]).unwrap();
         assert_eq!(
             space.dense_data().unwrap().len(),
             expected,
@@ -136,8 +132,8 @@ where
         );
     }
 
-    let basis: [TensorMap<_, Complex64>; 2] = channels.map(|channel| {
-        TensorMap::from_subblock_fn(engine, [&tau, &tau, &tau], [&tau], |trees, _| {
+    let basis: [Tensor<_, Complex64>; 2] = channels.map(|channel| {
+        Tensor::from_subblock_fn(engine, [&tau, &tau, &tau], [&tau], |trees, _| {
             Complex64::new((trees.codomain_innerlines() == [channel]) as u8 as f64, 0.0)
         })
         .unwrap()
@@ -154,8 +150,8 @@ where
         symtn::Error::Operation(operation)
             if matches!(*operation, symtn::error::OperationError::UnsupportedContractionBraiding { operation: symtn::error::BraidingOp::Contraction, .. })
     ));
-    let dual_basis: [TensorMap<_, Complex64>; 2] = channels.map(|channel| {
-        TensorMap::from_subblock_fn(
+    let dual_basis: [Tensor<_, Complex64>; 2] = channels.map(|channel| {
+        Tensor::from_subblock_fn(
             engine,
             [&dual_tau, &dual_tau, &dual_tau],
             [&dual_tau],
@@ -420,17 +416,16 @@ fn semion_unique_fusion_uses_its_associator() {
     let s_label = table_object(&rule, 2);
     let s = GradedSpace::new(rule, [(s_label, 1)]).unwrap();
     let dual_s = s.dual().unwrap();
-    let mut ones =
-        |leg: &GradedSpace<TableCategoryRule>| -> TensorMap<TableCategoryRule, Complex64> {
-            TensorMap::from_subblock_fn(engine, [leg, leg, leg], [leg], |_, _| {
-                Complex64::new(1.0, 0.0)
-            })
-            .unwrap()
-        };
+    let mut ones = |leg: &GradedSpace<TableCategoryRule>| -> Tensor<TableCategoryRule, Complex64> {
+        Tensor::from_subblock_fn(engine, [leg, leg, leg], [leg], |_, _| {
+            Complex64::new(1.0, 0.0)
+        })
+        .unwrap()
+    };
     let (state, dual_state) = (ones(&s), ones(&dual_s));
     assert_eq!(state.dense_data().unwrap().len(), 1);
 
-    let value = |t: &TensorMap<TableCategoryRule, Complex64>| t.dense_data().unwrap()[0];
+    let value = |t: &Tensor<TableCategoryRule, Complex64>| t.dense_data().unwrap()[0];
     let close = |what: &str, actual: Complex64, hand: Complex64| {
         assert!(
             (actual - hand).norm() <= PLANAR_BOUND,

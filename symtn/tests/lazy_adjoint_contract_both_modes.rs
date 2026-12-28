@@ -36,7 +36,7 @@ use symtn::Engine;
 
 use symtn::__network::{network_reuse_class, NetworkReuseClass};
 use symtn::sector::{GenericFusion, Lie};
-use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, Complex64, ContractSpec, GradedSpace, Tensor};
 
 use crate::common::su_irrep;
 use crate::common::sun_spin;
@@ -105,7 +105,7 @@ macro_rules! entries {
 macro_rules! transform_rows {
     ($engine:ident, $source:expr, $key:expr) => {{
         let key = $key;
-        let entries = |t: &TensorMap<_, _>| entries!(t, key);
+        let entries = |t: &Tensor<_, _>| entries!(t, key);
         let lazy = $source.adjoint($engine).unwrap();
         let eager = lazy.materialize($engine).unwrap();
         let mut rows: Rows = Vec::new();
@@ -261,9 +261,7 @@ macro_rules! contract_rows {
     }};
 }
 
-fn su2_sources(
-    engine: &mut dyn Engine,
-) -> (TensorMap<Su2Rule, f64>, TensorMap<Lie<GenericFusion>, f64>) {
+fn su2_sources(engine: &mut dyn Engine) -> (Tensor<Su2Rule, f64>, Tensor<Lie<GenericFusion>, f64>) {
     let mf = GradedSpace::new(su2_rule(), SECTORS.map(|(s, k)| (su2_irrep(s), k))).unwrap();
     let checked = GradedSpace::new(
         Lie::generic(fusion_symbols::lie::GroupId::su(2).unwrap()).unwrap(),
@@ -271,11 +269,11 @@ fn su2_sources(
     )
     .unwrap();
     (
-        TensorMap::from_subblock_fn(engine, [&mf, &mf], [&mf], |trees, index| {
+        Tensor::from_subblock_fn(engine, [&mf, &mf], [&mf], |trees, index| {
             value(&twice(trees, su2_spin), index)
         })
         .unwrap(),
-        TensorMap::from_subblock_fn(engine, [&checked, &checked], [&checked], |trees, index| {
+        Tensor::from_subblock_fn(engine, [&checked, &checked], [&checked], |trees, index| {
             value(&twice(trees, sun_spin), index)
         })
         .unwrap(),
@@ -343,8 +341,8 @@ fn su3_adjoint_transforms_with_outer_multiplicity_stay_lazy() {
         ],
     )
     .unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |trees, index| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v], |trees, index| {
             value(&format!("{trees:?}"), index)
         })
         .unwrap();
@@ -410,8 +408,8 @@ fn su3_adjoint_operands_with_outer_multiplicity_contract() {
         ],
     )
     .unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &v], [&v], |trees, index| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &v], [&v], |trees, index| {
             value(&format!("{trees:?}"), index)
         })
         .unwrap();
@@ -439,8 +437,8 @@ fn su3_adjoint_transforms_with_a_dual_leg_stay_lazy() {
     )
     .unwrap();
     let dual = v.dual().unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&v, &dual], [&v], |trees, index| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&v, &dual], [&v], |trees, index| {
             value(&format!("{trees:?}"), index)
         })
         .unwrap();

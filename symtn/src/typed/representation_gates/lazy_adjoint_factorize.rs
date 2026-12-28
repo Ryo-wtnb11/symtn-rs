@@ -71,7 +71,7 @@ fn svd_vals_reads_the_parent_without_materializing_the_adjoint() {
     };
 }
 
-fn assert_compact_svd_reads_parent<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_compact_svd_reads_parent<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -146,7 +146,7 @@ fn compact_svd_reads_the_parent_without_materializing_the_adjoint() {
 
 fn assert_full_svd_reads_parent<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
     compare_factor_bytes: bool,
 ) where
     R: TypedSectorAdmission<
@@ -264,7 +264,7 @@ fn full_svd_late_failure_does_not_publish_the_adjoint_cache() {
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&Arc::default())));
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap();
@@ -281,7 +281,7 @@ fn full_svd_late_failure_does_not_publish_the_adjoint_cache() {
     };
 }
 
-fn assert_null_redirect<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_null_redirect<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -406,7 +406,7 @@ fn assert_null_late_failure(engine: &mut dyn Engine, left: bool) {
     } else {
         (&long, &short)
     };
-    let source = TensorMap::from_subblock_fn(engine, [codomain], [domain], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [codomain], [domain], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap();
@@ -432,7 +432,7 @@ fn null_space_late_failure_leaves_parent_and_adjoint_cache_unchanged() {
     assert_null_late_failure(engine, false);
 }
 
-fn assert_polar_redirect<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>, left: bool)
+fn assert_polar_redirect<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>, left: bool)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -468,7 +468,7 @@ where
 
 fn assert_rank_deficient_polar_support<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
     left: bool,
 ) where
     R: TypedSectorAdmission<
@@ -541,7 +541,7 @@ fn polar_redirects_through_parent_with_owned_psd_factors_and_a_cold_receiver() {
     let provider = Arc::new(su2_rule());
     let half = GradedSpace::new(provider, [(su2_irrep(1), 1)]).unwrap();
     let multitree =
-        TensorMap::from_subblock_fn(engine, [&half, &half, &half], [&half], |_, indices| {
+        Tensor::from_subblock_fn(engine, [&half, &half, &half], [&half], |_, indices| {
             (indices.iter().sum::<usize>() + 1) as f64
         })
         .unwrap();
@@ -554,7 +554,7 @@ fn polar_redirects_through_parent_with_owned_psd_factors_and_a_cold_receiver() {
 
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
-    let rank_deficient = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let rank_deficient = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         let value = ((indices[0] + 1) * (indices[1] + 1)) as f64;
         num_complex::Complex64::new(value, value / 3.0)
     })
@@ -651,7 +651,7 @@ fn polar_redirect_late_failure_leaves_parent_and_receiver_unchanged() {
         )));
         let provider = Arc::new(U1);
         let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-        let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
             (indices.iter().sum::<usize>() + 1) as f64
         })
         .unwrap();
@@ -672,10 +672,10 @@ fn polar_redirect_late_failure_leaves_parent_and_receiver_unchanged() {
 
 fn assert_qr_lq_factors<R, D>(
     engine: &mut dyn Engine,
-    source: &TensorMap<R, D>,
-    target: &TensorMap<R, D>,
-    actual: &(TensorMap<R, D>, TensorMap<R, D>),
-    expected: &(TensorMap<R, D>, TensorMap<R, D>),
+    source: &Tensor<R, D>,
+    target: &Tensor<R, D>,
+    actual: &(Tensor<R, D>, Tensor<R, D>),
+    expected: &(Tensor<R, D>, Tensor<R, D>),
     qr: bool,
     compare_gauge: bool,
 ) where
@@ -724,7 +724,7 @@ fn assert_qr_lq_factors<R, D>(
         .all(|(&left, &right)| { (left.widen_complex() - right.widen_complex()).norm() < 1e-12 }));
 }
 
-fn assert_qr_lq_keeps_input_cache_cold<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_qr_lq_keeps_input_cache_cold<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -911,7 +911,7 @@ fn assert_full_qr_lq_late_failure(engine: &mut dyn Engine, qr: bool) {
     let _dense = probe::inject_dense(Box::new(fail_second_qr()));
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2), (charge(1), 2)]).unwrap();
-    let source = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+    let source = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
         (indices.iter().sum::<usize>() + 1) as f64
     })
     .unwrap();
@@ -937,7 +937,7 @@ fn full_qr_lq_late_failure_leaves_parent_and_adjoint_cache_unchanged() {
     assert_full_qr_lq_late_failure(engine, false);
 }
 
-fn assert_truncated_svd_reads_parent<R, D>(engine: &mut dyn Engine, source: &TensorMap<R, D>)
+fn assert_truncated_svd_reads_parent<R, D>(engine: &mut dyn Engine, source: &Tensor<R, D>)
 where
     R: TypedSectorAdmission<
             Sector = <R as SectorCodec>::Sector,
@@ -951,15 +951,15 @@ where
     // The truncated SVD is the composition `svd_compact` -> `diagview` ->
     // `find_truncated` -> `restrict_*`.
     struct Truncated<R: SectorCodec, D> {
-        u: TensorMap<R, D>,
-        s: TensorMap<R, D>,
-        vh: TensorMap<R, D>,
+        u: Tensor<R, D>,
+        s: Tensor<R, D>,
+        vh: Tensor<R, D>,
         singular_values: Vec<SectorSpectrum<R::Sector, f64>>,
         error: f64,
     }
     fn truncated<R, D>(
         engine: &mut dyn Engine,
-        tensor: &TensorMap<R, D>,
+        tensor: &Tensor<R, D>,
         truncation: &Truncation,
     ) -> Truncated<R, D>
     where

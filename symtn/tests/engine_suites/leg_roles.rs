@@ -53,15 +53,15 @@ macro_rules! close {
 macro_rules! check {
     ($backend:ty, $device:ident, $engine:ident, $d:ty, $v:expr, $w:expr, $label:expr) => {{
         let (v, w) = (&$v, &$w);
-        let host: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, [v, w], [w, v], 1553).unwrap();
+        let host: Tensor<_, $d> =
+            Tensor::rand_with_seed($engine, [v, w], [w, v], 1553).unwrap();
         let source = <$backend>::upload($device, &host);
         for (rows, cols) in [(&[2, 0][..], &[3, 1][..]), (&[3], &[1, 2, 0]), (&[1, 3, 0], &[2])] {
             let permuted = source.permute($device, rows, cols).unwrap();
             let host_permuted = host.permute($engine, rows, cols).unwrap();
             let nout = host_permuted.codomain_rank();
             let (ir, ic): (Vec<usize>, Vec<usize>) = ((0..nout).collect(), (nout..4).collect());
-            let down = |device: &mut _, t: &TensorMap<_, $d, _>| <$backend>::download(device, t);
+            let down = |device: &mut _, t: &Tensor<_, $d, _>| <$backend>::download(device, t);
 
             let Svd { u, s, vh } = source.svd_compact($device, rows, cols).unwrap();
             let expected = permuted.svd_compact($device, &ir, &ic).unwrap();
@@ -82,8 +82,8 @@ macro_rules! check {
         }
 
         // Square roles on a Hermitian source: both sides swap their two legs.
-        let square: TensorMap<_, $d> =
-            TensorMap::rand_with_seed($engine, [v, w], [v, w], 1554).unwrap();
+        let square: Tensor<_, $d> =
+            Tensor::rand_with_seed($engine, [v, w], [v, w], 1554).unwrap();
         let square_adjoint = square.adjoint($engine).unwrap().materialize($engine).unwrap();
         let hermitian = square.axpby($engine, 1.0.into(), &square_adjoint, 1.0.into()).unwrap();
         let source = <$backend>::upload($device, &hermitian);

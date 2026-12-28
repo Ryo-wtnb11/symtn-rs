@@ -2,7 +2,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{SectorId, U1Irrep, U1};
-use symtn::{CpuEngine, Error, GradedSpace, TensorMap};
+use symtn::{CpuEngine, Error, GradedSpace, Tensor};
 use symtn_network::{
     ContractError, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR, SliceLabels, Sliced,
@@ -21,7 +21,7 @@ fn common_lowering_is_unchanged_by_a_dense_plan_text_roundtrip() {
     let provider = Arc::new(U1);
     let two = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2), (charge(1), 1)]).unwrap();
     let vacuum = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
-    let tensor = TensorMap::<U1, f64>::rand_with_seed(
+    let tensor = Tensor::<U1, f64>::rand_with_seed(
         engine,
         [&two, &two, &vacuum],
         std::iter::empty::<&GradedSpace<U1>>(),
@@ -70,7 +70,7 @@ fn reconstruction_preserves_two_step_order_and_output_metadata() {
     let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let tensors = (0..3)
         .map(|seed| {
-            TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 20_280 + seed).unwrap()
+            Tensor::<U1, f64>::rand_with_seed(engine, [&space], [&space], 20_280 + seed).unwrap()
         })
         .collect::<Vec<_>>();
     let inputs = vec![
@@ -119,12 +119,12 @@ fn reconstruction_preserves_two_step_order_and_output_metadata() {
 
 /// Operands `t_i: V(dims[i]) <- V(dims[i + 1])` of one U(1) sector, so each
 /// leg's dense dimension is its degeneracy.
-fn chain_operands(engine: &mut CpuEngine, dims: &[usize]) -> Vec<TensorMap<U1, f64>> {
+fn chain_operands(engine: &mut CpuEngine, dims: &[usize]) -> Vec<Tensor<U1, f64>> {
     let space = |dim| GradedSpace::new(U1, [(charge(0), dim)]).unwrap();
     dims.windows(2)
         .zip(1..)
         .map(|(pair, seed)| {
-            TensorMap::rand_with_seed(engine, [&space(pair[0])], [&space(pair[1])], seed).unwrap()
+            Tensor::rand_with_seed(engine, [&space(pair[0])], [&space(pair[1])], seed).unwrap()
         })
         .collect()
 }

@@ -14,7 +14,7 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -78,7 +78,7 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
             .unwrap()
     );
 
-    let real: TensorMap<_, f64> = TensorMap::diagonal(
+    let real: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -98,7 +98,7 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
     );
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
-    let narrow: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+    let narrow: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -138,8 +138,8 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
         .dual()
         .unwrap();
     let dual_sector = dual_leg.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f32> =
-        TensorMap::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 2.0])]).unwrap();
+    let dual: Tensor<_, f32> =
+        Tensor::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 2.0])]).unwrap();
     let densified = probe::record();
     assert_eq!(
         dual.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -161,7 +161,7 @@ fn checked_compact_diagonal_eigh_vals_rejects_inconsistent_spectrum_admission() 
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -214,7 +214,7 @@ fn checked_compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_direct
     let _dense = probe::inject_dense(Box::new(eigh_vals_spy(&calls)));
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1)]).unwrap();
-    let near: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let near: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(su_irrep(&[0, 0]), vec![Complex64::new(1.0, 1e-15)])],
@@ -274,7 +274,7 @@ fn checked_compact_diagonal_eig_vals_reads_stored_complex_spectrum() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -367,7 +367,7 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
     let c = |re: f64, im: f64| Complex64::new(re, im);
     let r32 = |value: f32| f64::from(value);
 
-    let real: TensorMap<_, f32> = TensorMap::diagonal(
+    let real: Tensor<_, f32> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -400,7 +400,7 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
         .unwrap();
     assert_same_complex_multisets(&got, &dense, 1e-6);
 
-    let real64: TensorMap<_, f64> = TensorMap::diagonal(
+    let real64: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -421,7 +421,7 @@ fn checked_compact_diagonal_eig_vals_widens_after_payload_rounding() {
         .unwrap();
     assert_same_complex_multisets(&got, &dense, 1e-12);
 
-    let narrow: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+    let narrow: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -478,7 +478,7 @@ fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let c = |re: f64, im: f64| Complex64::new(re, im);
     let leg = GradedSpace::new(Arc::clone(&provider), [(su_irrep(&[1, 1]), 4)]).unwrap();
-    let ties: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let ties: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -515,8 +515,8 @@ fn checked_compact_diagonal_eig_vals_keeps_ties_and_dual_bond() {
         .dual()
         .unwrap();
     let dual_sector = dual_leg.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 5.0])]).unwrap();
+    let dual: Tensor<_, f64> =
+        Tensor::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 5.0])]).unwrap();
     let densified = probe::record();
     let got = dual.eig_vals(engine, &[0], &[1]).unwrap();
     assert_eq!(
@@ -547,7 +547,7 @@ fn checked_compact_diagonal_eig_vals_rejects_inconsistent_spectrum_admission() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -602,7 +602,7 @@ fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 1)]).unwrap();
     let bad = Complex64::new(f64::MAX, f64::MAX);
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -653,7 +653,7 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
     macro_rules! check {
         ($engine:ident, $dtype:ty, $from:expr) => {{
             let from: fn(f64) -> $dtype = $from;
-            let input: TensorMap<_, $dtype> = TensorMap::diagonal(
+            let input: Tensor<_, $dtype> = Tensor::diagonal(
                 $engine,
                 &leg,
                 [
@@ -689,7 +689,7 @@ fn checked_compact_diagonal_eigh_full_avoids_input_materialization_and_solver() 
             assert!(!v.domain()[0].is_dual());
             // Column j of each sector block is the unit vector of the stored
             // index that sorts into position j.
-            let expected: TensorMap<_, $dtype> = TensorMap::from_subblock_fn(
+            let expected: Tensor<_, $dtype> = Tensor::from_subblock_fn(
                 $engine,
                 v.codomain().iter(),
                 v.domain().iter(),
@@ -729,7 +729,7 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
             let from: fn(f64) -> $dtype = $from;
             let tol: f64 = $tol;
             let distance =
-                |$engine: &mut dyn Engine, a: &TensorMap<_, $dtype>, b: &TensorMap<_, $dtype>| {
+                |$engine: &mut dyn Engine, a: &Tensor<_, $dtype>, b: &Tensor<_, $dtype>| {
                     f64::from(
                         a.axpby($engine, from(1.0), b, from(-1.0))
                             .unwrap()
@@ -743,7 +743,7 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                          values: [Vec<f64>; 2]| {
                 let [first, second] = values;
                 let [s0, s1] = sectors;
-                TensorMap::<_, $dtype>::diagonal(
+                Tensor::<_, $dtype>::diagonal(
                     $engine,
                     space,
                     [
@@ -889,7 +889,7 @@ fn checked_compact_diagonal_eigh_full_matches_independent_dense_oracle() {
                 .unwrap()
                 .compose($engine, &v)
                 .unwrap();
-            let identity: TensorMap<_, $dtype> = TensorMap::from_subblock_fn(
+            let identity: Tensor<_, $dtype> = Tensor::from_subblock_fn(
                 $engine,
                 gram.codomain().iter(),
                 gram.domain().iter(),
@@ -929,7 +929,7 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
     macro_rules! check {
         ($engine:ident, $dtype:ty, $from:expr, [$($a:expr),*], [$($b:expr),*], [$($da:expr),*], [$($db:expr),*], $order:expr) => {{
             let from: fn(Complex64) -> $dtype = $from;
-            let input: TensorMap<_, $dtype> = TensorMap::diagonal($engine,
+            let input: Tensor<_, $dtype> = Tensor::diagonal($engine,
                 &leg,
                 [
                     (su_irrep(&[1, 0]), vec![$(from($b)),*]),
@@ -964,7 +964,7 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
             assert!(!v.domain()[0].is_dual());
             // Column j of each sector block is the unit vector of the stored
             // index that sorts into position j.
-            let expected: TensorMap<_, Complex64> = TensorMap::from_subblock_fn($engine,
+            let expected: Tensor<_, Complex64> = Tensor::from_subblock_fn($engine,
                 v.codomain().iter(),
                 v.domain().iter(),
                 |trees, ij| {
@@ -1037,22 +1037,21 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
             };
             let tol: f64 = $tol;
             let im = if $complex { 1.0 } else { 0.0 };
-            let distance =
-                |$engine: &mut dyn Engine, a: &TensorMap<_, $eig>, b: &TensorMap<_, $eig>| {
-                    f64::from(
-                        a.axpby($engine, <$eig>::new(1.0, 0.0), b, <$eig>::new(-1.0, 0.0))
-                            .unwrap()
-                            .norm($engine)
-                            .unwrap(),
-                    )
-                };
+            let distance = |$engine: &mut dyn Engine, a: &Tensor<_, $eig>, b: &Tensor<_, $eig>| {
+                f64::from(
+                    a.axpby($engine, <$eig>::new(1.0, 0.0), b, <$eig>::new(-1.0, 0.0))
+                        .unwrap()
+                        .norm($engine)
+                        .unwrap(),
+                )
+            };
             let build = |$engine: &mut dyn Engine,
                          space: &GradedSpace<_>,
                          sectors: [symtn_core::LieIrrep; 2],
                          values: [Vec<(f64, f64)>; 2]| {
                 let [first, second] = values;
                 let [s0, s1] = sectors;
-                TensorMap::<_, $dtype>::diagonal(
+                Tensor::<_, $dtype>::diagonal(
                     $engine,
                     space,
                     [
@@ -1068,22 +1067,21 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
                 )
                 .unwrap()
             };
-            let assert_d = |$engine: &mut dyn Engine,
-                            got: &TensorMap<_, $eig>,
-                            oracle: &TensorMap<_, $eig>| {
-                let (got, oracle) = (
-                    got.diagview($engine).unwrap(),
-                    oracle.diagview($engine).unwrap(),
-                );
-                assert_eq!(got.len(), oracle.len());
-                for (actual, oracle) in got.iter().zip(&oracle) {
-                    assert_eq!(actual.sector, oracle.sector);
-                    assert_eq!(actual.values.len(), oracle.values.len());
-                    for (&a, &b) in actual.values.iter().zip(&oracle.values) {
-                        assert!(ScalarOps::abs_value(a - b) <= tol, "{a} != {b}");
+            let assert_d =
+                |$engine: &mut dyn Engine, got: &Tensor<_, $eig>, oracle: &Tensor<_, $eig>| {
+                    let (got, oracle) = (
+                        got.diagview($engine).unwrap(),
+                        oracle.diagview($engine).unwrap(),
+                    );
+                    assert_eq!(got.len(), oracle.len());
+                    for (actual, oracle) in got.iter().zip(&oracle) {
+                        assert_eq!(actual.sector, oracle.sector);
+                        assert_eq!(actual.values.len(), oracle.values.len());
+                        for (&a, &b) in actual.values.iter().zip(&oracle.values) {
+                            assert!(ScalarOps::abs_value(a - b) <= tol, "{a} != {b}");
+                        }
                     }
-                }
-            };
+                };
             // The published order, sorted here independently: lexicographic
             // (re, im) of the widened stored values, stable on ties.
             let lexicographic = |stored: &[_]| {
@@ -1235,7 +1233,7 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
                 .unwrap()
                 .compose($engine, v_inv)
                 .unwrap();
-            let widened_input = TensorMap::<_, $eig>::diagonal(
+            let widened_input = Tensor::<_, $eig>::diagonal(
                 $engine,
                 &leg,
                 stored.iter().map(|entry| {
@@ -1282,7 +1280,7 @@ fn checked_compact_diagonal_eig_full_refuses_overflowing_values_like_dense() {
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 2)]).unwrap();
     let bad = Complex64::new(f64::MAX, f64::MAX);
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -1315,7 +1313,7 @@ fn checked_compact_diagonal_eig_full_rejects_inconsistent_spectrum_admission() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -1376,7 +1374,7 @@ fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_direct
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 2)]).unwrap();
     let complex = |engine: &mut dyn Engine, values: [Complex64; 2]| {
-        TensorMap::<_, Complex64>::diagonal(
+        Tensor::<_, Complex64>::diagonal(
             engine,
             &leg,
             [
@@ -1425,7 +1423,7 @@ fn checked_compact_diagonal_eigh_full_rejects_inconsistent_spectrum_admission() 
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 1)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [

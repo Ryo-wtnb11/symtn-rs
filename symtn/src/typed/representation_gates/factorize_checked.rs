@@ -16,7 +16,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let real: TensorMap<_, f64> = TensorMap::diagonal(
+    let real: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -71,7 +71,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
         matches!(values_of(&short), Err(symtn_matrixalgebra::seam::CheckedGenericFactorPlanError::Operation(OperationError::InvalidArgument { message })) if message.contains("length"))
     );
 
-    let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -106,8 +106,8 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
         .dual()
         .unwrap();
     let dual_sector = dual_leg.sectors().unwrap().remove(0);
-    let dual: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 0.0])]).unwrap();
+    let dual: Tensor<_, f64> =
+        Tensor::diagonal(engine, &dual_leg, [(dual_sector.clone(), vec![-2.0, 0.0])]).unwrap();
     let densified = probe::record();
     assert_eq!(
         dual.svd_vals(engine, &[0], &[1]).unwrap(),
@@ -140,7 +140,7 @@ fn checked_dual_diagonal_qr_lq_skips_materialization_and_dense_qr() {
     .unwrap();
     let sectors = leg.sectors().unwrap();
     assert!(!sectors.contains(&su_irrep(&[1, 0])));
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         sectors.into_iter().map(|sector| {
@@ -184,7 +184,7 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let input: TensorMap<_, num_complex::Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, num_complex::Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -241,7 +241,7 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
             },
         ]
     );
-    let expected_u: TensorMap<_, num_complex::Complex64> = TensorMap::from_subblock_fn(
+    let expected_u: Tensor<_, num_complex::Complex64> = Tensor::from_subblock_fn(
         engine,
         u.codomain().iter(),
         u.domain().iter(),
@@ -255,7 +255,7 @@ fn checked_compact_diagonal_svd_avoids_input_materialization_and_solver() {
         },
     )
     .unwrap();
-    let expected_vh: TensorMap<_, num_complex::Complex64> = TensorMap::from_subblock_fn(
+    let expected_vh: Tensor<_, num_complex::Complex64> = Tensor::from_subblock_fn(
         engine,
         vh.codomain().iter(),
         vh.domain().iter(),
@@ -383,7 +383,7 @@ fn checked_compact_diagonal_polar_returns_compact_hand_oracle_without_dense_work
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -496,7 +496,7 @@ fn checked_compact_diagonal_null_is_empty_by_shape_without_dense_work() {
                 [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
             )
             .unwrap();
-            let input: TensorMap<_, $dtype> = TensorMap::diagonal(
+            let input: Tensor<_, $dtype> = Tensor::diagonal(
                 $engine,
                 &bond,
                 [
@@ -549,8 +549,8 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
 
     let provider = Arc::new(Lie::generic(fusion_symbols::lie::GroupId::su(3).unwrap()).unwrap());
     let leg = GradedSpace::new(provider, [(su_irrep(&[1, 0]), 2)]).unwrap();
-    let real: TensorMap<_, f32> =
-        TensorMap::diagonal(engine, &leg, [(su_irrep(&[1, 0]), vec![-1.000_000_1, 0.0])]).unwrap();
+    let real: Tensor<_, f32> =
+        Tensor::diagonal(engine, &leg, [(su_irrep(&[1, 0]), vec![-1.000_000_1, 0.0])]).unwrap();
     let densified = probe::record();
     assert_eq!(
         real.svd_vals(engine, &[0], &[1]).unwrap()[0].values,
@@ -558,7 +558,7 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     );
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
-    let complex: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+    let complex: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -578,7 +578,7 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
     let value = num_complex::Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75);
-    let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+    let input: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -607,7 +607,7 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
         [(su_irrep(&[0, 0]), 2), (su_irrep(&[1, 0]), 3)],
     )
     .unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -687,7 +687,7 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
         }};
     }
 
-    let real: TensorMap<_, f64> = TensorMap::diagonal(
+    let real: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -700,7 +700,7 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     let inverse = real.inv(engine, &[0], &[1]).unwrap();
     let exponential = real.exp(engine, &[0], &[1]).unwrap();
     let compact_solve = real.solve(engine, &[0], &[1], &real, &[0], &[1]).unwrap();
-    let rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&bond], [&column], 7).unwrap();
+    let rhs = Tensor::<_, f64>::rand_with_seed(engine, [&bond], [&column], 7).unwrap();
     let dense_solve = real.solve(engine, &[0], &[1], &rhs, &[0], &[1]).unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(
@@ -743,8 +743,8 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
         (su_irrep(&[0, 0]), vec![2.0, -4.0]),
         (su_irrep(&[0, 1]), vec![0.5, 1.0, -0.25]),
     ];
-    let dual_real: TensorMap<_, f64> = TensorMap::diagonal(engine, &dual, dual_spectrum).unwrap();
-    let dual_rhs = TensorMap::<_, f64>::rand_with_seed(engine, [&dual], [&column], 11).unwrap();
+    let dual_real: Tensor<_, f64> = Tensor::diagonal(engine, &dual, dual_spectrum).unwrap();
+    let dual_rhs = Tensor::<_, f64>::rand_with_seed(engine, [&dual], [&column], 11).unwrap();
     let densified = probe::record();
     let dual_solve = dual_real
         .solve(engine, &[0], &[1], &dual_rhs, &[0], &[1])
@@ -765,7 +765,7 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     }
 
     let z = |re, im| Complex64::new(re, im);
-    let complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -781,7 +781,7 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     let densified = probe::record();
     let inverse = complex.inv(engine, &[0], &[1]).unwrap();
     let exponential = complex.exp(engine, &[0], &[1]).unwrap();
-    let rhs = TensorMap::<_, Complex64>::rand_with_seed(engine, [&bond], [&column], 9).unwrap();
+    let rhs = Tensor::<_, Complex64>::rand_with_seed(engine, [&bond], [&column], 9).unwrap();
     let dense_solve = complex.solve(engine, &[0], &[1], &rhs, &[0], &[1]).unwrap();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     for ((inv, exp), values) in compact_values!(&inverse)
@@ -837,7 +837,7 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
         })
     };
     for [first, second] in cases {
-        let checked: TensorMap<_, f64> = TensorMap::diagonal(
+        let checked: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &su3,
             [
@@ -846,8 +846,8 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
             ],
         )
         .unwrap();
-        let free: TensorMap<_, f64> =
-            TensorMap::diagonal(engine, &u1, [(charge(0), first), (charge(1), second)]).unwrap();
+        let free: Tensor<_, f64> =
+            Tensor::diagonal(engine, &u1, [(charge(0), first), (charge(1), second)]).unwrap();
         macro_rules! spectrum_of {
             ($result:expr) => {
                 $result
@@ -915,10 +915,8 @@ fn checked_generic_polar_writes_its_factors_in_place() {
         .unwrap()
     };
     let (rows, cols) = (leg([2, 4, 6, 4]), leg([2, 2, 4, 4]));
-    let tall: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&rows], [&cols], 1485).unwrap();
-    let wide: TensorMap<_, f64> =
-        TensorMap::rand_with_seed(engine, [&cols], [&rows], 1486).unwrap();
+    let tall: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&rows], [&cols], 1485).unwrap();
+    let wide: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&cols], [&rows], 1486).unwrap();
     let _dense = probe::inject_dense(Box::new(
         SpyExecutor::counting(&counts)
             .recording_gemms(&gemms)

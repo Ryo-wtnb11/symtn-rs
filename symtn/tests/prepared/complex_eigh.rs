@@ -12,7 +12,7 @@ use std::fmt::Debug;
 use num_complex::{Complex32, Complex64};
 use symtn::bounds::FactorScalar;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::numerics::Numeric;
 use crate::truncation_oracle::Matrix;
@@ -85,7 +85,7 @@ pub fn spectral_members<R, D>(
     count: usize,
     salt: usize,
 ) -> (
-    Vec<TensorMap<R, D>>,
+    Vec<Tensor<R, D>>,
     Vec<Vec<SectorOracle<<R as SectorCodec>::Sector>>>,
 )
 where
@@ -102,7 +102,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     // Each coupled sector's order, read from the block indices.
     let mut orders: Vec<(<R as SectorCodec>::Sector, usize)> = Vec::new();
-    TensorMap::<R, D>::from_subblock_fn(engine, [leg], [leg], |trees, index| {
+    Tensor::<R, D>::from_subblock_fn(engine, [leg], [leg], |trees, index| {
         match orders.iter_mut().find(|(s, _)| s == trees.coupled()) {
             Some((_, n)) => *n = (*n).max(index[0] + 1),
             None => orders.push((trees.coupled().clone(), index[0] + 1)),
@@ -128,7 +128,7 @@ where
                 .map(|k| u.at(i, k) * o.values[k] * u.at(j, k).conj())
                 .sum()
         };
-        let tensor = TensorMap::from_subblock_fn(engine, [leg], [leg], |trees, index| {
+        let tensor = Tensor::from_subblock_fn(engine, [leg], [leg], |trees, index| {
             let o = oracle
                 .iter()
                 .find(|o| &o.sector == trees.coupled())
@@ -155,7 +155,7 @@ pub fn complex_hermitian_members<R, D>(
     codomain: &[&GradedSpace<R>],
     count: usize,
     salt: usize,
-) -> Vec<TensorMap<R, D>>
+) -> Vec<Tensor<R, D>>
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -181,8 +181,8 @@ where
 /// sector: another solver's output compared through [`check_spectral`].
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 pub fn spectral_reference<R, D>(
-    d: &TensorMap<R, <D as FactorScalar>::Real>,
-    v: &TensorMap<R, D>,
+    d: &Tensor<R, <D as FactorScalar>::Real>,
+    v: &Tensor<R, D>,
 ) -> Vec<SectorOracle<<R as SectorCodec>::Sector>>
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -223,9 +223,9 @@ where
 /// Every sector of `reference` is checked, so it must list them all.
 pub fn check_spectral<R, D>(
     what: &str,
-    input: &TensorMap<R, D>,
-    d: &TensorMap<R, <D as FactorScalar>::Real>,
-    v: &TensorMap<R, D>,
+    input: &Tensor<R, D>,
+    d: &Tensor<R, <D as FactorScalar>::Real>,
+    v: &Tensor<R, D>,
     reference: Option<&[SectorOracle<<R as SectorCodec>::Sector>]>,
 ) where
     R: symtn::sector::TypedSectorAdmission<

@@ -126,17 +126,17 @@ where
 #[cfg(test)]
 pub(super) fn gather<R, D>(
     engines: &mut Engines<'_>,
-    v: &TensorMap<R, D, Tracked>,
-    x: &TensorMap<R, D, Tracked>,
+    v: &Tensor<R, D, Tracked>,
+    x: &Tensor<R, D, Tracked>,
     bond: &BoundDynamicFusionMapSpace<R>,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     D: TensorScalar,
 {
     let op = PhaseEntryOp::gather(v.logical_space(), bond)?;
     let value = record(engines, Arc::new(op), &[payload(v)?, payload(x)?])?;
-    Ok(TensorMap::published(bond.clone(), Tracked { value }))
+    Ok(Tensor::published(bond.clone(), Tracked { value }))
 }
 
 impl SymtnOp for PhaseEntryOp {
@@ -183,7 +183,7 @@ pub(super) fn execute_phase_entry(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [v, x] = exact(PHASE_ENTRY_FAMILY, inputs)?;
     with_dtype!(x.dtype(), PHASE_ENTRY_FAMILY, |D| {
         let (v, x) = (v.as_slice::<D>()?, x.as_slice::<D>()?);

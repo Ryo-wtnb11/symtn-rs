@@ -20,7 +20,7 @@ use num_complex::Complex64;
 use crate::numerics;
 use symtn::bounds::TensorScalar;
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 trait Bits: TensorScalar + Debug + numerics::Numeric {
     fn is_positive_zero(self) -> bool;
@@ -113,9 +113,8 @@ fn u1_case<D: Bits>(seed: u64) {
     let provider = Arc::new(U1);
     let open = u1(&provider, &[(-1, 2), (0, 3), (1, 2)]);
     let bond = u1(&provider, &[(0, 2)]);
-    let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&open], [&bond], seed).unwrap();
-    let rhs: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, [&bond], [&open], seed + 1).unwrap();
+    let lhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&open], [&bond], seed).unwrap();
+    let rhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&bond], [&open], seed + 1).unwrap();
 
     // contract
     let output = lhs
@@ -137,8 +136,7 @@ fn u1_case<D: Bits>(seed: u64) {
     assert_eq!(check_owned!(composed, expected, lhs, rhs, 2), 2);
 
     // lazy-adjoint operand (oriented owner)
-    let parent: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, [&bond], [&open], seed + 2).unwrap();
+    let parent: Tensor<_, D> = Tensor::rand_with_seed(engine, [&bond], [&open], seed + 2).unwrap();
     let lazy = parent.adjoint(engine).unwrap();
     let output = lazy
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -174,8 +172,8 @@ fn su2_case<D: Bits>(seed: u64) {
     let a = su2(&provider, &[(0, 2), (2, 3)]);
     let c = su2(&provider, &[(1, 2)]);
     let b = su2(&provider, &[(1, 3)]);
-    let lhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&a, &c], [&b], seed).unwrap();
-    let rhs: TensorMap<_, D> = TensorMap::rand_with_seed(engine, [&b], [&a, &c], seed + 1).unwrap();
+    let lhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&a, &c], [&b], seed).unwrap();
+    let rhs: Tensor<_, D> = Tensor::rand_with_seed(engine, [&b], [&a, &c], seed + 1).unwrap();
 
     let output = lhs
         .contract(
@@ -197,8 +195,7 @@ fn su2_case<D: Bits>(seed: u64) {
     let composed = lhs.compose(engine, &rhs).unwrap();
     assert!(check_owned!(composed, expected, lhs, rhs, 3) >= 1);
 
-    let parent: TensorMap<_, D> =
-        TensorMap::rand_with_seed(engine, [&b], [&a, &c], seed + 2).unwrap();
+    let parent: Tensor<_, D> = Tensor::rand_with_seed(engine, [&b], [&a, &c], seed + 2).unwrap();
     let lazy = parent.adjoint(engine).unwrap();
     let output = lazy.compose(engine, &rhs).unwrap();
     let mut expected = output.zeros_like(engine).unwrap();
@@ -231,8 +228,8 @@ fn empty_support_yields_a_zero_payload_of_the_full_destination_length() {
     let provider = Arc::new(su2_rule());
     let a = su2(&provider, &[(0, 2), (2, 3)]);
     let b = su2(&provider, &[(1, 3)]);
-    let lhs: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&a], [&b], 7).unwrap();
-    let rhs: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&b], [&a], 8).unwrap();
+    let lhs: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&a], [&b], 7).unwrap();
+    let rhs: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&b], [&a], 8).unwrap();
     assert_eq!(lhs.subblock_count(), 0);
     let output = lhs.compose(engine, &rhs).unwrap();
     assert_eq!(output.dense_data().unwrap().len(), 4 + 9);

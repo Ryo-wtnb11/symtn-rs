@@ -5,7 +5,7 @@ use crate::su2::{su2_irrep, su2_rule};
 /// and `q` two, so the two legs are distinguishable by shape alone; `q` is
 /// dual, so the charge balance of a block is not symmetric under swapping the
 /// legs either.
-fn u1_oracle(first_value: f64) -> TensorMap<symtn::sector::U1, f64> {
+fn u1_oracle(first_value: f64) -> Tensor<symtn::sector::U1, f64> {
     let rule = Arc::new(symtn::sector::U1);
     let typed_p = GradedSpace::new(
         Arc::clone(&rule),
@@ -34,7 +34,7 @@ fn u1_oracle(first_value: f64) -> TensorMap<symtn::sector::U1, f64> {
 /// nonzero U(1) charge, so neither the parity factor nor the charge factor is
 /// constant on a leg — a product route that dropped either component would
 /// still produce a nonempty layout, but not this one.
-fn u1_fz2_oracle(first_value: f64) -> TensorMap<U1Fz2Rule, f64> {
+fn u1_fz2_oracle(first_value: f64) -> Tensor<U1Fz2Rule, f64> {
     let rule = Arc::new(U1Fz2Rule::new(symtn::sector::U1, symtn::sector::FermionParity).unwrap());
     let label = |charge: i32, parity: u8| {
         symtn::sector::ProductSector::new(
@@ -71,7 +71,7 @@ fn assert_nonzero(what: &str, data: &[f64]) {
 /// Upper bound on the floating terms reaching one entry of a contraction,
 /// recoupled fusion trees included: an entry is bilinear in the operands, so
 /// it has at most `len(lhs) * len(rhs)` distinct products.
-fn bilinear_terms<R>(lhs: &TensorMap<R, f64>, rhs: &TensorMap<R, f64>) -> usize {
+fn bilinear_terms<R>(lhs: &Tensor<R, f64>, rhs: &Tensor<R, f64>) -> usize {
     lhs.dense_data().unwrap().len() * rhs.dense_data().unwrap().len()
 }
 
@@ -79,7 +79,7 @@ fn bilinear_terms<R>(lhs: &TensorMap<R, f64>, rhs: &TensorMap<R, f64>) -> usize 
 fn assert_contract_compose_compact_laws_hold<R>(
     what: &str,
     nontrivial_twist: bool,
-    typed: (&TensorMap<R, f64>, &TensorMap<R, f64>),
+    typed: (&Tensor<R, f64>, &Tensor<R, f64>),
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -307,7 +307,7 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
     let rule = leg_p.rule().clone();
     let mut next = 99.0;
     let twisted_b =
-        TensorMap::from_subblock_fn(engine, [&leg_p, &leg_q], [&leg_p, &leg_q], |sectors, _| {
+        Tensor::from_subblock_fn(engine, [&leg_p, &leg_q], [&leg_p, &leg_q], |sectors, _| {
             next += 1.0;
             let dual_leg = SectorCodec::encode_sector(&rule, &sectors.codomain_uncoupled()[1])
                 .expect("the fixture's own labels encode");
@@ -388,7 +388,7 @@ fn the_fermionic_product_compose_is_contract_against_a_twisted_right_operand() {
 fn assert_reductions_and_factorizations_hold<R>(
     what: &str,
     dimension_weighted: bool,
-    typed: (&TensorMap<R, f64>, &TensorMap<R, f64>),
+    typed: (&Tensor<R, f64>, &Tensor<R, f64>),
 ) where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -632,7 +632,7 @@ fn generic_product_provider_drives_the_typed_facade_without_a_fixed_constructor(
     // A distinct value per element, so multiple blocks are exercised
     // nontrivially.
     let mut next = 0.0_f64;
-    let t: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&p, &q], [&p, &q], |_, _| {
+    let t: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&p, &q], [&p, &q], |_, _| {
         next += 1.0;
         next
     })

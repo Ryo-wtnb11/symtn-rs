@@ -21,7 +21,7 @@ use num_complex::Complex64;
 
 use crate::tables::*;
 use symtn::__network::NetworkReuseClass;
-use symtn::{Engine, GradedSpace, TensorMap};
+use symtn::{Engine, GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -41,7 +41,7 @@ fn exact_zeros<D: Copy + Into<Complex64>>(values: &[D]) -> bool {
     })
 }
 
-fn form<R, D>(t: &TensorMap<R, D>) -> NetworkReuseClass {
+fn form<R, D>(t: &Tensor<R, D>) -> NetworkReuseClass {
     symtn::__network::network_reuse_class(t, false)
 }
 
@@ -55,7 +55,7 @@ macro_rules! zeros_rows {
             $leg,
             $D,
             $conv,
-            |engine: &mut dyn Engine, t: &TensorMap<_, $D>| Some(t.adjoint(engine).unwrap())
+            |engine: &mut dyn Engine, t: &Tensor<_, $D>| Some(t.adjoint(engine).unwrap())
         )
     };
     ($engine:ident, $leg:expr, $D:ty, $conv:expr, $adjoint:expr) => {{
@@ -64,7 +64,7 @@ macro_rules! zeros_rows {
         let dual = leg.dual().unwrap();
         let conv = $conv;
         let mut n = 0;
-        let dense = TensorMap::<_, $D>::from_subblock_fn($engine, [&leg, &dual], [&leg], |_, _| {
+        let dense = Tensor::<_, $D>::from_subblock_fn($engine, [&leg, &dual], [&leg], |_, _| {
             n += 1;
             conv(source(n))
         })
@@ -120,7 +120,7 @@ macro_rules! zeros_rows {
                 )
             })
             .collect();
-        let compact = TensorMap::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
+        let compact = Tensor::<_, $D>::diagonal($engine, &leg, spectra).unwrap();
         for operand in std::iter::once(compact.clone()).chain(adjoint($engine, &compact)) {
             let zero = operand.zeros_like($engine).unwrap();
             assert_eq!(zero.codomain(), operand.codomain());
@@ -174,8 +174,8 @@ fn complex_symbol_zeros_like_keeps_space_and_form() {
         fibonacci_leg(),
         Complex64,
         COMPLEX,
-        |_: &mut dyn Engine, _: &TensorMap<TableCategoryRule, Complex64>| {
-            None::<TensorMap<TableCategoryRule, Complex64>>
+        |_: &mut dyn Engine, _: &Tensor<TableCategoryRule, Complex64>| {
+            None::<Tensor<TableCategoryRule, Complex64>>
         }
     );
 }

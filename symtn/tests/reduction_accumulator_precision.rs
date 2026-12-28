@@ -49,7 +49,7 @@ use std::sync::Arc;
 use symtn::sector::charge;
 
 use symtn::sector::{U1Irrep, U1};
-use symtn::{Complex32, Complex64, GradedSpace, TensorMap};
+use symtn::{Complex32, Complex64, GradedSpace, Tensor};
 
 use crate::numerics;
 
@@ -179,8 +179,8 @@ macro_rules! recorded_fixture {
     ($engine:ident, $leg:expr, $dtype:ty, $wide:expr, $dim:expr, $entry:expr) => {{
         let mut entries = Entries::new();
         let mut step = stepper();
-        let tensor: TensorMap<_, $dtype> =
-            TensorMap::from_subblock_fn($engine, [$leg], [$leg], |trees, index| {
+        let tensor: Tensor<_, $dtype> =
+            Tensor::from_subblock_fn($engine, [$leg], [$leg], |trees, index| {
                 let value: $dtype = $entry(step());
                 let key = (format!("{:?}", trees.coupled()), index[0], index[1]);
                 entries.insert(key, ($dim(trees.coupled()), $wide(value)));
@@ -271,9 +271,9 @@ macro_rules! compact_reductions {
             (spectrum, recorded)
         };
         let (values, compact_entries) = spectrum();
-        let compact: TensorMap<_, $dtype> = TensorMap::diagonal($engine, $leg, values).unwrap();
+        let compact: Tensor<_, $dtype> = Tensor::diagonal($engine, $leg, values).unwrap();
         let (values, other_entries) = spectrum();
-        let other: TensorMap<_, $dtype> = TensorMap::diagonal($engine, $leg, values).unwrap();
+        let other: Tensor<_, $dtype> = Tensor::diagonal($engine, $leg, values).unwrap();
         let terms = compact_entries.len();
         let norm2 = oracle_dot(compact_entries.iter().map(|&(w, x)| (w, x.conj(), x)));
         let inner = oracle_dot(
@@ -446,10 +446,10 @@ fn single_precision_inner_tr_accumulate_in_f32() {
                     (sector, values.collect::<Vec<$dtype>>())
                 })
             };
-            let compact_t = TensorMap::diagonal(engine, &leg, spectrum(false)).unwrap();
-            let compact_one = TensorMap::diagonal(engine, &leg, spectrum(true)).unwrap();
-            let dense = |engine: &mut symtn_dense::CpuEngine, one: bool| -> TensorMap<_, $dtype> {
-                TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+            let compact_t = Tensor::diagonal(engine, &leg, spectrum(false)).unwrap();
+            let compact_one = Tensor::diagonal(engine, &leg, spectrum(true)).unwrap();
+            let dense = |engine: &mut symtn_dense::CpuEngine, one: bool| -> Tensor<_, $dtype> {
+                Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
                     let (_, values) = entries.iter().find(|(c, _)| c == trees.coupled()).unwrap();
                     match (index[0] == index[1], one) {
                         (false, _) => zero,
@@ -491,8 +491,8 @@ fn single_precision_inner_tr_accumulate_in_f32() {
 fn complex32_inner_conjugates_and_weights() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(su2_rule(), [(su2_irrep(0), 2), (su2_irrep(1), 1)]).unwrap();
-    let mut constant = |value| -> TensorMap<_, Complex32> {
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value).unwrap()
+    let mut constant = |value| -> Tensor<_, Complex32> {
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| value).unwrap()
     };
     let a = constant(Complex32::new(1.0, 2.0));
     let b = constant(Complex32::new(3.0, 4.0));
@@ -515,12 +515,12 @@ fn single_precision_error_does_not_grow_with_length() {
 
     let long = GradedSpace::new(U1, [(charge(0), n)]).unwrap();
     let unit = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
-    let mut vector = |value| -> TensorMap<U1, f32> {
-        TensorMap::from_subblock_fn(engine, [&long], [&unit], |_, _| value).unwrap()
+    let mut vector = |value| -> Tensor<U1, f32> {
+        Tensor::from_subblock_fn(engine, [&long], [&unit], |_, _| value).unwrap()
     };
     let (ones, x) = (vector(1.0), vector(tenth));
-    let mut spectrum = |value| -> TensorMap<U1, f32> {
-        TensorMap::diagonal(engine, &long, [(charge(0), vec![value; n])]).unwrap()
+    let mut spectrum = |value| -> Tensor<U1, f32> {
+        Tensor::diagonal(engine, &long, [(charge(0), vec![value; n])]).unwrap()
     };
     let (compact_ones, compact) = (spectrum(1.0), spectrum(tenth));
     let (lazy_ones, lazy) = (ones.adjoint(engine).unwrap(), x.adjoint(engine).unwrap());
@@ -549,15 +549,14 @@ fn single_precision_norm_matches_oracle() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = wide_leg();
     let dense_entries = 32 * 32;
-    let dense: TensorMap<U1, f32> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
-            if index == [0, 0] {
-                PEAK
-            } else {
-                1.0
-            }
-        })
-        .unwrap();
+    let dense: Tensor<U1, f32> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        if index == [0, 0] {
+            PEAK
+        } else {
+            1.0
+        }
+    })
+    .unwrap();
     let want = exact_sum(dense_entries).sqrt() as f32;
     numerics::assert_close(
         "dense norm",
@@ -584,8 +583,7 @@ fn single_precision_norm_matches_oracle() {
 
     let mut values = vec![1.0f32; 32];
     values[0] = PEAK;
-    let compact: TensorMap<U1, f32> =
-        TensorMap::diagonal(engine, &leg, [(charge(0), values)]).unwrap();
+    let compact: Tensor<U1, f32> = Tensor::diagonal(engine, &leg, [(charge(0), values)]).unwrap();
     numerics::assert_close(
         "compact norm",
         compact.norm(engine).unwrap(),
@@ -608,10 +606,10 @@ fn single_precision_norm_rescues_range() {
             (value * value).is_infinite() || value * value == 0.0,
             "the fixture must leave the f32 range when squared"
         );
-        let dense: TensorMap<U1, f32> =
-            TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, _| value).unwrap();
-        let compact: TensorMap<U1, f32> =
-            TensorMap::diagonal(engine, &leg, [(charge(0), vec![value; 4])]).unwrap();
+        let dense: Tensor<U1, f32> =
+            Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| value).unwrap();
+        let compact: Tensor<U1, f32> =
+            Tensor::diagonal(engine, &leg, [(charge(0), vec![value; 4])]).unwrap();
         for (what, norm, n) in [
             ("dense", dense.norm(engine).unwrap(), 16),
             ("compact", compact.norm(engine).unwrap(), 4),
@@ -687,16 +685,16 @@ fn dense_inner_lane_lengths_match_serial_oracle_all_dtypes() {
                 let rule = Arc::new($rule);
                 let out = GradedSpace::new(rule.clone(), [($sector, len)]).unwrap();
                 let input = GradedSpace::new(rule, [($sector, 1)]).unwrap();
-                let a: TensorMap<_, $dtype> =
-                    TensorMap::from_subblock_fn($engine, [&out], [&input], |_, index| {
+                let a: Tensor<_, $dtype> =
+                    Tensor::from_subblock_fn($engine, [&out], [&input], |_, index| {
                         ($cast)(Complex64::new(
                             real_at(index[0] + 1),
                             other_at(index[0] + 2),
                         ))
                     })
                     .unwrap();
-                let b: TensorMap<_, $dtype> =
-                    TensorMap::from_subblock_fn($engine, [&out], [&input], |_, index| {
+                let b: Tensor<_, $dtype> =
+                    Tensor::from_subblock_fn($engine, [&out], [&input], |_, index| {
                         ($cast)(Complex64::new(
                             other_at(index[0] + 3),
                             real_at(index[0] + 4),

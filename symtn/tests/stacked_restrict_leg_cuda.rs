@@ -1,4 +1,4 @@
-//! `StackedTensorMap::restrict_leg` on a real device.
+//! `StackedTensor::restrict_leg` on a real device.
 //!
 //! `cuda_transfer_stats` is thread-local. Run with `cargo test -p symtn --no-default-features
 //! --features cuda,cpu-faer --test integration stacked_restrict_leg_cuda:: -- --ignored`.
@@ -8,7 +8,7 @@
 use num_complex::Complex64;
 
 use symtn::expert::cuda_transfer_stats;
-use symtn::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
+use symtn::{GradedSpace, LegSelection, StackedTensor, Tensor};
 
 use crate::stacked_fixtures as fixtures;
 use crate::stacked_fixtures::move_counts;
@@ -31,7 +31,7 @@ macro_rules! device_restrict {
         // B = 3, 17 and 64: the submission count must not move with B.
         for count in [3usize, 17, 64] {
             let members = mixed_members!($engine, $a, $dual, $d, count);
-            let device = StackedTensorMap::pack(&members).unwrap().place($cuda).unwrap();
+            let device = StackedTensor::pack(&members).unwrap().place($cuda).unwrap();
             for (axis, parent) in [$a, $dual, $a, $dual].into_iter().enumerate() {
                 for (choice, selection) in selections(parent).iter().enumerate() {
                     let label = format!(
@@ -147,8 +147,8 @@ fn device_stack_restrict_bit_exact() {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
-    let device = StackedTensorMap::pack(&[&empty, &empty])
+    let empty = Tensor::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
+    let device = StackedTensor::pack(&[&empty, &empty])
         .unwrap()
         .place(cuda)
         .unwrap();

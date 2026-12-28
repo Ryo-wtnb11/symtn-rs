@@ -1,6 +1,6 @@
 use super::*;
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     D: TensorScalar,
     S: MaterializeExec<R, D>,
@@ -26,14 +26,14 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(
     ///     U1,
     ///     [(charge(0), 2), (charge(1), 1)],
     /// )?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 7)?;
+    /// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 7)?;
     /// let adjoint = t.adjoint(engine)?;
     /// let mut owned = adjoint.materialize(engine)?;
     /// assert_eq!(owned.dense_data()?, adjoint.materialize(engine)?.dense_data()?);
@@ -132,7 +132,7 @@ fn dense_payload<D, S>(data: &TypedData<D, S>) -> Result<&S, Error> {
     }
 }
 
-/// The materialize kernel for one storage: [`TensorMap::materialize`]
+/// The materialize kernel for one storage: [`Tensor::materialize`]
 /// owns the representation arms and the adjoint block map, and calls this
 /// once, last.
 #[doc(hidden)]
@@ -142,7 +142,7 @@ pub trait MaterializeExec<R, D>: TypedStorage<R, D> {
     /// written block by block as `map` names.
     fn materialize(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
     ) -> Result<Self, Error>;
@@ -151,7 +151,7 @@ pub trait MaterializeExec<R, D>: TypedStorage<R, D> {
 impl<R, D: TensorScalar> MaterializeExec<R, D> for Vec<D> {
     fn materialize(
         engines: &mut Engines<'_>,
-        _t: &TensorMap<R, D>,
+        _t: &Tensor<R, D>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
     ) -> Result<Self, Error> {
@@ -169,7 +169,7 @@ impl<R, D: TensorScalar> MaterializeExec<R, D> for Vec<D> {
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar,
 {
@@ -219,7 +219,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     S: HostReadableStorage<D>,
 {
@@ -233,11 +233,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+    /// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
     /// assert_eq!(t.dense_data()?.len(), 4);
     /// let adjoint = t.adjoint(engine)?;
     /// assert!(matches!(adjoint.dense_data(), Err(Error::Unsupported { .. })));
@@ -307,7 +307,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorConstructionDispatch<R, D>,
@@ -503,7 +503,7 @@ pub(super) fn require_bond_map<R: TypedSectorAdmission>(
     Ok(())
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorRootDispatch<R>,
@@ -604,7 +604,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     D: TensorScalar,
@@ -655,7 +655,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -723,7 +723,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,

@@ -1,4 +1,4 @@
-//! `StackedTensorMap` on Host.
+//! `StackedTensor` on Host.
 
 use num_complex::Complex64;
 #[cfg(feature = "cgc-gen")]
@@ -7,7 +7,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 
 use symtn::error::{PayloadRepresentation, SignatureField};
-use symtn::{Error, GradedSpace, StackedTensorMap, TensorMap};
+use symtn::{Error, GradedSpace, StackedTensor, Tensor};
 
 use crate::stacked_fixtures as fixtures;
 
@@ -24,7 +24,7 @@ macro_rules! round_trip {
     ($engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
         let label = format!("{} {}", $label, stringify!($d));
         let members = members!($engine, $a, $d, 3);
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         assert_eq!(stack.len(), 3);
         assert!(*stack.signature() == members[0].structure_signature());
         for (index, member) in members.iter().enumerate() {
@@ -45,7 +45,7 @@ fn member_of_pack_is_bit_exact() {
     for_each_symmetry!(engine, round_trip);
 }
 
-fn assert_drift(result: Result<StackedTensorMap<impl Sized, f64>, Error>, field: SignatureField) {
+fn assert_drift(result: Result<StackedTensor<impl Sized, f64>, Error>, field: SignatureField) {
     match result {
         Err(error) => assert_eq!(
             error,
@@ -65,9 +65,9 @@ macro_rules! space_drift {
         let dual = a.dual().unwrap();
         let base = members!($engine, &a, f64, 2);
         for other in [&degeneracy, &dual] {
-            let drifted = TensorMap::<_, f64>::zeros($engine, [&a, other], [&a]).unwrap();
+            let drifted = Tensor::<_, f64>::zeros($engine, [&a, other], [&a]).unwrap();
             assert_drift(
-                StackedTensorMap::pack(&[&base[0], &base[1], &drifted]),
+                StackedTensor::pack(&[&base[0], &base[1], &drifted]),
                 SignatureField::HomSpace,
             );
         }
@@ -89,11 +89,11 @@ fn rule_instance_drift_names_the_member_and_field() {
             symtn::sector::Lie::generic(fusion_symbols::lie::GroupId::su(rank).unwrap()).unwrap(),
         );
         let leg = GradedSpace::new(rule, [(trivial, 2)]).unwrap();
-        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap()
+        Tensor::<_, f64>::zeros(engine, [&leg], [&leg]).unwrap()
     };
     let su3 = tensor(3, su_irrep(&[0, 0]));
     assert_drift(
-        StackedTensorMap::pack(&[&su3, &su3, &tensor(4, su_irrep(&[0, 0, 0]))]),
+        StackedTensor::pack(&[&su3, &su3, &tensor(4, su_irrep(&[0, 0, 0]))]),
         SignatureField::Rule,
     );
 }
@@ -104,18 +104,17 @@ fn lazy_adjoint_and_compact_diagonal_members_are_rejected() {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let bond = GradedSpace::new(fixtures::U1, [(q(0), 2), (q(1), 1)]).unwrap();
     let square =
-        TensorMap::<_, f64>::rand_with_seed(engine, [&bond], [&bond], 0x9E37_79B9_7F4A_7C15)
-            .unwrap();
+        Tensor::<_, f64>::rand_with_seed(engine, [&bond], [&bond], 0x9E37_79B9_7F4A_7C15).unwrap();
     let lazy = square.adjoint(engine).unwrap();
     let diagonal =
-        TensorMap::<_, f64>::diagonal(engine, &bond, [(q(0), vec![1.0, 2.0]), (q(1), vec![3.0])])
+        Tensor::<_, f64>::diagonal(engine, &bond, [(q(0), vec![1.0, 2.0]), (q(1), vec![3.0])])
             .unwrap();
     for (tensor, representation) in [
         (&lazy, PayloadRepresentation::LazyAdjoint),
         (&diagonal, PayloadRepresentation::CompactDiagonal),
     ] {
         assert_eq!(
-            StackedTensorMap::pack(&[&square, tensor]).err(),
+            StackedTensor::pack(&[&square, tensor]).err(),
             Some(Error::UnsupportedBatchMember {
                 member: 1,
                 representation
@@ -126,9 +125,9 @@ fn lazy_adjoint_and_compact_diagonal_members_are_rejected() {
 
 #[test]
 fn empty_batch_is_rejected() {
-    let empty: [&TensorMap<fixtures::U1, f64>; 0] = [];
+    let empty: [&Tensor<fixtures::U1, f64>; 0] = [];
     assert!(matches!(
-        StackedTensorMap::pack(&empty),
+        StackedTensor::pack(&empty),
         Err(Error::InvalidArgument(_))
     ));
 }
@@ -146,7 +145,7 @@ macro_rules! select_members {
     }};
     ($engine:ident, @dtype $label:expr, $a:expr, $d:ty) => {{
         let members = members!($engine, $a, $d, 3);
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         for selection in SELECTIONS {
             let label = format!("{} {} {:?}", $label, stringify!($d), selection);
             let selected = stack.select($engine, selection).unwrap();
@@ -184,7 +183,7 @@ fn select_rejects_out_of_range_and_empty_selections() {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let bond = GradedSpace::new(fixtures::U1, [(q(0), 2), (q(1), 1)]).unwrap();
     let members = members!(engine, &bond, f64, 3);
-    let stack = StackedTensorMap::pack(&members).unwrap();
+    let stack = StackedTensor::pack(&members).unwrap();
     assert_eq!(
         stack.select(engine, &[0, 3, 7]).err(),
         Some(Error::BatchMemberOutOfRange { member: 3, len: 3 })
@@ -201,9 +200,9 @@ fn select_of_a_blockless_structure_is_empty() {
     let q = |charge| fixtures::U1Irrep::new(charge).unwrap();
     let charged = GradedSpace::new(fixtures::U1, [(q(1), 2)]).unwrap();
     let neutral = GradedSpace::new(fixtures::U1, [(q(0), 2)]).unwrap();
-    let empty = TensorMap::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
+    let empty = Tensor::<_, f64>::zeros(engine, [&charged], [&neutral]).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
-    let stack = StackedTensorMap::pack(&[&empty, &empty]).unwrap();
+    let stack = StackedTensor::pack(&[&empty, &empty]).unwrap();
     let selected = stack.select(engine, &[1, 0, 1]).unwrap();
     assert_eq!(selected.len(), 3);
     assert!(selected

@@ -21,7 +21,7 @@ use std::sync::Arc;
 use crate::common::su_irrep;
 use report::cause;
 use symtn::error::OperationError;
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 /// The misuse class an error reports, read from its typed operation cause
 /// (both fusion modes' facade errors carry the same one).
@@ -54,23 +54,20 @@ macro_rules! multiplicity_free_matrix {
         let lift = $lift;
         let (v, w) = su2_legs();
         let vd = v.dual().unwrap();
-        let t = TensorMap::<_, $d>::rand_with_seed($engine, [&v, &vd, &v], [&v, &vd], 5).unwrap();
+        let t = Tensor::<_, $d>::rand_with_seed($engine, [&v, &vd, &v], [&v, &vd], 5).unwrap();
         let t = lift($ops, &t);
-        let mismatched = TensorMap::<_, $d>::rand_with_seed($engine, [&v], [&w], 7).unwrap();
+        let mismatched = Tensor::<_, $d>::rand_with_seed($engine, [&v], [&w], 7).unwrap();
         let mismatched = lift($ops, &mismatched);
         // The result space of tracing (0, 2) on `t`: codomain [vd], domain [v, vd].
         let non_dual_target = |host: &mut dyn Engine, ops: &mut _| {
             lift(
                 ops,
-                &TensorMap::<_, $d>::zeros(host, [&vd], [&v, &vd]).unwrap(),
+                &Tensor::<_, $d>::zeros(host, [&vd], [&v, &vd]).unwrap(),
             )
         };
         // Every leg dualized: never the result space.
         let wrong_target = |host: &mut dyn Engine, ops: &mut _| {
-            lift(
-                ops,
-                &TensorMap::<_, $d>::zeros(host, [&v], [&vd, &v]).unwrap(),
-            )
+            lift(ops, &Tensor::<_, $d>::zeros(host, [&v], [&vd, &v]).unwrap())
         };
         let one = <$d>::from(1.0);
         let half = <$d>::from(0.5);
@@ -125,7 +122,7 @@ macro_rules! multiplicity_free_matrix {
         // A scalar destination, shared on purpose (`lift` clones on Host): the
         // duality error must come before the destination's storage checks
         // (`DestinationShared`), which TensorKit does not have.
-        let scalar = TensorMap::<_, $d>::rand_with_seed($engine, [&v], [&v], 9)
+        let scalar = Tensor::<_, $d>::rand_with_seed($engine, [&v], [&v], 9)
             .unwrap()
             .trace_pairs($engine, &[(0, 1)])
             .unwrap();
@@ -150,13 +147,13 @@ fn multiplicity_free_host_trace_reports_one_error_per_misuse() {
         engine,
         ops,
         f64,
-        |_: &mut symtn::CpuEngine, x: &TensorMap<_, f64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &Tensor<_, f64>| x.clone()
     );
     multiplicity_free_matrix!(
         engine,
         ops,
         Complex64,
-        |_: &mut symtn::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &Tensor<_, Complex64>| x.clone()
     );
 }
 
@@ -170,13 +167,13 @@ fn multiplicity_free_device_trace_reports_the_host_error_per_misuse() {
         engine,
         cuda,
         f64,
-        |e: &mut symtn::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &Tensor<_, f64>| x.place(e).unwrap()
     );
     multiplicity_free_matrix!(
         engine,
         cuda,
         Complex64,
-        |e: &mut symtn::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &Tensor<_, Complex64>| x.place(e).unwrap()
     );
 }
 
@@ -204,9 +201,8 @@ fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
     let vd = v.dual().unwrap();
     macro_rules! generic {
         ($d:ty) => {{
-            let t =
-                TensorMap::<_, $d>::rand_with_seed(engine, [&v, &vd, &v], [&v, &vd], 5).unwrap();
-            let mismatched = TensorMap::<_, $d>::rand_with_seed(engine, [&v], [&w], 7).unwrap();
+            let t = Tensor::<_, $d>::rand_with_seed(engine, [&v, &vd, &v], [&v, &vd], 5).unwrap();
+            let mismatched = Tensor::<_, $d>::rand_with_seed(engine, [&v], [&w], 7).unwrap();
             for (pairs, expected) in [
                 (vec![(0, 9)], "pair list"),
                 (vec![(0, 0)], "pair list"),

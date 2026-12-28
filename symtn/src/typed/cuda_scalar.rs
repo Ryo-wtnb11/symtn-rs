@@ -15,11 +15,11 @@ use super::*;
 ///
 /// ```
 /// use symtn::sector::{GenericFusion, Lie};
-/// use symtn::{CudaStorage, TensorMap};
+/// use symtn::{CudaStorage, Tensor};
 ///
 /// fn checked_generic_device_operations(engine: &mut dyn symtn::Engine,
-///     lhs: &TensorMap<Lie<GenericFusion>, f64, CudaStorage>,
-///     rhs: &TensorMap<Lie<GenericFusion>, f64, CudaStorage>,
+///     lhs: &Tensor<Lie<GenericFusion>, f64, CudaStorage>,
+///     rhs: &Tensor<Lie<GenericFusion>, f64, CudaStorage>,
 /// ) {
 ///     let _ = lhs.norm(engine);
 ///     let _ = lhs.inner(engine, rhs);
@@ -33,7 +33,7 @@ use super::*;
 ///     let _ = lhs.convert::<f32>(engine);
 /// }
 /// ```
-impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
+impl<R, D: CudaPayload> Tensor<R, D, CudaStorage<D>> {
     fn cuda_zeros_owned(
         &self,
         engines: &mut Engines<'_>,
@@ -51,7 +51,7 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
     }
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -82,7 +82,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
+impl<R, D> Tensor<R, D, CudaStorage<D>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -270,7 +270,7 @@ where
     fn dense_norm(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error> {
         if p != 2.0 {
@@ -285,8 +285,8 @@ where
     fn dense_inner(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        y: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        y: &Tensor<R, D, Self>,
     ) -> Result<D, Error> {
         let lhs = x.direct_cuda_storage("inner")?;
         let rhs = y.direct_cuda_storage("inner")?;
@@ -302,8 +302,8 @@ where
 {
     fn zeros(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let required_len = t.logical_space().space().required_len();
         let source = t.direct_cuda_storage("zeros_like")?;
         let output = t.cuda_zeros_owned(engines, required_len, source)?;
@@ -312,10 +312,10 @@ where
 
     fn combine(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
         alpha: D,
-        y: Option<(&TensorMap<R, D, Self>, D)>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        y: Option<(&Tensor<R, D, Self>, D)>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let required_len = x.logical_space().space().required_len();
         let operation = if y.is_some() { "axpby" } else { "scale" };
         // Every representation takes one body, as TensorKit's
@@ -342,7 +342,7 @@ where
         ensure_cuda_owns(cuda, operation, &sources)?;
         for (read, _) in &reads {
             for source in &read.sources {
-                TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, source.len())?;
+                Tensor::<R, D, Self>::validate_cuda_owned_len(required_len, source.len())?;
             }
         }
         let mut output = CudaStorage::zeros(cuda, required_len)?;
@@ -358,8 +358,8 @@ where
     /// for `beta = 0`).
     fn axpby_into(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        destination: &mut TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        destination: &mut Tensor<R, D, Self>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -507,7 +507,7 @@ impl<'a, D: CudaPayload> CudaOrientedRead<'a, D> {
     }
 }
 
-impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
+impl<R, D: CudaPayload> Tensor<R, D, CudaStorage<D>> {
     /// An owned payload is one packed move. A lazy adjoint is its parent's
     /// blocks through the one [`symtn_tensors::AdjointBlockMap`] lowering
     /// (`materialize` uses the same), conjugated in the strided read: the

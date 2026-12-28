@@ -8,7 +8,7 @@
 //! `Network::contract` of the `network!` pair is a hit and adds no entry.
 
 use symtn::sector::{charge, U1};
-use symtn::{Complex64, Engine, GradedSpace, TensorMap};
+use symtn::{Complex64, Engine, GradedSpace, Tensor};
 use symtn_network::{
     contract, network, plan_cache, GreedyDenseOptimizer, NetworkExecutionWorkspace,
 };
@@ -64,7 +64,7 @@ macro_rules! forms {
             let engine = &mut symtn::CpuEngine::serial();
             let v = $space;
             let rand = |engine: &mut dyn Engine, codomain: &[&_], domain: &[&_], seed| {
-                TensorMap::<_, $d>::rand_with_seed(
+                Tensor::<_, $d>::rand_with_seed(
                     engine,
                     codomain.iter().copied(),
                     domain.iter().copied(),

@@ -240,8 +240,8 @@ impl<B: Base, const TILTED: bool> SectorCodec for Embedded<B, TILTED> {
 macro_rules! operands {
     ($engine:ident, $rule:expr, $sectors:expr) => {{
         let v = GradedSpace::new($rule, $sectors).unwrap();
-        let t: TensorMap<_, Complex64> =
-            TensorMap::from_subblock_fn($engine, [&v, &v], [&v, &v], |trees, index| {
+        let t: Tensor<_, Complex64> =
+            Tensor::from_subblock_fn($engine, [&v, &v], [&v, &v], |trees, index| {
                 let key = format!("{trees:?}{index:?}");
                 Complex64::new(
                     unit_interval(fnv1a(&key)),

@@ -32,7 +32,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::expert::CudaTransferStats;
-use symtn::{ContractSpec, Direction, TensorMap};
+use symtn::{ContractSpec, Direction, Tensor};
 
 // Host allocations are counted on the measuring thread only; device runtime
 // threads never allocate for the warm host-allocation contract.
@@ -92,10 +92,9 @@ fn zero_copy_candidates_match_the_host_at_every_dtype() {
         for (case, _) in candidate_core_probes::<_, D>(engine, &su2()) {
             check(engine, cuda, case);
         }
-        let twist =
-            |engine: &mut dyn symtn::Engine, t: &TensorMap<FermionU1, D>, legs: &[usize]| {
-                t.twist(engine, legs, Direction::Forward).unwrap()
-            };
+        let twist = |engine: &mut dyn symtn::Engine, t: &Tensor<FermionU1, D>, legs: &[usize]| {
+            t.twist(engine, legs, Direction::Forward).unwrap()
+        };
         for (case, _) in candidate_core_probes::<_, D>(engine, &fermion_u1()) {
             check_fermionic(engine, cuda, case, twist);
         }
@@ -178,7 +177,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
         cuda: &mut symtn::CudaEngine,
         v: &symtn::GradedSpace<R>,
         symmetry: &str,
-        oracle: impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> TensorMap<R, D>,
+        oracle: impl Fn(&mut dyn symtn::Engine, &Case<R, D>) -> Tensor<R, D>,
     ) {
         for (case, _) in copy_c_probes::<R, D>(engine, v) {
             let name = format!("{symmetry} {} {}", case.name, D::NAME);
@@ -256,7 +255,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
 fn device_contract<R: DeviceRule, D: DevicePayload>(
     cuda: &mut symtn::CudaEngine,
     case: &Case<R, D>,
-) -> TensorMap<R, D> {
+) -> Tensor<R, D> {
     let rhs_device = case.rhs.place(cuda).unwrap();
     case.lhs
         .place(cuda)
@@ -273,7 +272,7 @@ fn check_fermionic<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
     case: Case<R, D>,
-    twist: impl Fn(&mut dyn symtn::Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
+    twist: impl Fn(&mut dyn symtn::Engine, &Tensor<R, D>, &[usize]) -> Tensor<R, D> + Copy,
 ) where
     R: DeviceRule,
     D: DevicePayload,

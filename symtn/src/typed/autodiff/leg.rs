@@ -25,19 +25,19 @@ where
 {
     fn restrict_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let (op, restricted) = leg_op::<R, D>(t.logical_space(), legs, false)?;
         let value = record(engines, Arc::new(op), &[payload(t)?])?;
-        Ok(TensorMap::published(restricted, Tracked { value }))
+        Ok(Tensor::published(restricted, Tracked { value }))
     }
 
     fn embed_leg(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         require_embedding_set(t.logical_space(), legs)?;
         let parent = embedded_space(t.logical_space(), legs)?;
         let map = LegMap::<R, D> {
@@ -51,7 +51,7 @@ where
             dtype: std::marker::PhantomData,
         };
         let value = record_map(engines, map, payload(t)?)?;
-        Ok(TensorMap::published(parent, Tracked { value }))
+        Ok(Tensor::published(parent, Tracked { value }))
     }
 }
 

@@ -8,22 +8,22 @@
 #![allow(dead_code)]
 
 use symtn::sector::U1;
-use symtn::TensorMap;
+use symtn::Tensor;
 
 /// The receiver's own split as leg roles: `rows = 0..nout`.
-pub fn codomain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
+pub fn codomain_axes<R, D, S>(t: &Tensor<R, D, S>) -> Vec<usize> {
     (0..t.codomain_rank()).collect()
 }
 
 /// The receiver's own split as leg roles: `cols = nout..rank`.
-pub fn domain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
+pub fn domain_axes<R, D, S>(t: &Tensor<R, D, S>) -> Vec<usize> {
     (t.codomain_rank()..t.rank()).collect()
 }
 
 /// TensorKit's argument-free `transpose(t)` as leg roles: the full planar
 /// rotation, which carries every codomain leg across the boundary and every
 /// domain leg back.
-pub fn full_rotation<R, D, S>(t: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
+pub fn full_rotation<R, D, S>(t: &Tensor<R, D, S>) -> (Vec<usize>, Vec<usize>) {
     let codomain_rank = t.codomain_rank();
     (
         (codomain_rank..t.rank()).rev().collect(),
@@ -35,7 +35,7 @@ pub fn full_rotation<R, D, S>(t: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>
 /// the payload to its dtype's tolerance over `terms` terms, against an
 /// oracle that is not all zero.
 #[track_caller]
-pub fn assert_same<R, D>(what: &str, got: &TensorMap<R, D>, want: &TensorMap<R, D>, terms: usize)
+pub fn assert_same<R, D>(what: &str, got: &Tensor<R, D>, want: &Tensor<R, D>, terms: usize)
 where
     R: symtn::sector::TypedSectorAdmission + std::fmt::Debug,
     D: crate::numerics::Numeric,
@@ -51,7 +51,7 @@ where
 }
 
 /// Bytes of each block, in block order, from the block shapes.
-pub fn block_bytes(tensor: &TensorMap<U1, f64>) -> Vec<u64> {
+pub fn block_bytes(tensor: &Tensor<U1, f64>) -> Vec<u64> {
     tensor
         .blocks()
         .unwrap()

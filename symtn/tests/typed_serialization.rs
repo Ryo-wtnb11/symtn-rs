@@ -8,7 +8,7 @@ use symtn::__network::NetworkReuseClass;
 use symtn::bounds::TypedPersistenceCodec;
 use symtn::error::DecodeError;
 use symtn::sector::{charge, FermionParity, FermionParityIrrep, TypedSectorAdmission, U1Irrep, U1};
-use symtn::{Complex32, Complex64, DecodeLimits, GradedSpace, PersistedScalar, TensorMap};
+use symtn::{Complex32, Complex64, DecodeLimits, GradedSpace, PersistedScalar, Tensor};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CodecError {
@@ -214,8 +214,8 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         provider: Arc::clone(&provider),
     };
     let leg = GradedSpace::new(Arc::clone(&provider), [(GenericLabel::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
             let coupled = usize::from(*trees.coupled() == GenericLabel::X);
             let codomain_mu = trees.codomain_vertices()[0].get();
             let domain_mu = trees.domain_vertices()[0].get();
@@ -253,13 +253,9 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
     assert_eq!(mu_two.codomain_vertices()[0].get(), 2);
 
     let bytes = source.to_bytes_with(&codec).unwrap();
-    let restored = TensorMap::<GenericToy, f64>::from_bytes_with(
-        engine,
-        &bytes,
-        DecodeLimits::default(),
-        &codec,
-    )
-    .unwrap();
+    let restored =
+        Tensor::<GenericToy, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
+            .unwrap();
 
     assert!(std::ptr::eq(restored.rule(), provider.as_ref()));
     for space in restored.codomain().iter().chain(restored.domain().iter()) {
@@ -292,7 +288,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         .unwrap()
         .scale(engine, Complex64::new(1.0, -0.25))
         .unwrap();
-    let restored_complex = TensorMap::<GenericToy, Complex64>::from_bytes_with(
+    let restored_complex = Tensor::<GenericToy, Complex64>::from_bytes_with(
         engine,
         &complex.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -315,7 +311,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         }));
 
     let complex_lazy = complex.adjoint(engine).unwrap();
-    let restored_complex_lazy = TensorMap::<GenericToy, Complex64>::from_bytes_with(
+    let restored_complex_lazy = Tensor::<GenericToy, Complex64>::from_bytes_with(
         engine,
         &complex_lazy.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -364,7 +360,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         symtn::__network::network_reuse_class(&factor_adjoint, false),
         NetworkReuseClass::Compact
     ));
-    let restored_adjoint = TensorMap::<GenericToy, f64>::from_bytes_with(
+    let restored_adjoint = Tensor::<GenericToy, f64>::from_bytes_with(
         engine,
         &factor_adjoint.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -412,7 +408,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         symtn::__network::network_reuse_class(&complex_factor, false),
         NetworkReuseClass::Compact
     ));
-    let restored_complex_factor = TensorMap::<GenericToy, Complex64>::from_bytes_with(
+    let restored_complex_factor = Tensor::<GenericToy, Complex64>::from_bytes_with(
         engine,
         &complex_factor.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -446,7 +442,7 @@ fn checked_generic_multiplicity_keys_payload_and_resolver_arc_roundtrip() {
         }));
 
     let complex_factor_lazy = complex_factor.adjoint(engine).unwrap();
-    let restored_complex_factor_lazy = TensorMap::<GenericToy, Complex64>::from_bytes_with(
+    let restored_complex_factor_lazy = Tensor::<GenericToy, Complex64>::from_bytes_with(
         engine,
         &complex_factor_lazy.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -495,8 +491,8 @@ fn admitted_shape_limit_precedes_dense_payload_allocation() {
         provider: Arc::clone(&provider),
     };
     let leg = GradedSpace::new(Arc::clone(&provider), [(GenericLabel::X, 1)]).unwrap();
-    let source: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| 1.0).unwrap();
+    let source: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |_, _| 1.0).unwrap();
     let mut forged = source.to_bytes_with(&codec).unwrap();
     let offsets = dense_leg_degeneracy_offsets(&forged);
     assert_eq!(offsets.len(), 4);
@@ -506,7 +502,7 @@ fn admitted_shape_limit_precedes_dense_payload_allocation() {
 
     let limit = source.dense_data().unwrap().len();
     assert!(matches!(
-        TensorMap::<GenericToy, f64>::from_bytes_with(engine,
+        Tensor::<GenericToy, f64>::from_bytes_with(engine,
             &forged,
             DecodeLimits {
                 max_elements: limit,
@@ -579,7 +575,7 @@ fn dense_su2_f64_and_c64_roundtrip_exact_bits_and_semantic_blocks() {
         0x3ff0_0000_0000_0001,
         0x7ff8_0000_0000_0042,
     ];
-    let real: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let real: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         [&codomain, &codomain, &codomain],
         [&domain],
@@ -592,7 +588,7 @@ fn dense_su2_f64_and_c64_roundtrip_exact_bits_and_semantic_blocks() {
         },
     )
     .unwrap();
-    let complex: TensorMap<_, Complex64> = TensorMap::from_subblock_fn(
+    let complex: Tensor<_, Complex64> = Tensor::from_subblock_fn(
         engine,
         [&codomain, &codomain, &codomain],
         [&domain],
@@ -616,7 +612,7 @@ fn dense_su2_f64_and_c64_roundtrip_exact_bits_and_semantic_blocks() {
     }));
 
     let real_bytes = real.to_bytes_with(&codec).unwrap();
-    let restored_real = TensorMap::<Su2Rule, f64>::from_bytes_with(
+    let restored_real = Tensor::<Su2Rule, f64>::from_bytes_with(
         engine,
         &real_bytes,
         DecodeLimits::default(),
@@ -624,7 +620,7 @@ fn dense_su2_f64_and_c64_roundtrip_exact_bits_and_semantic_blocks() {
     )
     .unwrap();
     let complex_bytes = complex.to_bytes_with(&codec).unwrap();
-    let restored_complex = TensorMap::<Su2Rule, Complex64>::from_bytes_with(
+    let restored_complex = Tensor::<Su2Rule, Complex64>::from_bytes_with(
         engine,
         &complex_bytes,
         DecodeLimits::default(),
@@ -688,8 +684,8 @@ fn compact_and_lazy_representations_survive_roundtrip() {
             vec![2.0, f64::from_bits(0x7ff8_0000_0000_0007)],
         ),
     ];
-    let compact = TensorMap::<Su2Rule, f64>::diagonal(engine, &leg, spectrum).unwrap();
-    let restored_compact = TensorMap::<Su2Rule, f64>::from_bytes_with(
+    let compact = Tensor::<Su2Rule, f64>::diagonal(engine, &leg, spectrum).unwrap();
+    let restored_compact = Tensor::<Su2Rule, f64>::from_bytes_with(
         engine,
         &compact.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -721,8 +717,8 @@ fn compact_and_lazy_representations_survive_roundtrip() {
         ),
     ];
     let compact_complex =
-        TensorMap::<Su2Rule, Complex64>::diagonal(engine, &leg, complex_spectrum).unwrap();
-    let restored_compact_complex = TensorMap::<Su2Rule, Complex64>::from_bytes_with(
+        Tensor::<Su2Rule, Complex64>::diagonal(engine, &leg, complex_spectrum).unwrap();
+    let restored_compact_complex = Tensor::<Su2Rule, Complex64>::from_bytes_with(
         engine,
         &compact_complex.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -762,7 +758,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
         symtn::__network::network_reuse_class(&compact_complex_adjoint, false),
         NetworkReuseClass::Compact
     ));
-    let restored_compact_adjoint = TensorMap::<Su2Rule, Complex64>::from_bytes_with(
+    let restored_compact_adjoint = Tensor::<Su2Rule, Complex64>::from_bytes_with(
         engine,
         &compact_complex_adjoint.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -795,13 +791,12 @@ fn compact_and_lazy_representations_survive_roundtrip() {
                 == (expected.re.to_bits(), expected.im.to_bits())
         }));
 
-    let dense: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            (1 + indices.iter().sum::<usize>()) as f64
-        })
-        .unwrap();
+    let dense: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        (1 + indices.iter().sum::<usize>()) as f64
+    })
+    .unwrap();
     let lazy = dense.adjoint(engine).unwrap();
-    let restored_lazy = TensorMap::<Su2Rule, f64>::from_bytes_with(
+    let restored_lazy = Tensor::<Su2Rule, f64>::from_bytes_with(
         engine,
         &lazy.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -836,7 +831,7 @@ fn compact_and_lazy_representations_survive_roundtrip() {
         .scale(engine, Complex64::new(1.0, 0.5))
         .unwrap();
     let lazy_complex = dense_complex.adjoint(engine).unwrap();
-    let restored_lazy_complex = TensorMap::<Su2Rule, Complex64>::from_bytes_with(
+    let restored_lazy_complex = Tensor::<Su2Rule, Complex64>::from_bytes_with(
         engine,
         &lazy_complex.to_bytes_with(&codec).unwrap(),
         DecodeLimits::default(),
@@ -878,7 +873,7 @@ fn lazy_adjoint_record_with_a_diagonal_parent_is_rejected() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(su2_rule());
     let codec = Su2Codec::new(Arc::clone(&provider));
-    let diagonal = TensorMap::<_, Complex64>::diagonal(
+    let diagonal = Tensor::<_, Complex64>::diagonal(
         engine,
         &su2_leg(&provider, false),
         [
@@ -895,7 +890,7 @@ fn lazy_adjoint_record_with_a_diagonal_parent_is_rejected() {
     assert_eq!(bytes[repr], 2, "diagonal record tag");
     bytes.insert(repr, 3);
     assert!(
-        matches!(TensorMap::<Su2Rule, Complex64>::from_bytes_with(engine,
+        matches!(Tensor::<Su2Rule, Complex64>::from_bytes_with(engine,
             &bytes,
             DecodeLimits::default(),
             &codec,
@@ -983,11 +978,10 @@ fn malformed_tensor_tags_and_duplicate_or_missing_blocks_are_rejected() {
     let provider = Arc::new(su2_rule());
     let codec = Su2Codec::new(Arc::clone(&provider));
     let leg = GradedSpace::new(Arc::clone(&provider), [(su2_irrep(0), 1)]).unwrap();
-    let tensor: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [], |_, _| 3.0).unwrap();
+    let tensor: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [], |_, _| 3.0).unwrap();
     let bytes = tensor.to_bytes_with(&codec).unwrap();
     let mut decode = |input: &[u8]| {
-        TensorMap::<Su2Rule, f64>::from_bytes_with(engine, input, DecodeLimits::default(), &codec)
+        Tensor::<Su2Rule, f64>::from_bytes_with(engine, input, DecodeLimits::default(), &codec)
     };
 
     for (offset, value) in [(10, 1), (11, 0), (11, 99), (header_end(&bytes), 99)] {
@@ -1039,7 +1033,7 @@ fn malformed_tensor_tags_and_duplicate_or_missing_blocks_are_rejected() {
         },
     ] {
         assert!(matches!(
-            TensorMap::<Su2Rule, f64>::from_bytes_with(engine, &bytes, limits, &codec),
+            Tensor::<Su2Rule, f64>::from_bytes_with(engine, &bytes, limits, &codec),
             Err(DecodeError::LimitExceeded { .. })
         ));
     }
@@ -1055,11 +1049,11 @@ const GOLDEN_F64_BITS: [u64; 3] = [
     0x7ff8_0000_0000_0042,
 ];
 
-fn golden_dense_f64(provider: &Arc<Su2Rule>) -> TensorMap<Su2Rule, f64> {
+fn golden_dense_f64(provider: &Arc<Su2Rule>) -> Tensor<Su2Rule, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let codomain = su2_leg(provider, false);
     let domain = su2_leg(provider, true);
-    TensorMap::from_subblock_fn(
+    Tensor::from_subblock_fn(
         engine,
         [&codomain, &codomain],
         [&domain],
@@ -1075,7 +1069,7 @@ fn golden_dense_f64(provider: &Arc<Su2Rule>) -> TensorMap<Su2Rule, f64> {
     .unwrap()
 }
 
-fn golden_diagonal_c64(provider: &Arc<Su2Rule>) -> TensorMap<Su2Rule, Complex64> {
+fn golden_diagonal_c64(provider: &Arc<Su2Rule>) -> Tensor<Su2Rule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let spectrum = vec![
         (
@@ -1093,7 +1087,7 @@ fn golden_diagonal_c64(provider: &Arc<Su2Rule>) -> TensorMap<Su2Rule, Complex64>
             ],
         ),
     ];
-    TensorMap::diagonal(engine, &su2_leg(provider, false), spectrum).unwrap()
+    Tensor::diagonal(engine, &su2_leg(provider, false), spectrum).unwrap()
 }
 
 /// Wire-format stability contract: bytes written by version 1 of the persisted
@@ -1107,7 +1101,7 @@ fn version_one_golden_files_decode_and_reencode_byte_for_byte() {
     let codec = Su2Codec::new(Arc::clone(&provider));
     let golden = |name: &str| std::fs::read(format!("{GOLDEN_DIR}/{name}")).unwrap();
     let mut decode_f64 = |bytes: &[u8]| {
-        TensorMap::<Su2Rule, f64>::from_bytes_with(engine, bytes, DecodeLimits::default(), &codec)
+        Tensor::<Su2Rule, f64>::from_bytes_with(engine, bytes, DecodeLimits::default(), &codec)
             .unwrap()
     };
 
@@ -1150,7 +1144,7 @@ fn version_one_golden_files_decode_and_reencode_byte_for_byte() {
     assert_eq!(adjoint.to_bytes_with(&codec).unwrap(), adjoint_bytes);
 
     let diagonal_bytes = golden("su2_diagonal_c64_v1.bin");
-    let diagonal = TensorMap::<Su2Rule, Complex64>::from_bytes_with(
+    let diagonal = Tensor::<Su2Rule, Complex64>::from_bytes_with(
         engine,
         &diagonal_bytes,
         DecodeLimits::default(),
@@ -1280,17 +1274,17 @@ macro_rules! single_precision_roundtrip {
             let engine = &mut symtn::CpuEngine::serial();
             let value: fn(usize) -> $scalar = $value;
 
-            fn check<R, C>(codec: &C, source: &TensorMap<R, $scalar>, class: NetworkReuseClass)
+            fn check<R, C>(codec: &C, source: &Tensor<R, $scalar>, class: NetworkReuseClass)
             where
                 R: TypedSectorAdmission,
                 C: TypedPersistenceCodec<R>,
-                TensorMap<R, $scalar>: RoundTrip<R, C>,
+                Tensor<R, $scalar>: RoundTrip<R, C>,
             {
                 let engine = &mut symtn_dense::CpuEngine::serial();
                 assert!(symtn::__network::network_reuse_class(&source, false) == class);
                 let bytes = source.encode(codec);
                 assert_eq!(bytes[11], <$scalar as Tag>::TAG);
-                let restored = TensorMap::<R, $scalar>::decode(engine, &bytes, codec);
+                let restored = Tensor::<R, $scalar>::decode(engine, &bytes, codec);
                 assert!(std::ptr::eq(restored.rule(), source.rule()));
                 assert!(symtn::__network::network_reuse_class(&restored, false) == class);
                 assert_eq!(
@@ -1323,8 +1317,8 @@ macro_rules! single_precision_roundtrip {
             )
             .unwrap();
             let dual = leg.dual().unwrap();
-            let dense: TensorMap<_, $scalar> =
-                TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, indices| {
+            let dense: Tensor<_, $scalar> =
+                Tensor::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, indices| {
                     value(
                         trees.coupled().charge().unsigned_abs() as usize
                             + indices.iter().sum::<usize>(),
@@ -1337,7 +1331,7 @@ macro_rules! single_precision_roundtrip {
                 &dense.adjoint(engine).unwrap(),
                 NetworkReuseClass::LazyAdjoint,
             );
-            let diagonal = TensorMap::<_, $scalar>::diagonal(
+            let diagonal = Tensor::<_, $scalar>::diagonal(
                 engine,
                 &leg,
                 [
@@ -1360,7 +1354,7 @@ macro_rules! single_precision_roundtrip {
             let codec = Su2Codec::new(Arc::clone(&provider));
             let codomain = su2_leg(&provider, false);
             let domain = su2_leg(&provider, true);
-            let dense: TensorMap<_, $scalar> = TensorMap::from_subblock_fn(
+            let dense: Tensor<_, $scalar> = Tensor::from_subblock_fn(
                 engine,
                 [&codomain, &codomain, &codomain],
                 [&domain],
@@ -1385,7 +1379,7 @@ macro_rules! single_precision_roundtrip {
                 &dense.adjoint(engine).unwrap(),
                 NetworkReuseClass::LazyAdjoint,
             );
-            let diagonal = TensorMap::<_, $scalar>::diagonal(
+            let diagonal = Tensor::<_, $scalar>::diagonal(
                 engine,
                 &codomain,
                 [
@@ -1412,8 +1406,8 @@ macro_rules! single_precision_roundtrip {
             )
             .unwrap();
             let dual = leg.dual().unwrap();
-            let dense: TensorMap<_, $scalar> =
-                TensorMap::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, indices| {
+            let dense: Tensor<_, $scalar> =
+                Tensor::from_subblock_fn(engine, [&leg, &dual], [&leg], |trees, indices| {
                     value(
                         usize::from(trees.coupled().is_odd() as u8) + indices.iter().sum::<usize>(),
                     )
@@ -1425,7 +1419,7 @@ macro_rules! single_precision_roundtrip {
                 &dense.adjoint(engine).unwrap(),
                 NetworkReuseClass::LazyAdjoint,
             );
-            let diagonal = TensorMap::<_, $scalar>::diagonal(
+            let diagonal = Tensor::<_, $scalar>::diagonal(
                 engine,
                 &leg,
                 [
@@ -1448,19 +1442,15 @@ macro_rules! single_precision_roundtrip {
                 provider: Arc::clone(&provider),
             };
             let leg = GradedSpace::new(Arc::clone(&provider), [(GenericLabel::X, 2)]).unwrap();
-            let dense: TensorMap<_, $scalar> = TensorMap::from_subblock_fn(
-                engine,
-                [&leg, &leg],
-                [&leg, &leg],
-                |trees, indices| {
+            let dense: Tensor<_, $scalar> =
+                Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg, &leg], |trees, indices| {
                     value(
                         trees.codomain_vertices()[0].get()
                             + trees.domain_vertices()[0].get()
                             + indices.iter().sum::<usize>(),
                     )
-                },
-            )
-            .unwrap();
+                })
+                .unwrap();
             assert!((0..dense.subblock_count()).any(|index| {
                 dense
                     .subblock_fusion_trees(index)
@@ -1475,7 +1465,7 @@ macro_rules! single_precision_roundtrip {
                 &dense.adjoint(engine).unwrap(),
                 NetworkReuseClass::LazyAdjoint,
             );
-            let diagonal = TensorMap::<_, $scalar>::diagonal(
+            let diagonal = Tensor::<_, $scalar>::diagonal(
                 engine,
                 &leg,
                 [(GenericLabel::X, vec![value(2), value(3)])],
@@ -1522,7 +1512,7 @@ trait RoundTrip<R: TypedSectorAdmission, C: TypedPersistenceCodec<R>>: Sized {
 
 macro_rules! impl_round_trip {
     ($scalar:ty, $($rule:ty),+) => {$(
-        impl<C: TypedPersistenceCodec<$rule>> RoundTrip<$rule, C> for TensorMap<$rule, $scalar> {
+        impl<C: TypedPersistenceCodec<$rule>> RoundTrip<$rule, C> for Tensor<$rule, $scalar> {
             fn encode(&self, codec: &C) -> Vec<u8> {
                 self.to_bytes_with(codec).unwrap()
             }
@@ -1553,7 +1543,7 @@ single_precision_roundtrip!(
 /// than a conversion.
 macro_rules! assert_decode_as {
     ($engine:ident, $codec:expr, $bytes:expr, $stored:ty, $requested:ty) => {{
-        let result = TensorMap::<U1, $requested>::from_bytes_with($engine,
+        let result = Tensor::<U1, $requested>::from_bytes_with($engine,
             $bytes,
             DecodeLimits::default(),
             $codec,
@@ -1592,21 +1582,21 @@ fn every_scalar_mismatch_direction_is_typed_and_precedes_provider_resolution() {
         provider: Arc::clone(&provider),
     };
     let leg = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
-    let f64_bytes = TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0)
+    let f64_bytes = Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0)
         .unwrap()
         .to_bytes_with(&codec)
         .unwrap();
-    let c64_bytes = TensorMap::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+    let c64_bytes = Tensor::<_, Complex64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         Complex64::new(1.0, -0.0)
     })
     .unwrap()
     .to_bytes_with(&codec)
     .unwrap();
-    let f32_bytes = TensorMap::<_, f32>::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0)
+    let f32_bytes = Tensor::<_, f32>::from_subblock_fn(engine, [&leg], [&leg], |_, _| 1.0)
         .unwrap()
         .to_bytes_with(&codec)
         .unwrap();
-    let c32_bytes = TensorMap::<_, Complex32>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
+    let c32_bytes = Tensor::<_, Complex32>::from_subblock_fn(engine, [&leg], [&leg], |_, _| {
         Complex32::new(1.0, -0.0)
     })
     .unwrap()
@@ -1621,12 +1611,12 @@ fn every_scalar_mismatch_direction_is_typed_and_precedes_provider_resolution() {
     // The mismatch is reported from the header, before the resolver runs.
     let missing = Su2Codec::missing(Arc::new(su2_rule()));
     let su2_leg = su2_leg(&Arc::new(su2_rule()), false);
-    let su2: TensorMap<_, f32> =
-        TensorMap::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, _| 1.0).unwrap();
+    let su2: Tensor<_, f32> =
+        Tensor::from_subblock_fn(engine, [&su2_leg], [&su2_leg], |_, _| 1.0).unwrap();
     let su2_bytes = su2
         .to_bytes_with(&Su2Codec::new(Arc::new(su2_rule())))
         .unwrap();
-    let error = TensorMap::<Su2Rule, f64>::from_bytes_with(
+    let error = Tensor::<Su2Rule, f64>::from_bytes_with(
         engine,
         &su2_bytes,
         DecodeLimits::default(),
@@ -1660,7 +1650,7 @@ fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -1675,7 +1665,7 @@ fn dual_compact_factor_roundtrip_preserves_space_and_storage() {
     let right = input.right_polar(engine, &[0], &[1]).unwrap();
     for factor in [qr.q, qr.r, lq.l, lq.q, left.w, left.p, right.p, right.wh] {
         let bytes = factor.to_bytes_with(&codec).unwrap();
-        let restored: TensorMap<_, Complex64> = TensorMap::<U1, Complex64>::from_bytes_with(
+        let restored: Tensor<_, Complex64> = Tensor::<U1, Complex64>::from_bytes_with(
             engine,
             &bytes,
             DecodeLimits::default(),
@@ -1704,7 +1694,7 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -1720,7 +1710,7 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     let factor = input.svd_full(engine, &[0], &[1]).unwrap().s;
     let bytes = factor.to_bytes_with(&codec).unwrap();
     let restored =
-        TensorMap::<U1, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
+        Tensor::<U1, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
             .unwrap();
     assert_eq!(restored.codomain(), factor.codomain());
     assert_eq!(restored.domain(), factor.domain());
@@ -1746,7 +1736,7 @@ fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
         [(charge(-1), 3), (charge(0), 4), (charge(1), 2)],
     )
     .unwrap();
-    let source = TensorMap::<U1, f64>::from_subblock_fn(
+    let source = Tensor::<U1, f64>::from_subblock_fn(
         &mut symtn_dense::CpuEngine::serial(),
         [&leg, &leg],
         [&leg],
@@ -1755,7 +1745,7 @@ fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
     .unwrap();
     let bytes = source.to_bytes_with(&codec).unwrap();
     let decoded = |engine: &mut symtn_dense::CpuEngine| {
-        TensorMap::<U1, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
+        Tensor::<U1, f64>::from_bytes_with(engine, &bytes, DecodeLimits::default(), &codec)
             .unwrap()
             .dense_data()
             .unwrap()

@@ -12,7 +12,7 @@ fn compact_diagonal_svd_full_preserves_spaces_without_materialization_or_solver(
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [(U1Irrep::new(-2).unwrap(), vec![0.0, -4.0, 2.0])],
@@ -63,11 +63,11 @@ fn compact_diagonal_svd_full_preserves_spaces_without_materialization_or_solver(
                 .unwrap()
                 .compose(engine, &out.u)
                 .unwrap(),
-            TensorMap::isomorphism(engine, &out.u.domain(), &out.u.domain()).unwrap(),
+            Tensor::isomorphism(engine, &out.u.domain(), &out.u.domain()).unwrap(),
         ),
         (
             out.vh.compose(engine, out_vh).unwrap(),
-            TensorMap::isomorphism(engine, &out.vh.codomain(), &out.vh.codomain()).unwrap(),
+            Tensor::isomorphism(engine, &out.vh.codomain(), &out.vh.codomain()).unwrap(),
         ),
     ] {
         assert!(
@@ -113,15 +113,14 @@ fn full_svd_compact_bond_requires_complete_exact_nondual_sector_legs() {
 fn dense_multisector_full_svd_publishes_compact_s_for_real_and_complex() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
-    let input: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
-            if indices[0] == indices[1] {
-                (indices[0] + 2) as f64
-            } else {
-                0.25
-            }
-        })
-        .unwrap();
+    let input: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, indices| {
+        if indices[0] == indices[1] {
+            (indices[0] + 2) as f64
+        } else {
+            0.25
+        }
+    })
+    .unwrap();
     let Svd { u, s, vh } = input.svd_full(engine, &[0], &[1]).unwrap();
     assert!(s.dense_data().is_err());
     let values = s.diagview(engine).unwrap();
@@ -177,7 +176,7 @@ fn dense_multisector_full_svd_publishes_compact_s_for_real_and_complex() {
 /// codomain/domain is kept and the fresh one-leg bond has no sectors.
 fn assert_empty_null_spaces<R, D>(
     engine: &mut dyn Engine,
-    input: &TensorMap<R, D>,
+    input: &Tensor<R, D>,
     rows: &[usize],
     cols: &[usize],
 ) where
@@ -212,7 +211,7 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
     macro_rules! check_scalar {
         ($engine:ident, $scalar:ty) => {{
             let value = <$scalar as FactorScalar>::from_real;
-            let input: TensorMap<_, $scalar> = TensorMap::diagonal(
+            let input: Tensor<_, $scalar> = Tensor::diagonal(
                 $engine,
                 &u1,
                 [
@@ -238,7 +237,7 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
     let spin0 = su2_irrep(0);
     let half = su2_irrep(1);
     let su2 = GradedSpace::new(su2_rule(), [(spin0.clone(), 3), (half.clone(), 2)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &su2,
         [
@@ -255,7 +254,7 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
     let even = ProductSector::new(U1Irrep::new(0).unwrap(), FermionParityIrrep::EVEN);
     let odd = ProductSector::new(U1Irrep::new(1).unwrap(), FermionParityIrrep::ODD);
     let product = GradedSpace::new(Arc::clone(&provider), [(even, 2), (odd, 2)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &product,
         [(even, vec![0.0, -2.0]), (odd, vec![3.0, 0.0])],
@@ -270,7 +269,7 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
         .unwrap()
         .dual()
         .unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &dual,
         [(
@@ -295,7 +294,7 @@ fn compact_diagonal_svd_full_sorted_hand_oracle_all_scalars() {
     let leg = GradedSpace::new(U1, [(charge(0), 4)]).unwrap();
     macro_rules! check {
         ($engine:ident, $ty:ty, $second:expr, $phase:expr, $tol:expr) => {{
-            let input: TensorMap<_, $ty> = TensorMap::diagonal(
+            let input: Tensor<_, $ty> = Tensor::diagonal(
                 $engine,
                 &leg,
                 [(
@@ -367,12 +366,8 @@ fn compact_diagonal_svd_full_subnormal_phase_and_overflow() {
     macro_rules! check {
         ($engine:ident, $ty:ty, $value:expr, $phase:expr, $tol:expr, $overflow:expr) => {{
             let make = |$engine: &mut dyn Engine, value| {
-                TensorMap::<_, $ty>::diagonal(
-                    $engine,
-                    &leg,
-                    [(U1Irrep::new(0).unwrap(), vec![value])],
-                )
-                .unwrap()
+                Tensor::<_, $ty>::diagonal($engine, &leg, [(U1Irrep::new(0).unwrap(), vec![value])])
+                    .unwrap()
             };
             let input = make($engine, $value);
             let densified = probe::record();
@@ -454,7 +449,7 @@ fn compact_diagonal_svd_uses_spectrum_without_dense_input() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     for full in [false, true] {
         let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap();
-        let source: TensorMap<_, f64> = TensorMap::diagonal(
+        let source: Tensor<_, f64> = Tensor::diagonal(
             engine,
             &leg,
             [
@@ -505,7 +500,7 @@ fn compact_diagonal_svd_vals_uses_only_the_stored_spectrum() {
     let solver_calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(fail_second_svd(&solver_calls)));
     let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap();
-    let input: TensorMap<_, f64> = TensorMap::diagonal(
+    let input: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &leg,
         [
@@ -536,7 +531,7 @@ fn compact_diagonal_svd_vals_uses_only_the_stored_spectrum() {
         .unwrap()
         .dual()
         .unwrap();
-    let dual: TensorMap<_, f64> = TensorMap::diagonal(
+    let dual: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &dual_bond,
         [(U1Irrep::new(-1).unwrap(), vec![-2.0, 1.0])],
@@ -555,7 +550,7 @@ fn compact_diagonal_svd_vals_uses_only_the_stored_spectrum() {
 fn compact_diagonal_svd_vals_rounds_at_payload_precision() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let real: TensorMap<_, f32> = TensorMap::diagonal(
+    let real: Tensor<_, f32> = Tensor::diagonal(
         engine,
         &leg,
         [(U1Irrep::new(0).unwrap(), vec![-1.000_000_1, 0.0])],
@@ -566,7 +561,7 @@ fn compact_diagonal_svd_vals_rounds_at_payload_precision() {
         [1.000_000_1_f32, 0.0]
     );
 
-    let complex: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+    let complex: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
         engine,
         &leg,
         [(
@@ -589,8 +584,8 @@ fn compact_diagonal_svd_vals_overflows_at_range_edges() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
     let value = num_complex::Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75);
-    let input: TensorMap<_, num_complex::Complex32> =
-        TensorMap::diagonal(engine, &leg, [(U1Irrep::new(0).unwrap(), vec![value])]).unwrap();
+    let input: Tensor<_, num_complex::Complex32> =
+        Tensor::diagonal(engine, &leg, [(U1Irrep::new(0).unwrap(), vec![value])]).unwrap();
     // MAK `svd_vals!(::DiagonalAlgorithm)`, `abs(a)`:
     // `|0.75 MAX (1 + i)| = 1.06 MAX` overflows f32 to Inf.
     let densified = probe::record();
@@ -605,7 +600,7 @@ fn compact_diagonal_svd_complex_permutation_and_phase() {
     for full in [false, true] {
         let leg = GradedSpace::new(U1, [(charge(0), 3), (charge(1), 2)]).unwrap();
         let z = Complex64::new;
-        let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+        let input: Tensor<_, Complex64> = Tensor::diagonal(
             engine,
             &leg,
             [
@@ -692,8 +687,7 @@ fn compact_diagonal_svd_other_host_scalars_and_sectors() {
         macro_rules! check {
             ($engine:ident, $rule:expr, $legs:expr, $spectra:expr, $dtype:ty, $tol:expr) => {{
                 let leg = GradedSpace::new($rule, $legs).unwrap();
-                let input: TensorMap<_, $dtype> =
-                    TensorMap::diagonal($engine, &leg, $spectra).unwrap();
+                let input: Tensor<_, $dtype> = Tensor::diagonal($engine, &leg, $spectra).unwrap();
                 let before = input
                     .materialize($engine)
                     .unwrap()
@@ -794,8 +788,8 @@ fn compact_diagonal_svd_other_host_scalars_and_sectors() {
             1e-12
         );
         let empty = GradedSpace::new(U1, Vec::<(U1Irrep, usize)>::new()).unwrap();
-        let input: TensorMap<_, f64> =
-            TensorMap::diagonal(engine, &empty, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
+        let input: Tensor<_, f64> =
+            Tensor::diagonal(engine, &empty, Vec::<(U1Irrep, Vec<f64>)>::new()).unwrap();
         let densified = probe::record();
         assert!(input.svd_vals(engine, &[0], &[1]).unwrap().is_empty());
         assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
@@ -820,7 +814,7 @@ fn compact_diagonal_svd_at_c32_range_edge_overflows_like_mak() {
     for full in [false, true] {
         let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
         let large = f32::MAX * 0.75;
-        let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+        let input: Tensor<_, num_complex::Complex32> = Tensor::diagonal(
             engine,
             &leg,
             [(
@@ -850,7 +844,7 @@ fn compact_diagonal_svd_subnormal_complex_phase_is_unit() {
     for full in [false, true] {
         let leg = GradedSpace::new(U1, [(charge(0), 1)]).unwrap();
         let tiny = f64::from_bits(1);
-        let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+        let input: Tensor<_, Complex64> = Tensor::diagonal(
             engine,
             &leg,
             [(U1Irrep::new(0).unwrap(), vec![Complex64::new(tiny, tiny)])],

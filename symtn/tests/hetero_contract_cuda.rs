@@ -21,7 +21,7 @@
 
 use symtn::sector::U1;
 use symtn::{
-    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, Device, HeteroEngine, TensorMap,
+    ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, Device, HeteroEngine, Tensor,
 };
 
 use crate::common::cuda_engine;
@@ -30,18 +30,18 @@ use crate::fixtures::{alternating, assert_tensors_close, at, block_bytes, hetero
 use crate::legs::{fz2_u1_legs, u1_leg, zigzag_u1_legs};
 
 /// `(M, N)` of the module doc.
-fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1, f64>; 2] {
+fn pair(cpu: &mut CpuEngine) -> [Tensor<U1, f64>; 2] {
     let [v, w, u, _] = zigzag_u1_legs();
     [
-        TensorMap::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
-        TensorMap::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
+        Tensor::rand_with_seed(cpu, [&v], [&w], 5).unwrap(),
+        Tensor::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
     ]
 }
 
 /// U(1) `[V, V*] ← [V]`, `V = {-1: 2, 0: 3, 1: 2}`.
-fn rank3(cpu: &mut CpuEngine) -> TensorMap<U1, f64> {
+fn rank3(cpu: &mut CpuEngine) -> Tensor<U1, f64> {
     let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
-    TensorMap::rand_with_seed(cpu, [&v, &v.dual().unwrap()], [&v], 7).unwrap()
+    Tensor::rand_with_seed(cpu, [&v, &v.dual().unwrap()], [&v], 7).unwrap()
 }
 
 /// `f[1]` (a codomain leg) with `f†[2]` (the same leg in the domain): a
@@ -50,7 +50,7 @@ const TWISTED: ContractSpec<'static> = ContractSpec::new(&[1], &[2], &[0, 2], &[
 
 /// `(H2D, D2H)` bytes of `M` on the device and `N` on the Host: `N`'s
 /// block 1 up, `M`'s blocks 0 and 2 down.
-fn device_m_staging(m: &TensorMap<U1, f64>, n: &TensorMap<U1, f64>) -> (u64, u64) {
+fn device_m_staging(m: &Tensor<U1, f64>, n: &Tensor<U1, f64>) -> (u64, u64) {
     let (m, n) = (block_bytes(m), block_bytes(n));
     (n[1], m[0] + m[2])
 }
@@ -238,7 +238,7 @@ fn copied_transforms_resident() {
     warm_moves_nothing!(m, nt, ContractSpec::new(&[1], &[1], &[0], &[1]));
     warm_moves_nothing!(x, xa, ContractSpec::new(&[0, 1], &[1, 2], &[0], &[1]));
     let (fv, fw) = fz2_u1_legs();
-    let f: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
+    let f: Tensor<_, f64> = Tensor::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
     let fa = f.adjoint(cpu).unwrap();
     warm_moves_nothing!(f, fa, TWISTED);
 }
@@ -301,24 +301,24 @@ fn split_matches_host() {
     );
 
     let s = crate::legs::su2_leg(&[(0, 1), (1, 2), (2, 1)]);
-    let s: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&s, &s], [&s], 11).unwrap();
+    let s: Tensor<_, f64> = Tensor::rand_with_seed(cpu, [&s, &s], [&s], 11).unwrap();
     let sa = s.adjoint(cpu).unwrap();
     check!(s, sa, ContractSpec::new(&[1], &[2], &[0, 3], &[2, 1]), f64);
 
     let (fv, fw) = fz2_u1_legs();
-    let f: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
+    let f: Tensor<_, f64> = Tensor::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
     let fa = f.adjoint(cpu).unwrap();
     check!(f, fa, TWISTED, f64);
-    let c: TensorMap<_, num_complex::Complex64> =
-        TensorMap::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
+    let c: Tensor<_, num_complex::Complex64> =
+        Tensor::rand_with_seed(cpu, [&fv, &fw], [&fv], 9).unwrap();
     let ca = c.adjoint(cpu).unwrap();
     check!(c, ca, TWISTED, num_complex::Complex64);
 
     #[cfg(feature = "cgc-gen")]
     {
         let l = crate::su3::su3_leg(1);
-        let a: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&l, &l], [&l], 5).unwrap();
-        let b: TensorMap<_, f64> = TensorMap::rand_with_seed(cpu, [&l], [&l, &l], 6).unwrap();
+        let a: Tensor<_, f64> = Tensor::rand_with_seed(cpu, [&l, &l], [&l], 5).unwrap();
+        let b: Tensor<_, f64> = Tensor::rand_with_seed(cpu, [&l], [&l, &l], 6).unwrap();
         check!(a, b, COMPOSE_2, f64);
     }
 }

@@ -12,7 +12,7 @@
 
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1Irrep, U1};
-use symtn::{Eig, Eigh, GradedSpace, HermitianTol, TensorMap};
+use symtn::{Eig, Eigh, GradedSpace, HermitianTol, Tensor};
 
 trait Payload: Copy {
     type Eig: Copy;
@@ -21,7 +21,7 @@ trait Payload: Copy {
     fn lift(value: Complex64) -> Self;
     fn widen(self) -> Complex64;
     fn widen_eig(value: Self::Eig) -> Complex64;
-    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Self::Eig>;
+    fn to_eig(t: &Tensor<U1, Self>) -> Tensor<U1, Self::Eig>;
 }
 
 impl Payload for f32 {
@@ -37,7 +37,7 @@ impl Payload for f32 {
     fn widen_eig(value: Complex32) -> Complex64 {
         Complex64::new(value.re.into(), value.im.into())
     }
-    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex32> {
+    fn to_eig(t: &Tensor<U1, Self>) -> Tensor<U1, Complex32> {
         t.convert(&mut symtn_dense::CpuEngine::serial()).unwrap()
     }
 }
@@ -55,7 +55,7 @@ impl Payload for f64 {
     fn widen_eig(value: Complex64) -> Complex64 {
         value
     }
-    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex64> {
+    fn to_eig(t: &Tensor<U1, Self>) -> Tensor<U1, Complex64> {
         t.convert(&mut symtn_dense::CpuEngine::serial()).unwrap()
     }
 }
@@ -73,7 +73,7 @@ impl Payload for Complex32 {
     fn widen_eig(value: Complex32) -> Complex64 {
         value.widen()
     }
-    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex32> {
+    fn to_eig(t: &Tensor<U1, Self>) -> Tensor<U1, Complex32> {
         t.clone()
     }
 }
@@ -91,7 +91,7 @@ impl Payload for Complex64 {
     fn widen_eig(value: Complex64) -> Complex64 {
         value
     }
-    fn to_eig(t: &TensorMap<U1, Self>) -> TensorMap<U1, Complex64> {
+    fn to_eig(t: &Tensor<U1, Self>) -> Tensor<U1, Complex64> {
         t.clone()
     }
 }
@@ -212,8 +212,8 @@ macro_rules! check_dtype {
 
         // Hermitian, dense route.
         let space = leg([3, 2]);
-        let h: TensorMap<_, D> =
-            TensorMap::from_subblock_fn($engine, [&space], [&space], |trees, index| {
+        let h: Tensor<_, D> =
+            Tensor::from_subblock_fn($engine, [&space], [&space], |trees, index| {
                 D::lift(hermitian_entry(
                     charge(trees.coupled()),
                     index[0],
@@ -255,8 +255,8 @@ macro_rules! check_dtype {
 
         // General, dense route.
         let space = leg([eig_values(0, complex).len(), 2]);
-        let g: TensorMap<_, D> =
-            TensorMap::from_subblock_fn($engine, [&space], [&space], |trees, index| {
+        let g: Tensor<_, D> =
+            Tensor::from_subblock_fn($engine, [&space], [&space], |trees, index| {
                 D::lift(general_entry(
                     charge(trees.coupled()),
                     index[0],
@@ -289,7 +289,7 @@ macro_rules! check_dtype {
         // Compact diagonal, EIGH: the published order sorts the stored one,
         // and `v` is that permutation.
         let space = leg([3, 2]);
-        let compact: TensorMap<_, D> = TensorMap::diagonal(
+        let compact: Tensor<_, D> = Tensor::diagonal(
             $engine,
             &space,
             [0, 1].map(|charge| {
@@ -341,7 +341,7 @@ macro_rules! check_dtype {
             }
         };
         let space = leg([stored(0).len(), 2]);
-        let compact: TensorMap<_, D> = TensorMap::diagonal(
+        let compact: Tensor<_, D> = Tensor::diagonal(
             $engine,
             &space,
             [0, 1].map(|charge| {

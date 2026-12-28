@@ -39,9 +39,9 @@ pub(super) use sylvester::{execute_sylvester, SylvesterOp, SylvesterRule, SYLVES
 /// p]` (`[p, wh]`).
 pub(super) fn record_polar<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     right: bool,
-) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
+) -> Result<[Tensor<R, D, Tracked>; 2], Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
@@ -102,8 +102,8 @@ where
         engines: &mut Engines<'_>,
         _: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        Ok(TensorMap::polar_eigenbasis_of(engines, source, self.right)?.into())
+    ) -> Result<Vec<Tensor<R, D>>, Error> {
+        Ok(Tensor::polar_eigenbasis_of(engines, source, self.right)?.into())
     }
 
     /// MatrixAlgebraKit's `left_polar_pushforward!`

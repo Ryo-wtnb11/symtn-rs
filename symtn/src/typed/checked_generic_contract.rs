@@ -52,7 +52,7 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
     /// [`TypedTensorTraceDispatch::trace`].
     fn trace_owned_body<D, S>(
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
@@ -75,10 +75,10 @@ trait TraceStaging<R: TypedSectorAdmission>: TypedTensorModeDispatch<R> {
     #[allow(clippy::too_many_arguments)]
     fn trace_into_body<D, S>(
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error>
@@ -299,7 +299,7 @@ where
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
@@ -309,10 +309,10 @@ where
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -353,7 +353,7 @@ where
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
@@ -363,10 +363,10 @@ where
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, S>,
+        source: &Tensor<R, D, S>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-        destination: &mut TensorMap<R, D, S>,
+        destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -415,7 +415,7 @@ pub(crate) trait TraceExec<R, D>: ElementwiseExec<R, D> {
         structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         dst_nout: usize,
         compact: Option<D>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -429,7 +429,7 @@ pub(crate) trait TraceExec<R, D>: ElementwiseExec<R, D> {
         engines: &mut Engines<'_>,
         structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         compact: Option<D>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -444,10 +444,10 @@ pub(crate) trait TraceExec<R, D>: ElementwiseExec<R, D> {
     #[cfg(feature = "autodiff")]
     fn record_trace(
         _engines: &mut Engines<'_>,
-        _source: &TensorMap<R, D, Self>,
+        _source: &Tensor<R, D, Self>,
         _axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         _dst_nout: usize,
-    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
+    ) -> Option<Result<Tensor<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTraceDispatch<R, D>,
@@ -466,7 +466,7 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
         structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         dst_nout: usize,
         compact: Option<D>,
-        source: &TensorMap<R, D>,
+        source: &Tensor<R, D>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -490,7 +490,7 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
         engines: &mut Engines<'_>,
         structure: &symtn_tensors::TensorTraceFusionStructure<C>,
         compact: Option<D>,
-        source: &TensorMap<R, D>,
+        source: &Tensor<R, D>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -644,7 +644,7 @@ impl<R, D, S> TraceSource<'_, R, D, S> {
 /// rejects a non-symmetric braiding before it looks at the indices, even for
 /// an empty trace.
 pub(super) fn trace_source<'t, R, D, S>(
-    tensor: &'t TensorMap<R, D, S>,
+    tensor: &'t Tensor<R, D, S>,
     braiding: symtn_core::BraidingStyleKind,
     pairs: &[(usize, usize)],
 ) -> Result<Option<TraceSource<'t, R, D, S>>, Error>
@@ -681,7 +681,7 @@ where
 }
 
 #[allow(private_bounds)]
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTraceDispatch<R, D>,
@@ -754,11 +754,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let id: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
     /// assert_eq!(id.trace_pairs(engine, &[(0, 1)])?.scalar(engine)?, 2.0);
     /// # Ok::<(), symtn::Error>(())
     /// ```
@@ -796,7 +796,7 @@ where
             source.spec(),
             source.axes.destination_codomain_rank,
         )?;
-        Ok(TensorMap::published(space, data))
+        Ok(Tensor::published(space, data))
     }
 
     /// `destination = alpha * self.trace_pairs(pairs) + beta * destination`,
@@ -893,7 +893,7 @@ where
 /// The compact arm: a compact spectrum's full trace into a single-scalar
 /// destination, from the compiled terms alone.
 fn compact_full_trace<R, D, S, C>(
-    source: &TensorMap<R, D, S>,
+    source: &Tensor<R, D, S>,
     structure: &symtn_tensors::TensorTraceFusionStructure<C>,
 ) -> Option<D>
 where
@@ -1062,8 +1062,8 @@ where
 #[allow(private_bounds)]
 fn contract_owned_multiplicity_free<'a, R, D, S>(
     engines: &mut Engines<'_>,
-    lhs: &'a TensorMap<R, D, S>,
-    rhs: &'a TensorMap<R, D, S>,
+    lhs: &'a Tensor<R, D, S>,
+    rhs: &'a Tensor<R, D, S>,
     request: symtn_tensors::ContractRequest<'a>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
 where
@@ -1087,8 +1087,8 @@ where
 #[allow(private_bounds)]
 fn contract_multiplicity_free<R, D, S>(
     engines: &mut Engines<'_>,
-    lhs: &TensorMap<R, D, S>,
-    rhs: &TensorMap<R, D, S>,
+    lhs: &Tensor<R, D, S>,
+    rhs: &Tensor<R, D, S>,
     spec: ContractSpec<'_>,
     planar: Option<&symtn_tensors::PlanarContractOrders>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
@@ -1113,11 +1113,11 @@ where
 #[allow(clippy::too_many_arguments)]
 fn contract_into_multiplicity_free<R, D, S>(
     engines: &mut Engines<'_>,
-    lhs: &TensorMap<R, D, S>,
-    rhs: &TensorMap<R, D, S>,
+    lhs: &Tensor<R, D, S>,
+    rhs: &Tensor<R, D, S>,
     spec: ContractSpec<'_>,
     planar: Option<&symtn_tensors::PlanarContractOrders>,
-    destination: &mut TensorMap<R, D, S>,
+    destination: &mut Tensor<R, D, S>,
     alpha: D,
     beta: D,
 ) -> Result<(), Error>
@@ -1163,8 +1163,8 @@ where
 {
     fn contract<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, Self, S>,
-        rhs: &TensorMap<R, Self, S>,
+        lhs: &Tensor<R, Self, S>,
+        rhs: &Tensor<R, Self, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
@@ -1173,11 +1173,11 @@ where
 
     fn contract_into<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, Self, S>,
-        rhs: &TensorMap<R, Self, S>,
+        lhs: &Tensor<R, Self, S>,
+        rhs: &Tensor<R, Self, S>,
         spec: ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
-        destination: &mut TensorMap<R, Self, S>,
+        destination: &mut Tensor<R, Self, S>,
         alpha: Self,
         beta: Self,
     ) -> Result<(), Error> {
@@ -1186,8 +1186,8 @@ where
 
     fn compose<S: ContractExec<R, Self>>(
         engines: &mut Engines<'_>,
-        lhs: &TensorMap<R, Self, S>,
-        rhs: &TensorMap<R, Self, S>,
+        lhs: &Tensor<R, Self, S>,
+        rhs: &Tensor<R, Self, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         contract_owned_multiplicity_free(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
@@ -1257,7 +1257,7 @@ where
 /// `order_key(sector, dual)` is the provider's `sector_order_key` of `sector`,
 /// or of its dual when `dual` is set.
 pub(super) fn write_identity_blocks_generic<R, D, E>(
-    tensor: &mut TensorMap<R, D>,
+    tensor: &mut Tensor<R, D>,
     order_key: impl FnMut(SectorId, bool) -> Result<symtn_core::SectorOrderKey, E>,
 ) -> Result<(), E>
 where

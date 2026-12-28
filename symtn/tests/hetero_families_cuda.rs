@@ -9,7 +9,7 @@
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::{U1Irrep, U1};
 use symtn::{
-    BlockShape, CpuEngine, Device, Direction, Eigh, Error, HermitianTol, Qr, Svd, TensorMap,
+    BlockShape, CpuEngine, Device, Direction, Eigh, Error, HermitianTol, Qr, Svd, Tensor,
     Truncation,
 };
 
@@ -22,11 +22,11 @@ use crate::legs::{fz2_u1_legs, u1_leg, Fz2U1 as Rule};
 macro_rules! fermionic {
     ($cpu:expr, $scalar:ty) => {{
         let (v, w) = fz2_u1_legs();
-        TensorMap::<Rule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v], 9).unwrap()
+        Tensor::<Rule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v], 9).unwrap()
     }};
 }
 
-fn fermionic(cpu: &mut CpuEngine) -> TensorMap<Rule, f64> {
+fn fermionic(cpu: &mut CpuEngine) -> Tensor<Rule, f64> {
     fermionic!(cpu, f64)
 }
 
@@ -179,7 +179,7 @@ fn one_device_qr_transfers() {
 macro_rules! hermitian {
     ($cpu:expr, $scalar:ty) => {{
         let (v, w) = fz2_u1_legs();
-        let a = TensorMap::<Rule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v, &w], 5).unwrap();
+        let a = Tensor::<Rule, $scalar>::rand_with_seed($cpu, [&v, &w], [&v, &w], 5).unwrap();
         let adjoint = a.adjoint($cpu).unwrap().materialize($cpu).unwrap();
         let one = <$scalar>::from(1.0);
         a.axpby($cpu, one, &adjoint, one).unwrap()
@@ -286,11 +286,11 @@ fn split_eigh_fault_ranking() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     let leg = u1_leg(&(-2..4).map(|q| (q, 2)).collect::<Vec<_>>());
-    let probe = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
+    let probe = Tensor::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |_, _| 0.0).unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
     let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
-    let tensor = TensorMap::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
+    let tensor = Tensor::<U1, f64>::from_subblock_fn(cpu, [&leg], [&leg], |trees, index| {
         entry(block(trees.coupled()), index[0], index[1])
     })
     .unwrap();

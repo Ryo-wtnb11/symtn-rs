@@ -9,18 +9,18 @@ use std::num::NonZeroUsize;
 
 use symtn::error::BatchError;
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Eigh, GradedSpace, HermitianTol, StackedTensorMap, TensorMap};
+use symtn::{CpuEngine, Eigh, GradedSpace, HermitianTol, StackedTensor, Tensor};
 use tenferro_runtime::ExecutionEngine;
 
 use crate::counting_alloc;
 use crate::prepared::eigh::hermitian_members;
 use crate::prepared::u1_legs;
 
-type Stack = StackedTensorMap<U1, f64>;
+type Stack = StackedTensor<U1, f64>;
 
 fn stack(count: usize) -> Stack {
     let (leg, _) = u1_legs();
-    StackedTensorMap::pack(&hermitian_members(&[&leg, &leg], count, 5)).unwrap()
+    StackedTensor::pack(&hermitian_members(&[&leg, &leg], count, 5)).unwrap()
 }
 
 fn factors(engine: &mut CpuEngine, stack: &Stack) -> Eigh<Stack, Stack> {
@@ -115,9 +115,8 @@ fn a_rejected_call_keeps_the_scratch() {
     let engine = &mut CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let mut stack = |x: f64| {
-        let member =
-            TensorMap::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| x).unwrap();
-        StackedTensorMap::pack(&[member.clone(), member]).unwrap()
+        let member = Tensor::<_, f64>::from_subblock_fn(engine, [&leg], [&leg], |_, _| x).unwrap();
+        StackedTensor::pack(&[member.clone(), member]).unwrap()
     };
     let (good, bad) = (stack(1.0), stack(f64::MAX / 1.5));
     let solve = |engine: &mut CpuEngine, stack: &Stack| {

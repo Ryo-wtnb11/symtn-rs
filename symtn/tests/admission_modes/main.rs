@@ -14,7 +14,7 @@ use symtn::sector::{
     GenericFArray, GenericFusion, GenericRMatrix, RuleIdentity, SectorId, SectorVec,
     TypedSectorAdmission, ZNIrrep, ZN,
 };
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 use crate::numerics;
 

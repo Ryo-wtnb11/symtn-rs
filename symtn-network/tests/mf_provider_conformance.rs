@@ -14,7 +14,7 @@ use symtn::sector::{
     MultiplicityFreeFusion, MultiplicityFreeRigidSymbols, ProductSector, SectorCodec,
     TypedSectorAdmission, U1Irrep, CU1, U1, ZN,
 };
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 use symtn_network::{plan_cache, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
 
 use crate::network_support;
@@ -26,12 +26,8 @@ use symtn::sector::ZNIrrep;
 /// The planned and cached network paths may group the contraction differently from the
 /// direct typed call, so payloads agree within the workspace tolerance rule
 /// with `terms` bounded by the contracted space's weighted dimension.
-fn assert_same<R>(
-    actual: &TensorMap<R, f64>,
-    expected: &TensorMap<R, f64>,
-    provider: &R,
-    terms: usize,
-) where
+fn assert_same<R>(actual: &Tensor<R, f64>, expected: &Tensor<R, f64>, provider: &R, terms: usize)
+where
     R: TypedSectorAdmission<Error = FusionAlgebraError, Mode = MultiplicityFreeFusion>
         + MultiplicityFreeRigidSymbols<Scalar = f64>
         + CheckedFusionAlgebra
@@ -74,8 +70,8 @@ fn ordinary_network_and_workspace_reuse<R>(
         + Send
         + std::fmt::Debug,
 {
-    let lhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
-    let rhs = TensorMap::<R, f64>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
+    let lhs = Tensor::<R, f64>::rand_with_seed(engine, [space], [space], seed).unwrap();
+    let rhs = Tensor::<R, f64>::rand_with_seed(engine, [space], [space], seed + 1).unwrap();
     let terms = space.dim().unwrap().ceil() as usize;
     let expected = lhs
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
@@ -179,19 +175,18 @@ fn multiplicity_free_public_network_path_matches_typed_oracles() {
     // The odd fZ2 sector contributes with the supertrace sign even after the
     // U(1) factor is attached: (2 + 3) - 7 = -2.  This is intentionally a
     // hand oracle, not another call to `trace_pairs`.
-    let product_diagonal =
-        TensorMap::from_subblock_fn(engine, [&product], [&product], |trees, i| {
-            if i[0] != i[1] {
-                0.0
-            } else if *trees.coupled()
-                == ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap())
-            {
-                2.0 + i[0] as f64
-            } else {
-                7.0
-            }
-        })
-        .unwrap();
+    let product_diagonal = Tensor::from_subblock_fn(engine, [&product], [&product], |trees, i| {
+        if i[0] != i[1] {
+            0.0
+        } else if *trees.coupled()
+            == ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(0).unwrap())
+        {
+            2.0 + i[0] as f64
+        } else {
+            7.0
+        }
+    })
+    .unwrap();
     assert_eq!(
         product_diagonal
             .trace_pairs(engine, &[(0, 1)])

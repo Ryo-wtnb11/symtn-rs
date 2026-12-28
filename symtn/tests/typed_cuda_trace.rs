@@ -22,7 +22,7 @@ use crate::fixtures::counted_with;
 use common::{DevicePayload, DeviceRule};
 use num_complex::{Complex32, Complex64};
 use symtn::expert::CudaTransferStats;
-use symtn::TensorMap;
+use symtn::Tensor;
 use trace_cases::{
     fermion_su2_cases, fermion_u1_cases, su2_cases, u1_cases, u1_su2_cases, TraceCase,
 };
@@ -32,9 +32,9 @@ use trace_cases::{
 /// under test is the parent read, not a materialized copy.
 fn device<R: DeviceRule, D: DevicePayload>(
     cuda: &mut symtn::CudaEngine,
-    tensor: &TensorMap<R, D, symtn::CudaStorage<D>>,
+    tensor: &Tensor<R, D, symtn::CudaStorage<D>>,
     pairs: &[(usize, usize)],
-) -> TensorMap<R, D> {
+) -> Tensor<R, D> {
     tensor
         .trace_pairs(cuda, pairs)
         .unwrap()

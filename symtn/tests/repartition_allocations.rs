@@ -2,7 +2,7 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::hint::black_box;
 use std::sync::Arc;
 
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 use crate::counting_alloc;
 
@@ -18,8 +18,8 @@ fn repartition_to_current_split_does_not_allocate() {
         [(su2_irrep(0), 1), (su2_irrep(1), 2)],
     )
     .unwrap();
-    let source: TensorMap<Su2Rule, f64> =
-        TensorMap::rand_with_seed(engine, [&space, &space], [&space], 191).unwrap();
+    let source: Tensor<Su2Rule, f64> =
+        Tensor::rand_with_seed(engine, [&space, &space], [&space], 191).unwrap();
 
     black_box(source.repartition(engine, source.codomain_rank()).unwrap());
     let (output, allocs) = counting_alloc::measure(|| {

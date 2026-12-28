@@ -9,7 +9,7 @@ macro_rules! equal_tree_identity {
     ($engine:ident, $legs:expr) => {{
         let legs = $legs;
         let rank = legs.len();
-        TensorMap::<_, f64>::from_subblock_fn(
+        Tensor::<_, f64>::from_subblock_fn(
             $engine,
             legs.iter().copied(),
             legs.iter().copied(),
@@ -35,8 +35,8 @@ macro_rules! assert_exact_isometry {
             .unwrap()
             .compose($engine, w)
             .unwrap();
-        let identity: TensorMap<_, f64> =
-            TensorMap::isomorphism($engine, &w.domain(), &w.domain()).unwrap();
+        let identity: Tensor<_, f64> =
+            Tensor::isomorphism($engine, &w.domain(), &w.domain()).unwrap();
         assert_eq!(gram.dense_data().unwrap(), identity.dense_data().unwrap());
     }};
 }
@@ -58,49 +58,49 @@ in_both_modes! {
         let leg = space(1, 2);
         for legs in [vec![&leg], vec![&leg, &leg], vec![&leg, &leg, &leg]] {
             let oracle = equal_tree_identity!(engine, &legs);
-            let real: TensorMap<_, f64> =
-                TensorMap::isomorphism(engine, legs.iter().copied(), legs.iter().copied())
+            let real: Tensor<_, f64> =
+                Tensor::isomorphism(engine, legs.iter().copied(), legs.iter().copied())
                     .unwrap();
             assert_eq!(real.dense_data().unwrap(), oracle.dense_data().unwrap());
-            let complex: TensorMap<_, Complex64> =
-                TensorMap::isomorphism(engine, legs.iter().copied(), legs.iter().copied())
+            let complex: Tensor<_, Complex64> =
+                Tensor::isomorphism(engine, legs.iter().copied(), legs.iter().copied())
                     .unwrap();
             let oracle = oracle.convert::<Complex64>(engine).unwrap();
             assert_eq!(complex.dense_data().unwrap(), oracle.dense_data().unwrap());
         }
 
-        let t: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, ij| {
+        let t: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, ij| {
                 0.25 + (ij[0] * 5 + ij[1] * 3 + ij[2]) as f64
             })
             .unwrap();
-        let left: TensorMap<_, f64> =
-            TensorMap::isomorphism(engine, [&leg, &leg], [&leg, &leg]).unwrap();
-        let right: TensorMap<_, f64> =
-            TensorMap::isomorphism(engine, [&leg], [&leg]).unwrap();
+        let left: Tensor<_, f64> =
+            Tensor::isomorphism(engine, [&leg, &leg], [&leg, &leg]).unwrap();
+        let right: Tensor<_, f64> =
+            Tensor::isomorphism(engine, [&leg], [&leg]).unwrap();
         assert_eq!(left.compose(engine, &t).unwrap().dense_data().unwrap(), t.dense_data().unwrap());
         assert_eq!(t.compose(engine, &right).unwrap().dense_data().unwrap(), t.dense_data().unwrap());
 
         let dual = leg.dual().unwrap();
-        let f: TensorMap<_, f64> =
-            TensorMap::isomorphism(engine, [&dual, &leg], [&leg, &dual]).unwrap();
+        let f: Tensor<_, f64> =
+            Tensor::isomorphism(engine, [&dual, &leg], [&leg, &dual]).unwrap();
         assert_exact_isometry!(engine, &f);
         let (small, big) = (space(1, 2), space(2, 3));
         for domain in [small.clone(), small.dual().unwrap()] {
-            let w: TensorMap<_, f64> =
-                TensorMap::isometry(engine, [&big], [&domain]).unwrap();
+            let w: Tensor<_, f64> =
+                Tensor::isometry(engine, [&big], [&domain]).unwrap();
             assert_exact_isometry!(engine, &w);
         }
-        let w: TensorMap<_, f64> =
-            TensorMap::isometry(engine, [&leg, &leg], [&leg]).unwrap();
+        let w: Tensor<_, f64> =
+            Tensor::isometry(engine, [&leg, &leg], [&leg]).unwrap();
         assert_exact_isometry!(engine, &w);
 
         for error in [
-            facade_err(TensorMap::<_, f64>::isomorphism(engine, [&leg, &leg], [&leg])),
-            facade_err(TensorMap::<_, f64>::isomorphism(engine, [&big], [&small])),
-            facade_err(TensorMap::<_, f64>::isometry(engine, [&leg], [&leg, &leg])),
-            facade_err(TensorMap::<_, f64>::isometry(engine, [&small], [&big])),
-            facade_err(TensorMap::<_, f64>::isometry(engine, [&space(1, 2)], [&space(2, 1)])),
+            facade_err(Tensor::<_, f64>::isomorphism(engine, [&leg, &leg], [&leg])),
+            facade_err(Tensor::<_, f64>::isomorphism(engine, [&big], [&small])),
+            facade_err(Tensor::<_, f64>::isometry(engine, [&leg], [&leg, &leg])),
+            facade_err(Tensor::<_, f64>::isometry(engine, [&small], [&big])),
+            facade_err(Tensor::<_, f64>::isometry(engine, [&space(1, 2)], [&space(2, 1)])),
         ] {
             assert!(is_space_mismatch(&error, ""), "{error:?}");
         }
@@ -117,7 +117,7 @@ in_both_modes! {
         let leg = GradedSpace::new(Arc::clone(&provider), [(M::unit(), 1), (M::charged(), 2)])
             .unwrap();
         let real = |engine: &mut symtn_dense::CpuEngine, seed| {
-            TensorMap::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed)
+            Tensor::<_, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed)
                 .unwrap()
         };
         let first = real(engine, 7);
@@ -125,7 +125,7 @@ in_both_modes! {
         assert_eq!(first.dense_data().unwrap(), real(engine, 7).dense_data().unwrap());
         assert_ne!(first.dense_data().unwrap(), real(engine, 8).dense_data().unwrap());
         let complex = |engine: &mut symtn_dense::CpuEngine, seed| {
-            TensorMap::<_, Complex64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed)
+            Tensor::<_, Complex64>::rand_with_seed(engine, [&leg, &leg], [&leg], seed)
                 .unwrap()
         };
         let first_complex = complex(engine, 11);

@@ -15,8 +15,8 @@ in_both_modes! {
         let provider = M::provider();
         let row = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 1)]).unwrap();
         let col = GradedSpace::new(Arc::clone(&provider), [(M::charged(), 2)]).unwrap();
-        let wide: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, [&row], [&col], |_, _| f64::NAN)
+        let wide: Tensor<_, f64> =
+            Tensor::from_subblock_fn(engine, [&row], [&col], |_, _| f64::NAN)
                 .unwrap();
         let space_mismatch = |message| OperationError::SpaceMismatch { message };
         let eigh = space_mismatch("eigh requires an endomorphism (codomain == domain)");

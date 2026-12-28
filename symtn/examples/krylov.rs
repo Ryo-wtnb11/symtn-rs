@@ -6,9 +6,9 @@
 
 use symtn::krylov::{self, Cg, Lanczos, Which, Workspace};
 use symtn::sector::{charge, U1};
-use symtn::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace, TensorMap};
+use symtn::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace, Tensor};
 
-type T = TensorMap<U1, f64>;
+type T = Tensor<U1, f64>;
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();

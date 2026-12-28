@@ -69,7 +69,7 @@ pub(super) fn braid_operation(
     ))
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -507,12 +507,12 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 2)])?;
     /// let w = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&w], 7)?;
+    /// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&w], 7)?;
     /// assert_eq!(t.leg_dims()?, [3, 2]);
     ///
     /// let swapped = t.permute(engine, &[1], &[0])?;
@@ -825,7 +825,7 @@ pub(super) fn map_spectrum_dtype<A: Copy, B>(
         .collect()
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
@@ -853,11 +853,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 2)?;
+    /// let t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 2)?;
     /// assert_eq!(t.adjoint(engine)?.adjoint(engine)?.dense_data()?, t.dense_data()?);
     /// # Ok::<(), symtn::Error>(())
     /// ```

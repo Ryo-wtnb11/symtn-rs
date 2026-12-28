@@ -24,7 +24,7 @@ use contract_cases::{
 };
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::{Dest, StackedTensorMap, TensorMap};
+use symtn::{Dest, StackedTensor, Tensor};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
 /// The core GEMM routes: the device's constants, all grouped, all
@@ -191,22 +191,22 @@ fn members<R: DeviceRule, D: DevicePayload>(
     {
         for count in [1usize, 3] {
             let what = format!("{} {} {route} B={count}", case.name, D::NAME);
-            let lhs: Vec<TensorMap<R, D>> = (0..count)
+            let lhs: Vec<Tensor<R, D>> = (0..count)
                 .map(|i| {
                     case.lhs
                         .scale(engine, D::entry(1.0 + i as f64 / 8.0, i as f64 / 16.0))
                         .unwrap()
                 })
                 .collect();
-            let rhs: Vec<TensorMap<R, D>> = (0..count)
+            let rhs: Vec<Tensor<R, D>> = (0..count)
                 .map(|i| {
                     case.rhs
                         .scale(engine, D::entry(1.0 - i as f64 / 32.0, 0.0))
                         .unwrap()
                 })
                 .collect();
-            let lhs_stack = StackedTensorMap::pack(&lhs).unwrap().place(cuda).unwrap();
-            let rhs_stack = StackedTensorMap::pack(&rhs).unwrap().place(cuda).unwrap();
+            let lhs_stack = StackedTensor::pack(&lhs).unwrap().place(cuda).unwrap();
+            let rhs_stack = StackedTensor::pack(&rhs).unwrap().place(cuda).unwrap();
             lhs_stack.contract(cuda, &rhs_stack, spec).unwrap();
             let (output, (grouped, gemms, uploads)) = core_submissions(|| {
                 lhs_stack

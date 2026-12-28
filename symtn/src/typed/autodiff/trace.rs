@@ -32,7 +32,7 @@ where
         _: &symtn_tensors::TensorTraceFusionStructure<C>,
         _: usize,
         _: Option<D>,
-        _: &TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
         _: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -45,7 +45,7 @@ where
         _: &mut Engines<'_>,
         _: &symtn_tensors::TensorTraceFusionStructure<C>,
         _: Option<D>,
-        _: &TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
         _: &mut Self,
         _: D,
         _: D,
@@ -58,10 +58,10 @@ where
 
     fn record_trace(
         engines: &mut Engines<'_>,
-        source: &TensorMap<R, D, Self>,
+        source: &Tensor<R, D, Self>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
         dst_nout: usize,
-    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
+    ) -> Option<Result<Tensor<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTraceDispatch<R, D>,
@@ -77,10 +77,10 @@ where
 /// facade validated the pairs and gated the braiding once, for both.
 fn record_trace<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     axes: symtn_tensors::TensorTraceAxisSpec<'_>,
     dst_nout: usize,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorTraceDispatch<R, D>
@@ -134,7 +134,7 @@ where
         dtype: std::marker::PhantomData,
     };
     let value = record_map(engines, map, payload(t)?)?;
-    Ok(TensorMap::published(target, Tracked { value }))
+    Ok(Tensor::published(target, Tracked { value }))
 }
 
 /// The trace of a payload on `source` over the pairs
@@ -197,7 +197,7 @@ where
     /// bosonic rule's is the identity and is skipped.
     fn embed(&self, engines: &mut Engines<'_>, delta: &[D]) -> Result<Vec<D>, Error> {
         let mut identity =
-            TensorMap::<R, D>::isomorphism(&mut *engines, &self.identity, &self.identity)?;
+            Tensor::<R, D>::isomorphism(&mut *engines, &self.identity, &self.identity)?;
         if !self.twist.is_empty() {
             identity = identity.twist(&mut *engines, &self.twist, Direction::Forward)?;
         }

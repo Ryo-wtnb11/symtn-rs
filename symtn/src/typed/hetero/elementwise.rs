@@ -36,22 +36,22 @@ use symtn_core::PartRegions;
 pub(super) const COMPUTE: u8 = 0;
 
 impl<R, D: CudaPayload> TypedStorage<R, D> for Mixed<D> {
-    fn as_host(_: ExecToken, _: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>> {
+    fn as_host(_: ExecToken, _: &Tensor<R, D, Self>) -> Option<&Tensor<R, D>> {
         None
     }
 
-    fn as_host_mut(_: ExecToken, _: &mut TensorMap<R, D, Self>) -> Option<&mut TensorMap<R, D>> {
+    fn as_host_mut(_: ExecToken, _: &mut Tensor<R, D, Self>) -> Option<&mut Tensor<R, D>> {
         None
     }
 
-    fn from_host(_: ExecToken, _: TensorMap<R, D>) -> Result<TensorMap<R, D, Self>, Error> {
+    fn from_host(_: ExecToken, _: Tensor<R, D>) -> Result<Tensor<R, D, Self>, Error> {
         Err(Error::Internal("a Mixed payload has no compact form"))
     }
 }
 
 /// The owned payload of an elementwise operand.
 pub(super) fn owned<'t, R, D: CudaPayload>(
-    t: &'t TensorMap<R, D, Mixed<D>>,
+    t: &'t Tensor<R, D, Mixed<D>>,
     operation: &str,
 ) -> Result<&'t Mixed<D>, Error> {
     if let TypedTensorRepr::Adjoint(_) = &t.repr {
@@ -233,9 +233,7 @@ fn host_regions<'r>(
 
 /// The unique dense payload of an `_into` destination; the caller checked
 /// that it is ordinary and holds every part alone.
-fn unique_mut<R, D: CudaPayload>(
-    t: &mut TensorMap<R, D, Mixed<D>>,
-) -> Result<&mut Mixed<D>, Error> {
+fn unique_mut<R, D: CudaPayload>(t: &mut Tensor<R, D, Mixed<D>>) -> Result<&mut Mixed<D>, Error> {
     let TypedTensorRepr::Owned(body) = &mut t.repr else {
         return Err(internal_layout_error("ordinary destination checked above"));
     };
@@ -302,7 +300,7 @@ pub(super) fn collect<D: CudaPayload>(
     mixed
 }
 
-impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
+impl<R, D: CudaPayload> Tensor<R, D, Mixed<D>> {
     pub(super) fn with_mixed(&self, mixed: Mixed<D>) -> Self {
         Self {
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), mixed)),
@@ -423,8 +421,8 @@ where
 {
     fn zeros(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let x = owned(t, "zeros_like")?;
         admit_operands(engines, "zeros_like", &[x])?;
         // No part has work beyond its allocation, so nothing is staged or
@@ -449,10 +447,10 @@ where
 
     fn combine(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
         alpha: D,
-        y: Option<(&TensorMap<R, D, Self>, D)>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        y: Option<(&Tensor<R, D, Self>, D)>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let operation = if y.is_some() { "axpby" } else { "scale" };
         let lhs = stored(x)?;
         let rhs = y
@@ -479,8 +477,8 @@ where
     /// are staged to the destination's first (counted transfers).
     fn axpby_into(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        destination: &mut TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        destination: &mut Tensor<R, D, Self>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -542,7 +540,7 @@ enum IntoPart<'a, D: CudaPayload> {
 /// the whole payload.
 fn weighted_inner<R, D>(
     engines: &mut Engines<'_>,
-    x: &TensorMap<R, D, Mixed<D>>,
+    x: &Tensor<R, D, Mixed<D>>,
     lhs: &Mixed<D>,
     rhs: &Mixed<D>,
 ) -> Result<D, Error>
@@ -611,7 +609,7 @@ enum NormPass<F> {
 /// more pass on every part.
 fn mixed_norm<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Mixed<D>>,
+    t: &Tensor<R, D, Mixed<D>>,
     x: &Mixed<D>,
 ) -> Result<<D as FactorScalar>::Real, Error>
 where
@@ -838,7 +836,7 @@ where
     fn dense_norm(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error> {
         if p != 2.0 {
@@ -854,8 +852,8 @@ where
     fn dense_inner(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        y: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        y: &Tensor<R, D, Self>,
     ) -> Result<D, Error> {
         let (lhs, rhs) = (owned(x, "inner")?, owned(y, "inner")?);
         admit_operands(engines, "inner", &[lhs, rhs])?;
@@ -1012,7 +1010,7 @@ enum OrientedPart<'a, D: CudaPayload> {
 /// device part through the adjoint lowering of each piece.
 fn oriented_combine<R, D: CudaPayload>(
     engines: &mut Engines<'_>,
-    x: &TensorMap<R, D, Mixed<D>>,
+    x: &Tensor<R, D, Mixed<D>>,
     lhs: Stored<'_, R, D>,
     alpha: D,
     rhs: Stored<'_, R, D>,
@@ -1102,7 +1100,7 @@ enum OrientedInto<'a, D: CudaPayload> {
 fn oriented_axpby_into<R, D: CudaPayload>(
     engines: &mut Engines<'_>,
     x: Stored<'_, R, D>,
-    destination: &mut TensorMap<R, D, Mixed<D>>,
+    destination: &mut Tensor<R, D, Mixed<D>>,
     alpha: D,
     beta: D,
 ) -> Result<(), Error> {
@@ -1192,8 +1190,8 @@ where
     fn convert(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, To, Mixed<To>>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, To, Mixed<To>>, Error> {
         let owned_tensor;
         let t = if matches!(t.repr, TypedTensorRepr::Adjoint(_)) {
             owned_tensor = t.materialize(&mut *engines)?;
@@ -1225,7 +1223,7 @@ where
                 }
             },
         )?;
-        Ok(TensorMap::published(
+        Ok(Tensor::published(
             t.logical_space().clone(),
             collect(residency, outputs),
         ))

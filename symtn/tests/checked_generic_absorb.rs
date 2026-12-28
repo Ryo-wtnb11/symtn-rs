@@ -7,7 +7,7 @@ use symtn::Engine;
 
 use crate::common::su_irrep;
 use symtn::sector::Lie;
-use symtn::{Complex64, Error, GradedSpace, TensorMap};
+use symtn::{Complex64, Error, GradedSpace, Tensor};
 
 // Why not fewer args: this is a recursive N-dimensional shape-copy helper;
 // grouping the paired source/destination offset+shape+stride triples into a
@@ -69,7 +69,7 @@ fn assert_absorb_case<D>(
     let source_legs = [2, 1, 3].map(|degeneracy| {
         GradedSpace::new(Arc::clone(&source_provider), [(label.clone(), degeneracy)]).unwrap()
     });
-    let destination: TensorMap<_, D> = TensorMap::from_subblock_fn(
+    let destination: Tensor<_, D> = Tensor::from_subblock_fn(
         engine,
         [
             &destination_legs[0],
@@ -82,7 +82,7 @@ fn assert_absorb_case<D>(
         },
     )
     .unwrap();
-    let source: TensorMap<_, D> = TensorMap::from_subblock_fn(
+    let source: Tensor<_, D> = Tensor::from_subblock_fn(
         engine,
         [&source_legs[0], &source_legs[1], &source_legs[2]],
         [],
@@ -185,17 +185,17 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
         .unwrap();
     let wrong_leg =
         GradedSpace::new(Arc::clone(&wrong_identity), [(su_irrep(&[1, 0, 1]), 2)]).unwrap();
-    let destination: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, indices| {
+    let destination: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&leg, &leg, &leg], [], |_, indices| {
             indices.iter().sum::<usize>() as f64
         })
         .unwrap();
     let before = destination.dense_data().unwrap().to_vec();
-    let bad_rank: TensorMap<_, f64> = TensorMap::zeros(engine, [&wrong_leg], []).unwrap();
-    let bad_identity: TensorMap<_, f64> =
-        TensorMap::zeros(engine, [&wrong_leg, &wrong_leg, &wrong_leg], []).unwrap();
-    let bad_duality: TensorMap<_, f64> =
-        TensorMap::zeros(engine, [&dual_leg, &dual_leg, &dual_leg], []).unwrap();
+    let bad_rank: Tensor<_, f64> = Tensor::zeros(engine, [&wrong_leg], []).unwrap();
+    let bad_identity: Tensor<_, f64> =
+        Tensor::zeros(engine, [&wrong_leg, &wrong_leg, &wrong_leg], []).unwrap();
+    let bad_duality: Tensor<_, f64> =
+        Tensor::zeros(engine, [&dual_leg, &dual_leg, &dual_leg], []).unwrap();
 
     assert!(
         matches!(destination.absorb(engine, &bad_rank), Err(Error::InvalidArgument(message)) if message.contains("equal codomain/domain ranks"))

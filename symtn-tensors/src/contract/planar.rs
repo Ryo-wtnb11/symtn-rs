@@ -4,7 +4,7 @@
 //!
 //! A tensor's cyclic boundary is its codomain axes in order, then its domain
 //! axes reversed (TensorKit `(codind..., reverse(domind)...)`, the convention
-//! of `TensorMap::transpose`). A contraction is planar when each operand's
+//! of `Tensor::transpose`). A contraction is planar when each operand's
 //! contracted axes are one arc of its boundary, the pairing walks the two
 //! arcs in opposite directions, and the requested output boundary is a
 //! rotation of the boundary the two open arcs leave.
@@ -57,7 +57,7 @@ fn is_rotation(cycle: &[usize], sequence: &[usize]) -> bool {
 impl PlanarContractOrders {
     /// Admits `spec` between a `lhs = (nout, rank)` and a `rhs = (nout, rank)`
     /// operand (their logical shapes) as a planar contraction whose output is
-    /// `output_axes` split after `codomain_rank`, in `TensorMap::contract`'s
+    /// `output_axes` split after `codomain_rank`, in `Tensor::contract`'s
     /// leg roles (open legs numbered left-ascending then right-ascending).
     ///
     /// A malformed spec reports exactly the ordinary contraction's error. A

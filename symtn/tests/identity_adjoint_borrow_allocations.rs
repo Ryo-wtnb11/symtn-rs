@@ -30,7 +30,7 @@ use symtn::sector::charge;
 use symtn::Engine;
 
 use symtn::sector::U1;
-use symtn::{ContractSpec, GradedSpace, TensorMap};
+use symtn::{ContractSpec, GradedSpace, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
@@ -40,13 +40,13 @@ use crate::counting_alloc;
 macro_rules! fixture {
     ($engine:ident, permuted, $v:expr, $x:expr, $value:expr) => {
         (
-            TensorMap::from_subblock_fn($engine, [$v, $x, $v], [], $value).unwrap(),
+            Tensor::from_subblock_fn($engine, [$v, $x, $v], [], $value).unwrap(),
             ContractSpec::new(&[1, 2], &[0, 2], &[0], &[1]),
         )
     };
     ($engine:ident, reversed, $v:expr, $x:expr, $value:expr) => {
         (
-            TensorMap::from_subblock_fn($engine, [$v, $v], [$x], $value).unwrap(),
+            Tensor::from_subblock_fn($engine, [$v, $v], [$x], $value).unwrap(),
             ContractSpec::new(&[1, 2], &[1, 0], &[0], &[1]),
         )
     };
@@ -55,7 +55,7 @@ macro_rules! fixture {
 /// The reduced entries of `$got` and `$want` agree (both nonzero).
 macro_rules! assert_close {
     ($engine:ident, $got:expr, $want:expr) => {{
-        let entries = |t: &TensorMap<_, f64>| {
+        let entries = |t: &Tensor<_, f64>| {
             t.subblocks()
                 .unwrap()
                 .flat_map(|(_, view)| {
@@ -95,10 +95,10 @@ macro_rules! assert_borrowed {
         for scale in [1, 4] {
             let (v, x) = $spaces(scale);
             let value = |_: &_, index: &[usize]| 0.25 + index.iter().sum::<usize>() as f64 * 0.125;
-            let p: TensorMap<_, f64> =
-                TensorMap::from_subblock_fn($engine, [&v, &v], [&v], value).unwrap();
-            let (u, spec): (TensorMap<_, f64>, _) = fixture!($engine, $fixture, &v, &x, value);
-            let bytes = |t: &TensorMap<_, f64>| {
+            let p: Tensor<_, f64> =
+                Tensor::from_subblock_fn($engine, [&v, &v], [&v], value).unwrap();
+            let (u, spec): (Tensor<_, f64>, _) = fixture!($engine, $fixture, &v, &x, value);
+            let bytes = |t: &Tensor<_, f64>| {
                 t.subblocks()
                     .unwrap()
                     .map(|(_, view)| view.shape().iter().product::<usize>())

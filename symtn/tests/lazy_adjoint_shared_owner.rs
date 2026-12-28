@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use num_complex::Complex64;
 use symtn::sector::{charge, U1};
-use symtn::{BlockFusionTrees, GradedSpace, TensorMap};
+use symtn::{BlockFusionTrees, GradedSpace, Tensor};
 
 use common::{assert_same_tensor, literal_adjoint_payload, literal_weighted_trace};
 
@@ -59,7 +59,7 @@ fn u1_leg(provider: &Arc<U1>, sectors: &[(i32, usize)], dual: bool) -> GradedSpa
 
 /// Rank 3+1 U(1) fixture with a dual leg, non-uniform degeneracies and several
 /// coupled sectors.
-fn u1_rank4() -> TensorMap<U1, Complex64> {
+fn u1_rank4() -> Tensor<U1, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(U1);
     let a = u1_leg(&provider, &[(-1, 2), (0, 1), (1, 3)], false);
@@ -70,13 +70,13 @@ fn u1_rank4() -> TensorMap<U1, Complex64> {
         &[(-2, 2), (-1, 3), (0, 1), (1, 2), (2, 1)],
         false,
     );
-    let tensor = TensorMap::from_subblock_fn(engine, [&a, &b, &c], [&d], complex_value).unwrap();
+    let tensor = Tensor::from_subblock_fn(engine, [&a, &b, &c], [&d], complex_value).unwrap();
     assert!(tensor.subblock_count() >= 4);
     tensor
 }
 
 /// SU(2) 2+2 fixture with several coupled sectors and degeneracies 2/1/3.
-fn su2_rank4() -> TensorMap<Su2Rule, Complex64> {
+fn su2_rank4() -> Tensor<Su2Rule, Complex64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(su2_rule());
     let leg = GradedSpace::new(
@@ -86,7 +86,7 @@ fn su2_rank4() -> TensorMap<Su2Rule, Complex64> {
     .unwrap();
     let other = GradedSpace::new(provider, [(su2_irrep(1), 2), (su2_irrep(3), 1)]).unwrap();
     let tensor =
-        TensorMap::from_subblock_fn(engine, [&leg, &other], [&leg, &leg], complex_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&leg, &other], [&leg, &leg], complex_value).unwrap();
     let coupled: std::collections::BTreeSet<_> = (0..tensor.subblock_count())
         .map(|index| {
             tensor
@@ -132,7 +132,7 @@ macro_rules! assert_lazy_adjoint_reads_and_transforms_match_literal {
         // An Owned tensor carrying the literal payload, placed by trees.
         let codomain = lazy.codomain();
         let domain = lazy.domain();
-        let owned = TensorMap::from_subblock_fn($engine, &codomain, &domain, |trees, indices| {
+        let owned = Tensor::from_subblock_fn($engine, &codomain, &domain, |trees, indices| {
             let (_, geometry) = lazy_snapshot
                 .blocks
                 .iter()
@@ -159,7 +159,7 @@ macro_rules! assert_lazy_adjoint_reads_and_transforms_match_literal {
         // TensorKit's argument-free `transpose`: the full planar rotation.
         let full_codomain: Vec<usize> = (split..rank).rev().collect();
         let full_domain: Vec<usize> = (0..split).rev().collect();
-        let pairs: [(TensorMap<_, _>, TensorMap<_, _>); 5] = [
+        let pairs: [(Tensor<_, _>, Tensor<_, _>); 5] = [
             (
                 lazy.permute($engine, codomain_axes, domain_axes).unwrap(),
                 owned.permute($engine, codomain_axes, domain_axes).unwrap(),
@@ -252,8 +252,8 @@ fn empty_support_lazy_adjoint_materializes_an_empty_payload() {
     let provider = Arc::new(U1);
     let codomain = u1_leg(&provider, &[(1, 2)], false);
     let domain = u1_leg(&provider, &[(0, 3)], false);
-    let parent: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, [&codomain], [&domain], |_, _| 1.0).unwrap();
+    let parent: Tensor<_, f64> =
+        Tensor::from_subblock_fn(engine, [&codomain], [&domain], |_, _| 1.0).unwrap();
     assert_eq!(parent.subblock_count(), 0);
     let lazy = parent.adjoint(engine).unwrap();
     assert_eq!(lazy.subblock_count(), 0);
@@ -284,7 +284,7 @@ fn su2_tr_matches_the_literal_weighted_diagonal_sum_and_conjugates_lazily() {
     .unwrap();
     let other = GradedSpace::new(provider, [(su2_irrep(1), 2)]).unwrap();
     let complex =
-        TensorMap::from_subblock_fn(engine, [&leg, &other], [&leg, &other], complex_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&leg, &other], [&leg, &other], complex_value).unwrap();
     let real = complex.real(engine).unwrap();
 
     let mut expected = Complex64::new(0.0, 0.0);
@@ -322,7 +322,7 @@ fn su2_tr_matches_the_literal_weighted_diagonal_sum_and_conjugates_lazily() {
     assert!((unweighted - expected_real).abs() > 1e-6);
 
     let non_endomorphism =
-        TensorMap::from_subblock_fn(engine, [&leg, &other], [&leg, &leg], complex_value).unwrap();
+        Tensor::from_subblock_fn(engine, [&leg, &other], [&leg, &leg], complex_value).unwrap();
     assert!(matches!(
         non_endomorphism.tr(engine).unwrap_err(),
         symtn::Error::Operation(operation)

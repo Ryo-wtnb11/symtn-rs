@@ -60,7 +60,7 @@ pub struct Snapshot<S, D> {
     pub data: Vec<D>,
 }
 
-/// Snapshots a `TensorMap` through its public block API.
+/// Snapshots a `Tensor` through its public block API.
 #[macro_export]
 macro_rules! snapshot {
     ($engine:ident, $tensor:expr) => {{
@@ -554,7 +554,7 @@ pub fn complex_fill(indices: &[usize]) -> num_complex::Complex64 {
     )
 }
 
-/// Fills for `TensorMap::from_subblock_fn` that depend on the index only.
+/// Fills for `Tensor::from_subblock_fn` that depend on the index only.
 pub mod subblock_fill {
     use num_complex::Complex64;
 

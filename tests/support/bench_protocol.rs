@@ -65,7 +65,7 @@ use symtn::expert::{
     MovementCalibration,
 };
 use symtn::sector::U1;
-use symtn::{CpuEngine, GradedSpace, TensorMap};
+use symtn::{CpuEngine, GradedSpace, Tensor};
 
 pub const PROTOCOL: &str = "settle-rounds/3";
 pub const SETTLE: Duration = Duration::from_millis(1000);
@@ -199,7 +199,7 @@ fn settle<C>(ctx: &mut C, call: &mut Call<'_, C>, out: &mut Vec<f64>) {
 pub fn prime(cpu: &mut CpuEngine) {
     let rule = Arc::new(U1);
     let v = GradedSpace::new(rule, [(charge(-1), 5), (charge(0), 6), (charge(1), 4)]).unwrap();
-    let x = TensorMap::<U1, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
+    let x = Tensor::<U1, f64>::rand_with_seed(cpu, [&v, &v], [&v], 11).unwrap();
     let mut primer: Call<'_, CpuEngine> = Box::new(|cpu, out| {
         out.push(timed(
             cpu,

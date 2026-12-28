@@ -173,7 +173,7 @@ macro_rules! assert_dual_diagonal_qr_lq {
         assert!(bond.is_dual());
         let source = input.diagview(engine).unwrap();
         let dense = input.materialize(engine).unwrap();
-        let identity = TensorMap::isomorphism(engine, [bond], [bond]).unwrap();
+        let identity = Tensor::isomorphism(engine, [bond], [bond]).unwrap();
         let before = $calls.total();
         let results = [
             input
@@ -270,7 +270,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x80));
     let bond =
         GradedSpace::new(Arc::clone(&provider), [(Label::Vacuum, 2), (Label::X, 3)]).unwrap();
-    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let input: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -305,40 +305,38 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
             Complex64::new(5.0, 0.0),
         ],
     ];
-    let assert_factors =
-        |engine: &mut dyn Engine,
-         phase: &TensorMap<CheckedOnlyToy, Complex64>,
-         magnitude: &TensorMap<CheckedOnlyToy, Complex64>| {
-            for factor in [phase, magnitude] {
-                assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
-                assert_eq!(factor.codomain(), input.codomain());
-                assert_eq!(factor.domain(), input.domain());
-                assert!(
-                    symtn::__network::network_reuse_class(factor, false)
-                        == NetworkReuseClass::Compact
-                );
-                assert!(factor.dense_data().is_err());
-            }
-            for (actual, expected) in phase.diagview(engine).unwrap().iter().zip(&expected_phase) {
-                assert_eq!(&actual.values, expected);
-            }
-            for (actual, expected) in magnitude
-                .diagview(engine)
-                .unwrap()
-                .iter()
-                .zip(&expected_magnitude)
-            {
-                assert_eq!(&actual.values, expected);
-            }
-            let rebuilt = phase.compose(engine, magnitude).unwrap();
-            assert!(rebuilt.dense_data().is_err(), "D * D stays compact");
-            numerics::assert_slices_close(
-                "checked compact diagonal QR/LQ reconstruction",
-                rebuilt.materialize(engine).unwrap().dense_data().unwrap(),
-                input.materialize(engine).unwrap().dense_data().unwrap(),
-                3,
+    let assert_factors = |engine: &mut dyn Engine,
+                          phase: &Tensor<CheckedOnlyToy, Complex64>,
+                          magnitude: &Tensor<CheckedOnlyToy, Complex64>| {
+        for factor in [phase, magnitude] {
+            assert!(std::ptr::eq(factor.rule(), provider.as_ref()));
+            assert_eq!(factor.codomain(), input.codomain());
+            assert_eq!(factor.domain(), input.domain());
+            assert!(
+                symtn::__network::network_reuse_class(factor, false) == NetworkReuseClass::Compact
             );
-        };
+            assert!(factor.dense_data().is_err());
+        }
+        for (actual, expected) in phase.diagview(engine).unwrap().iter().zip(&expected_phase) {
+            assert_eq!(&actual.values, expected);
+        }
+        for (actual, expected) in magnitude
+            .diagview(engine)
+            .unwrap()
+            .iter()
+            .zip(&expected_magnitude)
+        {
+            assert_eq!(&actual.values, expected);
+        }
+        let rebuilt = phase.compose(engine, magnitude).unwrap();
+        assert!(rebuilt.dense_data().is_err(), "D * D stays compact");
+        numerics::assert_slices_close(
+            "checked compact diagonal QR/LQ reconstruction",
+            rebuilt.materialize(engine).unwrap().dense_data().unwrap(),
+            input.materialize(engine).unwrap().dense_data().unwrap(),
+            3,
+        );
+    };
     for Qr { q, r } in [
         input.qr_compact(engine, &[0], &[1]).unwrap(),
         input.qr_full(engine, &[0], &[1]).unwrap(),
@@ -377,7 +375,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         narrow.materialize(engine).unwrap().dense_data().unwrap(),
         3,
     );
-    let real: TensorMap<_, f64> = TensorMap::diagonal(
+    let real: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &bond,
         [
@@ -437,7 +435,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     );
 
     let dual_bond = bond.dual().unwrap();
-    let dual: TensorMap<_, f64> = TensorMap::diagonal(
+    let dual: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &dual_bond,
         [
@@ -495,8 +493,8 @@ fn checked_compact_diagonal_qr_skips_the_provider() {
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
     let failing_provider = Arc::new(CheckedOnlyToy::new_product_probe(0x82));
     let failing_bond = GradedSpace::new(Arc::clone(&failing_provider), [(Label::X, 2)]).unwrap();
-    let finite: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &failing_bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
+    let finite: Tensor<_, f64> =
+        Tensor::diagonal(engine, &failing_bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
     failing_provider.fail_algebra.store(true, Ordering::Relaxed);
     reset_provider_queries(&failing_provider);
     let Qr { q, r } = finite.qr_full(engine, &[0], &[1]).unwrap();
@@ -559,14 +557,14 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     assert_eq!(u1_dual.degeneracy(U1Irrep::new(1).unwrap()).unwrap(), 0);
     let u1_sectors = [U1Irrep::new(-1).unwrap(), U1Irrep::new(-2).unwrap()];
 
-    let z2_complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let z2_complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &z2_dual,
         complex_spectra(z2_sectors, complex_values),
     )
     .unwrap();
-    let z2_real: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &z2_dual, real_spectra(z2_sectors, real_values)).unwrap();
+    let z2_real: Tensor<_, f64> =
+        Tensor::diagonal(engine, &z2_dual, real_spectra(z2_sectors, real_values)).unwrap();
     assert_dual_diagonal_qr_lq!(engine, z2_complex, calls);
     assert_dual_diagonal_qr_lq!(
         engine,
@@ -576,14 +574,14 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     assert_dual_diagonal_qr_lq!(engine, z2_real, calls);
     assert_dual_diagonal_qr_lq!(engine, z2_real.convert::<f32>(engine).unwrap(), calls);
 
-    let u1_complex: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let u1_complex: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &u1_dual,
         complex_spectra(u1_sectors, complex_values),
     )
     .unwrap();
-    let u1_real: TensorMap<_, f64> =
-        TensorMap::diagonal(engine, &u1_dual, real_spectra(u1_sectors, real_values)).unwrap();
+    let u1_real: Tensor<_, f64> =
+        Tensor::diagonal(engine, &u1_dual, real_spectra(u1_sectors, real_values)).unwrap();
     assert_dual_diagonal_qr_lq!(engine, u1_complex, calls);
     assert_dual_diagonal_qr_lq!(
         engine,
@@ -601,7 +599,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     // TensorKit's `dual(d.domain)`, so it is a dual diagonal whose
     // QR/LQ take the compact route above, and the swapped-role factorization
     // of the source runs that same route with no dense QR.
-    let nondual: TensorMap<_, Complex64> = TensorMap::diagonal(
+    let nondual: Tensor<_, Complex64> = Tensor::diagonal(
         engine,
         &u1,
         complex_spectra(
@@ -636,7 +634,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
 
     // A nonfinite dual diagonal is refused by the shared finite-input stage,
     // with no dense QR.
-    let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
+    let nonfinite: Tensor<_, f64> = Tensor::diagonal(
         engine,
         &u1_dual,
         real_spectra(u1_sectors, [&[f64::NAN, 1.0], &[2.0, 3.0, 4.0]]),
@@ -685,7 +683,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
         .adjoint(engine)
         .unwrap();
     let eager = lazy.materialize(engine).unwrap();
-    let close = |engine: &mut dyn Engine, a: &TensorMap<_, f64>, b: &TensorMap<_, f64>| {
+    let close = |engine: &mut dyn Engine, a: &Tensor<_, f64>, b: &Tensor<_, f64>| {
         assert_eq!(a.codomain(), b.codomain());
         assert_eq!(a.domain(), b.domain());
         let (a, b) = (
@@ -743,8 +741,8 @@ fn checked_dual_diagonal_qr_lq_publish_on_the_input_bond_without_provider_querie
         if dual {
             bond = bond.dual().unwrap();
         }
-        let finite: TensorMap<_, f64> =
-            TensorMap::diagonal(engine, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
+        let finite: Tensor<_, f64> =
+            Tensor::diagonal(engine, &bond, [(Label::X, vec![2.0, -1.0])]).unwrap();
         provider.fail_algebra.store(true, Ordering::Relaxed);
         reset_provider_queries(&provider);
         let Qr { q, r } = finite.qr_compact(engine, &[0], &[1]).unwrap();

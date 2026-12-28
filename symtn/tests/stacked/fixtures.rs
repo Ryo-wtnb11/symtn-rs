@@ -1,4 +1,4 @@
-//! Shared fixtures for the `StackedTensorMap` gates.
+//! Shared fixtures for the `StackedTensor` gates.
 
 #![allow(dead_code, unused_macros)]
 
@@ -60,7 +60,7 @@ macro_rules! members {
         (0..$count)
             .map(|member: usize| {
                 let mut index = 1000 * member;
-                symtn::TensorMap::<_, $d>::from_subblock_fn($engine, [$a, $a], [$a], |_, _| {
+                symtn::Tensor::<_, $d>::from_subblock_fn($engine, [$a, $a], [$a], |_, _| {
                     index += 1;
                     <$d as fixtures::Payload>::value(index)
                 })
@@ -165,7 +165,7 @@ macro_rules! mixed_members {
         (0..$count)
             .map(|member: usize| {
                 let mut index = 1000 * member;
-                symtn::TensorMap::<_, $d>::from_subblock_fn(
+                symtn::Tensor::<_, $d>::from_subblock_fn(
                     $engine,
                     [$a, $dual],
                     [$a, $dual],

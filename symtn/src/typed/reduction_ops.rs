@@ -2,7 +2,7 @@ use super::*;
 use std::ops::Range;
 use symtn_operations::host_pool::vector_region;
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -122,7 +122,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -135,11 +135,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let id: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
     /// assert!((id.norm(engine)? - 2.0_f64.sqrt()).abs() < 1e-12);
     /// # Ok::<(), symtn::Error>(())
     /// ```
@@ -228,11 +228,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{GradedSpace, TensorMap};
+    /// use symtn::{GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let id: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
     /// let twice = id.axpby(engine, 3.0, &id, -1.0)?;
     /// assert!((twice.norm_with(engine, 2.0)? - 2.0_f64.sqrt() * 2.0).abs() < 1e-12);
     /// assert_eq!(twice.norm_with(engine, f64::INFINITY)?, 2.0);
@@ -253,7 +253,7 @@ where
         // Checked before any dispatch so an invalid `p` is rejected the same
         // way on every representation and storage.
         validate_norm_p(p)?;
-        if let Some(spectrum) = S::as_host(EXEC, self).and_then(TensorMap::spectrum) {
+        if let Some(spectrum) = S::as_host(EXEC, self).and_then(Tensor::spectrum) {
             admit_host_engine(engines)?;
             let norm = compact_norm(spectrum, self.logical_space().provider(), p)?;
             return S::host_norm(EXEC, norm);
@@ -314,7 +314,7 @@ where
     pub fn inner(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
     ) -> Result<S::Inner, Error> {
         let engines = &mut cx.engines();
         self.inner_impl(engines, other)
@@ -323,7 +323,7 @@ where
     fn inner_impl(
         &self,
         engines: &mut Engines<'_>,
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
     ) -> Result<S::Inner, Error> {
         super::linear_ops::require_same_space(self, other)?;
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
@@ -339,7 +339,7 @@ where
 }
 
 #[allow(private_bounds)]
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
@@ -368,11 +368,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, [&v], [&v])?;
+    /// let id: Tensor<_, f64> = Tensor::isomorphism(engine, [&v], [&v])?;
     /// let unit = id.normalize(engine)?;
     /// assert!((unit.norm(engine)? - 1.0).abs() < 1e-12);
     /// let zero = id.scale(engine, 0.0)?;
@@ -386,7 +386,7 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
@@ -411,7 +411,7 @@ where
 }
 
 /// `1 / norm` in the norm's own dtype, refused for a zero norm (see
-/// [`TensorMap::normalize`]).
+/// [`Tensor::normalize`]).
 ///
 /// Why the `f64` detour is not a widened reciprocal: `f64` carries more than
 /// twice `f32`'s significand, so rounding the `f64` quotient of an `f32` norm
@@ -426,9 +426,9 @@ pub(super) fn inverse_norm<F: FactorScalar + Into<f64>>(norm: F) -> Result<F, Er
     Ok(F::from_real(norm.recip()))
 }
 
-/// What [`TensorMap::norm`] returns on a storage, as the factor
-/// [`TensorMap::normalize`] divides by: a real scalar of the payload's
-/// precision scales through [`TensorMap::scale`], a tracked scalar through
+/// What [`Tensor::norm`] returns on a storage, as the factor
+/// [`Tensor::normalize`] divides by: a real scalar of the payload's
+/// precision scales through [`Tensor::scale`], a tracked scalar through
 /// the tracked scale by a scalar.
 #[doc(hidden)]
 pub(crate) trait ScaleByInverse<R, D, S>
@@ -440,8 +440,8 @@ where
     fn scale_by_inverse(
         self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error>;
+        t: &Tensor<R, D, S>,
+    ) -> Result<Tensor<R, D, S>, Error>;
 }
 
 impl<R, D, S, F> ScaleByInverse<R, D, S> for F
@@ -455,14 +455,14 @@ where
     fn scale_by_inverse(
         self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error> {
+        t: &Tensor<R, D, S>,
+    ) -> Result<Tensor<R, D, S>, Error> {
         let factor = inverse_norm(self)?;
         t.scale(engines, D::from_real(factor.into()))
     }
 }
 
-/// The compact arm of [`TensorMap::norm_with`] over a validated `p`: the stored
+/// The compact arm of [`Tensor::norm_with`] over a validated `p`: the stored
 /// diagonal of each coupled block, in `O(sum_c k_c)`.
 fn compact_norm<R, D>(
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
@@ -501,7 +501,7 @@ where
 
 /// The dense kernels of `norm` and `inner` for one storage.
 ///
-/// [`TensorMap::norm`] and [`TensorMap::inner`] own admission, the compact
+/// [`Tensor::norm`] and [`Tensor::inner`] own admission, the compact
 /// arms and the lazy-adjoint redirect of `norm`; each calls exactly one of
 /// these kernels last. A storage without a kernel for an argument returns
 /// [`Error::UnsupportedOnDevice`] there.
@@ -511,10 +511,10 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
 {
-    /// What [`TensorMap::norm`] returns: the payload's real dtype
+    /// What [`Tensor::norm`] returns: the payload's real dtype
     /// `D::Real`, or a recorded scalar of it on tracked storage.
     type Norm;
-    /// What [`TensorMap::inner`] returns: `D`, or a recorded scalar on
+    /// What [`Tensor::inner`] returns: `D`, or a recorded scalar on
     /// tracked storage.
     type Inner;
 
@@ -532,7 +532,7 @@ where
     fn dense_norm(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error>;
 
@@ -541,8 +541,8 @@ where
     fn dense_inner(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        y: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        y: &Tensor<R, D, Self>,
     ) -> Result<Self::Inner, Error>;
 }
 
@@ -569,7 +569,7 @@ where
     fn dense_norm(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         p: f64,
     ) -> Result<<D as FactorScalar>::Real, Error> {
         admit_host_engine(engines)?;
@@ -594,8 +594,8 @@ where
     fn dense_inner(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D>,
-        y: &TensorMap<R, D>,
+        x: &Tensor<R, D>,
+        y: &Tensor<R, D>,
     ) -> Result<D, Error> {
         admit_host_engine(engines)?;
         let provider = x.logical_space().provider();
@@ -755,7 +755,7 @@ where
     .map_err(Error::from)?
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -862,7 +862,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -896,7 +896,7 @@ where
     ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
     ///     TableCategory,
     /// };
-    /// use symtn::{Complex64, GradedSpace, TensorMap};
+    /// use symtn::{Complex64, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
@@ -910,8 +910,8 @@ where
     ///     rule,
     ///     [(tau_label, 1)],
     /// )?;
-    /// let id: TensorMap<_, Complex64> =
-    ///     TensorMap::isomorphism(engine, [&tau], [&tau])?;
+    /// let id: Tensor<_, Complex64> =
+    ///     Tensor::isomorphism(engine, [&tau], [&tau])?;
     /// let golden_ratio = (1.0 + 5.0_f64.sqrt()) / 2.0;
     /// assert!((id.tr(engine)? - Complex64::new(golden_ratio, 0.0)).norm() < 1e-15);
     /// # Ok::<(), symtn::Error>(())
@@ -951,7 +951,7 @@ where
 /// The dense kernels of `tr` and `scalar` for one storage: Host and tracked
 /// storage have them, device storage does not.
 ///
-/// [`TensorMap::tr`] and [`TensorMap::scalar`] own admission and the Host
+/// [`Tensor::tr`] and [`Tensor::scalar`] own admission and the Host
 /// compact and lazy-adjoint arms; each calls exactly one of these kernels
 /// last.
 #[doc(hidden)]
@@ -961,13 +961,12 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
 {
     /// `tr(t)` of an owned dense endomorphism.
-    fn dense_tr(engines: &mut Engines<'_>, t: &TensorMap<R, D, Self>)
-        -> Result<Self::Inner, Error>;
+    fn dense_tr(engines: &mut Engines<'_>, t: &Tensor<R, D, Self>) -> Result<Self::Inner, Error>;
 
     /// `scalar(t)` of a rank-0 tensor, owned or lazy adjoint.
     fn dense_scalar(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
     ) -> Result<Self::Inner, Error>;
 }
 
@@ -977,7 +976,7 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    fn dense_tr(_: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<D, Error> {
+    fn dense_tr(_: &mut Engines<'_>, t: &Tensor<R, D>) -> Result<D, Error> {
         weighted_trace(
             t.logical_space().space().structure(),
             t.logical_space().space().nout(),
@@ -989,7 +988,7 @@ where
         )
     }
 
-    fn dense_scalar(engines: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<D, Error> {
+    fn dense_scalar(engines: &mut Engines<'_>, t: &Tensor<R, D>) -> Result<D, Error> {
         Ok(rank0_value(
             t.materialized_body_uncached(engines)?
                 .materialized_dense_data()

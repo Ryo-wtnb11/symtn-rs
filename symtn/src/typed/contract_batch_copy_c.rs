@@ -7,7 +7,7 @@ mod tests {
     use super::super::*;
     use crate::sector::{charge, U1};
     use crate::su2::{su2_irrep, su2_rule};
-    use crate::typed::{ContractSpec, GradedSpace, TensorMap};
+    use crate::typed::{ContractSpec, GradedSpace, Tensor};
     use std::sync::Arc;
     use symtn_dense::{
         DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
@@ -58,7 +58,7 @@ mod tests {
                 let v = $v;
                 let c = $c;
                 let mut tensor = |out: [&GradedSpace<_>; 2], input: [&GradedSpace<_>; 2], seed| {
-                    TensorMap::<_, $dtype>::rand_with_seed(engine, out, input, seed).unwrap()
+                    Tensor::<_, $dtype>::rand_with_seed(engine, out, input, seed).unwrap()
                 };
                 let a = tensor([v, v], [v, v], 61);
                 let b = tensor([v, v], [v, v], 62);
@@ -87,8 +87,8 @@ mod tests {
                     let (route, _) = route(engine, &lhs, &rhs, Some(spec));
                     assert!(route.copy_c().is_some(), "{name}");
                     for members in [1, 2, 17] {
-                        let left = StackedTensorMap::pack(&vec![&lhs; members]).unwrap();
-                        let right = StackedTensorMap::pack(&vec![&rhs; members]).unwrap();
+                        let left = StackedTensor::pack(&vec![&lhs; members]).unwrap();
+                        let right = StackedTensor::pack(&vec![&rhs; members]).unwrap();
                         left.contract(engine, &right, spec).unwrap();
                     }
                 }
@@ -120,8 +120,8 @@ mod tests {
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
+        let b = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
         for (lhs_axes, rhs_axes, codomain, domain) in [
             ([3, 2], [1, 0], [1, 0], [3, 2]),
             ([0, 1], [2, 3], [3, 2], [1, 0]),
@@ -164,8 +164,8 @@ mod tests {
             [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
         )
         .unwrap();
-        let a = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
-        let b = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
+        let a = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 61).unwrap();
+        let b = Tensor::<_, f64>::rand_with_seed(engine, [&v, &v], [&v, &v], 62).unwrap();
         let spec = ContractSpec::new(&[3, 2], &[1, 0], &[1, 0], &[3, 2]);
         let (route, space) = route(engine, &a, &b, Some(spec));
         let copy = route.copy_c().expect("C1p must choose CopyC");

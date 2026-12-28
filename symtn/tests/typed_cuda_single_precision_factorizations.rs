@@ -50,9 +50,7 @@ use symtn::bounds::{AdvancedLinalgScalar, CudaFactorizationPayload, CudaScalar, 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1Irrep;
 use symtn::sector::U1;
-use symtn::{
-    CudaStorage, Eigh, Error, GradedSpace, Qr, StackedTensorMap, Svd, TensorMap, Truncation,
-};
+use symtn::{CudaStorage, Eigh, Error, GradedSpace, Qr, StackedTensor, Svd, Tensor, Truncation};
 
 use crate::common;
 
@@ -94,8 +92,8 @@ fn tolerance<D: DevicePayload>(terms: usize, scale: f64, kappa: f64) -> f64 {
 /// `||actual - expected||` over the whole tensor, against an absolute bound.
 fn assert_residual<R, D>(
     engine: &mut dyn symtn::Engine,
-    actual: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
+    actual: &Tensor<R, D>,
+    expected: &Tensor<R, D>,
     bound: f64,
     what: &str,
 ) where
@@ -118,7 +116,7 @@ fn assert_residual<R, D>(
 /// Block geometry and fusion trees, which the device must reproduce exactly.
 type Structure<S> = Vec<(symtn::BlockFusionTrees<S>, Vec<usize>, Vec<usize>, usize)>;
 
-fn structure<R, D>(tensor: &TensorMap<R, D>) -> Structure<<R as symtn::sector::SectorCodec>::Sector>
+fn structure<R, D>(tensor: &Tensor<R, D>) -> Structure<<R as symtn::sector::SectorCodec>::Sector>
 where
     R: DeviceRule,
     D: symtn::bounds::TensorScalar,
@@ -163,12 +161,12 @@ fn fixture_with<R, D>(
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
     diagonal: &[f64; 4],
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: DeviceRule,
     D: FactorPayload,
 {
-    TensorMap::<R, D>::from_subblock_fn(engine, [codomain], [domain], |_, index| {
+    Tensor::<R, D>::from_subblock_fn(engine, [codomain], [domain], |_, index| {
         let (re, im) = fixture_parts(diagonal, index[0], index[1]);
         D::entry(re, im)
     })
@@ -179,7 +177,7 @@ fn fixture<R, D>(
     engine: &mut dyn symtn::Engine,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
-) -> TensorMap<R, D>
+) -> Tensor<R, D>
 where
     R: DeviceRule,
     D: FactorPayload,
@@ -203,7 +201,7 @@ where
     D: FactorPayload,
 {
     let wide =
-        TensorMap::<R, Complex64>::from_subblock_fn(engine, [codomain], [domain], |_, index| {
+        Tensor::<R, Complex64>::from_subblock_fn(engine, [codomain], [domain], |_, index| {
             let (re, im) = fixture_parts(diagonal, index[0], index[1]);
             Complex64::new(
                 re,
@@ -338,7 +336,7 @@ fn assert_device_svd_matches_host<R, D>(
     let identity_bound = tolerance::<D>(terms, 1.0, kappa);
     let host_product = u.adjoint(engine).unwrap().compose(engine, &u).unwrap();
     let host_result =
-        TensorMap::<R, D>::isomorphism(engine, u.domain().iter(), u.domain().iter()).unwrap();
+        Tensor::<R, D>::isomorphism(engine, u.domain().iter(), u.domain().iter()).unwrap();
     assert_residual(
         engine,
         &host_product,
@@ -349,7 +347,7 @@ fn assert_device_svd_matches_host<R, D>(
     let vh_adjoint = vh.adjoint(engine).unwrap();
     let host_result = vh.compose(engine, &vh_adjoint).unwrap();
     let host_result_2 =
-        TensorMap::<R, D>::isomorphism(engine, vh.codomain().iter(), vh.codomain().iter()).unwrap();
+        Tensor::<R, D>::isomorphism(engine, vh.codomain().iter(), vh.codomain().iter()).unwrap();
     assert_residual(
         engine,
         &host_result,
@@ -466,7 +464,7 @@ fn assert_device_qr_matches_host<R, D>(
     );
     let host_product = q.adjoint(engine).unwrap().compose(engine, &q).unwrap();
     let host_result =
-        TensorMap::<R, D>::isomorphism(engine, q.domain().iter(), q.domain().iter()).unwrap();
+        Tensor::<R, D>::isomorphism(engine, q.domain().iter(), q.domain().iter()).unwrap();
 
     assert_residual(
         engine,
@@ -521,7 +519,7 @@ fn device_qr_compact_matches_the_host_at_every_payload() {
 fn assert_device_qr_laws<R, D>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
-    source: &TensorMap<R, D>,
+    source: &Tensor<R, D>,
     what: &str,
 ) where
     R: DeviceRule,
@@ -549,7 +547,7 @@ fn assert_device_qr_laws<R, D>(
     assert_residual(engine, &reconstruction, source, bound, what);
     let host_product = q.adjoint(engine).unwrap().compose(engine, &q).unwrap();
     let host_result =
-        TensorMap::<R, D>::isomorphism(engine, q.domain().iter(), q.domain().iter()).unwrap();
+        Tensor::<R, D>::isomorphism(engine, q.domain().iter(), q.domain().iter()).unwrap();
     assert_residual(
         engine,
         &host_product,
@@ -585,7 +583,7 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
         // `a_ij = u_i v_j`, the product formed in `D` itself, so every coupled
         // block has rank one at every payload: a real `D` drops the imaginary
         // part of `u` and `v` before the product, not of the product.
-        let rank_one = TensorMap::<U1, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        let rank_one = Tensor::<U1, D>::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             let (i, j) = (index[0] as f64, index[1] as f64);
             let u = D::entry(1.0 + 0.5 * i, 0.25 * i);
             let v = D::entry(1.0 + 0.25 * j, -0.125 * j);
@@ -597,7 +595,7 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
         let small = u1_leg(&[(-1, 1), (0, 2), (1, 1)]);
         let dual = small.dual().unwrap();
         let multileg =
-            TensorMap::<U1, D>::from_subblock_fn(engine, [&small, &dual], [&small], |_, index| {
+            Tensor::<U1, D>::from_subblock_fn(engine, [&small, &dual], [&small], |_, index| {
                 let key = 3 * index[0] + 5 * index[1] + 7 * index[2];
                 D::entry(
                     (key % 8) as f64 / 8.0 + if index[0] == index[2] { 2.0 } else { 0.0 },
@@ -683,7 +681,7 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
         let a = [[(0.0, -2.0), (1.0, 1.0)], [(0.0, 0.0), (0.0, 3.0)]];
         let q_expected = [[(0.0, -1.0), (0.0, 0.0)], [(0.0, 0.0), (0.0, 1.0)]];
         let r_expected = [[(2.0, 0.0), (-1.0, 1.0)], [(0.0, 0.0), (3.0, 0.0)]];
-        let source = TensorMap::<U1, D>::from_subblock_fn(engine, [&leg], [&leg], |_, x| {
+        let source = Tensor::<U1, D>::from_subblock_fn(engine, [&leg], [&leg], |_, x| {
             let (re, im) = a[x[0]][x[1]];
             D::entry(re, im)
         })
@@ -794,7 +792,7 @@ fn assert_device_eigh_matches_host<R, D>(
     }
     let host_result = v.adjoint(engine).unwrap().compose(engine, &v).unwrap();
     let host_result_2 =
-        TensorMap::<R, D>::isomorphism(engine, v.domain().iter(), v.domain().iter()).unwrap();
+        Tensor::<R, D>::isomorphism(engine, v.domain().iter(), v.domain().iter()).unwrap();
 
     assert_residual(
         engine,
@@ -857,8 +855,8 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
         cuda: &mut symtn::CudaEngine,
         leg: &GradedSpace<U1>,
         skew: f64,
-    ) -> TensorMap<U1, D, CudaStorage<D>> {
-        TensorMap::<U1, D>::from_subblock_fn(engine, [leg], [leg], |_, index| {
+    ) -> Tensor<U1, D, CudaStorage<D>> {
+        Tensor::<U1, D>::from_subblock_fn(engine, [leg], [leg], |_, index| {
             let (re, im) = fixture_parts(&POSITIVE, index[0], index[1]);
             if index[0] > index[1] {
                 D::entry(re + skew, im)
@@ -962,7 +960,7 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
         let widths = u1_leg(&[(-1, 1), (0, 2), (1, 3), (2, 1)]);
         let [middle, last, large] = [0, 1, 2].map(|q| U1Irrep::new(q).unwrap());
         let divisors = [0, 1, 2].map(|member| {
-            TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+            Tensor::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
                 let last = *trees.coupled() == last;
                 let (order, off_diagonal) = match *trees.coupled() {
                     q if q == middle => (3, 1.0),
@@ -978,7 +976,7 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
             .unwrap()
         });
         let rhs = [0, 1, 2].map(|member| {
-            TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&widths], |trees, at| {
+            Tensor::<_, D>::from_subblock_fn(engine, [&leg], [&widths], |trees, at| {
                 let last = usize::from(*trees.coupled() == last);
                 let re = 1 + at[0] + 3 * at[1] + member + 5 * last;
                 D::entry(re as f64, at[0] as f64 - 2.0 * at[1] as f64)
@@ -986,7 +984,7 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
             .unwrap()
         });
         let check = |engine: &mut symtn::CpuEngine, what: &str, actual: &_, expected: &_| {
-            let expected: &TensorMap<U1, D> = expected;
+            let expected: &Tensor<U1, D> = expected;
             let scale = expected.norm(engine).map(Into::<f64>::into).unwrap();
             let terms = expected.dense_data().unwrap().len();
             let bound = tolerance::<D>(terms, scale, KAPPA);
@@ -994,7 +992,7 @@ fn device_inv_and_solve_match_the_host_at_every_payload() {
         };
 
         let [a, b] = [&divisors, &rhs].map(|members| {
-            let stack = StackedTensorMap::pack(members).unwrap();
+            let stack = StackedTensor::pack(members).unwrap();
             stack.place(cuda).unwrap()
         });
         let inverses = a.inv(cuda, rows, cols).unwrap().place(engine).unwrap();
@@ -1048,7 +1046,7 @@ fn device_exp_matches_the_host_at_every_payload() {
         let (rows, cols) = (&[0], &[1]);
         let leg = u1_leg(&[(0, 2), (1, 3)]);
         let members = [(0, 1.0), (1, 1.0), (0, 1.0), (1, 16.0_f64)].map(|(rotation, base)| {
-            TensorMap::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
+            Tensor::<_, D>::from_subblock_fn(engine, [&leg], [&leg], |trees, at| {
                 let order = 2 + usize::from(*trees.coupled() == U1Irrep::new(1).unwrap());
                 let (re, im) = fixture_parts(&POSITIVE, (at[0] + rotation) % order, at[1]);
                 let scale = base.powi(at[1] as i32 - at[0] as i32);
@@ -1056,7 +1054,7 @@ fn device_exp_matches_the_host_at_every_payload() {
             })
             .unwrap()
         });
-        let stack = StackedTensorMap::pack(&members).unwrap();
+        let stack = StackedTensor::pack(&members).unwrap();
         let stack = stack.place(cuda).unwrap().exp(cuda, rows, cols).unwrap();
         let stack = stack.place(engine).unwrap();
         for (i, t) in members.iter().enumerate() {
@@ -1587,7 +1585,7 @@ fn assert_shared_plan_matches_host<R, D>(
     R: DeviceRule,
     D: FactorPayload,
 {
-    let source = TensorMap::<R, D>::rand_with_seed(engine, codomain, [domain], seed).unwrap();
+    let source = Tensor::<R, D>::rand_with_seed(engine, codomain, [domain], seed).unwrap();
     let terms = source.dense_data().unwrap().len().max(1);
     let norm = source.norm(engine).map(Into::<f64>::into).unwrap();
     let (mut largest, mut smallest) = (0.0_f64, f64::INFINITY);
@@ -1693,8 +1691,7 @@ fn assert_shared_plan_matches_host<R, D>(
 
     let gram = source.compose(engine, &source_adjoint).unwrap();
     let identity =
-        TensorMap::<R, D>::isomorphism(engine, gram.codomain().iter(), gram.domain().iter())
-            .unwrap();
+        Tensor::<R, D>::isomorphism(engine, gram.codomain().iter(), gram.domain().iter()).unwrap();
     let shifted = gram
         .axpby(engine, D::entry(1.0, 0.0), &identity, D::entry(1.0, 0.0))
         .unwrap();

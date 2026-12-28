@@ -17,7 +17,7 @@ use symtn::Dest;
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
 use symtn::error::OperationError;
-use symtn::{Complex64, ContractSpec, Error, GradedSpace, TensorMap};
+use symtn::{Complex64, ContractSpec, Error, GradedSpace, Tensor};
 
 fn permutation(error: &Error, axes: &[usize], rank: usize) {
     assert!(
@@ -197,7 +197,7 @@ macro_rules! multiplicity_free {
         let lift = $lift;
         let v = su2_leg();
         let vd = v.dual().unwrap();
-        let host = TensorMap::<_, $d>::rand_with_seed($engine, [&v, &vd], [&v, &vd], 3).unwrap();
+        let host = Tensor::<_, $d>::rand_with_seed($engine, [&v, &vd], [&v, &vd], 3).unwrap();
         let t = lift(&mut *$ops, &host);
         eager_matrix!($ops, t);
         into_matrix!(
@@ -223,13 +223,13 @@ fn multiplicity_free_host_axis_errors_have_one_variant_per_kind() {
         engine,
         ops,
         f64,
-        |_: &mut symtn::CpuEngine, x: &TensorMap<_, f64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &Tensor<_, f64>| x.clone()
     );
     multiplicity_free!(
         engine,
         ops,
         Complex64,
-        |_: &mut symtn::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
+        |_: &mut symtn::CpuEngine, x: &Tensor<_, Complex64>| x.clone()
     );
 }
 
@@ -243,13 +243,13 @@ fn multiplicity_free_device_axis_errors_match_the_host() {
         engine,
         cuda,
         f64,
-        |e: &mut symtn::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &Tensor<_, f64>| x.place(e).unwrap()
     );
     multiplicity_free!(
         engine,
         cuda,
         Complex64,
-        |e: &mut symtn::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
+        |e: &mut symtn::CudaEngine, x: &Tensor<_, Complex64>| x.place(e).unwrap()
     );
 }
 
@@ -269,8 +269,8 @@ fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     )
     .unwrap();
     let vd = v.dual().unwrap();
-    let t = TensorMap::<_, f64>::rand_with_seed(engine, [&v, &vd], [&v, &vd], 3).unwrap();
+    let t = Tensor::<_, f64>::rand_with_seed(engine, [&v, &vd], [&v, &vd], 3).unwrap();
     eager_matrix!(engine, t);
-    let t = TensorMap::<_, Complex64>::rand_with_seed(engine, [&v, &vd], [&v, &vd], 3).unwrap();
+    let t = Tensor::<_, Complex64>::rand_with_seed(engine, [&v, &vd], [&v, &vd], 3).unwrap();
     eager_matrix!(engine, t);
 }

@@ -22,9 +22,9 @@ use symtn_matrixalgebra::seam::FactorSource;
 #[allow(clippy::type_complexity)]
 pub(super) fn record_eigh<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     hermitian_tol: HermitianTol,
-) -> Result<Eigh<TensorMap<R, D, Tracked>, TensorMap<R, RealOf<D>, Tracked>>, Error>
+) -> Result<Eigh<Tensor<R, D, Tracked>, Tensor<R, RealOf<D>, Tracked>>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
@@ -87,8 +87,8 @@ where
         engines: &mut Engines<'_>,
         space: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, Error> {
-        let Eigh { d, v } = TensorMap::eigh_full_of(engines, space, source, self.hermitian_tol)?;
+    ) -> Result<Vec<Tensor<R, D>>, Error> {
+        let Eigh { d, v } = Tensor::eigh_full_of(engines, space, source, self.hermitian_tol)?;
         Ok(vec![payload_spectrum(engines, &d)?, v])
     }
 

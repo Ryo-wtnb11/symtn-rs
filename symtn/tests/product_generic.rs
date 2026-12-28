@@ -3,7 +3,7 @@
 use crate::common::su_irrep;
 use std::sync::Arc;
 use symtn::sector::{Lie, Product, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 
 #[test]
 fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
@@ -19,7 +19,7 @@ fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
     let legs =
         [2, 3, 2].map(|n| GradedSpace::new(Arc::clone(&rule), [(label.clone(), n)]).unwrap());
     let value = |mu: usize, i: &[usize]| (100 * mu + 10 * i[0] + 3 * i[1] + i[2]) as f64;
-    let source: TensorMap<_, f64> = TensorMap::from_subblock_fn(
+    let source: Tensor<_, f64> = Tensor::from_subblock_fn(
         engine,
         [&legs[0], &legs[1]],
         [&legs[2]],

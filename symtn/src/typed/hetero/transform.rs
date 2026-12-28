@@ -425,7 +425,7 @@ where
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         alpha: D,
     ) -> Result<Self, TransformExecError>
     where

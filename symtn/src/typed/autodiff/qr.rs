@@ -29,9 +29,9 @@ use symtn_matrixalgebra::seam::{op, FactorSource};
 /// `[q, r]` (`[l, q]`).
 pub(super) fn record_qr<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     lq: bool,
-) -> Result<[TensorMap<R, D, Tracked>; 2], Error>
+) -> Result<[Tensor<R, D, Tracked>; 2], Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
@@ -91,12 +91,12 @@ where
         engines: &mut Engines<'_>,
         _: &BoundDynamicFusionMapSpace<R>,
         source: FactorSource<'_, R, D>,
-    ) -> Result<Vec<TensorMap<R, D>>, Error> {
+    ) -> Result<Vec<Tensor<R, D>>, Error> {
         Ok(if self.lq {
-            let Lq { l, q } = TensorMap::lq_of(engines, op::LqCompact, source)?;
+            let Lq { l, q } = Tensor::lq_of(engines, op::LqCompact, source)?;
             vec![l, q]
         } else {
-            let Qr { q, r } = TensorMap::qr_of(engines, op::QrCompact, source)?;
+            let Qr { q, r } = Tensor::qr_of(engines, op::QrCompact, source)?;
             vec![q, r]
         })
     }

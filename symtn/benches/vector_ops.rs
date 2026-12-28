@@ -11,7 +11,7 @@ use std::{
 };
 use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1Irrep, U1};
-use symtn::{Complex64, Dest, GradedSpace, TensorMap};
+use symtn::{Complex64, Dest, GradedSpace, Tensor};
 use symtn_core as sector_types;
 #[path = "../../tests/support/tables.rs"]
 mod tables;
@@ -87,8 +87,8 @@ macro_rules! bench {
             let weights: &[f64] = &$weights;
             let deg = ((target as f64 / labels.len() as f64).sqrt().round() as usize).max(1);
             let leg = GradedSpace::new($rule, labels.into_iter().map(|s| (s, deg)))?;
-            let a = TensorMap::<_, $dtype>::rand_with_seed(engine, [&leg], [&leg], 1)?;
-            let b = TensorMap::<_, $dtype>::rand_with_seed(engine, [&leg], [&leg], 2)?;
+            let a = Tensor::<_, $dtype>::rand_with_seed(engine, [&leg], [&leg], 1)?;
+            let b = Tensor::<_, $dtype>::rand_with_seed(engine, [&leg], [&leg], 2)?;
             let x = a.dense_data()?;
             let y = b.dense_data()?;
             assert_eq!(x.len(), weights.len() * deg * deg);

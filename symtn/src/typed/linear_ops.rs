@@ -7,7 +7,7 @@ use symtn_operations::host_vector;
 // branches (`real(t) = t`, `imag(t) = zerovector(t)` for a real scalartype)
 // are statically unrepresentable here: these methods exist on complex
 // tensors only, and `to_c64().real()` covers the round trip.
-impl<R, T> TensorMap<R, num_complex::Complex<T>>
+impl<R, T> Tensor<R, num_complex::Complex<T>>
 where
     T: TensorScalar,
     num_complex::Complex<T>: TensorScalar,
@@ -23,7 +23,7 @@ where
     /// # Errors
     ///
     /// The materialization of a lazy adjoint input can fail on the engine.
-    pub fn real(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, T>, Error> {
+    pub fn real(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Tensor<R, T>, Error> {
         self.map_parts(&mut cx.engines(), |value| value.re)
     }
 
@@ -37,7 +37,7 @@ where
     /// # Errors
     ///
     /// As [`Self::real`].
-    pub fn imag(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, T>, Error> {
+    pub fn imag(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Tensor<R, T>, Error> {
         self.map_parts(&mut cx.engines(), |value| value.im)
     }
 
@@ -46,7 +46,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         part: impl Fn(num_complex::Complex<T>) -> T,
-    ) -> Result<TensorMap<R, T>, Error> {
+    ) -> Result<Tensor<R, T>, Error> {
         admit_host_engine(engines)?;
         let source = self.materialized_body_uncached(engines)?;
         let body = match source.data.as_ref() {
@@ -58,14 +58,14 @@ where
                 TypedTensorBody::diagonal(source.space.clone(), map_spectrum_dtype(spectrum, part))
             }
         };
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(body),
         })
     }
 }
 
 #[allow(private_bounds)]
-impl<R, D, S> TensorMap<R, D, S>
+impl<R, D, S> Tensor<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
@@ -105,9 +105,9 @@ where
     ///
     /// ```compile_fail,E0061
     /// use symtn::sector::U1;
-    /// use symtn::TensorMap;
+    /// use symtn::Tensor;
     ///
-    /// fn coefficients(engine: &mut symtn::CpuEngine, x: &TensorMap<U1, f64>) {
+    /// fn coefficients(engine: &mut symtn::CpuEngine, x: &Tensor<U1, f64>) {
     ///     let _ = x.add(engine, x, 1.0, 2.0);
     /// }
     /// ```
@@ -115,7 +115,7 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         alpha: D,
-        y: &TensorMap<R, D, S>,
+        y: &Tensor<R, D, S>,
         beta: D,
     ) -> Result<Self, Error> {
         let engines = &mut cx.engines();
@@ -132,13 +132,13 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{CpuEngine, GradedSpace, TensorMap};
+    /// use symtn::{CpuEngine, GradedSpace, Tensor};
     ///
     /// let engine = &mut CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 1), (charge(1), 1)])?;
     /// let diag = |x, y| [(charge(0), vec![x]), (charge(1), vec![y])];
-    /// let a = TensorMap::<_, f64>::diagonal(engine, &v, diag(3.0, 5.0))?;
-    /// let b = TensorMap::<_, f64>::diagonal(engine, &v, diag(1.0, 2.0))?;
+    /// let a = Tensor::<_, f64>::diagonal(engine, &v, diag(3.0, 5.0))?;
+    /// let b = Tensor::<_, f64>::diagonal(engine, &v, diag(1.0, 2.0))?;
     /// assert_eq!(a.add(engine, &b)?.tr(engine)?, 11.0);
     /// assert_eq!(a.sub(engine, &b)?.tr(engine)?, 5.0);
     /// # Ok::<(), symtn::Error>(())
@@ -146,7 +146,7 @@ where
     pub fn add(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
     ) -> Result<Self, Error> {
         self.axpby(cx, D::from_real(1.0), other, D::from_real(1.0))
     }
@@ -162,7 +162,7 @@ where
     pub fn sub(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        other: &TensorMap<R, D, S>,
+        other: &Tensor<R, D, S>,
     ) -> Result<Self, Error> {
         self.axpby(cx, D::from_real(1.0), other, D::from_real(-1.0))
     }
@@ -171,7 +171,7 @@ where
         &self,
         engines: &mut Engines<'_>,
         alpha: D,
-        y: &TensorMap<R, D, S>,
+        y: &Tensor<R, D, S>,
         beta: D,
     ) -> Result<Self, Error> {
         self.axpby_checked(engines, alpha, y, beta)
@@ -303,11 +303,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Dest, Error, GradedSpace, TensorMap};
+    /// use symtn::{Dest, Error, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+    /// let x: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
     /// let mut y = x.zeros_like(engine)?;
     /// x.axpby_into(engine, Dest::scaled(&mut y, 2.0, 0.0))?;
     /// assert_eq!(y.dense_data()?, x.scale(engine, 2.0)?.dense_data()?);
@@ -339,7 +339,7 @@ where
     }
 }
 
-impl<R, D, S> TensorMap<R, D, S> {
+impl<R, D, S> Tensor<R, D, S> {
     /// `adjoint(self)` for an owned dense result whose adjoint space is
     /// already known: the elementwise redirects through a lazy parent keep
     /// the parent's space, so the operand's space pair is the result's,
@@ -362,11 +362,11 @@ impl<R, D, S> TensorMap<R, D, S> {
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     D: TensorScalar,
 {
-    /// The compact arms of [`TensorMap::axpby`]: `None` unless an operand is
+    /// The compact arms of [`Tensor::axpby`]: `None` unless an operand is
     /// a compact diagonal. Equal spaces are checked by the caller.
     fn compact_axpby(&self, alpha: D, other: &Self, beta: D) -> Result<Option<Self>, Error> {
         let (lhs, rhs) = (self.spectrum(), other.spectrum());
@@ -441,7 +441,7 @@ where
 /// `factor * lazy + diagonal_factor * spectrum` as a dense payload on the
 /// lazy operand's logical space.
 fn lazy_plus_spectrum<R, D: TensorScalar>(
-    lazy: &TensorMap<R, D>,
+    lazy: &Tensor<R, D>,
     factor: D,
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
     diagonal_factor: D,
@@ -468,8 +468,8 @@ fn lazy_plus_spectrum<R, D: TensorScalar>(
 
 /// The elementwise kernels for one storage.
 ///
-/// [`TensorMap::scale`], [`TensorMap::zeros_like`], [`TensorMap::axpby`]
-/// and [`TensorMap::axpby_into`] own admission, the compact arms and the
+/// [`Tensor::scale`], [`Tensor::zeros_like`], [`Tensor::axpby`]
+/// and [`Tensor::axpby_into`] own admission, the compact arms and the
 /// lazy-adjoint redirects; each calls exactly one of these kernels last,
 /// after every no-write check. A storage without a kernel for an operand
 /// representation returns [`Error::UnsupportedOnDevice`] there.
@@ -478,8 +478,8 @@ pub(crate) trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// A fresh exact-zero dense payload on an owned dense `t`'s space.
     fn zeros(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
     /// `alpha * x + beta * y`, or `alpha * x` without `y`, as a fresh owned
     /// dense result on `x`'s logical space. The operands are dense, share
@@ -487,24 +487,24 @@ pub(crate) trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// is owned.
     fn combine(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
         alpha: D,
-        y: Option<(&TensorMap<R, D, Self>, D)>,
-    ) -> Result<TensorMap<R, D, Self>, Error>;
+        y: Option<(&Tensor<R, D, Self>, D)>,
+    ) -> Result<Tensor<R, D, Self>, Error>;
 
     /// `destination = alpha * x + beta * destination` into an admitted
     /// destination: same space, owned dense, unaliased, unique.
     fn axpby_into(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        destination: &mut TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        destination: &mut Tensor<R, D, Self>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error>;
 }
 
 impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
-    fn zeros(engines: &mut Engines<'_>, t: &TensorMap<R, D>) -> Result<TensorMap<R, D>, Error> {
+    fn zeros(engines: &mut Engines<'_>, t: &Tensor<R, D>) -> Result<Tensor<R, D>, Error> {
         admit_host_engine(engines)?;
         let len = t
             .owned_body()
@@ -519,10 +519,10 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
 
     fn combine(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D>,
+        x: &Tensor<R, D>,
         alpha: D,
-        y: Option<(&TensorMap<R, D>, D)>,
-    ) -> Result<TensorMap<R, D>, Error> {
+        y: Option<(&Tensor<R, D>, D)>,
+    ) -> Result<Tensor<R, D>, Error> {
         admit_host_engine(engines)?;
         let Some((y, beta)) = y else {
             let data = x
@@ -570,8 +570,8 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
 
     fn axpby_into(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D>,
-        destination: &mut TensorMap<R, D>,
+        x: &Tensor<R, D>,
+        destination: &mut Tensor<R, D>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
@@ -769,7 +769,7 @@ fn scale_slice<D: TensorScalar>(dst: &mut [D], factor: D, exec: Exec<'_>) -> Res
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedAdjointSpace<R>,
@@ -792,11 +792,11 @@ where
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
-    /// use symtn::{Error, GradedSpace, TensorMap};
+    /// use symtn::{Error, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
     /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-    /// let mut t: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+    /// let mut t: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
     /// let expected = t.scale(engine, 2.0)?;
     /// t.scale_in_place(engine, 2.0)?;
     /// assert_eq!(t.dense_data()?, expected.dense_data()?);
@@ -864,7 +864,7 @@ pub(super) fn require_destination_space(
 /// order: [`destination_precheck`], the result's space and block layout,
 /// then [`destination_postcheck`].
 pub(super) fn unique_dense_destination<'d, R, D, S>(
-    destination: &'d TensorMap<R, D, S>,
+    destination: &'d Tensor<R, D, S>,
     input: &Arc<TypedData<D, S>>,
     expected: &DynamicFusionMapSpace,
 ) -> Result<&'d S, Error>
@@ -879,7 +879,7 @@ where
 /// The destination checks before its space: owned dense storage, then no
 /// alias of the input payload.
 pub(super) fn destination_precheck<R, D, S>(
-    destination: &TensorMap<R, D, S>,
+    destination: &Tensor<R, D, S>,
     input: &Arc<TypedData<D, S>>,
 ) -> Result<(), Error> {
     batched::dense_payload(destination)
@@ -893,7 +893,7 @@ pub(super) fn destination_precheck<R, D, S>(
 /// The destination checks after its space: the exact `required` length, then
 /// unique ownership. The caller ran [`destination_precheck`].
 pub(super) fn destination_postcheck<R, D, S>(
-    destination: &TensorMap<R, D, S>,
+    destination: &Tensor<R, D, S>,
     required: usize,
 ) -> Result<&S, Error>
 where
@@ -919,7 +919,7 @@ where
 /// [`destination_postcheck`] against the destination's own space, then the
 /// stored payload to write.
 pub(super) fn destination_storage_mut<R, D, S>(
-    destination: &mut TensorMap<R, D, S>,
+    destination: &mut Tensor<R, D, S>,
 ) -> Result<&mut S, Error>
 where
     S: TensorStorage<D>,
@@ -940,9 +940,7 @@ where
 }
 
 /// [`destination_storage_mut`] of a host destination, as a slice.
-pub(super) fn destination_slice<R, D>(
-    destination: &mut TensorMap<R, D>,
-) -> Result<&mut [D], Error> {
+pub(super) fn destination_slice<R, D>(destination: &mut Tensor<R, D>) -> Result<&mut [D], Error> {
     destination_storage_mut(destination).map(Vec::as_mut_slice)
 }
 
@@ -950,8 +948,8 @@ pub(super) fn destination_slice<R, D>(
 /// hom space, the codomain/domain split and the block structure, which is
 /// exactly what makes an element-wise combination meaningful.
 pub(super) fn require_same_space<R, D, S>(
-    a: &TensorMap<R, D, S>,
-    b: &TensorMap<R, D, S>,
+    a: &Tensor<R, D, S>,
+    b: &Tensor<R, D, S>,
 ) -> Result<(), Error> {
     if a.logical_space().space() != b.logical_space().space() {
         return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
@@ -961,13 +959,13 @@ pub(super) fn require_same_space<R, D, S>(
     Ok(())
 }
 
-/// The one body of [`TensorMap::axpby_into`], shared with the empty-pair
+/// The one body of [`Tensor::axpby_into`], shared with the empty-pair
 /// `trace_pairs_into`: the TensorKit order (space, then the
 /// destination checks) before the one storage kernel.
 pub(super) fn axpby_into_checked<R, D, S>(
     engines: &mut Engines<'_>,
-    x: &TensorMap<R, D, S>,
-    destination: &mut TensorMap<R, D, S>,
+    x: &Tensor<R, D, S>,
+    destination: &mut Tensor<R, D, S>,
     alpha: D,
     beta: D,
 ) -> Result<(), Error>
@@ -983,7 +981,7 @@ where
     S::axpby_into(engines, x, destination, alpha, beta)
 }
 
-/// What [`TensorMap::scale`] multiplies by: a payload scalar `D` on every
+/// What [`Tensor::scale`] multiplies by: a payload scalar `D` on every
 /// storage, and, with the `autodiff` feature, a tracked `&AdScalar<D>` on
 /// tracked storage, whose derivative reaches the scalar too.
 pub trait ScaleFactor<R, D, S>
@@ -995,12 +993,12 @@ where
     ///
     /// # Errors
     ///
-    /// As [`TensorMap::scale`].
+    /// As [`Tensor::scale`].
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error>;
+        t: &Tensor<R, D, S>,
+    ) -> Result<Tensor<R, D, S>, Error>;
 }
 
 impl<R, D, S> ScaleFactor<R, D, S> for D
@@ -1013,8 +1011,8 @@ where
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, S>,
-    ) -> Result<TensorMap<R, D, S>, Error> {
+        t: &Tensor<R, D, S>,
+    ) -> Result<Tensor<R, D, S>, Error> {
         t.scale_impl(engines, self)
     }
 }

@@ -135,8 +135,8 @@ macro_rules! supertrace {
             [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 3)],
         )
         .unwrap();
-        let tensor: TensorMap<_, $d> =
-            TensorMap::from_subblock_fn($engine, [&space], [&space], |trees, index| {
+        let tensor: Tensor<_, $d> =
+            Tensor::from_subblock_fn($engine, [&space], [&space], |trees, index| {
                 let value = if index[0] != index[1] {
                     9.0
                 } else if *trees.coupled() == FermionParityIrrep::EVEN {
@@ -183,9 +183,9 @@ on_each_engine! {
         let engine = &mut symtn::CpuEngine::serial();
         let v = u1(&[(-1, 2), (0, 1), (1, 2)]);
         let w = u1(&[(0, 1), (1, 2)]);
-        let restricted = |engine: &mut dyn Engine, only: Option<i32>| -> TensorMap<_, f64> {
+        let restricted = |engine: &mut dyn Engine, only: Option<i32>| -> Tensor<_, f64> {
             let mut next = fill::<_, f64>(61);
-            TensorMap::from_subblock_fn(engine, [&v, &w, &v], [&v, &w], move |trees, index| {
+            Tensor::from_subblock_fn(engine, [&v, &w, &v], [&v, &w], move |trees, index| {
                 let value = next(trees, index);
                 match only {
                     Some(charge) if trees.codomain_uncoupled()[0] != U1Irrep::new(charge).unwrap() => 0.0,

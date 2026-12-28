@@ -9,7 +9,7 @@
 //!
 //! **Cotangent convention.** Cotangents and gradients of a tracked tensor are
 //! TensorKit's: `dL = Re inner(Δ, δx)` with the dimension-weighted
-//! [`TensorMap::inner`], `Σ_c dim(c) · Σ conj(Δ_c) δx_c`. On the flat payload
+//! [`Tensor::inner`], `Σ_c dim(c) · Σ conj(Δ_c) δx_c`. On the flat payload
 //! that is `W Δ` in tenferro's Euclidean metric, `W = diag(dim(c))`, so every
 //! rule here is written in the TensorKit metric and a rule that crosses to a
 //! tenferro scalar (`inner`, and a payload scaled by a tracked scalar) carries
@@ -38,7 +38,7 @@ use tenferro_runtime::extension::{
     ExtensionAliasDeclaration, ExtensionEffectDeclaration, ExtensionShapeContext,
 };
 use tenferro_runtime::program::{CoreSemanticOp, ProgramValue, SemanticProgramBuilder};
-use tenferro_runtime::{DType, DimExpr, EngineId, ExecutionEngine, SymDim, Tensor, TensorRead};
+use tenferro_runtime::{DType, DimExpr, EngineId, ExecutionEngine, SymDim, TensorRead};
 
 use super::linear_ops::{host_combine, ScaleFactor};
 use super::numeric::{for_each_trace_diagonal, weighted_trace};
@@ -66,16 +66,16 @@ const SCALE_BLOCKS_FAMILY: &str = "symtn.scale_blocks.v1";
 /// are made and differentiated in its [`AdSession`]s.
 ///
 /// Cotangents and gradients follow TensorKit's dimension-weighted inner
-/// product ([`TensorMap::inner`]), so a gradient is the TensorKit gradient
+/// product ([`Tensor::inner`]), so a gradient is the TensorKit gradient
 /// for every category.
 ///
 /// ```
 /// use symtn::sector::{charge, U1};
-/// use symtn::{AdRuntime, Error, GradedSpace, TensorMap};
+/// use symtn::{AdRuntime, Error, GradedSpace, Tensor};
 ///
 /// let engine = &mut symtn::CpuEngine::serial();
 /// let v = GradedSpace::new(U1, [(charge(0), 2)])?;
-/// let x: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, [&v], [&v], 1)?;
+/// let x: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
 /// let ad = AdRuntime::new()?;
 /// let s = &mut ad.session(engine)?;
 /// let tracked = s.variable(&x)?;
@@ -333,7 +333,7 @@ pub struct FactorizationAdTol {
     /// only inside it. When it is below `degeneracy_atol`, a pair inside the rank with
     /// `σ_i + σ_j < degeneracy_atol` silently loses its `1/(σ_i + σ_j)`
     /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
-    /// [`TensorMap::diagonal_pow`] takes a negative power, and every
+    /// [`Tensor::diagonal_pow`] takes a negative power, and every
     /// derivative factor `x^(p−k)` with `p − k < 0`, of a value with `|x| <
     /// rank_atol` as zero: TensorKit's `pinv(d; atol = rank_atol)`, whose
     /// `atol > 0` sets its relative tolerance to zero.
@@ -450,7 +450,7 @@ impl FactorizationAdTol {
 /// columns (left polar) does not see the part of `δA` outside `W`'s range
 /// that also raises the rank, and records nothing for it, as a tangent of
 /// `svd_compact`'s `s` alone records nothing. A tangent or cotangent
-/// through [`TensorMap::diagonal_pow`] is judged on the values where its
+/// through [`Tensor::diagonal_pow`] is judged on the values where its
 /// first derivative `p x^(p−1)` is cut (`p < 1`, `|x| < rank_atol`): the
 /// largest `|Re δ_ii|` there is the `gauge_residual`, `smallest_gap` is
 /// infinite, and a tangent is cautioned while a cotangent is judged as
@@ -489,55 +489,55 @@ impl ExecContext for AdSession<'_> {
 /// The storage of a tracked tensor: its reduced-block payload as one eager
 /// value of an [`AdRuntime`].
 ///
-/// `TensorMap<R, D, Tracked>` supports [`TensorMap::scale`] (by a payload
+/// `Tensor<R, D, Tracked>` supports [`Tensor::scale`] (by a payload
 /// scalar or a tracked [`AdScalar`]),
-/// [`TensorMap::axpby`], [`TensorMap::adjoint`] (recorded materialized, not
-/// as a lazy view), and the scalar-valued [`TensorMap::inner`],
-/// [`TensorMap::norm`], [`TensorMap::tr`] and
-/// [`TensorMap::scalar`], which return an [`AdScalar`], and
-/// [`TensorMap::normalize`], the payload scaled by the tracked
-/// reciprocal of its norm. [`TensorMap::convert`] records tenferro's
-/// `Convert`, whose derivative is the conversion's own. The tree transforms [`TensorMap::permute`],
-/// [`TensorMap::braid`], [`TensorMap::transpose`] and
-/// [`TensorMap::repartition`] run the untracked transform and pull back
+/// [`Tensor::axpby`], [`Tensor::adjoint`] (recorded materialized, not
+/// as a lazy view), and the scalar-valued [`Tensor::inner`],
+/// [`Tensor::norm`], [`Tensor::tr`] and
+/// [`Tensor::scalar`], which return an [`AdScalar`], and
+/// [`Tensor::normalize`], the payload scaled by the tracked
+/// reciprocal of its norm. [`Tensor::convert`] records tenferro's
+/// `Convert`, whose derivative is the conversion's own. The tree transforms [`Tensor::permute`],
+/// [`Tensor::braid`], [`Tensor::transpose`] and
+/// [`Tensor::repartition`] run the untracked transform and pull back
 /// through the inverse transform, TensorKit's rule, which is their adjoint
-/// for the unitary categories symtn admits; [`TensorMap::twist`] and
-/// [`TensorMap::flip`] pull back through their inverse, the conjugate
-/// factors. [`TensorMap::contract`] and [`TensorMap::compose`] run the
+/// for the unitary categories symtn admits; [`Tensor::twist`] and
+/// [`Tensor::flip`] pull back through their inverse, the conjugate
+/// factors. [`Tensor::contract`] and [`Tensor::compose`] run the
 /// untracked contraction and pull back through TensorKit's rule: the output
 /// cotangent contracted against the twisted adjoint of the other operand
-/// (`compose`: `Δ·B†` and `A†·Δ`). [`TensorMap::trace_pairs`] runs the
+/// (`compose`: `Δ·B†` and `A†·Δ`). [`Tensor::trace_pairs`] runs the
 /// untracked trace and pulls back through TensorKit's rule: the output
 /// cotangent tensored with the twisted identity on the traced pairs.
-/// [`TensorMap::restrict_leg`] and [`TensorMap::embed_leg`] run the
+/// [`Tensor::restrict_leg`] and [`Tensor::embed_leg`] run the
 /// untracked kernels and pull back through each other, their adjoint in
 /// TensorKit's metric (both keep every block's coupled sector).
-/// [`TensorMap::eigh_full`] runs the untracked decomposition, returns a
+/// [`Tensor::eigh_full`] runs the untracked decomposition, returns a
 /// dense `d`, and differentiates by MatrixAlgebraKit's `eigh_pushforward!`
 /// and `eigh_pullback!` per coupled sector under the session's
 /// [`FactorizationAdTol`]; a forward-mode tangent through a degenerate pair
 /// records a [`Caution`] under either policy and is never refused.
-/// [`TensorMap::svd_compact`] runs the untracked decomposition, returns a
+/// [`Tensor::svd_compact`] runs the untracked decomposition, returns a
 /// dense `s`, and differentiates by MatrixAlgebraKit's `svd_pushforward!`
 /// and `svd_pullback!` per coupled sector under the same tolerances; a
 /// forward-mode tangent through a degenerate pair or a rank-deficient
 /// sector records a [`Caution`] and is never refused. A
-/// truncated SVD ([`TensorMap::svd_trunc`], which records exactly this) is
+/// truncated SVD ([`Tensor::svd_trunc`], which records exactly this) is
 /// the composition `svd_compact`, the detached spectrum
-/// (`AdSession::value` of `s`, then [`TensorMap::diagview`]),
-/// [`GradedSpace::find_truncated`] and [`TensorMap::restrict_leg`] on `u`,
+/// (`AdSession::value` of `s`, then [`Tensor::diagview`]),
+/// [`GradedSpace::find_truncated`] and [`Tensor::restrict_leg`] on `u`,
 /// `s` and `vh`, for every [`Truncation`]: the selection is not
 /// differentiated, and the composed pullback is MatrixAlgebraKit's with the
 /// kept indices `ind`, costing `O(m n p)` for `p` kept of `k` bond
 /// positions; in forward mode it is the compact pushforward followed by
 /// `restrict_leg`'s, `O(m n k)` (MatrixAlgebraKit has no truncated
 /// pushforward, and the compact factors' tangent is dense).
-/// [`TensorMap::qr_compact`] and [`TensorMap::lq_compact`] run the
+/// [`Tensor::qr_compact`] and [`Tensor::lq_compact`] run the
 /// untracked factorization and differentiate by MatrixAlgebraKit's
 /// `qr_pushforward!` and `qr_pullback!` (`lq_*`) per coupled sector under
 /// the same tolerances; a forward-mode tangent through a rank-deficient
 /// sector records a [`Caution`] and is never refused.
-/// [`TensorMap::left_polar`] and [`TensorMap::right_polar`] run the
+/// [`Tensor::left_polar`] and [`Tensor::right_polar`] run the
 /// untracked kernel, which also keeps `P`'s eigenbasis from its SVD, and
 /// differentiate by MatrixAlgebraKit's polar pushforward and pullback per
 /// coupled sector, solving `P`'s Sylvester equations in that eigenbasis
@@ -545,17 +545,17 @@ impl ExecContext for AdSession<'_> {
 /// rank-deficient sector's cotangent on `W`'s columns or on `P`'s block
 /// past the rank is gauge-dependent, and a forward-mode tangent through
 /// such a sector records a [`Caution`] and is never refused.
-/// [`TensorMap::diagonal_pow`] raises a real diagonal factor (`s`, `d`) to
+/// [`Tensor::diagonal_pow`] raises a real diagonal factor (`s`, `d`) to
 /// a real power elementwise, its own tracked operation; a
 /// negative power of a value below `rank_atol` is zero (on Host storage
 /// it is the IEEE result), and a derivative
 /// through it is judged like a factorization's. Every other
 /// operation of the families it shares with Host storage returns
-/// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
-/// [`TensorMap::norm_with`] with `p != 2`, [`TensorMap::planar_contract`] (no
-/// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
-/// destination ([`TensorMap::permute_into`] and its twins),
-/// [`TensorMap::contract_into`] and [`TensorMap::trace_pairs_into`], whose
+/// [`Error::UnsupportedAutodiff`]: [`Tensor::zeros_like`],
+/// [`Tensor::norm_with`] with `p != 2`, [`Tensor::planar_contract`] (no
+/// TensorKit rule), and [`Tensor::axpby_into`], the transforms into a
+/// destination ([`Tensor::permute_into`] and its twins),
+/// [`Tensor::contract_into`] and [`Tensor::trace_pairs_into`], whose
 /// in-place destination contract an immutable eager value cannot keep (it
 /// would silently allocate a new value instead). The other families do not
 /// exist for it.
@@ -571,8 +571,8 @@ pub struct Tracked {
 }
 
 /// A scalar of dtype `D` computed from tracked tensors, as
-/// [`TensorMap::inner`], [`TensorMap::norm`], [`TensorMap::tr`] and
-/// [`TensorMap::scalar`] return it on [`Tracked`] storage, or a parameter
+/// [`Tensor::inner`], [`Tensor::norm`], [`Tensor::tr`] and
+/// [`Tensor::scalar`] return it on [`Tracked`] storage, or a parameter
 /// from [`AdSession::scalar_variable`]; [`AdSession::grad`],
 /// [`AdSession::vjp`] and [`AdSession::jvp`] differentiate it, and
 /// [`AdSession::value`] reads it as a `D`. `inner`, `tr` and `scalar` give
@@ -590,7 +590,7 @@ pub struct Tracked {
 /// `a.neg(s)?.add(s, c)`, `c / a` is `a.recip(s)?.mul(s, c)`). Both operands
 /// have one dtype: a real norm enters a complex expression through
 /// [`Self::convert`], as a tensor changes dtype through
-/// [`TensorMap::convert`].
+/// [`Tensor::convert`].
 #[derive(Debug)]
 pub struct AdScalar<D = f64> {
     value: EagerTensor,
@@ -598,7 +598,7 @@ pub struct AdScalar<D = f64> {
 }
 
 mod operand {
-    use super::{AdScalar, EagerTensor, Tensor, TensorScalar};
+    use super::{AdScalar, EagerTensor, TensorScalar};
 
     /// How an operand enters [`AdScalar`] arithmetic.
     pub trait Sealed<D> {
@@ -621,7 +621,10 @@ mod operand {
             self,
             session: &mut tenferro_ad::EagerSession<'_>,
         ) -> tenferro_ad::Result<EagerTensor> {
-            session.constant_from(Tensor::from_vec_col_major(Vec::new(), vec![self])?)
+            session.constant_from(tenferro_tensor::Tensor::from_vec_col_major(
+                Vec::new(),
+                vec![self],
+            )?)
         }
     }
 }
@@ -748,7 +751,7 @@ impl<D: TensorScalar> AdScalar<D> {
     }
 
     /// `self` as an `AdScalar<To>`, over the same dtype pairs as
-    /// [`TensorMap::convert`]; the derivative flows back through it. It is
+    /// [`Tensor::convert`]; the derivative flows back through it. It is
     /// how a real scalar (a norm) enters complex arithmetic.
     ///
     /// # Errors
@@ -827,15 +830,15 @@ where
     fn scale_by_inverse(
         self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+        t: &Tensor<R, D, Tracked>,
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         super::reduction_ops::inverse_norm(self.read()?)?;
         let factor = self.recip(&mut *engines)?;
         scaled_by(engines, t, &factor)
     }
 }
 
-/// [`TensorMap::scale`] by a tracked scalar of the payload dtype: the
+/// [`Tensor::scale`] by a tracked scalar of the payload dtype: the
 /// payload scaled through `symtn.scale_by.v1`, whose rules differentiate
 /// toward both.
 impl<R, D> ScaleFactor<R, D, Tracked> for &AdScalar<D>
@@ -847,8 +850,8 @@ where
     fn scale_tensor(
         self,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+        t: &Tensor<R, D, Tracked>,
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         scaled_by(engines, t, self)
     }
 }
@@ -856,13 +859,13 @@ where
 /// `factor · t` through `symtn.scale_by.v1`, `factor` cast to the payload
 /// dtype. A cast, not a checked convert: the only factor of another dtype is
 /// `normalize`'s reciprocal norm, real of the payload's precision, which
-/// embeds exactly into a complex payload; [`TensorMap::scale`] passes a
+/// embeds exactly into a complex payload; [`Tensor::scale`] passes a
 /// factor of the payload dtype, so the cast records nothing there.
 fn scaled_by<R, D, F>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     factor: &AdScalar<F>,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -876,7 +879,7 @@ where
     };
     let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
     let value = record(engines, Arc::new(op), &[x, &factor])?;
-    Ok(TensorMap::published(
+    Ok(Tensor::published(
         t.logical_space().clone(),
         Tracked { value },
     ))
@@ -921,8 +924,8 @@ pub(super) fn admit_tracked_engine(engines: &mut Engines<'_>) -> Result<(), Erro
 impl sealed::Sealed for Tracked {
     fn finish_adjoint<R, D>(
         engines: &mut Engines<'_>,
-        view: TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        view: Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let TypedTensorRepr::Adjoint(lazy) = &view.repr else {
             return Ok(view);
         };
@@ -931,7 +934,7 @@ impl sealed::Sealed for Tracked {
         };
         let op = AdjointOp::of(&lazy.adjoint);
         let value = record(engines, Arc::new(op), &[&parent.value])?;
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(
                 lazy.logical_space().clone(),
                 Tracked { value },
@@ -941,33 +944,30 @@ impl sealed::Sealed for Tracked {
 }
 
 impl<R, D: 'static> TypedStorage<R, D> for Tracked {
-    fn as_host(_: ExecToken, _: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>> {
+    fn as_host(_: ExecToken, _: &Tensor<R, D, Self>) -> Option<&Tensor<R, D>> {
         None
     }
 
-    fn as_host_mut(_: ExecToken, _: &mut TensorMap<R, D, Self>) -> Option<&mut TensorMap<R, D>> {
+    fn as_host_mut(_: ExecToken, _: &mut Tensor<R, D, Self>) -> Option<&mut Tensor<R, D>> {
         None
     }
 
-    fn from_host(_: ExecToken, _: TensorMap<R, D>) -> Result<TensorMap<R, D, Self>, Error> {
+    fn from_host(_: ExecToken, _: Tensor<R, D>) -> Result<Tensor<R, D, Self>, Error> {
         Err(Error::Internal("a tracked tensor has no compact arm"))
     }
 }
 
 impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
-    fn zeros(
-        _: &mut Engines<'_>,
-        _: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    fn zeros(_: &mut Engines<'_>, _: &Tensor<R, D, Self>) -> Result<Tensor<R, D, Self>, Error> {
         Err(unsupported("zeros_like"))
     }
 
     fn combine(
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
         alpha: D,
-        y: Option<(&TensorMap<R, D, Self>, D)>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+        y: Option<(&Tensor<R, D, Self>, D)>,
+    ) -> Result<Tensor<R, D, Self>, Error> {
         let op = CombineOp {
             alpha: alpha.widen_complex(),
             beta: y.map(|(_, beta)| beta.widen_complex()),
@@ -976,7 +976,7 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
             Some((y, _)) => record(engines, Arc::new(op), &[payload(x)?, payload(y)?])?,
             None => record(engines, Arc::new(op), &[payload(x)?])?,
         };
-        Ok(TensorMap::published(
+        Ok(Tensor::published(
             x.logical_space().clone(),
             Tracked { value },
         ))
@@ -984,8 +984,8 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
 
     fn axpby_into(
         _: &mut Engines<'_>,
-        _: &TensorMap<R, D, Self>,
-        _: &mut TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
+        _: &mut Tensor<R, D, Self>,
         _: D,
         _: D,
     ) -> Result<(), Error> {
@@ -1016,14 +1016,14 @@ where
     fn convert(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<TensorMap<R, To, Self>, Error> {
+        t: &Tensor<R, D, Self>,
+    ) -> Result<Tensor<R, To, Self>, Error> {
         let value = cast(
             engines,
             payload(t)?,
             <To as tenferro_tensor::TensorScalar>::dtype(),
         )?;
-        Ok(TensorMap::published(
+        Ok(Tensor::published(
             t.logical_space().clone(),
             Tracked { value },
         ))
@@ -1050,7 +1050,7 @@ where
     fn dense_norm(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         p: f64,
     ) -> Result<Self::Norm, Error> {
         // TensorKit's norm rule is for `p = 2` only.
@@ -1065,8 +1065,8 @@ where
     fn dense_inner(
         _: ExecToken,
         engines: &mut Engines<'_>,
-        x: &TensorMap<R, D, Self>,
-        y: &TensorMap<R, D, Self>,
+        x: &Tensor<R, D, Self>,
+        y: &Tensor<R, D, Self>,
     ) -> Result<AdScalar<D>, Error> {
         let op = InnerOp(Weighted::of(x.logical_space(), false)?);
         let value = record(engines, Arc::new(op), &[payload(x)?, payload(y)?])?;
@@ -1080,10 +1080,7 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
-    fn dense_tr(
-        engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
-    ) -> Result<AdScalar<D>, Error> {
+    fn dense_tr(engines: &mut Engines<'_>, t: &Tensor<R, D, Self>) -> Result<AdScalar<D>, Error> {
         // `tr` reads `dim(c)` for unique fusion too, as the untracked one.
         let op = TrOp(Weighted::of(t.logical_space(), true)?);
         let value = record(engines, Arc::new(op), &[payload(t)?])?;
@@ -1092,7 +1089,7 @@ where
 
     fn dense_scalar(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
     ) -> Result<AdScalar<D>, Error> {
         let value = record(engines, Arc::new(ScalarOp), &[payload(t)?])?;
         Ok(AdScalar::new(value))
@@ -1108,7 +1105,7 @@ where
         _: &mut Engines<'_>,
         _: ExecToken,
         _: TreeReplay<'_, D, C>,
-        _: &TensorMap<R, D, Self>,
+        _: &Tensor<R, D, Self>,
         _: D,
     ) -> Result<Self, TransformExecError>
     where
@@ -1135,9 +1132,9 @@ where
     fn record_transform(
         engines: &mut Engines<'_>,
         _: ExecToken,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         operation: &TreeTransformOperation,
-    ) -> Option<Result<TensorMap<R, D, Self>, Error>>
+    ) -> Option<Result<Tensor<R, D, Self>, Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -1153,9 +1150,9 @@ where
 /// `transform_into` does.
 fn record_tree_transform<R, D>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     operation: &TreeTransformOperation,
-) -> Result<TensorMap<R, D, Tracked>, Error>
+) -> Result<Tensor<R, D, Tracked>, Error>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: TypedTensorTransformDispatch<R, D>,
@@ -1172,16 +1169,16 @@ where
         dtype: std::marker::PhantomData,
     };
     let value = record_map(engines, map, payload(t)?)?;
-    Ok(TensorMap::published(target, Tracked { value }))
+    Ok(Tensor::published(target, Tracked { value }))
 }
 
 impl<R, D: TensorScalar> TwistExec<R, D> for Tracked {
     fn scale_blocks<C: TwistCoefficient<D>>(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         _: &'static str,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         record_scale_blocks(engines, t, t.logical_space().clone(), &|key| {
             super::block_layout::non_identity(factor_of(key))
         })
@@ -1191,10 +1188,10 @@ impl<R, D: TensorScalar> TwistExec<R, D> for Tracked {
 impl<R, D: TensorScalar> FlipExec<R, D> for Tracked {
     fn scale_blocks_onto(
         engines: &mut Engines<'_>,
-        t: &TensorMap<R, D, Self>,
+        t: &Tensor<R, D, Self>,
         space: BoundDynamicFusionMapSpace<R>,
         factor_of: &dyn Fn(&BlockKey) -> Option<D>,
-    ) -> Result<TensorMap<R, D, Self>, Error> {
+    ) -> Result<Tensor<R, D, Self>, Error> {
         record_scale_blocks(engines, t, space, factor_of)
     }
 }
@@ -1204,13 +1201,13 @@ impl<R, D: TensorScalar> FlipExec<R, D> for Tracked {
 /// so the executor applies exactly the factors the untracked kernel would.
 fn record_scale_blocks<R, D: TensorScalar>(
     engines: &mut Engines<'_>,
-    t: &TensorMap<R, D, Tracked>,
+    t: &Tensor<R, D, Tracked>,
     space: BoundDynamicFusionMapSpace<R>,
     factor_of: &dyn Fn(&BlockKey) -> Option<D>,
-) -> Result<TensorMap<R, D, Tracked>, Error> {
+) -> Result<Tensor<R, D, Tracked>, Error> {
     let op = scale_blocks_op(t.logical_space().space(), space.space(), factor_of)?;
     let value = record(engines, Arc::new(op), &[payload(t)?])?;
-    Ok(TensorMap::published(space, Tracked { value }))
+    Ok(Tensor::published(space, Tracked { value }))
 }
 
 /// The [`ScaleBlocksOp`] from `source` onto `target` applying
@@ -1290,12 +1287,12 @@ impl AdSession<'_> {
     /// # Errors
     ///
     /// [`Error::Unsupported`] for a compact diagonal or a lazy adjoint (call
-    /// [`TensorMap::materialize`] first); [`Error::Autodiff`] when the AD
+    /// [`Tensor::materialize`] first); [`Error::Autodiff`] when the AD
     /// engine refuses the payload.
     pub fn variable<R, D: TensorScalar>(
         &mut self,
-        t: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+        t: &Tensor<R, D>,
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         self.track(t, true)
     }
 
@@ -1307,16 +1304,16 @@ impl AdSession<'_> {
     /// As [`Self::variable`].
     pub fn constant<R, D: TensorScalar>(
         &mut self,
-        t: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+        t: &Tensor<R, D>,
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         self.track(t, false)
     }
 
     fn track<R, D: TensorScalar>(
         &mut self,
-        t: &TensorMap<R, D>,
+        t: &Tensor<R, D>,
         variable: bool,
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         let tensor = host_tensor(t.dense_data()?)?;
         let value = self
             .runtime
@@ -1329,7 +1326,7 @@ impl AdSession<'_> {
                 }
             })
             .map_err(ad_error)?;
-        Ok(TensorMap {
+        Ok(Tensor {
             repr: owned_repr(TypedTensorBody::dense(
                 t.logical_space().clone(),
                 Tracked { value },
@@ -1340,13 +1337,14 @@ impl AdSession<'_> {
     /// A tracked scalar parameter (a coupling or an inverse temperature)
     /// that derivatives are taken with respect to ([`Self::grad`],
     /// [`Self::jvp`]); it enters a loss through [`AdScalar`] arithmetic and
-    /// [`TensorMap::scale`].
+    /// [`Tensor::scale`].
     ///
     /// # Errors
     ///
     /// [`Error::Autodiff`] when the AD engine refuses the value.
     pub fn scalar_variable<D: TensorScalar>(&mut self, x: D) -> Result<AdScalar<D>, Error> {
-        let tensor = Tensor::from_vec_col_major(Vec::new(), vec![x]).map_err(ad_error)?;
+        let tensor =
+            tenferro_tensor::Tensor::from_vec_col_major(Vec::new(), vec![x]).map_err(ad_error)?;
         let value = self
             .runtime
             .eager
@@ -1468,9 +1466,9 @@ impl AdSession<'_> {
 /// `seed`'s payload, after the space check an elementwise operation makes
 /// against `on`.
 fn seed<R, D: TensorScalar>(
-    on: &TensorMap<R, D, Tracked>,
-    seed: &TensorMap<R, D>,
-) -> Result<Tensor, Error> {
+    on: &Tensor<R, D, Tracked>,
+    seed: &Tensor<R, D>,
+) -> Result<tenferro_tensor::Tensor, Error> {
     if on.logical_space().space() != seed.logical_space().space() {
         return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
             message: "the seed lives on another space or block layout",
@@ -1480,7 +1478,7 @@ fn seed<R, D: TensorScalar>(
 }
 
 mod tracked {
-    use super::{AdScalar, EagerTensor, Error, Tensor, TensorMap, TensorScalar, Tracked};
+    use super::{AdScalar, EagerTensor, Error, Tensor, TensorScalar, Tracked};
 
     /// A tracked value's eager value, and the same kind of value around
     /// another one (a derivative with respect to it).
@@ -1498,16 +1496,16 @@ mod tracked {
 
     /// A tangent's payload, checked against the variable `W`.
     pub trait Tangent<W: ?Sized> {
-        fn seed(&self, wrt: &W) -> Result<Tensor, Error>;
+        fn seed(&self, wrt: &W) -> Result<tenferro_tensor::Tensor, Error>;
     }
 
-    impl<R, D: TensorScalar> Sealed for TensorMap<R, D, Tracked> {
+    impl<R, D: TensorScalar> Sealed for Tensor<R, D, Tracked> {
         fn eager(&self) -> Result<&EagerTensor, Error> {
             super::payload(self)
         }
 
         fn with_eager(&self, value: EagerTensor) -> Self {
-            TensorMap::published(self.logical_space().clone(), Tracked { value })
+            Tensor::published(self.logical_space().clone(), Tracked { value })
         }
 
         fn detach(&self) -> Result<<Self as super::AdTracked>::Value, Error> {
@@ -1515,17 +1513,17 @@ mod tracked {
         }
     }
 
-    impl<R, D: TensorScalar> super::AdTracked for TensorMap<R, D, Tracked> {
-        type Value = TensorMap<R, D>;
+    impl<R, D: TensorScalar> super::AdTracked for Tensor<R, D, Tracked> {
+        type Value = Tensor<R, D>;
     }
 
-    impl<R, D: TensorScalar> Tangent<TensorMap<R, D, Tracked>> for TensorMap<R, D> {
-        fn seed(&self, wrt: &TensorMap<R, D, Tracked>) -> Result<Tensor, Error> {
+    impl<R, D: TensorScalar> Tangent<Tensor<R, D, Tracked>> for Tensor<R, D> {
+        fn seed(&self, wrt: &Tensor<R, D, Tracked>) -> Result<tenferro_tensor::Tensor, Error> {
             super::seed(wrt, self)
         }
     }
 
-    impl<R, D: TensorScalar> super::AdTangent<TensorMap<R, D, Tracked>> for TensorMap<R, D> {}
+    impl<R, D: TensorScalar> super::AdTangent<Tensor<R, D, Tracked>> for Tensor<R, D> {}
 
     impl<D: TensorScalar> Sealed for AdScalar<D> {
         fn eager(&self) -> Result<&EagerTensor, Error> {
@@ -1546,8 +1544,9 @@ mod tracked {
     }
 
     impl<D: TensorScalar> Tangent<AdScalar<D>> for D {
-        fn seed(&self, _: &AdScalar<D>) -> Result<Tensor, Error> {
-            Tensor::from_vec_col_major(Vec::new(), vec![*self]).map_err(super::ad_error)
+        fn seed(&self, _: &AdScalar<D>) -> Result<tenferro_tensor::Tensor, Error> {
+            tenferro_tensor::Tensor::from_vec_col_major(Vec::new(), vec![*self])
+                .map_err(super::ad_error)
         }
     }
 
@@ -1583,7 +1582,7 @@ fn ad_error(error: impl std::fmt::Display) -> Error {
 }
 
 /// The eager value of an owned tracked tensor.
-fn payload<R, D>(t: &TensorMap<R, D, Tracked>) -> Result<&EagerTensor, Error> {
+fn payload<R, D>(t: &Tensor<R, D, Tracked>) -> Result<&EagerTensor, Error> {
     match &t.repr {
         TypedTensorRepr::Owned(body) => match body.data.as_ref() {
             TypedData::Dense(tracked) => Ok(&tracked.value),
@@ -1653,22 +1652,22 @@ where
 }
 
 /// A rank-1 tenferro tensor holding a copy of `data`.
-fn host_tensor<D: TensorScalar>(data: &[D]) -> Result<Tensor, Error> {
-    Tensor::from_vec_col_major(vec![data.len()], data.to_vec()).map_err(ad_error)
+fn host_tensor<D: TensorScalar>(data: &[D]) -> Result<tenferro_tensor::Tensor, Error> {
+    tenferro_tensor::Tensor::from_vec_col_major(vec![data.len()], data.to_vec()).map_err(ad_error)
 }
 
 /// The Host tensor on `like`'s logical space holding `value`.
 fn untracked<R, D: TensorScalar>(
-    like: &TensorMap<R, D, Tracked>,
+    like: &Tensor<R, D, Tracked>,
     value: &EagerTensor,
-) -> Result<TensorMap<R, D>, Error> {
+) -> Result<Tensor<R, D>, Error> {
     let guard = value.value().map_err(ad_error)?;
     let data = guard.as_slice::<D>().map_err(ad_error)?;
     if data.len() != like.logical_space().space().required_len() {
         return Err(Error::Internal("a tracked payload has its space's length"));
     }
     let body = TypedTensorBody::dense(like.logical_space().clone(), data.to_vec());
-    Ok(TensorMap {
+    Ok(Tensor {
         repr: owned_repr(body),
     })
 }
@@ -2024,7 +2023,7 @@ trait PayloadTransform: std::fmt::Debug + Send + Sync {
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>>;
 
     fn adjoint(&self) -> Arc<dyn PayloadTransform>;
 }
@@ -2053,7 +2052,7 @@ impl<M: StructuralMap> PayloadTransform for M {
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
         let fail = failure(M::Family::FAMILY);
         let input = input.as_slice::<M::Scalar>()?;
         if input.len() != self.input_space().space().required_len() {
@@ -2203,7 +2202,7 @@ where
 
 /// The dense payload of `t`, moved out when `t` owns it alone (a freshly
 /// published result does), else copied.
-fn into_dense_payload<R, D: TensorScalar>(t: TensorMap<R, D>) -> Result<Vec<D>, Error> {
+fn into_dense_payload<R, D: TensorScalar>(t: Tensor<R, D>) -> Result<Vec<D>, Error> {
     if let TypedTensorRepr::Owned(body) = &t.repr {
         if Arc::strong_count(body) == 1 && Arc::strong_count(&body.data) == 1 {
             let TypedTensorRepr::Owned(body) = t.repr else {
@@ -2626,12 +2625,22 @@ fn one_value<D: TensorScalar>(
     }
 }
 
-fn payload_output<D: TensorScalar>(data: Vec<D>) -> tenferro_tensor::Result<Vec<Tensor>> {
-    Ok(vec![Tensor::from_vec_col_major(vec![data.len()], data)?])
+fn payload_output<D: TensorScalar>(
+    data: Vec<D>,
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
+    Ok(vec![tenferro_tensor::Tensor::from_vec_col_major(
+        vec![data.len()],
+        data,
+    )?])
 }
 
-fn scalar_output<D: TensorScalar>(value: D) -> tenferro_tensor::Result<Vec<Tensor>> {
-    Ok(vec![Tensor::from_vec_col_major(Vec::new(), vec![value])?])
+fn scalar_output<D: TensorScalar>(
+    value: D,
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
+    Ok(vec![tenferro_tensor::Tensor::from_vec_col_major(
+        Vec::new(),
+        vec![value],
+    )?])
 }
 
 /// The executor of [`CombineOp`]: the untracked `scale`/`axpby` kernel.
@@ -2640,7 +2649,7 @@ fn execute_combine(
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let (x, y) = match (inputs, op.beta) {
         ([x], None) => (x, None),
         ([x, y], Some(beta)) => (x, Some((y, beta))),
@@ -2673,7 +2682,7 @@ fn execute_inner(
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [lhs, rhs] = exact(INNER_FAMILY, inputs)?;
     with_dtype!(lhs.dtype(), INNER_FAMILY, |D| {
         let value: D =
@@ -2690,7 +2699,7 @@ fn execute_scale_by(
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input, scalar] = exact(SCALE_BY_FAMILY, inputs)?;
     with_dtype!(input.dtype(), SCALE_BY_FAMILY, |D| {
         let factor = one_value::<D>(SCALE_BY_FAMILY, scalar)?;
@@ -2708,7 +2717,7 @@ fn execute_adjoint(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(ADJOINT_FAMILY, inputs)?;
     with_dtype!(input.dtype(), ADJOINT_FAMILY, |D| {
         payload_output(
@@ -2730,7 +2739,7 @@ fn execute_norm(
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(NORM_FAMILY, inputs)?;
     with_dtype!(input.dtype(), NORM_FAMILY, |D| {
         let layout = &op.0;
@@ -2755,7 +2764,7 @@ fn execute_tr(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(TR_FAMILY, inputs)?;
     with_dtype!(input.dtype(), TR_FAMILY, |D| {
         let layout = &op.0;
@@ -2797,7 +2806,7 @@ fn execute_trace_identity(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(TRACE_IDENTITY_FAMILY, inputs)?;
     with_dtype!(input.dtype(), TRACE_IDENTITY_FAMILY, |D| {
         let value = one_value::<D>(TRACE_IDENTITY_FAMILY, input)?;
@@ -2814,7 +2823,7 @@ fn execute_scalar(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(SCALAR_FAMILY, inputs)?;
     with_dtype!(input.dtype(), SCALAR_FAMILY, |D| {
         scalar_output(rank0_value(input.as_slice::<D>()?))
@@ -2830,7 +2839,7 @@ fn execute_map<F: MapFamily>(
     engine: &mut dyn tenferro_tensor::Engine,
     store: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(F::FAMILY, inputs)?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
         op.0.execute(engine, input)
@@ -2844,7 +2853,7 @@ fn execute_scale_blocks(
     _: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
+) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
     let [input] = exact(SCALE_BLOCKS_FAMILY, inputs)?;
     with_dtype!(input.dtype(), SCALE_BLOCKS_FAMILY, |D| {
         payload_output(

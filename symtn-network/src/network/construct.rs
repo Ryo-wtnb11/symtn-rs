@@ -150,7 +150,7 @@ impl Network {
     /// [`Error::External`].
     pub fn plan<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         optimizer: &(impl DenseContractionOptimizer + ?Sized),
     ) -> Result<PlannedNetwork, Error>
     where
@@ -171,7 +171,7 @@ impl Network {
     /// optimizers answer [`ContractError::NotEnoughTensors`] for it.
     pub(crate) fn plan_admitted<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         optimizer: &(impl DenseContractionOptimizer + ?Sized),
     ) -> Result<PlannedNetwork, Error>
     where
@@ -248,7 +248,7 @@ impl Network {
     /// operands that passed [`Self::admit_typed`].
     pub(crate) fn plan_with<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         plan: ContractionPlan,
     ) -> Result<PlannedNetwork, Error>
     where
@@ -266,7 +266,7 @@ impl Network {
 
     pub(crate) fn bind_symmetric_sliced_plan<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         plan: SymmetricSlicedPlan,
     ) -> std::result::Result<BoundSymmetricSlicedPlan<R>, SymmetricSliceLowerError<Error>>
     where
@@ -376,10 +376,10 @@ impl Network {
     pub(crate) fn execute_symmetric_sliced<R, D>(
         &self,
         engines: &mut symtn::Engines<'_>,
-        tensors: &[&TensorMap<R, D>],
+        tensors: &[&Tensor<R, D>],
         plan: &SymmetricSlicedPlan,
         measured_payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D>, SymmetricSliceStats), Error>
+    ) -> Result<(Tensor<R, D>, SymmetricSliceStats), Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -511,7 +511,7 @@ impl Network {
 
     fn finish_typed_plan<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
         ir: NetworkIR,
         plan: ContractionPlan,
     ) -> Result<PlannedNetwork, Error>
@@ -564,7 +564,7 @@ impl Network {
 
     /// The operand checks of every typed entry: count, then
     /// [`network_operand_preflight`].
-    pub(super) fn admit_typed<R, D, S>(&self, tensors: &[&TensorMap<R, D, S>]) -> Result<(), Error>
+    pub(super) fn admit_typed<R, D, S>(&self, tensors: &[&Tensor<R, D, S>]) -> Result<(), Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -578,7 +578,7 @@ impl Network {
     /// Lowers operands that passed [`Self::admit_typed`].
     fn lower_typed<R, D, S>(
         &self,
-        tensors: &[&TensorMap<R, D, S>],
+        tensors: &[&Tensor<R, D, S>],
     ) -> Result<LoweredTypedNetwork<R>, Error>
     where
         R: TypedSectorAdmission,

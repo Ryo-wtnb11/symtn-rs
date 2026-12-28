@@ -20,7 +20,7 @@ use symtn::HermitianTol;
 
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::U1;
-use symtn::{Eigh, GradedSpace, Svd, TensorMap};
+use symtn::{Eigh, GradedSpace, Svd, Tensor};
 
 use crate::fixtures;
 
@@ -44,7 +44,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
             (-half..=half).map(|charge| (symtn::sector::charge(charge.into()), 3)),
         )
         .unwrap();
-        let host = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
+        let host = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, index| {
             1.0 + ((index[0] * 3 + index[1] * 5) % 7) as f64
         })
         .unwrap();

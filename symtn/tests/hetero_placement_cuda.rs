@@ -19,17 +19,17 @@
 
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats};
 use symtn::sector::U1;
-use symtn::{CpuEngine, CudaStorage, Device, Error, HeteroEngine, TensorMap};
+use symtn::{CpuEngine, CudaStorage, Device, Error, HeteroEngine, Tensor};
 
 use crate::common::cuda_engine;
 use crate::fixtures::{alternating, at, block_bytes, device_parts, hetero, G, H};
 use crate::legs::u1_leg;
 
-type Host = TensorMap<U1, f64>;
+type Host = Tensor<U1, f64>;
 
 fn fixture(cpu: &mut CpuEngine) -> Host {
     let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
-    TensorMap::rand_with_seed(cpu, [&leg], [&leg], 3).unwrap()
+    Tensor::rand_with_seed(cpu, [&leg], [&leg], 3).unwrap()
 }
 
 /// Bytes of the fixture's blocks on device 0 and on the Host under
@@ -89,7 +89,7 @@ fn device_round_trip() {
     let mut hx = hetero();
     let tensor = fixture(cpu);
     let (_, host_bytes) = split_bytes(&tensor);
-    let device: TensorMap<U1, f64, CudaStorage> = tensor.place(hx.cuda_mut(0).unwrap()).unwrap();
+    let device: Tensor<U1, f64, CudaStorage> = tensor.place(hx.cuda_mut(0).unwrap()).unwrap();
 
     reset_cuda_transfer_stats();
     let mixed = device.place(&mut hx.by(alternating)).unwrap();

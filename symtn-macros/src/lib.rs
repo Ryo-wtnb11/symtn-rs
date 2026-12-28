@@ -116,7 +116,7 @@ fn scalar_factor(span: Span, which: Macro) -> Error {
         span,
         format!(
             "{} does not take scalar factors; \
-             hint: scale the result with `TensorMap::scale`",
+             hint: scale the result with `Tensor::scale`",
             which.name()
         ),
     )
@@ -277,7 +277,7 @@ impl Notation {
             } else if input.peek(Token![+]) || input.peek(Token![-]) {
                 return Err(input.error(format!(
                     "{} contracts one product, not a sum; \
-                     hint: contract each term and add them with `TensorMap::axpby`",
+                     hint: contract each term and add them with `Tensor::axpby`",
                     which.name()
                 )));
             } else {
@@ -325,7 +325,7 @@ fn validate(contraction: &Notation, which: Macro) -> Result<()> {
                     format!(
                         "label `{label}` is repeated within one operand (an intra-operand \
                          trace), which {name} does not take; hint: trace it first with \
-                         `TensorMap::trace_pairs`"
+                         `Tensor::trace_pairs`"
                     ),
                 ));
             }

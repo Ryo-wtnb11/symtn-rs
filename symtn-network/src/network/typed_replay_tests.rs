@@ -6,7 +6,7 @@ use symtn::expert::SectorLeg;
 #[cfg(feature = "cuda")]
 use symtn::sector::ProductSector;
 use symtn::sector::{FermionParity, FermionParityIrrep, FusionRule, U1Irrep, U1, ZN};
-use symtn::{Complex64, GradedSpace, TensorMap};
+use symtn::{Complex64, GradedSpace, Tensor};
 
 use super::*;
 use crate::optimizer::ContractionStep;
@@ -16,9 +16,9 @@ use crate::{plan_cache, GreedyDenseOptimizer, Optimizer, Sliced};
 fn execute_sliced<R, D>(
     engine: &mut dyn symtn::Engine,
     planned: &PlannedNetwork,
-    tensors: &[&TensorMap<R, D>],
+    tensors: &[&Tensor<R, D>],
     payload_ceiling: usize,
-) -> std::result::Result<(TensorMap<R, D>, SymmetricSliceStats), Error>
+) -> std::result::Result<(Tensor<R, D>, SymmetricSliceStats), Error>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -32,7 +32,7 @@ where
 /// A sliced plan over hand-built slices, which no public planner produces.
 fn hand_sliced<R, D>(
     network: &Network,
-    tensors: &[&TensorMap<R, D>],
+    tensors: &[&Tensor<R, D>],
     plan: ContractionPlan,
     slices: SymmetricSlicePlan,
 ) -> PlannedNetwork
@@ -69,12 +69,7 @@ fn rank_four_orientation_inputs<D>(
     dimensions: [usize; 6],
     bias: f64,
     value: fn(f64, f64) -> D,
-) -> (
-    TensorMap<U1, D>,
-    TensorMap<U1, D>,
-    TensorMap<U1, D>,
-    TensorMap<U1, D>,
-)
+) -> (Tensor<U1, D>, Tensor<U1, D>, Tensor<U1, D>, Tensor<U1, D>)
 where
     D: TensorScalar + Copy + std::ops::Add<Output = D> + std::ops::Mul<Output = D>,
 {
@@ -90,21 +85,21 @@ where
     let a_dual = a.dual().unwrap();
     let f_dual = f.dual().unwrap();
     let e_dual = e.dual().unwrap();
-    let x = TensorMap::from_subblock_fn(engine, [&a, &f], [&c], |_, ijk| {
+    let x = Tensor::from_subblock_fn(engine, [&a, &f], [&c], |_, ijk| {
         value(
             1.0 + bias + ijk[0] as f64 + 2.0 * ijk[1] as f64 + 3.0 * ijk[2] as f64,
             1.0 + ijk[0] as f64 + ijk[2] as f64,
         )
     })
     .unwrap();
-    let y = TensorMap::from_subblock_fn(engine, [&c], [&b, &d], |_, ijk| {
+    let y = Tensor::from_subblock_fn(engine, [&c], [&b, &d], |_, ijk| {
         value(
             2.0 + 2.0 * bias + 2.0 * ijk[0] as f64 + 3.0 * ijk[1] as f64 + 5.0 * ijk[2] as f64,
             2.0 + ijk[0] as f64 + 2.0 * ijk[1] as f64 + ijk[2] as f64,
         )
     })
     .unwrap();
-    let z = TensorMap::from_subblock_fn(engine, [&a_dual, &f_dual, &d], [&e], |_, ijkl| {
+    let z = Tensor::from_subblock_fn(engine, [&a_dual, &f_dual, &d], [&e], |_, ijkl| {
         value(
             3.0 + 3.0 * bias
                 + 2.0 * ijkl[0] as f64
@@ -115,7 +110,7 @@ where
         )
     })
     .unwrap();
-    let expected = TensorMap::from_subblock_fn(engine, [&e_dual], [&b], |_, eb| {
+    let expected = Tensor::from_subblock_fn(engine, [&e_dual], [&b], |_, eb| {
         let mut sum = value(0.0, 0.0);
         for ai in 0..a_dim {
             for fi in 0..f_dim {
@@ -266,7 +261,7 @@ fn ordinary_workspace_replay_skips_payload_meter_snapshots() {
     let engine = &mut symtn::CpuEngine::serial();
     let bond = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let mut make = |shift| {
-        TensorMap::from_subblock_fn(engine, [&bond], [&bond], move |_, indices| {
+        Tensor::from_subblock_fn(engine, [&bond], [&bond], move |_, indices| {
             shift + indices[0] as f64 + 2.0 * indices[1] as f64
         })
         .unwrap()
@@ -312,8 +307,7 @@ fn symmetric_slice_binding_checks_adjoint_orientation_leg_and_rule() {
     let provider = Arc::new(U1);
     let codomain = GradedSpace::new(Arc::clone(&provider), [(charge(2), 1)]).unwrap();
     let domain = GradedSpace::new(provider, [(charge(-1), 2)]).unwrap();
-    let tensor =
-        TensorMap::<U1, f64>::rand_with_seed(engine, [&codomain], [&domain], 10_280).unwrap();
+    let tensor = Tensor::<U1, f64>::rand_with_seed(engine, [&codomain], [&domain], 10_280).unwrap();
     let written = vec![label("p"), label("x")];
     let effective = vec![label("x"), label("p")];
     let network = Network::new(
@@ -389,7 +383,7 @@ fn internal_symmetric_slices_match_unsliced_multisector_and_meter_cold_warm() {
     let provider = Arc::new(U1);
     let bond = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 3)]).unwrap();
     let mut make = |shift| {
-        TensorMap::from_subblock_fn(engine, [&bond], [&bond], move |trees, indices| {
+        Tensor::from_subblock_fn(engine, [&bond], [&bond], move |trees, indices| {
             shift
                 + trees.codomain_uncoupled()[0].charge() as f64
                 + indices[0] as f64
@@ -471,11 +465,11 @@ fn output_and_mixed_slices_scatter_by_output_position() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let lhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         (1 + ij[0] + 3 * ij[1]) as f64
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let rhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         (2 + 2 * ij[0] + ij[1]) as f64
     })
     .unwrap();
@@ -524,11 +518,11 @@ fn mixed_output_slice_keeps_structural_zero_jobs() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 1), (charge(1), 1)]).unwrap();
-    let lhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+    let lhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
         1.0 + trees.codomain_uncoupled()[0].charge() as f64
     })
     .unwrap();
-    let rhs = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
+    let rhs = Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, _| {
         2.0 + trees.codomain_uncoupled()[0].charge() as f64
     })
     .unwrap();
@@ -557,11 +551,11 @@ fn greedy_output_slice_plan_executes_end_to_end() {
     let wide = GradedSpace::new(Arc::clone(&provider), [(charge(0), 6)]).unwrap();
     let unit = GradedSpace::new(provider, [(charge(0), 1)]).unwrap();
     let lhs =
-        TensorMap::from_subblock_fn(engine, [&wide], [&unit], |_, ij| (1 + ij[0] + ij[1]) as f64)
+        Tensor::from_subblock_fn(engine, [&wide], [&unit], |_, ij| (1 + ij[0] + ij[1]) as f64)
             .unwrap();
-    let middle = TensorMap::from_subblock_fn(engine, [&unit], [&unit], |_, _| 2.0).unwrap();
+    let middle = Tensor::from_subblock_fn(engine, [&unit], [&unit], |_, _| 2.0).unwrap();
     let rhs =
-        TensorMap::from_subblock_fn(engine, [&unit], [&wide], |_, ij| (3 + ij[0] + ij[1]) as f64)
+        Tensor::from_subblock_fn(engine, [&unit], [&wide], |_, ij| (3 + ij[0] + ij[1]) as f64)
             .unwrap();
     let inputs = vec![
         vec![label("a"), label("b")],
@@ -602,7 +596,7 @@ fn mixed_slice_accumulator_uses_final_contraction_authority() {
         .iter()
         .enumerate()
         .map(|(operand, leg)| {
-            TensorMap::from_subblock_fn(engine, [leg], [leg], move |_, ij| {
+            Tensor::from_subblock_fn(engine, [leg], [leg], move |_, ij| {
                 (1 + operand + ij[0] + (operand + 2) * ij[1]) as f64
             })
             .unwrap()
@@ -669,8 +663,8 @@ fn mixed_symmetric_slice_legal_empty_returns_unsliced_zero_layout() {
     let provider = Arc::new(U1);
     let open = GradedSpace::new(Arc::clone(&provider), [(charge(0), 2)]).unwrap();
     let empty = GradedSpace::new(provider, [(charge(0), 0)]).unwrap();
-    let a = TensorMap::<_, f64>::zeros(engine, [&open], [&empty]).unwrap();
-    let b = TensorMap::<_, f64>::zeros(engine, [&empty], [&open]).unwrap();
+    let a = Tensor::<_, f64>::zeros(engine, [&open], [&empty]).unwrap();
+    let b = Tensor::<_, f64>::zeros(engine, [&empty], [&open]).unwrap();
     let inputs = vec![vec![label("a"), label("x")], vec![label("x"), label("c")]];
     let output = vec![label("a"), label("c")];
     let network = Network::new(
@@ -733,11 +727,11 @@ fn internal_slice_maps_nonselfdual_partner_from_authority_leg() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let plus = GradedSpace::new(provider, [(charge(1), 2)]).unwrap();
-    let a = TensorMap::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
+    let a = Tensor::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
         (1 + ij[0] + 2 * ij[1]) as f64
     })
     .unwrap();
-    let b = TensorMap::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
+    let b = Tensor::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
         (2 + 2 * ij[0] + ij[1]) as f64
     })
     .unwrap();
@@ -766,7 +760,7 @@ fn output_slice_scatter_uses_domain_side_nonselfdual_logical_leg() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let plus = GradedSpace::new(provider, [(charge(1), 3)]).unwrap();
-    let tensor = TensorMap::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
+    let tensor = Tensor::from_subblock_fn(engine, [&plus], [&plus], |_, ij| {
         (1 + ij[0] + 3 * ij[1]) as f64
     })
     .unwrap();
@@ -799,7 +793,7 @@ fn zero_step_conjugated_output_slice_scatter_reads_lazy_adjoint() {
     let plus = U1Irrep::new(1).unwrap();
     let rows = GradedSpace::new(Arc::clone(&provider), [(plus, 2)]).unwrap();
     let columns = GradedSpace::new(provider, [(plus, 3)]).unwrap();
-    let tensor = TensorMap::from_subblock_fn(engine, [&rows], [&columns], |_, ij| {
+    let tensor = Tensor::from_subblock_fn(engine, [&rows], [&columns], |_, ij| {
         Complex64::new((ij[0] + 2 * ij[1]) as f64, (1 + ij[0] + ij[1]) as f64)
     })
     .unwrap();
@@ -834,8 +828,7 @@ fn compact_input_preflight_applies_to_output_slices() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let leg = GradedSpace::new(provider, [(charge(0), 2)]).unwrap();
-    let compact =
-        TensorMap::<_, f64>::diagonal(engine, &leg, [(charge(0), vec![1.0, 1.0])]).unwrap();
+    let compact = Tensor::<_, f64>::diagonal(engine, &leg, [(charge(0), vec![1.0, 1.0])]).unwrap();
     assert!(__network::network_has_compact_payload(&compact));
     let labels = vec![label("a"), label("b")];
     let network = Network::new(
@@ -898,11 +891,11 @@ where
 {
     let provider = Arc::new(FermionParity);
     let odd = GradedSpace::new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
-    let a = TensorMap::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
+    let a = Tensor::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
         D::from_real((1 + ij[0] + 2 * ij[1]) as f64)
     })
     .unwrap();
-    let b = TensorMap::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
+    let b = Tensor::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
         D::from_real((2 + 2 * ij[0] + ij[1]) as f64)
     })
     .unwrap();
@@ -933,14 +926,14 @@ fn fermionic_complex_conjugated_operand_mixed_slice_matches_unsliced() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(FermionParity);
     let odd = GradedSpace::new(provider, [(FermionParityIrrep::ODD, 2)]).unwrap();
-    let a = TensorMap::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
+    let a = Tensor::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
         Complex64::new(
             (1 + ij[0] + 2 * ij[1]) as f64,
             (2 + 3 * ij[0] + ij[1]) as f64,
         )
     })
     .unwrap();
-    let b = TensorMap::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
+    let b = Tensor::from_subblock_fn(engine, [&odd], [&odd], |_, ij| {
         Complex64::new(
             (2 + 2 * ij[0] + ij[1]) as f64,
             -((1 + ij[0] + 4 * ij[1]) as f64),
@@ -1078,7 +1071,7 @@ fn host_diagonal_operands_classify_as_compact_for_device_admission() {
     // Why: the device preflight reads only `network_reuse_class`; this
     // pins that a diagonal payload reports `Compact` through it.
     let space = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-    let dense = TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 748_200).unwrap();
+    let dense = Tensor::<U1, f64>::rand_with_seed(engine, [&space], [&space], 748_200).unwrap();
     let symtn::Svd { s: compact, .. } = dense.svd_compact(engine, &[0], &[1]).unwrap();
     assert!(device_operand_admission(
         true,
@@ -1141,8 +1134,8 @@ fn assert_asymmetric_cuda_plan_parity<R>(
         + SectorCodec
         + std::fmt::Debug,
 {
-    let a = TensorMap::<R, f64>::rand_with_seed(engine, [x0, x1], [y], seed).unwrap();
-    let b = TensorMap::rand_with_seed(engine, [x1], [z0, z1], seed + 1).unwrap();
+    let a = Tensor::<R, f64>::rand_with_seed(engine, [x0, x1], [y], seed).unwrap();
+    let b = Tensor::rand_with_seed(engine, [x1], [z0, z1], seed + 1).unwrap();
     let a_cuda = a.place(cuda).unwrap();
     let b_cuda = b.place(cuda).unwrap();
     let network = Network::new(
@@ -1270,7 +1263,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
     let bad = GradedSpace::new(Arc::clone(&provider), [(charge(1), 2)]).unwrap();
     let host_tensors = (0..3)
         .map(|seed| {
-            TensorMap::<U1, f64>::rand_with_seed(engine, [&good], [&good], 748_220 + seed).unwrap()
+            Tensor::<U1, f64>::rand_with_seed(engine, [&good], [&good], 748_220 + seed).unwrap()
         })
         .collect::<Vec<_>>();
     let tensors = host_tensors
@@ -1403,7 +1396,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
         }
     }
 
-    let bad_rhs = TensorMap::<U1, f64>::rand_with_seed(engine, [&bad], [&good], 748_230)
+    let bad_rhs = Tensor::<U1, f64>::rand_with_seed(engine, [&bad], [&good], 748_230)
         .unwrap()
         .place(cuda)
         .unwrap();
@@ -1468,9 +1461,9 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     let right = space(&provider, 10);
     let tail = space(&provider, 11);
     let left_dual = left.dual().unwrap();
-    let a = TensorMap::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 1).unwrap();
-    let b = TensorMap::rand_with_seed(engine, [&bond], [&right], 2).unwrap();
-    let c = TensorMap::rand_with_seed(engine, [&left_dual], [&tail], 3).unwrap();
+    let a = Tensor::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 1).unwrap();
+    let b = Tensor::rand_with_seed(engine, [&bond], [&right], 2).unwrap();
+    let c = Tensor::rand_with_seed(engine, [&left_dual], [&tail], 3).unwrap();
     let planned = crossed_plan();
     let mut workspace = NetworkExecutionWorkspace::default();
     let refs = [&a, &b, &c];
@@ -1514,7 +1507,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
 
     let other_bond = space(&other_provider, 8);
     let other_right = space(&other_provider, 10);
-    let rhs_drift = TensorMap::rand_with_seed(engine, [&other_bond], [&other_right], 4).unwrap();
+    let rhs_drift = Tensor::rand_with_seed(engine, [&other_bond], [&other_right], 4).unwrap();
     drop(
         planned
             .execute(engine, &[&a, &rhs_drift, &c], &mut workspace)
@@ -1546,7 +1539,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
         retained.dense_data().unwrap().as_ptr()
     );
     let bad_bond = space(&provider, 7);
-    let bad_rhs = TensorMap::rand_with_seed(engine, [&bad_bond], [&right], 5).unwrap();
+    let bad_rhs = Tensor::rand_with_seed(engine, [&bad_bond], [&right], 5).unwrap();
     assert!(matches!(
         planned.execute(engine, &[&a, &bad_rhs, &c], &mut workspace),
         Err(symtn::Error::InvalidArgument(reason))
@@ -1564,7 +1557,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     );
 
     let other_left = space(&other_provider, 9);
-    let lhs_drift = TensorMap::rand_with_seed(engine, [&other_left], [&other_bond], 6).unwrap();
+    let lhs_drift = Tensor::rand_with_seed(engine, [&other_left], [&other_bond], 6).unwrap();
     drop(
         planned
             .execute(engine, &[&lhs_drift, &b, &c], &mut workspace)
@@ -1581,8 +1574,8 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     let wide_left = space(&other_provider, 12);
     let other_tail = space(&other_provider, 11);
     let wide_c =
-        TensorMap::rand_with_seed(engine, [&wide_left.dual().unwrap()], [&other_tail], 7).unwrap();
-    let wide_a = TensorMap::rand_with_seed(engine, [&wide_left], [&other_bond], 8).unwrap();
+        Tensor::rand_with_seed(engine, [&wide_left.dual().unwrap()], [&other_tail], 7).unwrap();
+    let wide_a = Tensor::rand_with_seed(engine, [&wide_left], [&other_bond], 8).unwrap();
     drop(
         planned
             .execute(engine, &[&wide_a, &rhs_drift, &wide_c], &mut workspace)
@@ -1624,9 +1617,9 @@ fn typed_replay_restores_buffers_after_injected_failures() {
     let bond = space(4);
     let right = space(6);
     let tail = space(7);
-    let a = TensorMap::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 11).unwrap();
-    let b = TensorMap::rand_with_seed(engine, [&bond], [&right], 12).unwrap();
-    let c = TensorMap::rand_with_seed(engine, [&left.dual().unwrap()], [&tail], 13).unwrap();
+    let a = Tensor::<U1, f64>::rand_with_seed(engine, [&left], [&bond], 11).unwrap();
+    let b = Tensor::rand_with_seed(engine, [&bond], [&right], 12).unwrap();
+    let c = Tensor::rand_with_seed(engine, [&left.dual().unwrap()], [&tail], 13).unwrap();
     let refs = [&a, &b, &c];
     let mut planned = crossed_plan();
     let mut workspace = NetworkExecutionWorkspace::default();
@@ -1696,9 +1689,9 @@ fn typed_split_moving_step_is_one_contract_equal_to_contract_then_permute() {
     let engine = &mut symtn::CpuEngine::serial();
     let provider = Arc::new(U1);
     let space = GradedSpace::new(provider, [(charge(0), 3)]).unwrap();
-    let a = TensorMap::<U1, f64>::rand_with_seed(engine, [&space], [&space], 31).unwrap();
-    let b = TensorMap::rand_with_seed(engine, [&space], [&space, &space], 32).unwrap();
-    let c = TensorMap::rand_with_seed(engine, [&space, &space], [&space], 33).unwrap();
+    let a = Tensor::<U1, f64>::rand_with_seed(engine, [&space], [&space], 31).unwrap();
+    let b = Tensor::rand_with_seed(engine, [&space], [&space, &space], 32).unwrap();
+    let c = Tensor::rand_with_seed(engine, [&space, &space], [&space], 33).unwrap();
     let network = Network::new(
         vec![
             vec![label("b"), label("d"), label("e")],
@@ -1815,10 +1808,10 @@ fn plan_with_rejects_a_plan_that_does_not_cover_the_network() {
     let space =
         |degeneracy| GradedSpace::new(Arc::clone(&provider), [(charge(0), degeneracy)]).unwrap();
     let (i, j, k, x, y) = (space(2), space(3), space(4), space(2), space(3));
-    let a = TensorMap::<U1, f64>::rand_with_seed(engine, [&i], [&j], 31).unwrap();
-    let b = TensorMap::rand_with_seed(engine, [&j], [&k], 32).unwrap();
-    let c = TensorMap::rand_with_seed(engine, [&x], [&y], 33).unwrap();
-    let d = TensorMap::rand_with_seed(engine, [&y], [&x], 34).unwrap();
+    let a = Tensor::<U1, f64>::rand_with_seed(engine, [&i], [&j], 31).unwrap();
+    let b = Tensor::rand_with_seed(engine, [&j], [&k], 32).unwrap();
+    let c = Tensor::rand_with_seed(engine, [&x], [&y], 33).unwrap();
+    let d = Tensor::rand_with_seed(engine, [&y], [&x], 34).unwrap();
     let s = Network::new(
         vec![
             vec![TemporaryLabel::from("x"), TemporaryLabel::from("y")],
@@ -1910,7 +1903,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
     let leg = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 3)]).unwrap();
     let host = (0..3)
         .map(|seed| {
-            TensorMap::<U1, f64>::rand_with_seed(engine, [&leg], [&leg], 748_240 + seed).unwrap()
+            Tensor::<U1, f64>::rand_with_seed(engine, [&leg], [&leg], 748_240 + seed).unwrap()
         })
         .collect::<Vec<_>>();
     let labels = |names: &[&str]| names.iter().copied().map(label).collect::<Vec<_>>();
@@ -1991,7 +1984,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
         .intermediates
         .iter()
         .any(|buffers| buffers.output.is_some()));
-    let wrong_rank = TensorMap::<U1, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], 748_250)
+    let wrong_rank = Tensor::<U1, f64>::rand_with_seed(engine, [&leg, &leg], [&leg], 748_250)
         .unwrap()
         .place(second)
         .unwrap();
@@ -2043,11 +2036,11 @@ fn checked_generic_sliced_late_provider_failure_is_typed_and_recovers() {
         .irrep(&[1, 1])
         .unwrap();
     let leg = GradedSpace::new(Arc::clone(&provider), [(octet, 2)]).unwrap();
-    let lhs: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let lhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         (1 + ij[0] + 3 * ij[1]) as f64
     })
     .unwrap();
-    let rhs: TensorMap<_, f64> = TensorMap::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
+    let rhs: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, ij| {
         (2 + 2 * ij[0] + ij[1]) as f64
     })
     .unwrap();
@@ -2139,16 +2132,16 @@ mod mixed_host {
     use super::*;
     use symtn::{CpuEngine, Device, HeteroEngine, Mixed};
 
-    type Host = TensorMap<U1, f64>;
+    type Host = Tensor<U1, f64>;
 
     /// `Q: W ← V`, `N: W ← U`, `P: U ← X` with three U(1) sectors of
     /// distinct sizes.
     fn operands(cpu: &mut CpuEngine) -> [Host; 3] {
         let [v, w, u, x] = crate::legs::zigzag_u1_legs();
         [
-            TensorMap::rand_with_seed(cpu, [&w], [&v], 5).unwrap(),
-            TensorMap::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
-            TensorMap::rand_with_seed(cpu, [&u], [&x], 7).unwrap(),
+            Tensor::rand_with_seed(cpu, [&w], [&v], 5).unwrap(),
+            Tensor::rand_with_seed(cpu, [&w], [&u], 6).unwrap(),
+            Tensor::rand_with_seed(cpu, [&u], [&x], 7).unwrap(),
         ]
     }
 
@@ -2165,11 +2158,11 @@ mod mixed_host {
         .unwrap()
     }
 
-    fn on_host(hx: &mut HeteroEngine, tensor: &Host) -> TensorMap<U1, f64, Mixed<f64>> {
+    fn on_host(hx: &mut HeteroEngine, tensor: &Host) -> Tensor<U1, f64, Mixed<f64>> {
         tensor.place(&mut hx.by(|_| Device::Host)).unwrap()
     }
 
-    fn assert_close(cpu: &mut CpuEngine, got: &TensorMap<U1, f64, Mixed<f64>>, want: &Host) {
+    fn assert_close(cpu: &mut CpuEngine, got: &Tensor<U1, f64, Mixed<f64>>, want: &Host) {
         let got = got.place(cpu).unwrap();
         assert_eq!(got.codomain(), want.codomain());
         assert_eq!(got.domain(), want.domain());
@@ -2213,7 +2206,7 @@ mod mixed_host {
     fn long_chain(cpu: &mut CpuEngine, host: &[Host; 3]) -> (Network, Host) {
         let v = host[0].domain()[0].clone();
         let x = host[2].domain()[0].clone();
-        let y = TensorMap::rand_with_seed(cpu, [&x], [&v], 8).unwrap();
+        let y = Tensor::rand_with_seed(cpu, [&x], [&v], 8).unwrap();
         let network = Network::new(
             [["k", "a"], ["k", "b"], ["b", "c"], ["c", "d"]],
             [true, false, false, false],

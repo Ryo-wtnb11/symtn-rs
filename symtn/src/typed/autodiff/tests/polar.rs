@@ -25,8 +25,8 @@ fn positive<T, const RIGHT: bool>(f: &[T; 2]) -> &T {
 /// `W P` (`P Wᴴ` for right polar), which is `A`.
 fn rebuilt<R, D, S, const RIGHT: bool>(
     cx: &mut impl ExecContext,
-    f: &[TensorMap<R, D, S>; 2],
-) -> TensorMap<R, D, S>
+    f: &[Tensor<R, D, S>; 2],
+) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -132,7 +132,7 @@ fn polar_first_order() {
 /// `Σ_c dim(c) [Σ_ij |K_ij − conj(K_ji)|² / (2(σ_i + σ_j)) + Σ_j ‖X_j‖² /
 /// σ_j]` with `K = Uᴴ δ V` and `X = (1 − UUᴴ) δ V`, the sum weighted by
 /// `dim(c)` through `tr`.
-fn nuclear_second<R, D>(engine: &mut CpuEngine, a: &TensorMap<R, D>, delta: &TensorMap<R, D>) -> f64
+fn nuclear_second<R, D>(engine: &mut CpuEngine, a: &Tensor<R, D>, delta: &Tensor<R, D>) -> f64
 where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -311,7 +311,7 @@ fn polar_third_order() {
 
 /// Per sector of `t`'s payload (`rows × cols` blocks), the largest modulus
 /// in its last column: the column past the rank of a [`deficient`] sector.
-fn last_columns<R, D>(t: &TensorMap<R, D>) -> Vec<(crate::sector::SectorId, f64)>
+fn last_columns<R, D>(t: &Tensor<R, D>) -> Vec<(crate::sector::SectorId, f64)>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -334,10 +334,7 @@ where
 /// `V`, the right singular vectors of `a` (`U` for right polar: the
 /// eigenvectors of `P`), its last column past the rank of a [`deficient`]
 /// sector, unique up to phase there.
-fn eigenvectors<R, D, const RIGHT: bool>(
-    engine: &mut CpuEngine,
-    a: &TensorMap<R, D>,
-) -> TensorMap<R, D>
+fn eigenvectors<R, D, const RIGHT: bool>(engine: &mut CpuEngine, a: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -429,7 +426,7 @@ where
 fn along_twice<R, D, const RIGHT: bool>(
     engine: &mut CpuEngine,
     f: &Fixture<R, D, RIGHT>,
-    a: &TensorMap<R, D>,
+    a: &Tensor<R, D>,
     tol: FactorizationAdTol,
     loss: TrackedLoss<'_, R, D, PolarOp<RIGHT>>,
 ) -> ([f64; 3], Vec<Caution>)
@@ -924,7 +921,7 @@ fn dense_solve(
 }
 
 /// [`dense_solve`] per coupled sector of `x`, `P`'s block from `p`.
-fn sylvester_oracle<R, D>(solve: Solve, x: &TensorMap<R, D>, p: &TensorMap<R, D>) -> TensorMap<R, D>
+fn sylvester_oracle<R, D>(solve: Solve, x: &Tensor<R, D>, p: &Tensor<R, D>) -> Tensor<R, D>
 where
     R: TypedSectorAdmission,
     D: FactorizationScalar,
@@ -950,14 +947,14 @@ where
 }
 
 /// The left polar kernel's `[w, p, vh, s]` of the owned dense `a`.
-fn eigenbasis<R, D>(engine: &mut CpuEngine, a: &TensorMap<R, D>) -> [TensorMap<R, D>; 4]
+fn eigenbasis<R, D>(engine: &mut CpuEngine, a: &Tensor<R, D>) -> [Tensor<R, D>; 4]
 where
     R: TensorRule<D>,
     D: FactorizationScalar,
 {
     let source = BoundDynamicTensorRef::try_new(a.logical_space(), a.dense_data().unwrap());
     let source = FactorSource::Dense(source.unwrap());
-    TensorMap::polar_eigenbasis_of(&mut engine.engines(), source, false).unwrap()
+    Tensor::polar_eigenbasis_of(&mut engine.engines(), source, false).unwrap()
 }
 
 /// A positive definite `P` on `legs` copies of the leg (codomain and
@@ -967,12 +964,12 @@ where
 /// `t₁`, `t₂` a direction `[δX, δP]`, `δP` Hermitian and scaled by `0.1`.
 struct SylvesterFixture<R: TypedSectorAdmission, D> {
     solve: Solve,
-    x: TensorMap<R, D>,
-    p: TensorMap<R, D>,
-    vh: TensorMap<R, D>,
-    s: TensorMap<R, D>,
-    c: TensorMap<R, D>,
-    dirs: [[TensorMap<R, D>; 2]; 2],
+    x: Tensor<R, D>,
+    p: Tensor<R, D>,
+    vh: Tensor<R, D>,
+    s: Tensor<R, D>,
+    c: Tensor<R, D>,
+    dirs: [[Tensor<R, D>; 2]; 2],
     dim: fn(&R::Sector) -> f64,
 }
 
@@ -989,8 +986,7 @@ where
     D: FactorizationScalar + SpectrumMagnitude,
 {
     let rand = |engine: &mut CpuEngine, seed, codomain: usize| {
-        TensorMap::<R, D>::rand_with_seed(engine, vec![leg; codomain], vec![leg; legs], seed)
-            .unwrap()
+        Tensor::<R, D>::rand_with_seed(engine, vec![leg; codomain], vec![leg; legs], seed).unwrap()
     };
     let a = rand(engine, 1, legs);
     let a = PolarOp::<false>::with_spectrum(engine, &a, values);
@@ -1030,9 +1026,9 @@ where
     fn tracked(
         &self,
         s: &mut AdSession<'_>,
-        x: &TensorMap<R, D, Tracked>,
-        p: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
+        x: &Tensor<R, D, Tracked>,
+        p: &Tensor<R, D, Tracked>,
+    ) -> Result<Tensor<R, D, Tracked>, Error> {
         let (vh, values) = (s.constant(&self.vh)?, s.constant(&self.s)?);
         sylvester(&mut s.engines(), [x, p, &vh, &values], self.solve, STRICT)
     }
@@ -1087,7 +1083,7 @@ where
 
     /// The op's value at `x` and `p`, with `p`'s own eigenbasis from the
     /// polar kernel.
-    fn value_at(&self, engine: &mut CpuEngine, p: &TensorMap<R, D>) -> TensorMap<R, D> {
+    fn value_at(&self, engine: &mut CpuEngine, p: &Tensor<R, D>) -> Tensor<R, D> {
         let [_, _, vh, values] = eigenbasis(engine, p);
         let ad = AdRuntime::new().unwrap();
         let s = &mut ad.session(engine).unwrap();

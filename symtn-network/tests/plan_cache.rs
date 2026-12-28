@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 use symtn::{ContractSpec, Engine};
 
 use symtn::sector::{charge, U1};
-use symtn::{GradedSpace, TensorMap};
+use symtn::{GradedSpace, Tensor};
 use symtn_network::{plan_cache, PlanCacheConfig, ReplanPolicy, WorkspaceStats};
 
 use crate::network_support;
@@ -20,10 +20,10 @@ fn pair(
     engine: &mut dyn Engine,
     space: &GradedSpace<U1>,
     seed: u64,
-) -> (TensorMap<U1, f64>, TensorMap<U1, f64>) {
+) -> (Tensor<U1, f64>, Tensor<U1, f64>) {
     (
-        TensorMap::rand_with_seed(engine, [space], [space], seed).unwrap(),
-        TensorMap::rand_with_seed(engine, [space], [space], seed + 1).unwrap(),
+        Tensor::rand_with_seed(engine, [space], [space], seed).unwrap(),
+        Tensor::rand_with_seed(engine, [space], [space], seed + 1).unwrap(),
     )
 }
 
@@ -502,12 +502,12 @@ fn automatic_limit_not_raised_for_another_network() {
     let [two, eight, wide] = [2, 8, 3072].map(|dim| space(provider.clone(), dim));
     let mut operands = |[i, j, k, l]: [&GradedSpace<U1>; 4]| {
         [(i, j), (j, k), (k, l)]
-            .map(|(row, col)| TensorMap::<_, f64>::rand_with_seed(engine, [row], [col], 1).unwrap())
+            .map(|(row, col)| Tensor::<_, f64>::rand_with_seed(engine, [row], [col], 1).unwrap())
     };
     let small = operands([&two, &eight, &two, &eight]);
     let large = operands([&wide, &two, &wide, &two]);
     let (first, second) = (chain(["i", "l"]), chain(["l", "i"]));
-    let mut run = |network: &symtn_network::Network, [a, b, c]: &[TensorMap<_, f64>; 3]| {
+    let mut run = |network: &symtn_network::Network, [a, b, c]: &[Tensor<_, f64>; 3]| {
         drop(network.contract(engine, &[a, b, c]).unwrap());
         plan_cache::workspace_stats(engine)
     };
@@ -656,8 +656,8 @@ fn output_order_and_split_key_separate_cached_step_specs() {
         space(Arc::clone(&provider), 4),
         space(Arc::clone(&provider), 5),
     );
-    let a = TensorMap::<U1, f64>::rand_with_seed(engine, [&p, &q], [&c], 71).unwrap();
-    let b = TensorMap::rand_with_seed(engine, [&c], [&r], 72).unwrap();
+    let a = Tensor::<U1, f64>::rand_with_seed(engine, [&p, &q], [&c], 71).unwrap();
+    let b = Tensor::rand_with_seed(engine, [&c], [&r], 72).unwrap();
     let chain = a
         .contract(engine, &b, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap();

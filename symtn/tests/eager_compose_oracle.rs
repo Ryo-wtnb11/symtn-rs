@@ -21,18 +21,14 @@ use std::sync::Arc;
 use num_complex::{Complex32, Complex64};
 use symtn::error::{CoreError, OperationError};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
-use symtn::{Error, GradedSpace, TensorMap};
+use symtn::{Error, GradedSpace, Tensor};
 
 use braiding_probe::{ProbeSector, RealBraidingProbe};
 use common::Payload;
 use prepared::{compose_oracle, fz2u1_legs, members, su2_legs, u1_legs};
 
-fn assert_oracle<R, D>(
-    what: &str,
-    actual: &TensorMap<R, D>,
-    a: &TensorMap<R, D>,
-    b: &TensorMap<R, D>,
-) where
+fn assert_oracle<R, D>(what: &str, actual: &Tensor<R, D>, a: &Tensor<R, D>, b: &Tensor<R, D>)
+where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
             Error = symtn::error::FusionAlgebraError,
@@ -79,7 +75,7 @@ where
     let b = members::<R, D>(&[&w], &[&v], 1, 2).remove(0);
     let c = members::<R, D>(&[&v], &[&v], 1, 3).remove(0);
     let mut materialized =
-        |t: &TensorMap<R, D>| t.adjoint(engine).unwrap().materialize(engine).unwrap();
+        |t: &Tensor<R, D>| t.adjoint(engine).unwrap().materialize(engine).unwrap();
     let (a_h, b_h, c_h) = (materialized(&a), materialized(&b), materialized(&c));
 
     let ab = a.compose(engine, &b).unwrap();
@@ -130,7 +126,7 @@ where
     // in the degeneracy of that sector); both orders are rejected. The total
     // dimension check reports the lhs domain first, the degeneracy check
     // the rhs codomain.
-    let space_mismatch = |result: Result<TensorMap<R, D>, Error>, (expected, actual)| match result {
+    let space_mismatch = |result: Result<Tensor<R, D>, Error>, (expected, actual)| match result {
         Err(Error::Operation(error)) => match *error {
             OperationError::Core(CoreError::DimensionMismatch {
                 expected: e,

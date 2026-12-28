@@ -17,13 +17,13 @@ use symtn::bounds::{AdvancedLinalgScalar, CudaFactorizationPayload, FactorScalar
 use symtn::error::BatchError;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{U1Irrep, U1};
-use symtn::{CpuEngine, CudaEngine, CudaStorage, Eig, Error, StackedTensorMap, TensorMap};
+use symtn::{CpuEngine, CudaEngine, CudaStorage, Eig, Error, StackedTensor, Tensor};
 
 use crate::common::{cuda_engine, DevicePayload};
 use crate::legs::u1_leg;
 
-type Host<D> = TensorMap<U1, D>;
-type Device<D> = TensorMap<U1, D, CudaStorage<D>>;
+type Host<D> = Tensor<U1, D>;
+type Device<D> = Tensor<U1, D, CudaStorage<D>>;
 type Factors<D> = Eig<Device<<D as FactorScalar>::Eig>>;
 
 trait EigPayload:
@@ -118,7 +118,7 @@ fn tensor<D: EigPayload>(sectors: &[Vec<Part>; 3]) -> Host<D> {
     let blocks = [0, 1, 2].map(|charge| matrix(&sectors[charge]));
     let leg = u1_leg(&[0, 1, 2].map(|charge| (charge as i32, blocks[charge].len())));
     let place = |sector: &U1Irrep| (0..3).find(|&c| U1Irrep::new(c as i32).unwrap() == *sector);
-    TensorMap::from_subblock_fn(&mut CpuEngine::serial(), [&leg], [&leg], |trees, index| {
+    Tensor::from_subblock_fn(&mut CpuEngine::serial(), [&leg], [&leg], |trees, index| {
         let value = blocks[place(trees.coupled()).unwrap()][index[0]][index[1]] * factor::<D>();
         D::entry(value.re, value.im)
     })
@@ -206,10 +206,7 @@ fn place<D: EigPayload>(factors: &Factors<D>) -> [Host<D::Eig>; 2] {
 fn gate<D: EigPayload>(cuda: &mut CudaEngine, members: &[[Vec<Part>; 3]], near: f64) {
     let host = &mut CpuEngine::serial();
     let inputs: Vec<Host<D>> = members.iter().map(tensor).collect();
-    let stack = StackedTensorMap::pack(&inputs)
-        .unwrap()
-        .place(cuda)
-        .unwrap();
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
     let before = cuda_transfer_stats().solver_calls;
     let Eig { d, v } = stack.eig_full(cuda, &[0], &[1]).unwrap();
     let solves = cuda_transfer_stats().solver_calls - before;
@@ -288,7 +285,7 @@ fn a_refused_call_leaves_the_engine_usable() {
     let good = tensor::<f64>(&separated(0));
     let bad = good.scale(host, f64::NAN).unwrap();
     let device = bad.place(cuda).unwrap();
-    let stack = StackedTensorMap::pack(&[&good, &bad]).unwrap();
+    let stack = StackedTensor::pack(&[&good, &bad]).unwrap();
     let stack = stack.place(cuda).unwrap();
     let adjoint = good.place(cuda).unwrap().adjoint(cuda).unwrap();
     let eager = bad.eig_full(host, &[0], &[1]).err();
@@ -313,7 +310,7 @@ fn a_refused_call_leaves_the_engine_usable() {
     gate::<f64>(cuda, &[separated(1)], 1e-11);
 
     let empty = u1_leg(&[]);
-    let empty: Host<f64> = TensorMap::zeros(host, [&empty], [&empty]).unwrap();
+    let empty: Host<f64> = Tensor::zeros(host, [&empty], [&empty]).unwrap();
     let empty = empty.place(cuda).unwrap();
     assert!(empty.eig_vals(cuda, &[0], &[1]).unwrap().is_empty());
     empty.eig_full(cuda, &[0], &[1]).unwrap();

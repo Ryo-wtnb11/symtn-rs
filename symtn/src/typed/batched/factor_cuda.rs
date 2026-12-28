@@ -170,7 +170,7 @@ where
 /// already submitted on it finishes first.
 pub(super) fn factor_stack_cuda<R, D, O>(
     engines: &mut Engines<'_>,
-    source: &StackedTensorMap<R, D, CudaStorage<D>>,
+    source: &StackedTensor<R, D, CudaStorage<D>>,
     routes: &StackRoutes<R>,
     op: &O,
 ) -> Result<StackPayloads<CudaStorage<D>, CudaStorage<RealOf<D>>>, BatchError>
@@ -199,7 +199,7 @@ where
 /// solve.
 pub(super) fn admit_members<R, D, O>(
     cuda: &mut CudaDenseContext,
-    source: &StackedTensorMap<R, D, CudaStorage<D>>,
+    source: &StackedTensor<R, D, CudaStorage<D>>,
     routes: &StackRoutes<R>,
     op: &O,
 ) -> Result<(), BatchError>
@@ -225,7 +225,7 @@ where
 /// download for the stack.
 fn require_hermitian_members<R, D>(
     cuda: &mut CudaDenseContext,
-    source: &StackedTensorMap<R, D, CudaStorage<D>>,
+    source: &StackedTensor<R, D, CudaStorage<D>>,
     routes: &StackRoutes<R>,
     tol: HermitianTol,
 ) -> Result<(), BatchError>

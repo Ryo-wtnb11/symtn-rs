@@ -36,11 +36,11 @@ on_each_engine! {
                 ],
             )
             .unwrap();
-            let a = TensorMap::<_, Complex64>::from_subblock_fn(
+            let a = Tensor::<_, Complex64>::from_subblock_fn(
                 engine, [&su2], [&su2], |_, indices| complex_entry(indices, seed),
             )
             .unwrap();
-            let b = TensorMap::<_, Complex64>::from_subblock_fn(
+            let b = Tensor::<_, Complex64>::from_subblock_fn(
                 engine, [&su2], [&su2], |_, indices| complex_entry(indices, seed + 2.0),
             )
             .unwrap();
@@ -83,9 +83,9 @@ on_each_engine! {
         let provider = Arc::new(FermionParity);
         let odd = GradedSpace::new(Arc::clone(&provider), [(FermionParityIrrep::ODD, 1)]).unwrap();
         let odd_dual = odd.dual().unwrap();
-        let lhs = TensorMap::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 2.0)
+        let lhs = Tensor::from_subblock_fn(engine, [&odd], [&odd_dual], |_, _| 2.0)
             .unwrap();
-        let rhs = TensorMap::from_subblock_fn(engine, [&odd_dual], [&odd], |_, _| 3.0)
+        let rhs = Tensor::from_subblock_fn(engine, [&odd_dual], [&odd], |_, _| 3.0)
             .unwrap();
         let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
 
@@ -106,19 +106,19 @@ on_each_engine! {
         let device = &mut B::engine();
         let engine = &mut symtn::CpuEngine::serial();
         let u1 = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
-        let a = TensorMap::<_, Complex64>::from_subblock_fn(
+        let a = Tensor::<_, Complex64>::from_subblock_fn(
             engine, [&u1], [&u1],
             |_, indices| complex_entry(indices, 1.0) * Complex64::new(1.0, indices[1] as f64 + 1.0),
         )
         .unwrap();
-        let b = TensorMap::<_, Complex64>::from_subblock_fn(
+        let b = Tensor::<_, Complex64>::from_subblock_fn(
             engine, [&u1], [&u1],
             |_, indices| complex_entry(indices, 3.0) * Complex64::new(indices[0] as f64 + 1.0, -1.0),
         )
         .unwrap();
         assert_eq!(a.subblock_count(), 1);
 
-        let block = |tensor: &TensorMap<U1, Complex64>| {
+        let block = |tensor: &Tensor<U1, Complex64>| {
             let block = tensor.subblock(0).unwrap();
             assert_eq!(block.shape(), [2, 2]);
             let (offset, strides) = (block.offset(), block.strides().to_vec());

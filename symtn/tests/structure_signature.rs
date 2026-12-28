@@ -28,7 +28,7 @@ fn set_structure_cache_byte_budget(kind: StructureCacheKind, bytes: u64) {
 }
 
 use symtn::sector::{FermionParity, FermionParityIrrep, Product, ProductSector, U1Irrep, U1};
-use symtn::{GradedSpace, StructureSignature, TensorMap};
+use symtn::{GradedSpace, StructureSignature, Tensor};
 
 type Fz2U1Rule = Product<FermionParity, U1>;
 
@@ -56,7 +56,7 @@ macro_rules! check_fixture {
         let label: &str = $label;
         let leg = $leg;
         let mut build = |codomain: [_; 2], domain: [_; 1]| {
-            TensorMap::<_, f64>::zeros($engine, codomain, domain).unwrap()
+            Tensor::<_, f64>::zeros($engine, codomain, domain).unwrap()
         };
         let (a, b) = (leg(0), leg(0));
         let base = build([&a, &a], [&a]).structure_signature();
@@ -163,7 +163,7 @@ fn checked_generic_rule_instance_separates_signatures() {
     let mut signature = |rule: &Arc<symtn::sector::Lie<symtn::sector::GenericFusion>>,
                          trivial: LieIrrep| {
         let leg = GradedSpace::new(Arc::clone(rule), [(trivial, 2)]).unwrap();
-        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
+        Tensor::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
             .structure_signature()
     };
@@ -186,7 +186,7 @@ fn u1_leg(charges: std::ops::RangeInclusive<i32>, degeneracy: usize) -> GradedSp
 
 fn u1_signature(leg: &GradedSpace<U1>) -> StructureSignature {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    TensorMap::<_, f64>::zeros(engine, [leg, leg], [leg])
+    Tensor::<_, f64>::zeros(engine, [leg, leg], [leg])
         .unwrap()
         .structure_signature()
 }
@@ -239,7 +239,7 @@ fn equal_for_oversized_structures_above_the_complete_cache_budget() {
     let budget = structure_cache_info(cache).byte_budget();
     set_structure_cache_byte_budget(cache, 1);
     let mut signature = || {
-        TensorMap::<_, f64>::zeros(engine, [&leg], [&leg])
+        Tensor::<_, f64>::zeros(engine, [&leg], [&leg])
             .unwrap()
             .structure_signature()
     };

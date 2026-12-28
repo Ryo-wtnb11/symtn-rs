@@ -1,6 +1,6 @@
 // The TensorKit predicates and projections as the public chains symtn spells
 // them with. Included with `include!` so the integration tests and the
-// crate's own unit tests read one spelling; `TensorMap` must be in scope at the
+// crate's own unit tests read one spelling; `Tensor` must be in scope at the
 // call site, and the includer implements `ChainCoefficient` for its payloads. Each macro evaluates to a `bool` (or the projected tensor) and
 // panics on an operation error.
 
@@ -63,9 +63,9 @@ macro_rules! is_antihermitian {
 #[allow(unused_macros)]
 macro_rules! is_isometric {
     ($engine:ident, $tensor:expr, $tol:expr) => {{
-        let t: &TensorMap<_, _> = &$tensor;
+        let t: &Tensor<_, _> = &$tensor;
         let gram = t.adjoint($engine).unwrap().compose($engine, t).unwrap();
-        let identity = TensorMap::isomorphism($engine, &t.domain(), &t.domain()).unwrap();
+        let identity = Tensor::isomorphism($engine, &t.domain(), &t.domain()).unwrap();
         norm_f64(gram.axpby($engine,
             ChainCoefficient::real(1.0),
             &identity,
@@ -155,12 +155,12 @@ macro_rules! project_antihermitian {
 
 /// The receiver's own split as leg roles: `rows = 0..nout`.
 #[allow(dead_code)]
-fn codomain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
+fn codomain_axes<R, D, S>(t: &Tensor<R, D, S>) -> Vec<usize> {
     (0..t.codomain_rank()).collect()
 }
 
 /// The receiver's own split as leg roles: `cols = nout..rank`.
 #[allow(dead_code)]
-fn domain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
+fn domain_axes<R, D, S>(t: &Tensor<R, D, S>) -> Vec<usize> {
     (t.codomain_rank()..t.rank()).collect()
 }

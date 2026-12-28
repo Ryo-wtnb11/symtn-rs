@@ -1,7 +1,7 @@
 # Symmetry providers
 
 A provider supplies categorical data for `GradedSpace<R>` and
-`TensorMap<R, D, S>`. Built-in and application categories use the same
+`Tensor<R, D, S>`. Built-in and application categories use the same
 operation bounds. Facade imports are under `symtn::sector`.
 
 This page defines the adapter, identity, codec and capability contracts. See
@@ -114,7 +114,7 @@ is one dense block and its spaces are TensorKit's `ℂ^n`
 (`GradedSpace::new(Trivial, n)`; no other rule accepts a dimension
 without labels). Space and tensor entries
 that take a label (`GradedSpace::new`, `degeneracy`, `LegSelection::new`,
-`positions`, `TensorMap::block`, `TensorMap::diagonal`) accept any
+`positions`, `Tensor::block`, `Tensor::diagonal`) accept any
 `IntoSector` value and convert it through the rule, as TensorKit's
 `GradedSpace{I}` runs `convert(I, c)`: `charge(q)` for U(1) (`q` in the
 `i32` range) and for Z_N (reduced by the rule's modulus), `(spin(1) / 2, s)` for CU(1), a
