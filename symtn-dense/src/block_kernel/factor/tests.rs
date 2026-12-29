@@ -473,17 +473,46 @@ fn into_jobs<'a, 'd, 'w, F: FactorInto>(
     jobs
 }
 
+/// A product plan that takes its whole lane on every host: an inner
+/// product's, whose route decides no width, so the lane is reserved for it.
+///
+/// Why not the plan of the product itself: tcontract may decide its width
+/// from times fitted to the host's CPU, so the width is no fixed input.
+fn whole_lane_plan(input: DenseRead<'_>) -> Arc<ErasedPlan> {
+    let job = DenseGemmBatchJob {
+        dst_offset: 0,
+        lhs_offset: 0,
+        rhs_offset: 0,
+        rows: 1,
+        contracted: 2,
+        cols: 1,
+    };
+    let geometry = Geometry::new(&job, [MatrixOp::Identity; 2]).unwrap();
+    match input {
+        DenseRead::F64(_) => f64::plan(geometry),
+        DenseRead::C64(_) => Complex64::plan(geometry),
+        _ => unreachable!("the fixtures are f64 and c64"),
+    }
+    .unwrap()
+}
+
 /// One composite job of `F` on `input` as the lane model sees it on
 /// [`flat_engine`]: its serial time, its stage widths and modeled time on
-/// a four-slot lane, and its stage widths on a one-slot lane.
-fn composite_model<F: FactorInto>(input: DenseRead<'_>) -> (Duration, Grant, Duration, Grant) {
+/// a four-slot lane, and its stage widths on a one-slot lane. Product `k`
+/// holds a [`whole_lane_plan`] if `wide[k]`, otherwise no plan, which is one
+/// slot.
+fn composite_model<F: FactorInto>(
+    input: DenseRead<'_>,
+    wide: [bool; 2],
+) -> (Duration, Grant, Duration, Grant) {
     let mut engine = flat_engine(4);
     let model = engine.batch_policy().model;
     let mut dests = [FactorDest::new(
         [None, None, None],
         FactorPlacement::AsComputed,
     )];
-    let jobs = into_jobs::<F>(&[input], &mut dests);
+    let mut jobs = into_jobs::<F>(&[input], &mut dests);
+    jobs[0].plans = wide.map(|wide| wide.then(|| whole_lane_plan(input)));
     let (op, job) = (IntoBlocks::<F>(PhantomData), &jobs[0]);
     engine
         .with_linalg_pool(|exec, _| {
@@ -498,20 +527,20 @@ fn composite_model<F: FactorInto>(input: DenseRead<'_>) -> (Duration, Grant, Dur
 /// Purpose: a composite job's lane model is the sum of its sequential
 /// stages, each priced by its own provider at its own width: the
 /// factorization at the work model's rate with tlinalg's width for its
-/// own estimates, each product at tcontract's GEMM rate with its resolved
+/// own estimates, each product at tcontract's GEMM rate with its own
 /// plan's width, each parallel stage paying its own dispatch, the serial
 /// time the stages' sum, and a job whose every stage is serial costing
 /// that sum. On [`flat_engine`] a factorization of total work `t` and
 /// payback `p` takes `t` ns and every slot when `p >= 300`, and a
-/// product of weighted work `w` takes `2 w ns_per_flop` ns and every
-/// slot when that time is at least 300 ns:
+/// product of weighted work `w` takes `2 w ns_per_flop` ns; the fixture
+/// gives each product a plan of one slot or of the whole lane:
 /// - `exp` f64 `60 x 60`: eigh `60^3 = 216000`, payback `129.6`
 ///   (serial); product `Y Y^H` of work `216000` (parallel);
 /// - `exp` c64 `60 x 60`: eigh `4 * 216000`, payback `518.4` (parallel);
 ///   the product four times the f64 work (parallel), two dispatches;
 /// - left polar f64 `200 x 16`: SVD `200 * 16 * 16 = 51200`, payback
 ///   `30.72` (serial); `W = U Vh` of work `200 * 16 * 16` (parallel);
-///   `P = X^H X` of work `16^3` (serial at either host rate);
+///   `P = X^H X` of work `16^3` (serial);
 /// - right polar c64 `16 x 200`: SVD `4 * 51200`, payback `122.88`
 ///   (serial); `W` of work `4 * 16 * 16 * 200` and `P = X X^H` of work
 ///   `4 * 16^3` (both parallel), where the left orientation's `n x n`
@@ -535,7 +564,7 @@ fn composite_jobs_cost_each_stage_at_its_own_width() {
     };
     let rows = [
         (
-            composite_model::<ExpViaEigh>(f64_of(&[60, 60], &[1, 60])),
+            composite_model::<ExpViaEigh>(f64_of(&[60, 60], &[1, 60]), [true, false]),
             (
                 ns(216000.0) + gemm(216000.0),
                 [1, 4, 1],
@@ -543,7 +572,7 @@ fn composite_jobs_cost_each_stage_at_its_own_width() {
             ),
         ),
         (
-            composite_model::<ExpViaEigh>(c64_of(&[60, 60], &[1, 60])),
+            composite_model::<ExpViaEigh>(c64_of(&[60, 60], &[1, 60]), [true, false]),
             (
                 ns(864000.0) + gemm(864000.0),
                 [4, 4, 1],
@@ -551,7 +580,7 @@ fn composite_jobs_cost_each_stage_at_its_own_width() {
             ),
         ),
         (
-            composite_model::<Polar<true>>(f64_of(&[200, 16], &[1, 200])),
+            composite_model::<Polar<true>>(f64_of(&[200, 16], &[1, 200]), [true, false]),
             (
                 ns(51200.0) + gemm(51200.0) + gemm(4096.0),
                 [1, 4, 1],
@@ -559,7 +588,7 @@ fn composite_jobs_cost_each_stage_at_its_own_width() {
             ),
         ),
         (
-            composite_model::<Polar<false>>(c64_of(&[16, 200], &[1, 16])),
+            composite_model::<Polar<false>>(c64_of(&[16, 200], &[1, 16]), [true, true]),
             (
                 ns(204800.0) + gemm(204800.0) + gemm(16384.0),
                 [1, 4, 4],
@@ -567,7 +596,7 @@ fn composite_jobs_cost_each_stage_at_its_own_width() {
             ),
         ),
         (
-            composite_model::<ExpViaEigh>(f64_of(&[8, 8], &[1, 8])),
+            composite_model::<ExpViaEigh>(f64_of(&[8, 8], &[1, 8]), [false, false]),
             (ns(512.0) + gemm(512.0), [1, 1, 1], ns(512.0) + gemm(512.0)),
         ),
     ];
@@ -612,6 +641,9 @@ fn composite_outputs(op: crate::DenseFactorization, [m, n]: [usize; 2]) -> Vec<[
     }
 }
 
+/// Lanes of a batch: each one's share and jobs.
+type Lanes = Vec<(usize, Vec<usize>)>;
+
 /// Runs a destination batch of composite `op` (factorization `F`) on
 /// zero f64 inputs of matrix extents `dims`, all held in one buffer, on
 /// [`flat_engine`]`(4)`: through the native destination entry
@@ -625,7 +657,7 @@ fn composite_lanes<F: FactorInto>(
     op: crate::DenseFactorization,
     dims: &[[usize; 2]],
     entry: bool,
-) -> Vec<(usize, Vec<usize>)> {
+) -> Lanes {
     let starts: Vec<usize> = dims
         .iter()
         .scan(0, |at, [m, n]| {
@@ -723,26 +755,98 @@ fn composite_lanes<F: FactorInto>(
     lanes
 }
 
+/// The placement (each lane's share and jobs) of a destination batch of
+/// composite `F` on f64 inputs of matrix extents `dims`, on
+/// [`flat_engine`]`(4)`, every product holding a [`whole_lane_plan`]. The
+/// search is not kept: a cached placement stands for the products' own plans.
+fn stage_placement<F: FactorInto>(dims: &[[usize; 2]]) -> Lanes {
+    use crate::lanes::LaneAllocationCache;
+    use symtn_core::StructureCacheKind;
+    let data = vec![0.0_f64; dims.iter().map(|[m, n]| m * n).max().unwrap()];
+    let strides: Vec<[usize; 2]> = dims.iter().map(|&[m, _]| [1, m]).collect();
+    let inputs: Vec<DenseRead<'_>> = dims
+        .iter()
+        .zip(&strides)
+        .map(|(dims, strides)| {
+            let len = dims[0] * dims[1];
+            DenseRead::F64(DenseView::new(&data[..len], dims, strides, 0).unwrap())
+        })
+        .collect();
+    let mut dests: Vec<FactorDest<'_>> = dims
+        .iter()
+        .map(|_| FactorDest::new([None, None, None], FactorPlacement::AsComputed))
+        .collect();
+    let mut jobs = into_jobs::<F>(&inputs, &mut dests);
+    for job in &mut jobs {
+        for plan in job.plans.iter_mut().flatten() {
+            *plan = whole_lane_plan(job.input);
+        }
+    }
+    let cache = LaneAllocationCache::new(StructureCacheKind::LaneAllocations, 0);
+    let mut tables = LaneTables::default();
+    flat_engine(4)
+        .with_linalg_pool(|exec, _| {
+            let op = IntoBlocks::<F>(PhantomData);
+            driver::place(exec, &op, &jobs, &cache, &mut tables);
+            Ok(())
+        })
+        .unwrap();
+    let placement = tables.placement();
+    (0..placement.lanes())
+        .map(|l| (placement.share(l), placement.jobs(l).to_vec()))
+        .collect()
+}
+
+/// Composite batches whose placements the stage model decides, each with
+/// that placement when every product takes its whole lane; the scores are
+/// at [`composite_batches_place_under_the_stage_model`].
+fn composite_batches() -> [(crate::DenseFactorization, Vec<[usize; 2]>, Lanes); 5] {
+    use crate::DenseFactorization as Op;
+    let square = |ns: &[usize]| ns.iter().map(|&n| [n, n]).collect::<Vec<_>>();
+    let tall = [[120, 60], [60, 30], [60, 30]];
+    let wide = tall.map(|[m, n]| [n, m]);
+    let polar = vec![(3, vec![0]), (1, vec![1, 2])];
+    [
+        (
+            Op::ExpViaEigh,
+            square(&[120, 80, 80, 79]),
+            vec![(2, vec![0]), (2, vec![1, 2, 3])],
+        ),
+        (
+            Op::ExpViaEigh,
+            square(&[120, 80, 40, 40]),
+            vec![(3, vec![0, 3]), (1, vec![1, 2])],
+        ),
+        (
+            Op::ExpViaEigh,
+            square(&[79, 70]),
+            vec![(3, vec![0]), (1, vec![1])],
+        ),
+        (Op::LeftPolar, tall.to_vec(), polar.clone()),
+        (Op::RightPolar, wide.to_vec(), polar),
+    ]
+}
+
 /// Purpose: a destination composite batch is placed under its per-stage
-/// model by every candidate that can win, through the lane driver and
-/// through the native destination entry under Auto: the equal shares,
-/// the shared reservation and the exclusive one each decide one of these
-/// batches, for the Hermitian exponential and both polar orientations,
-/// and each layout differs from the whole-job model's (every job on one
-/// four-slot lane) and from the one the deciding candidate picks when it
-/// prices a job as its serial time over its factorization's grant (stage
-/// pricing lost at that scoring site).
+/// model by every candidate that can win: the equal shares, the shared
+/// reservation and the exclusive one each decide one of these batches, for
+/// the Hermitian exponential and both polar orientations, and each layout
+/// differs from the whole-job model's (every job on one four-slot lane) and
+/// from the one the deciding candidate picks when it prices a job as its
+/// serial time over its factorization's grant (stage pricing lost at that
+/// scoring site).
 ///
-/// Four slots of flat 100 ns dispatch (a stage widens to its whole lane
-/// from 300 ns of work time), one multiply-add per ns. On `w` slots a
-/// stage of `t` ns costs `t / w + 100` when it widens, `t` otherwise.
+/// Four slots of flat 100 ns dispatch (a factorization widens to its whole
+/// lane from 300 ns of payback), one multiply-add per ns, every product
+/// holding a [`whole_lane_plan`]. On `w` slots a stage of `t` ns costs
+/// `t / w + 100` when it widens, `t` otherwise.
 /// An `exp` of order `n` is an eigh of `n^3` ns, granted the lane only
 /// when its payback `6e-4 n^3` reaches 300 ns (`n >= 80`), then a product
 /// of `P_n = 2 n^3 p` ns at tcontract's `p` ns per flop, `p` in `[0.0185,
 /// 0.032]`. A left polar of a tall `m x n` (a right polar of its
 /// transpose prices the same) is an SVD of `m n^2` ns, granted the lane
 /// only when its payback `6e-4 m n^2` reaches 300 ns, then `W` of `2 m
-/// n^2 p` ns and `P` of `2 n^3 p` ns. Every product here is above 300 ns.
+/// n^2 p` ns and `P` of `2 n^3 p` ns.
 /// Scores are quoted at `p = 0.0185` / `0.032`:
 /// - `exp [120, 80, 80, 79]`: two two-slot lanes, `[0]` and `[1, 2, 3]`,
 ///   score `2 (256200 + P_80 / 2) + 493039 + P_79 / 2 + 100 = 1033604 /
@@ -771,48 +875,43 @@ fn composite_lanes<F: FactorInto>(
 ///   it serial), against the baseline's `2: [0]`, `1: [1]`, `1: [2]` at
 ///   `444188 / 452936`; the shared one reserves every slot (`548090 /
 ///   553560`).
-///
-/// Through the entry the lanes' shares are not observed; the jobs each
-/// lane solved are.
 #[test]
 fn composite_batches_place_under_the_stage_model() {
     use crate::DenseFactorization as Op;
-    let square = |ns: &[usize]| ns.iter().map(|&n| [n, n]).collect::<Vec<_>>();
-    let tall = [[120, 60], [60, 30], [60, 30]];
-    let wide = tall.map(|[m, n]| [n, m]);
-    let polar = vec![(3, vec![0]), (1, vec![1, 2])];
-    type Lanes = Vec<(usize, Vec<usize>)>;
-    let cases: [(Op, Vec<[usize; 2]>, Lanes); 5] = [
-        (
-            Op::ExpViaEigh,
-            square(&[120, 80, 80, 79]),
-            vec![(2, vec![0]), (2, vec![1, 2, 3])],
-        ),
-        (
-            Op::ExpViaEigh,
-            square(&[120, 80, 40, 40]),
-            vec![(3, vec![0, 3]), (1, vec![1, 2])],
-        ),
-        (
-            Op::ExpViaEigh,
-            square(&[79, 70]),
-            vec![(3, vec![0]), (1, vec![1])],
-        ),
-        (Op::LeftPolar, tall.to_vec(), polar.clone()),
-        (Op::RightPolar, wide.to_vec(), polar),
-    ];
-    for (op, dims, expected) in cases {
+    for (op, dims, expected) in composite_batches() {
+        let placed = match op {
+            Op::ExpViaEigh => stage_placement::<ExpViaEigh>(&dims),
+            Op::LeftPolar => stage_placement::<Polar<true>>(&dims),
+            _ => stage_placement::<Polar<false>>(&dims),
+        };
+        assert_eq!(placed, expected, "{op:?} {dims:?}");
+    }
+}
+
+/// Purpose: the native destination entry under Auto solves a composite
+/// batch on the lanes the driver places it on; the shares are not observed
+/// through the entry, the jobs each lane solved are.
+///
+/// Why no fixed placement: the products run their own plans, whose widths
+/// are the host's. More than one lane is certain only where every
+/// factorization is serial (order below 80 at
+/// [`composite_batches_place_under_the_stage_model`]'s scores): one lane
+/// then takes at least their sum, more than two lanes take with every
+/// product serial.
+#[test]
+fn composite_entry_runs_the_placed_lanes() {
+    use crate::DenseFactorization as Op;
+    for (op, dims, _) in composite_batches() {
         let run = |entry| match op {
             Op::ExpViaEigh => composite_lanes::<ExpViaEigh>(op, &dims, entry),
             Op::LeftPolar => composite_lanes::<Polar<true>>(op, &dims, entry),
             _ => composite_lanes::<Polar<false>>(op, &dims, entry),
         };
-        assert_eq!(run(false), expected, "{op:?} {dims:?} through the driver");
-        let mut groups: Vec<(usize, Vec<usize>)> =
-            expected.iter().map(|(_, jobs)| (0, jobs.clone())).collect();
-        groups.sort();
-        assert_eq!(run(true), groups, "{op:?} {dims:?} through the entry");
-        assert!(groups.len() > 1, "the whole-job model's one lane");
+        let mut placed: Vec<_> = run(false).into_iter().map(|(_, jobs)| (0, jobs)).collect();
+        placed.sort();
+        let serial = dims.iter().all(|&[m, n]| m.min(n) < 80);
+        assert!(placed.len() > 1 || !serial, "{op:?} {dims:?}: one lane");
+        assert_eq!(run(true), placed, "{op:?} {dims:?}");
     }
 }
 
