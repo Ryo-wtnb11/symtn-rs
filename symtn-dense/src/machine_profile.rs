@@ -557,7 +557,7 @@ mod tables {
     /// whose cpuinfo has no such line, as on most ARM ones, and elsewhere,
     /// where reading it needs a platform call symtn does not link), its
     /// logical CPU count and the budget. Thread pinning is not part of it:
-    /// an entry measured under another pin strategy only prices widths less
+    /// an entry measured under another `ProcBind` only prices widths less
     /// well.
     pub fn cpu_key(budget: usize) -> Vec<(&'static str, String)> {
         static HOST: OnceLock<(Option<String>, usize)> = OnceLock::new();
