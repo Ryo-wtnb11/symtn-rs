@@ -888,16 +888,22 @@ mod native {
                     .with_divisor(a);
             }
         }
+        let mut run = || {
+            DefaultDenseExecutor::new()
+                .factorize_batch_into(
+                    &mut engine,
+                    op,
+                    &inputs,
+                    &mut dests,
+                    &mut |_, _, outcome| outcome.map_err(FactorFailure::into_error),
+                )
+                .unwrap()
+        };
+        // A new pool resolves its thread placement in the first solve of each
+        // team width and keeps it, so the measured batch is the second.
+        run();
         let mark = owners::mark();
-        DefaultDenseExecutor::new()
-            .factorize_batch_into(
-                &mut engine,
-                op,
-                &inputs,
-                &mut dests,
-                &mut |_, _, outcome| outcome.map_err(FactorFailure::into_error),
-            )
-            .unwrap();
+        run();
         let start = data.as_ptr() as usize;
         let records = owners::within(mark, start..start + std::mem::size_of_val(&data[..]));
         assert_eq!(records.len(), blocks);

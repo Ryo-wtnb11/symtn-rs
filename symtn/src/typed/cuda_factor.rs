@@ -379,7 +379,8 @@ pub(super) fn factor_members<D: CudaPayload>(
 /// kernel, one job and one status word per block and member; every other block
 /// is one provider call on its `[rows, cols, members]` view, then one gauge
 /// (EIGH, SVD) and one copy per factor. The provider solves the members of
-/// that view one after the other for a QR or SVD, so the rule prices these by
+/// that view one after the other for a QR or SVD (small square SVD blocks in one
+/// batched call, which has no fitted price), so the rule prices these by
 /// the member count: a block that one tensor leaves to the provider may go to
 /// the kernel for a stack, whose members then differ from their eager factors
 /// by rounding. Columns of `Q` past the compact factor are

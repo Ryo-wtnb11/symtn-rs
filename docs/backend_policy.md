@@ -307,10 +307,14 @@ split first permute the stack in one replay with the member count and strides.
 The small-factor rule splits the coupled sectors, and the blocks it takes are
 solved for all members in one kernel launch, one thread block and one status
 word per sector and member. For
-a QR or SVD the rule prices the member count: cuSOLVER solves the members one
+a QR or SVD the rule prices the member count: Tenferro solves the members one
 after the other, the kernel side by side, so a sector that one tensor leaves to
-cuSOLVER may go to the kernel for a stack, and a member's factors then agree
-with the eager ones to rounding, not bit for bit. The device's shared memory
+cuSOLVER may go to the kernel for a stack. One SVD case is different: Tenferro
+solves the members of a square sector of order up to 32 in `f32`, `f64` or
+`Complex64` in one `gesvdjBatched`, where one tensor's sector runs cuSOLVER's
+per-matrix routine. The rule has no fit of that launch and still prices it per
+member. In both cases a member's factors agree with the eager ones to rounding,
+not bit for bit. The device's shared memory
 bounds the kernel whatever `B`: on an A100, square blocks from order 204 (`f32`),
 144 (`f64`, `Complex32`) and 102 (`Complex64`) for a QR, and 144, 102 and 72 for
 an SVD, are solved one member at a time. An EIGH sector routes as it does for
@@ -363,7 +367,8 @@ grows with `B` either.
 rotations, so their values are those of the full forms bit for bit, and write
 them with the status of each block behind them. A sector the kernel does not
 take is one values-only Tenferro solve of its `[n, n, B]` or `[m, n, B]` view:
-for `svd_vals` it loops over the members inside that call, for `eigh_vals` it is
+for `svd_vals` it loops over the members inside that call (one `gesvdjBatched`
+for the square sectors of order up to 32 named above), for `eigh_vals` it is
 one batched cuSOLVER launch (one per member before cuSOLVER 11.7.1). Its values
 are copied on the device into the same buffer, and that buffer is the one
 download after the solves, whatever `B`. The split uses the prices fitted for
@@ -475,15 +480,17 @@ application's choice; symtn does not install or tune one.
 
 On a multi-socket or NUMA host, thread placement is the pool's setting.
 `symtn::Pool` is threadteam's pool, whose default
-`symtn::PinStrategy::Spread` deals participants round-robin over the
-NUMA nodes of the affinity mask;
-`Pool::builder().threads(n).pin_strategy(PinStrategy::Pack).build()?` fills one
-node first. On one 2-socket, 4-node, 96-core Xeon
-host, Pack ran symmetric-tensor permute, contraction and SVD 8–32 % faster than
-Spread at 2–16 threads and a large-block contraction several times faster at 96
-threads (complex128 GEMM 2302 vs 361 GFLOP/s at n = 4900), while some
-bandwidth-bound operations at 16–48 threads were slightly faster with Spread;
-measure both on your host. An operand's pages live on the node of the thread
+`symtn::ProcBind::Auto` keeps a team that fits the caller's NUMA node on that
+node and spreads a wider one evenly over the affinity mask;
+`Pool::builder().threads(n).proc_bind(&[ProcBind::Close]).build()?` fills one
+node first at every width, and `ProcBind::Spread` spreads every width. On one
+2-socket, 4-node, 96-core Xeon host, filling one node first ran
+symmetric-tensor permute, contraction and SVD 8–32 % faster than dealing the
+threads round-robin over the nodes at 2–16 threads, and a large-block
+contraction several times faster at 96 threads (complex128 GEMM 2302 vs
+361 GFLOP/s at n = 4900), while some bandwidth-bound operations at 16–48
+threads were slightly faster round-robin; no placement above deals round-robin,
+so measure `Auto` and `Close` on your host. An operand's pages live on the node of the thread
 that first touched them, so a tensor built by one thread sits on one node,
 which matters most at high thread counts.
 

@@ -138,9 +138,10 @@ impl CudaDenseStorage {
     /// Downloads the flat device buffer back to host data, through the
     /// caller's engine `ctx`, which must own the buffer.
     ///
-    /// The returned vector is the one Tenferro's download produced: the host
-    /// tensor is consumed (`TypedTensor::into_host_vec`, tenferro-tensor
-    /// `types.rs:7248`) rather than copied out of again.
+    /// The returned vector takes over the allocation of the host tensor that
+    /// Tenferro's download produced (`TypedTensor::into_host_vec`), unless its
+    /// alignment is not `D`'s or its size is not a whole number of elements;
+    /// then it is copied once more.
     pub fn download<D: CudaScalar>(&self, ctx: &CudaDenseContext) -> Result<Vec<D>, DenseError> {
         ensure_cuda_device(ctx.device, "cuda_download", &[("source", self.device)])?;
         self.download_with::<D>(&ctx.runtime)

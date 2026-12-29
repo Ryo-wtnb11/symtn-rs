@@ -1079,6 +1079,10 @@ impl CudaSmallFactorCosts {
             // has no fit, and on an A100 the faster route of one member stays
             // the faster one.
             crate::CudaSmallFactorOp::Eigh(_) => 1,
+            // Why the stack's jobs for an SVD, although tenferro solves a
+            // stack of square blocks of order up to 32 in one batched call:
+            // that call's price has no fit either, and the kernel solves the
+            // members of such blocks side by side.
             _ => members,
         };
         // (footprint, cta, block) of every fitting block.

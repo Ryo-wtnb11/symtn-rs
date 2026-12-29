@@ -404,10 +404,9 @@ impl<'e> CudaDenseContext<'e> {
     /// from inside one of its raw scopes on this thread).
     #[doc(hidden)]
     pub fn available_bytes(&self) -> Result<usize, DenseError> {
-        // Why not a public tenferro API: tenferro 0.14 exposes this runtime's
-        // live bytes only through the doc-hidden `CudaRuntime::stats()`, and
-        // device-wide free memory (`cuMemGetInfo`) not at all. Replace both
-        // once tenferro exposes a public memory query.
+        // Why not the public `CudaRuntime::memory_info()`: this budget needs
+        // only the runtime's live bytes, and that query also calls the driver
+        // for device-wide free memory (`cuMemGetInfo`), which it would drop.
         let stats = self
             .runtime
             .stats()

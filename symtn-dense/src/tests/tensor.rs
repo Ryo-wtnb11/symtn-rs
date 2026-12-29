@@ -1,5 +1,10 @@
 use super::*;
 
+/// Purpose: consuming a tensor hands over the allocation made for it, for
+/// every dtype. Why a new engine per dtype: a used engine's buffer pool also
+/// lends blocks it allocated for other uses. One whose alignment is not the
+/// element type's, or whose size is not a whole number of elements, is
+/// copied, because a `Vec` must free with the layout it was allocated with.
 #[test]
 fn dense_tensor_consuming_vectors_preserve_owners_for_every_dtype() {
     let engine = &mut CpuEngine::serial();
@@ -19,6 +24,7 @@ fn dense_tensor_consuming_vectors_preserve_owners_for_every_dtype() {
     let f64_data = f64.into_f64_vec().unwrap();
     assert_eq!(f64_ptr, f64_data.as_ptr());
 
+    let engine = &mut CpuEngine::serial();
     let f32_data = [1.0_f32, 3.0, 2.0, 4.0];
     let f32 = executor
         .qr(
@@ -31,6 +37,7 @@ fn dense_tensor_consuming_vectors_preserve_owners_for_every_dtype() {
     let f32_data = f32.into_f32_vec().unwrap();
     assert_eq!(f32_ptr, f32_data.as_ptr());
 
+    let engine = &mut CpuEngine::serial();
     let c64_data = [
         Complex64::new(1.0, 1.0),
         Complex64::new(3.0, 0.0),
@@ -48,6 +55,7 @@ fn dense_tensor_consuming_vectors_preserve_owners_for_every_dtype() {
     let c64_data = c64.into_c64_vec().unwrap();
     assert_eq!(c64_ptr, c64_data.as_ptr());
 
+    let engine = &mut CpuEngine::serial();
     let c32_data = [
         Complex32::new(1.0, 1.0),
         Complex32::new(3.0, 0.0),

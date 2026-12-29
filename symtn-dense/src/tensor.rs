@@ -86,7 +86,10 @@ impl DenseTensor {
         }
     }
 
-    /// Consume a host-backed tensor and transfer its `f64` buffer.
+    /// Consume a host-backed tensor and transfer its `f64` buffer. The
+    /// buffer is copied when the engine's pool served it from an allocation
+    /// whose alignment is not the element type's, or whose size is not a
+    /// whole number of elements.
     pub fn into_f64_vec(self) -> Result<Vec<f64>, DenseError> {
         self.require_dtype(DenseDType::F64, "DenseTensor::into_f64_vec")?;
         match self.inner {
@@ -102,7 +105,10 @@ impl DenseTensor {
         }
     }
 
-    /// Consume a host-backed tensor and transfer its `f32` buffer.
+    /// Consume a host-backed tensor and transfer its `f32` buffer. The
+    /// buffer is copied when the engine's pool served it from an allocation
+    /// whose alignment is not the element type's, or whose size is not a
+    /// whole number of elements.
     pub fn into_f32_vec(self) -> Result<Vec<f32>, DenseError> {
         self.require_dtype(DenseDType::F32, "DenseTensor::into_f32_vec")?;
         match self.inner {
@@ -118,7 +124,10 @@ impl DenseTensor {
         }
     }
 
-    /// Consume a host-backed tensor and transfer its `Complex32` buffer.
+    /// Consume a host-backed tensor and transfer its `Complex32` buffer. The
+    /// buffer is copied when the engine's pool served it from an allocation
+    /// whose alignment is not the element type's, or whose size is not a
+    /// whole number of elements.
     pub fn into_c32_vec(self) -> Result<Vec<Complex32>, DenseError> {
         self.require_dtype(DenseDType::C32, "DenseTensor::into_c32_vec")?;
         match self.inner {
@@ -134,7 +143,10 @@ impl DenseTensor {
         }
     }
 
-    /// Consume a host-backed tensor and transfer its `Complex64` buffer.
+    /// Consume a host-backed tensor and transfer its `Complex64` buffer. The
+    /// buffer is copied when the engine's pool served it from an allocation
+    /// whose alignment is not the element type's, or whose size is not a
+    /// whole number of elements.
     pub fn into_c64_vec(self) -> Result<Vec<Complex64>, DenseError> {
         self.require_dtype(DenseDType::C64, "DenseTensor::into_c64_vec")?;
         match self.inner {

@@ -1,4 +1,4 @@
-//! Threads: a `CpuEngine` over a `Pool` (with a `PinStrategy` and a
+//! Threads: a `CpuEngine` over a `Pool` (with a `ProcBind` and a
 //! `CpuBatchPolicy`) gives the serial engine's result, and concurrent
 //! operations each take their own engine while sharing tensors.
 //!
@@ -6,7 +6,7 @@
 
 use symtn::sector::{charge, U1};
 use symtn::{
-    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Error, GradedSpace, PinStrategy, Pool, Tensor,
+    CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Error, GradedSpace, Pool, ProcBind, Tensor,
 };
 
 fn main() -> Result<(), Error> {
@@ -21,7 +21,7 @@ fn main() -> Result<(), Error> {
     // block's GEMM the whole pool.
     let pool = Pool::builder()
         .threads(4)
-        .pin_strategy(PinStrategy::Pack)
+        .proc_bind(&[ProcBind::Close])
         .build()?;
     let policy = CpuBatchPolicy::new(CpuBatchStrategy::Inner);
     let pooled = &mut CpuEngine::new(pool).with_batch_policy(policy);

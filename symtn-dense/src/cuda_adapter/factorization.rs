@@ -434,8 +434,10 @@ pub fn cuda_eigh_region<D: CudaScalar>(
     Ok((values, vectors))
 }
 /// The singular values of the regions [`cuda_svd_region`] solves, without
-/// vectors: Tenferro's values-only cuSOLVER routine, one per member inside one
-/// backend call, whose status is read once for all of them.
+/// vectors: one backend call, inside which Tenferro runs its values-only
+/// cuSOLVER routine once per member, or one `gesvdjBatched` for several square
+/// members of order up to 32 (`Complex32` excepted). The status is read once
+/// for all of them.
 pub fn cuda_svd_values_region<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     src: &CudaDenseStorage,
