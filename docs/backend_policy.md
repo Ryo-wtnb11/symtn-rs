@@ -1109,11 +1109,18 @@ the engine's width in contiguous batches, one per one-thread lane, and
 reports the first error in source order. symtn's own data movement (a tree
 replay's direct writes, a member batch's packs and scatters) writes the same
 bits at every engine width; a recoupling group's lane products may differ
-in the last place across lane counts. Results are bit-identical for one
-configuration (provider, build, engine width, batch policy and work model,
-inputs), whether a block placement is searched or taken from the cache. No promise is made across widths or providers: a provider GEMM may
-reduce in another order at another width (faer's matrix-vector route splits
-the contraction over its threads), so results agree within rounding.
+in the last place across lane counts. For one configuration (provider, build,
+engine width, batch policy and work model, inputs), results are bit-identical
+only while the measured movement constants stay the same, whether a block
+placement is searched or taken from the cache. An engine measures those
+constants itself, and they choose the lane counts, so the last bits can change
+between processes, and within one engine after `symtn::scratch::trim`, after
+the bounded store evicts them, or when a failed calibration later succeeds.
+To make them repeat, fix the constants with a machine profile that has a
+matching entry (`SYMTN_MACHINE_PROFILE`, described below). No promise is made
+across widths or providers: a provider GEMM may reduce in another order at
+another width (faer's matrix-vector route splits the contraction over its
+threads), so results agree within rounding.
 
 Factorizations build execution scratch for the call and drop it on return; a
 stacked Host factorization alone keeps the solver's output buffers in an entry of
