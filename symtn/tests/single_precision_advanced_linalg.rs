@@ -374,30 +374,13 @@ macro_rules! advanced_checks {
             n,
             kappa_v
         );
-        // The truncated eigendecomposition is `eig_full` → `diagview` →
-        // `find_truncated` → two-leg `restrict_leg`.
-        let (kept, error) = {
-            let found = d.domain()[0]
-                .find_truncated(&d.diagview(engine).unwrap(), &Truncation::rank(2))
-                .unwrap();
-            (
-                d.restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])
-                    .unwrap(),
-                found.error,
-            )
-        };
-        let (wide_kept, wide_error) = {
-            let Eig { d: wide_d, .. } = wide_a.eig_full(engine, &[0], &[1]).unwrap();
-            let found = wide_d.domain()[0]
-                .find_truncated(&wide_d.diagview(engine).unwrap(), &Truncation::rank(2))
-                .unwrap();
-            (
-                wide_d
-                    .restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])
-                    .unwrap(),
-                found.error,
-            )
-        };
+        let (Eig { d: kept, .. }, cut) = a
+            .eig_trunc(engine, &[0], &[1], &Truncation::rank(2))
+            .unwrap();
+        let (Eig { d: wide_kept, .. }, wide_cut) = wide_a
+            .eig_trunc(engine, &[0], &[1], &Truncation::rank(2))
+            .unwrap();
+        let (error, wide_error) = (cut.error, wide_cut.error);
         assert_eq!(
             kept.materialize(engine)
                 .unwrap()

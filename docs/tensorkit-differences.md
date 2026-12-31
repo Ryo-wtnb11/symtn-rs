@@ -30,16 +30,15 @@ this page records intentional differences.
   `Tensor<R, D, S>`, not rank type parameters. This accommodates dynamic
   tensor networks without a second static-rank pipeline.
 - **Composable operations.** Truncation is factorization, spectrum selection
-  (`find_truncated`), then `restrict_leg`. `svd_trunc` is the SVD's
-  truncation entry and returns exactly that composition: it is the one
-  compound factorization, kept because it carries the kept set of the three
-  factors as one decision, which the composition does not, and which a
-  derivative rule needs to work on the kept positions alone (as
-  MatrixAlgebraKit's `svd_trunc` holds its `ind`). On a GPU, TensorKit
-  decides on the device and moves the keep mask to the host; symtn moves
-  the `K` singular values to the host and decides there, so the decision has
-  one implementation. Both move `O(K)` values and keep the factors on the
-  device. SVD-based null-space selection uses
+  (`find_truncated`), then `restrict_leg`. `svd_trunc`, `eigh_trunc` and
+  `eig_trunc` are the only compound factorizations, and return exactly that
+  composition with its decision. `svd_trunc` also carries the kept set of the
+  three factors as one decision, which a derivative rule needs to work on the
+  kept positions alone (as MatrixAlgebraKit's `svd_trunc` holds its `ind`).
+  On a GPU, TensorKit decides on the device and moves the keep mask to the
+  host; symtn moves the `K` spectrum values to the host and decides there, so
+  the decision has one implementation. Both move `O(K)` values and keep the
+  factors on the device. SVD-based null-space selection uses
   `svd_full`, `extend_spectrum`, `Truncation::below` and `restrict_leg`.
   `left_null` / `right_null` remain shape-based.
 - **Explicit dtype conversion.** Singular values and Hermitian eigenvalues

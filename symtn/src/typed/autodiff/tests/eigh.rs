@@ -1,14 +1,137 @@
-//! Tracked `eigh_full`: MatrixAlgebraKit's pullback and pushforward on every
+//! Tracked `eigh_full` and `eigh_trunc`: MatrixAlgebraKit's pullback and pushforward on every
 //! coupled sector, against central differences of losses of the untracked
 //! decomposition (gauge-invariant ones, and in forward mode the gauged
 //! eigenvectors themselves), its second derivatives against closed forms
 //! and central differences of the first, the degeneracy policies on exactly
 //! degenerate spectra, and the specific heat of the Ising cylinder.
 
+use super::super::factor::payload_spectrum;
 use super::factor::*;
 use super::*;
+use crate::fixtures::{codomain_axes, domain_axes};
 
 type Fixture<R, D> = FactorFixture<R, D, EighOp>;
+
+/// `eigh_trunc` cut at magnitude 1.
+struct EighTruncOp;
+
+impl Factorization for EighTruncOp {
+    type Factors<T> = Eigh<T, T>;
+    const NAME: &'static str = "eigh_trunc";
+    const DELTA: f64 = EighOp::DELTA;
+
+    fn tracked<R, D>(
+        s: &mut AdSession<'_>,
+        a: &Tensor<R, D, Tracked>,
+    ) -> Result<TrackedFactors<Self, R, D>, Error>
+    where
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+        D: FactorizationScalar + SpectrumMagnitude,
+    {
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
+        let (tol, cut) = (HermitianTol::DEFAULT, Truncation::absolute_cutoff(1.0));
+        let (Eigh { d, v }, _) = a.eigh_trunc(s, &rows, &cols, tol, &cut)?;
+        let d = d.convert(s).unwrap();
+        Ok(Eigh { d, v })
+    }
+
+    fn untracked<R, D>(
+        engine: &mut CpuEngine,
+        a: &Tensor<R, D>,
+    ) -> Result<Eigh<Tensor<R, D>, Tensor<R, D>>, Error>
+    where
+        R: TensorRule<D>,
+        D: FactorizationScalar + SpectrumMagnitude,
+    {
+        let (rows, cols) = (codomain_axes(a), domain_axes(a));
+        let (tol, cut) = (HermitianTol::DEFAULT, Truncation::absolute_cutoff(1.0));
+        let (Eigh { d, v }, _) = a.eigh_trunc(engine, &rows, &cols, tol, &cut)?;
+        Ok(Eigh {
+            d: payload_spectrum(&mut engine.engines(), &d)?,
+            v,
+        })
+    }
+
+    fn parts<T>(f: &Eigh<T, T>) -> Vec<&T> {
+        EighOp::parts(f)
+    }
+
+    fn admissible<R, D>(engine: &mut CpuEngine, t: Tensor<R, D>) -> Tensor<R, D>
+    where
+        R: TensorRule<D>,
+        D: FactorizationScalar + SpectrumMagnitude,
+    {
+        EighOp::admissible(engine, t)
+    }
+
+    fn with_spectrum<R, D>(
+        engine: &mut CpuEngine,
+        x: &Tensor<R, D>,
+        values: &dyn Fn(usize) -> Vec<f64>,
+    ) -> Tensor<R, D>
+    where
+        R: TensorRule<D>,
+        D: FactorizationScalar + SpectrumMagnitude,
+    {
+        EighOp::with_spectrum(engine, x, values)
+    }
+}
+
+/// With the legs of each side swapped the tracked factors are the untracked
+/// ones bit for bit.
+fn check_moved_roles<R, D>(engine: &mut CpuEngine, a: &Tensor<R, D>)
+where
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+    D: FactorizationScalar + SpectrumMagnitude,
+{
+    let (rows, cols, tol) = ([1, 0], [3, 2], HermitianTol::DEFAULT);
+    let cut = Truncation::absolute_cutoff(1.0);
+    let (want, _) = a.eigh_trunc(engine, &rows, &cols, tol, &cut).unwrap();
+    let want_d = want.d.materialize(engine).unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(a).unwrap();
+    let (got, _) = a.eigh_trunc(s, &rows, &cols, tol, &cut).unwrap();
+    let (d, v) = (s.value(&got.d).unwrap(), s.value(&got.v).unwrap());
+    assert!(d.dense_data().unwrap() == want_d.dense_data().unwrap());
+    assert!(v.dense_data().unwrap() == want.v.dense_data().unwrap());
+}
+
+/// Tracked `eigh_trunc` keeps the untracked bits, and the derivative of `Re
+/// inner(C, V D² V†)` on its kept pairs, of both signs, is the central
+/// difference in both modes.
+#[test]
+fn eigh_trunc_derivatives() {
+    fn check<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>, dim: fn(&R::Sector) -> f64)
+    where
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+        D: FactorizationScalar + SpectrumMagnitude + Numeric,
+    {
+        // 0.35, -1.1, 1.85, -2.6, ...
+        let signed = |n: usize| {
+            let value = |i: usize| (0.35 + 0.75 * i as f64) * [1.0, -1.0][i % 2];
+            (0..n).map(value).collect::<Vec<_>>()
+        };
+        let f = factor_fixture::<EighTruncOp, _, D>(engine, leg, (2, 2), dim, Some(&signed));
+        check_values(engine, &f);
+        check_moved_roles(engine, &f.a);
+        let tracked: TrackedLoss<'_, R, D, EighTruncOp> = &|s, kept| {
+            let c = s.constant(&f.c).unwrap();
+            let y = sandwich_square(s, &kept.v, &kept.d);
+            c.inner(s, &y).unwrap()
+        };
+        let untracked: Loss<'_, R, D, EighTruncOp> = &|e, kept| {
+            let y = sandwich_square(e, &kept.v, &kept.d);
+            f.c.inner(e, &y).unwrap().widen_complex()
+        };
+        f.check_loss(engine, STRICT, tracked, untracked);
+        f.check_jvp(engine, STRICT, tracked, untracked);
+    }
+    let engine = &mut CpuEngine::serial();
+    check::<_, f64>(engine, &u1_leg_2_3_2(), |_| 1.0);
+    check::<_, Complex64>(engine, &su2_leg_2_2_1(), su2_dim);
+}
 
 /// Ascending, gaps of `0.75`, the smallest `0.1`.
 pub(super) fn separated(n: usize) -> Vec<f64> {

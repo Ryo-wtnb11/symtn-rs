@@ -58,6 +58,7 @@ mod pinv_cuda;
 mod qr;
 mod routes;
 mod svd;
+mod truncation;
 mod values;
 #[cfg(feature = "cuda")]
 pub(super) mod values_cuda;
@@ -71,7 +72,7 @@ pub use pinv::PinvExec;
 #[cfg(feature = "cuda")]
 pub(in crate::typed) use routes::routes;
 pub use routes::RoutedOp;
-pub use svd::StackTruncation;
+pub use truncation::StackTruncation;
 pub use values::SpectraExec;
 
 #[cfg(test)]

@@ -19,8 +19,8 @@ use symtn::sector::{
 #[cfg(feature = "cuda")]
 use symtn::{expert::cuda_transfer_stats, CudaEngine};
 use symtn::{
-    CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, Lq, Qr, RightPolar,
-    StackedTensor, Svd, Tensor, Truncation,
+    CpuEngine, Eig, Eigh, Error, GradedSpace, HermitianTol, LeftPolar, LegSelection, Lq, Qr,
+    RightPolar, StackedTensor, Svd, Tensor, Truncation,
 };
 #[cfg(feature = "cuda")]
 use symtn_dense::{
@@ -1938,6 +1938,166 @@ fn cuda_stacked_svd_trunc_members() {
     for_each_group!(check_cuda_common_bond, cuda);
 }
 
+/// The kept `(sector, position)` states of a selection.
+fn states<R: Rule>(selection: &LegSelection<R>) -> Vec<(<R as SectorCodec>::Sector, usize)> {
+    let mut states = Vec::new();
+    for sector in selection.subspace().sectors().unwrap() {
+        let positions = selection.positions(sector.clone()).unwrap();
+        states.extend(positions.into_iter().map(|at| (sector.clone(), at)));
+    }
+    states
+}
+
+/// The common bond of a truncated stacked eigendecomposition has exactly the
+/// states that some member keeps alone; on it a member is its own full
+/// decomposition cut there, and its error is the norm of its discarded
+/// eigenvalues.
+macro_rules! check_common_eigen_bond {
+    ($what:ident, $members:expr, $engine:ident, $cx:ident, $full:ident, $trunc:ident($($tol:expr)?), |$x:ident| $to:expr, |$y:ident| $home:expr) => {{
+        let members = $members;
+        let (rows, cols) = split(&members[0]);
+        let stack = StackedTensor::pack(members).unwrap();
+        let stack = {
+            let $x = &stack;
+            $to
+        };
+        for truncation in [
+            Truncation::rank(3),
+            Truncation::relative_error(0.5),
+            Truncation::rank(0),
+        ] {
+            let (cut, kept) = stack.$trunc($cx, &rows, &cols, $($tol,)? &truncation).unwrap();
+            let d = {
+                let $y = cut.d;
+                $home
+            };
+            let v = {
+                let $y = cut.v;
+                $home
+            };
+            let common = &kept.selection;
+            let mut union: Vec<_> = Vec::new();
+            for (i, t) in members.iter().enumerate() {
+                let what = format!("{} {} {truncation:?} member {i}", stringify!($trunc), $what);
+                let t = {
+                    let $x = t;
+                    $to
+                };
+                let (_, alone) = t.$trunc($cx, &rows, &cols, $($tol,)? &truncation).unwrap();
+                let own = states(&kept.members[i]);
+                assert!(own == states(&alone.selection), "{what}: own states");
+                assert!(kept.errors[i] <= alone.error, "{what}: error");
+                union.extend(own);
+
+                let full = t.$full($cx, &rows, &cols $(, $tol)?).unwrap();
+                let full_d = {
+                    let $y = full.d;
+                    $home
+                };
+                let full_v = {
+                    let $y = full.v;
+                    $home
+                };
+                let expected_d = full_d
+                    .restrict_leg($engine, &[(0, common), (1, common)])
+                    .unwrap();
+                let expected_v = full_v
+                    .restrict_leg($engine, &[(full_v.codomain_rank(), common)])
+                    .unwrap();
+                let (d, v) = (d.member($engine, i).unwrap(), v.member($engine, i).unwrap());
+                assert!(d.domain() == expected_d.domain(), "{what}: bond of d");
+                assert!(v.domain() == expected_v.domain(), "{what}: bond of v");
+                let same = |a: &[_], b: &[_]| a == b;
+                assert!(
+                    same(
+                        d.materialize($engine).unwrap().dense_data().unwrap(),
+                        expected_d.materialize($engine).unwrap().dense_data().unwrap()
+                    ),
+                    "{what}: d"
+                );
+                assert!(v.dense_data().unwrap() == expected_v.dense_data().unwrap(), "{what}: v");
+
+                let (all, rest) = (full_d.norm($engine).unwrap(), d.norm($engine).unwrap());
+                let error = (all * all - rest * rest - kept.errors[i].powi(2)).abs();
+                assert!(error <= 1e-12 * all * all, "{what}: error {error:e}");
+            }
+            let bond = states(common);
+            assert!(
+                bond.iter().all(|state| union.contains(state))
+                    && union.iter().all(|state| bond.contains(state)),
+                "{}: the common bond is the union", $what
+            );
+        }
+    }};
+}
+
+#[test]
+fn stacked_eigen_trunc_members() {
+    fn check<R: Rule, D: Scalar>(what: &str, hermitian: bool, members: &[Tensor<R, D>]) {
+        let (engine, cx) = (&mut CpuEngine::serial(), &mut CpuEngine::serial());
+        let (tol, members) = (HermitianTol::DEFAULT, &members[..3]);
+        if hermitian {
+            check_common_eigen_bond!(
+                what,
+                members,
+                engine,
+                cx,
+                eigh_full,
+                eigh_trunc(tol),
+                |x| x,
+                |x| x
+            );
+        }
+        if defined(Domain::Endomorphism, hermitian, &members[0]) {
+            check_common_eigen_bond!(
+                what,
+                members,
+                engine,
+                cx,
+                eig_full,
+                eig_trunc(),
+                |x| x,
+                |x| x
+            );
+        }
+    }
+    for_each_group!(check);
+}
+
+/// As for [`check_cuda_common_bond`], a member's bits do not depend on the
+/// others where the kernels solve. The general eigendecomposition has its own
+/// device gate.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn cuda_stacked_eigh_trunc_members() {
+    fn check<R: Rule, D: Scalar>(
+        cuda: &mut CudaEngine,
+        what: &str,
+        hermitian: bool,
+        members: &[Tensor<R, D>],
+    ) {
+        if !hermitian {
+            return;
+        }
+        let (engine, home) = (&mut CpuEngine::serial(), &mut CpuEngine::serial());
+        set_cuda_small_factor_costs(cuda, Some(CudaSmallFactorCosts::ALL_KERNEL));
+        let (tol, members) = (HermitianTol::DEFAULT, &members[..3]);
+        check_common_eigen_bond!(
+            what,
+            members,
+            engine,
+            cuda,
+            eigh_full,
+            eigh_trunc(tol),
+            |x| x.place(cuda).unwrap(),
+            |x| x.place(home).unwrap()
+        );
+    }
+    let cuda = &mut crate::common::cuda_engine();
+    for_each_group!(check, cuda);
+}
+
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -2225,6 +2385,8 @@ fn stack_refuses_malformed_legs_as_a_tensor() {
         both!(pinv(rows, cols, f64::NAN));
         both!(eigh_full(rows, cols, malformed));
         both!(eigh_vals(rows, cols, malformed));
+        both!(eigh_trunc(rows, cols, malformed, &Truncation::rank(1)));
+        both!(eig_trunc(rows, cols, &Truncation::rank(1)));
         for (a, b) in [(legs, (&[0][..], &[1][..])), ((&[0], &[1]), legs)] {
             let actual = stack.solve(engine, a.0, a.1, &stack, b.0, b.1).err();
             let own = t.solve(engine, a.0, a.1, &t, b.0, b.1).err();

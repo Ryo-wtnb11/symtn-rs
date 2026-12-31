@@ -693,6 +693,95 @@ where
             S::eigh_full(EXEC, engines, t, hermitian_tol)
         })
     }
+
+    /// Returns the truncated Hermitian eigendecomposition: the factors of
+    /// [`Self::eigh_full`] cut to the eigenpairs `truncation` keeps, with that
+    /// decision (MatrixAlgebraKit and TensorKit `eigh_trunc`).
+    ///
+    /// The result equals, bit for bit, the composition `eigh_full` →
+    /// [`Self::diagview`] of `d` → [`GradedSpace::find_truncated`] on the bond
+    /// → [`Self::restrict_leg`] of `v`'s bond leg and both legs of `d`.
+    /// Eigenvalues are ranked by magnitude, so [`Truncation::rank`] keeps
+    /// large negative ones as well as large positive ones, the two ends of the
+    /// ascending order. Kept states stay in that order, and a sector with
+    /// nothing kept is absent from the truncated bond.
+    ///
+    /// The returned [`TruncatedSelection`] carries the kept bond subspace and
+    /// `error`, MatrixAlgebraKit's `truncation_error`:
+    /// `sqrt(sum_c dim(c) sum_discarded λ²)`, the Frobenius norm of
+    /// `self - v d v^H`. `error` is a detached `f64`.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{Eigh, GradedSpace, HermitianTol, Tensor, Truncation};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1, [(charge(0), 3)])?;
+    /// let h: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     if at[0] == at[1] { [-3.0, 1.0, 2.0][at[0]] } else { 0.0 }
+    /// })?;
+    /// let (Eigh { d, v }, found) =
+    ///     h.eigh_trunc(engine, &[0], &[1], HermitianTol::DEFAULT, &Truncation::rank(2))?;
+    /// assert_eq!(d.diagview(engine)?[0].values, [-3.0, 2.0]);
+    ///
+    /// let inverse = v.adjoint(engine)?;
+    /// let approximation = v.compose(engine, &d)?.compose(engine, &inverse)?;
+    /// let residual = h.sub(engine, &approximation)?.norm(engine)?;
+    /// assert!((residual - found.error).abs() < 1e-12);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// Leg roles and the Hermiticity check are those of [`Self::eigh_full`].
+    ///
+    /// # Cost
+    ///
+    /// [`Self::eigh_full`]'s, then the spectrum read (`O(sum_c n_c)`),
+    /// [`GradedSpace::find_truncated`]'s spectrum-sized decision, and
+    /// [`Self::restrict_leg`]'s two copies of the kept payload.
+    ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor records the composition:
+    /// [`Self::eigh_full`], then [`Self::restrict_leg`] by the kept set, which
+    /// is decided on the detached spectrum and not differentiated (nor is
+    /// `error`). Values and derivatives of every order are the composition's.
+    /// So a derivative costs that of `eigh_full` on the whole bond, `O(n³)`
+    /// per coupled sector of order `n` however few states are kept. The
+    /// session's `FactorizationAdTol` is required as there.
+    ///
+    /// # Device storage
+    ///
+    /// The eigendecomposition runs on the device, as [`Self::eigh_full`].
+    /// Device-to-host: that method's own transfers plus exactly one download
+    /// of the `K = sum_c n_c` real diagonal entries of `d`, gathered by one
+    /// move launch; host-to-device: its own plus three small move tables (the
+    /// spectrum gather and the two restrictions). The decision is
+    /// [`GradedSpace::find_truncated`] on the host. `v` and `d` are restricted
+    /// on the device and never downloaded; `d` stays dense there. The kept
+    /// spaces equal the Host's for the same spectrum; values agree with the
+    /// Host's to rounding.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::eigh_full`], [`GradedSpace::find_truncated`] and
+    /// [`Self::restrict_leg`], before any factor is returned. A tensor whose
+    /// blocks span several devices returns [`Error::UnsupportedOnDevice`]:
+    /// place it on one device first.
+    #[allow(clippy::type_complexity)]
+    pub fn eigh_trunc(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+        truncation: &Truncation,
+    ) -> Result<(Eigh<Self, SpectrumMap<R, D, S>>, TruncatedSelection<R>), Error>
+    where
+        R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    {
+        let engines = &mut cx.engines();
+        S::eigh_trunc(EXEC, engines, self, rows, cols, hermitian_tol, truncation)
+    }
 }
 
 impl<R, D, S> Tensor<R, D, S>
@@ -1369,6 +1458,93 @@ where
         cols: &[usize],
     ) -> Result<Eig<Tensor<R, <D as FactorScalar>::Eig, S::Factor>>, Error> {
         S::eig_full(EXEC, &mut cx.engines(), self, rows, cols)
+    }
+
+    /// Returns the truncated general eigendecomposition: the factors of
+    /// [`Self::eig_full`] cut to the eigenpairs `truncation` keeps, with that
+    /// decision (MatrixAlgebraKit and TensorKit `eig_trunc`).
+    ///
+    /// The result equals, bit for bit, the composition `eig_full` →
+    /// [`Self::diagview`] of `d` → [`GradedSpace::find_truncated`] on the bond
+    /// → [`Self::restrict_leg`] of `v`'s bond leg and both legs of `d`.
+    /// Eigenvalues are ranked by magnitude `|λ|`. Kept states stay in the
+    /// order of `eig_full`, and a sector with nothing kept is absent from the
+    /// truncated bond. `self * v ≈ v * d` holds for the kept eigenpairs.
+    ///
+    /// Magnitudes that agree in exact arithmetic, such as those of a conjugate
+    /// pair, may differ in the last place, so a cut between them keeps either
+    /// one.
+    ///
+    /// The returned [`TruncatedSelection`] carries the kept bond subspace and
+    /// `error`, MatrixAlgebraKit's `truncation_error`: the norm of the
+    /// discarded eigenvalues, `sqrt(sum_c dim(c) sum_discarded |λ|²)`. **It is
+    /// not the residual of an approximation of `self`** unless `self` is
+    /// normal: the eigenvectors of a non-normal tensor are not orthogonal, and
+    /// what the discarded eigenpairs contribute can be much larger or smaller.
+    ///
+    /// ```
+    /// use num_complex::Complex64;
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{Eig, GradedSpace, Tensor, Truncation};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1, [(charge(0), 3)])?;
+    /// // Upper triangular, with the eigenvalues on the diagonal.
+    /// let a: Tensor<_, f64> = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///     match at[0].cmp(&at[1]) {
+    ///         std::cmp::Ordering::Equal => [-3.0, 1.0, 2.0][at[0]],
+    ///         std::cmp::Ordering::Less => 1.0,
+    ///         std::cmp::Ordering::Greater => 0.0,
+    ///     }
+    /// })?;
+    /// let (Eig { d, v }, found) = a.eig_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
+    /// assert!((found.error - 1.0).abs() < 1e-12);
+    ///
+    /// let a = a.convert::<Complex64>(engine)?;
+    /// let (left, right) = (a.compose(engine, &v)?, v.compose(engine, &d)?);
+    /// assert!(left.sub(engine, &right)?.norm(engine)? < 1e-12);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// Leg roles and storages are those of [`Self::eig_full`].
+    ///
+    /// # Cost
+    ///
+    /// [`Self::eig_full`]'s, then the spectrum read (`O(sum_c n_c)`),
+    /// [`GradedSpace::find_truncated`]'s spectrum-sized decision, and
+    /// [`Self::restrict_leg`]'s two copies of the kept payload.
+    ///
+    /// # CUDA storage
+    ///
+    /// The eigendecomposition runs as [`Self::eig_full`]'s *CUDA storage*
+    /// says. Its transfers grow by one download, the `K = sum_c n_c` complex
+    /// diagonal entries of `d`, gathered by one move launch, and by three
+    /// small move tables uploaded (the spectrum gather and the two
+    /// restrictions). The decision runs on the host; `v` and `d` are
+    /// restricted on the device and never downloaded.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::eig_full`], [`GradedSpace::find_truncated`] and
+    /// [`Self::restrict_leg`], before any factor is returned.
+    #[allow(clippy::type_complexity)]
+    pub fn eig_trunc(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Eig<Tensor<R, <D as FactorScalar>::Eig, S::Factor>>,
+            TruncatedSelection<R>,
+        ),
+        Error,
+    >
+    where
+        R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    {
+        S::eig_trunc(EXEC, &mut cx.engines(), self, rows, cols, truncation)
     }
 }
 

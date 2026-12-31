@@ -14,6 +14,7 @@ struct HostEighTrunc<R: SectorCodec, D: FactorScalar> {
 fn host_eigh_trunc<R, D>(
     engine: &mut dyn symtn::Engine,
     source: &Tensor<R, D>,
+    (rows, cols): (&[usize], &[usize]),
     truncation: &Truncation,
     to_f64: impl Fn(<D as FactorScalar>::Real) -> f64,
 ) -> HostEighTrunc<R, D>
@@ -27,25 +28,13 @@ where
         + SectorCodec,
     D: symtn::bounds::FactorizationScalar,
 {
-    let Eigh { d, v } = source
-        .eigh_full(
-            engine,
-            &codomain_axes(source),
-            &domain_axes(source),
-            HermitianTol::DEFAULT,
-        )
-        .unwrap();
-    let found = d.domain()[0]
-        .find_truncated(&d.diagview(engine).unwrap(), truncation)
-        .unwrap();
-    let d = d
-        .restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])
+    let (Eigh { d, v }, found) = source
+        .eigh_trunc(engine, rows, cols, HermitianTol::DEFAULT, truncation)
         .unwrap();
     HostEighTrunc {
-        v: v.restrict_leg(engine, &[(v.codomain_rank(), &found.selection)])
-            .unwrap(),
         eigenvalues: labelled_f64(engine, &d, to_f64),
         d,
+        v,
         error: found.error,
     }
 }
@@ -707,7 +696,8 @@ where
     hermitian
 }
 
-fn assert_c64_eigh_trunc_composition_matches_host<R>(
+/// The legs of each side are in reverse order, so a two-leg side is permuted.
+fn assert_c64_eigh_trunc_matches_host<R>(
     engine: &mut dyn symtn::Engine,
     cuda: &mut symtn::CudaEngine,
     source: &Tensor<R, Complex64>,
@@ -723,35 +713,35 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
         + std::fmt::Debug,
 {
     let source_data = source.dense_data().unwrap().to_vec();
-    let expected = host_eigh_trunc(engine, source, truncation, |value| value);
+    let (mut rows, mut cols) = (codomain_axes(source), domain_axes(source));
+    rows.reverse();
+    cols.reverse();
+    let expected = host_eigh_trunc(engine, source, (&rows, &cols), truncation, |value| value);
     let device = source.place(cuda).unwrap();
 
-    let Eigh {
-        d: d_device,
-        v: v_device,
-    } = device
-        .eigh_full(
-            cuda,
-            &codomain_axes(&device),
-            &domain_axes(&device),
-            HermitianTol::DEFAULT,
-        )
+    let tol = HermitianTol::DEFAULT;
+    let before = symtn::expert::cuda_transfer_stats();
+    let full = device.eigh_full(cuda, &rows, &cols, tol).unwrap();
+    let middle = symtn::expert::cuda_transfer_stats();
+    let (cut, found) = device
+        .eigh_trunc(cuda, &rows, &cols, tol, truncation)
         .unwrap();
-    assert_device_factor_handles(source, [&d_device]);
-    assert_device_factor_handles(source, [&v_device]);
-    let d = d_device.place(&mut symtn::CpuEngine::serial()).unwrap();
-    let v = v_device.place(&mut symtn::CpuEngine::serial()).unwrap();
-
-    let found = d.domain()[0]
-        .find_truncated(&d.diagview(engine).unwrap(), truncation)
-        .unwrap();
+    let after = symtn::expert::cuda_transfer_stats();
+    // One download more than `eigh_full`: the real diagonal of `d`.
+    let spectrum: usize = full.d.domain()[0].degeneracies().iter().sum();
+    assert_eq!(
+        after.d2h_calls - middle.d2h_calls,
+        middle.d2h_calls - before.d2h_calls + 1
+    );
+    assert_eq!(
+        after.d2h_bytes - middle.d2h_bytes,
+        middle.d2h_bytes - before.d2h_bytes + (spectrum * std::mem::size_of::<f64>()) as u64
+    );
+    assert_device_factor_handles(source, [&cut.d]);
+    assert_device_factor_handles(source, [&cut.v]);
+    let d = cut.d.place(&mut symtn::CpuEngine::serial()).unwrap();
+    let v = cut.v.place(&mut symtn::CpuEngine::serial()).unwrap();
     let selection = &found.selection;
-    let d = d
-        .restrict_leg(engine, &[(0, selection), (1, selection)])
-        .unwrap();
-    let v = v
-        .restrict_leg(engine, &[(v.codomain_rank(), selection)])
-        .unwrap();
 
     assert_eq!(*selection.subspace(), expected.d.domain()[0]);
     assert_eq!(structural_snapshot(&d), structural_snapshot(&expected.d));
@@ -774,10 +764,11 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
             .unwrap()
             .compose(engine, &v_adjoint)
             .unwrap();
+        let permuted = source.permute(engine, &rows, &cols).unwrap();
         numerics::assert_slices_close(
             "rebuilt",
             rebuilt.dense_data().unwrap(),
-            &source_data,
+            permuted.materialize(engine).unwrap().dense_data().unwrap(),
             FACTOR_TERMS,
         );
     }
@@ -801,8 +792,8 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
         Tensor::<_, Complex64>::from_subblock_fn(engine, [&u1], [&u1], distinct_c64_fill())
             .unwrap();
     let hermitian = hermitian_c64(engine, &host_result);
-    assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::full());
-    assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::rank(2));
+    assert_c64_eigh_trunc_matches_host(engine, cuda, &hermitian, &Truncation::full());
+    assert_c64_eigh_trunc_matches_host(engine, cuda, &hermitian, &Truncation::rank(2));
 
     let Eigh { d, v } = hermitian
         .place(cuda)
@@ -840,12 +831,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     )
     .unwrap();
     let su2_hermitian = hermitian_c64(engine, &host_result);
-    assert_c64_eigh_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &su2_hermitian,
-        &Truncation::full(),
-    );
+    assert_c64_eigh_trunc_matches_host(engine, cuda, &su2_hermitian, &Truncation::full());
 
     // `a^T = a` but `a^H != a`: a transpose-only admission rule would accept.
     let complex_symmetric =

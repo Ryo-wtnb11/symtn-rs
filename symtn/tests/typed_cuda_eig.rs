@@ -1,5 +1,5 @@
-//! Device gates of `eig_full` and `eig_vals`, of a tensor and of a stack, at
-//! every payload.
+//! Device gates of `eig_full`, `eig_vals` and `eig_trunc`, of a tensor and of a
+//! stack, at every payload.
 //!
 //! Every block is `P T P⁻¹` with an integer unit lower triangular `P` and a
 //! (quasi-)triangular `T` of small dyadic numbers, times `1/4 + i` for a
@@ -17,7 +17,7 @@ use symtn::bounds::{AdvancedLinalgScalar, CudaFactorizationPayload, FactorScalar
 use symtn::error::BatchError;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::{U1Irrep, U1};
-use symtn::{CpuEngine, CudaEngine, CudaStorage, Eig, Error, StackedTensor, Tensor};
+use symtn::{CpuEngine, CudaEngine, CudaStorage, Eig, Error, StackedTensor, Tensor, Truncation};
 
 use crate::common::{cuda_engine, DevicePayload};
 use crate::legs::u1_leg;
@@ -246,6 +246,88 @@ fn every_member_has_its_own_spectrum_and_eigenvectors() {
         gate::<Complex32>(cuda, &members, 1e-3);
         gate::<Complex64>(cuda, &members, 1e-11);
     }
+}
+
+/// A magnitude cut at 2.6 keeps the largest eigenpairs of each member, a
+/// conjugate pair whole, and the common bond has the states of both members.
+/// Over `eig_full` the cut downloads the diagonal of `d` once.
+fn check_truncation<D: EigPayload>(cuda: &mut CudaEngine, near: f64) {
+    let host = &mut CpuEngine::serial();
+    let members = [separated(0), separated(1)];
+    let inputs: Vec<Host<D>> = members.iter().map(tensor).collect();
+    let cut = Truncation::absolute_cutoff(2.6);
+    let scale = factor::<D>().norm();
+    // `t v = v d` on every kept eigenpair, whose values are `want`.
+    let pairs = |what: &str, t: &Host<D>, d: &Host<D::Eig>, v: &Host<D::Eig>, want: &[Vec<_>]| {
+        let (t, d, v) = (wide(t), wide(d), wide(v));
+        assert_eq!([d.len(), v.len()], [want.len(); 2], "{what}: sectors");
+        for (((sector, k, d), (_, _, v)), want) in d.iter().zip(&v).zip(want) {
+            let (_, n, a) = t.iter().find(|(s, ..)| s == sector).unwrap();
+            assert_eq!(*k, want.len(), "{what}: kept states");
+            let norm = a.iter().map(|x| x.norm_sqr()).sum::<f64>().sqrt();
+            for column in 0..*k {
+                let (value, want): (Complex64, Complex64) = (d[column * (k + 1)], want[column]);
+                assert!((value - want).norm() <= near, "{what}: {value} vs {want}");
+                let vector = &v[n * column..][..*n];
+                for row in 0..*n {
+                    let product: Complex64 = (0..*n).map(|j| a[row + n * j] * vector[j]).sum();
+                    let residual = (product - value * vector[row]).norm();
+                    assert!(
+                        residual <= 32.0 * *n as f64 * D::EPS * norm,
+                        "{what}: residual"
+                    );
+                }
+            }
+        }
+    };
+    let spectra = |member: usize| [0, 1].map(|c: usize| spectrum::<D>(&members[member][c]));
+    let large = |values: Vec<Complex64>| -> Vec<Complex64> {
+        values.into_iter().filter(|x| x.norm() > 2.6).collect()
+    };
+
+    let device = inputs[0].place(cuda).unwrap();
+    let before = cuda_transfer_stats();
+    let _ = device.eig_full(cuda, &[0], &[1]).unwrap();
+    let middle = cuda_transfer_stats();
+    let (factors, kept) = device.eig_trunc(cuda, &[0], &[1], &cut).unwrap();
+    let after = cuda_transfer_stats();
+    assert_eq!(
+        after.d2h_calls - middle.d2h_calls,
+        middle.d2h_calls - before.d2h_calls + 1
+    );
+    assert_eq!(
+        after.d2h_bytes - middle.d2h_bytes,
+        middle.d2h_bytes - before.d2h_bytes + (9 * std::mem::size_of::<D::Eig>()) as u64
+    );
+    let [d, v] = place::<D>(&factors);
+    pairs(D::NAME, &inputs[0], &d, &v, &spectra(0).map(large));
+    // Discarded: `1 ± 2i`, `-2 ± i` and `0.5`.
+    assert!((kept.error - scale * 20.25_f64.sqrt()).abs() <= near);
+
+    let stack = StackedTensor::pack(&inputs).unwrap().place(cuda).unwrap();
+    let (Eig { d, v }, kept) = stack.eig_trunc(cuda, &[0], &[1], &cut).unwrap();
+    let [d, v] = [d, v].map(|factor| factor.place(host).unwrap());
+    for (member, input) in inputs.iter().enumerate() {
+        let what = format!("{} member {member}", D::NAME);
+        let d = d.member(host, member).unwrap();
+        let v = v.member(host, member).unwrap();
+        // `1 ± 3i` of member 1 puts all of sector 0 on the common bond.
+        let [zero, one] = spectra(member);
+        pairs(&what, input, &d, &v, &[zero, large(one)]);
+    }
+    for (error, discarded) in kept.errors.iter().zip([10.25_f64, 10.25]) {
+        assert!((error - scale * discarded.sqrt()).abs() <= near);
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn truncation_keeps_the_largest_eigenpairs() {
+    let cuda = &mut cuda_engine();
+    check_truncation::<f32>(cuda, 1e-3);
+    check_truncation::<f64>(cuda, 1e-11);
+    check_truncation::<Complex32>(cuda, 1e-3);
+    check_truncation::<Complex64>(cuda, 1e-11);
 }
 
 /// A Jordan block of order 3 moves its eigenvalue by about the cube root of the

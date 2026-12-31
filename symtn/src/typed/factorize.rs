@@ -598,6 +598,22 @@ where
         t: &Tensor<R, D, Self>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error>;
+
+    /// [`Tensor::eigh_trunc`] of `t`'s matrix view `rows <- cols`.
+    fn eigh_trunc(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+        truncation: &Truncation,
+    ) -> Result<TruncatedEigh<R, D, Self, Self::Spectrum>, Error>
+    where
+        D: FactorizationScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>;
 }
 
 /// The spectrum factor (`s`, `d`) of a decomposition of a
@@ -614,24 +630,56 @@ pub(crate) type TruncatedSvd<R, D, S, V> = (
     TruncatedSelection<R>,
 );
 
-/// The legs of `u`, `s` and `vh` (in that order) a selection of the compact
-/// bond restricts: `u`'s domain leg (axis `u_nout`), both legs of `s`, `vh`'s
-/// codomain leg. The one cut list of every truncated SVD: eager
-/// [`truncate_svd`], and the tracked op's record and executor.
-pub(crate) fn svd_bond_legs<R>(
-    u_nout: usize,
+/// The factors of a truncated Hermitian eigendecomposition and the truncation
+/// decision.
+pub(crate) type TruncatedEigh<R, D, S, V> = (
+    Eigh<Tensor<R, D, S>, Tensor<R, RealOf<D>, V>>,
+    TruncatedSelection<R>,
+);
+
+/// The legs a selection of the bond restricts in the vectors before the
+/// spectrum (`u`, `v`), the spectrum (`s`, `d`) and the vectors after it
+/// (`vh`), in that order: the domain leg (axis `nout`), both legs, the
+/// codomain leg. The one cut list of every truncated decomposition; an
+/// eigendecomposition has no third factor.
+pub(crate) fn bond_legs<R>(
+    nout: usize,
     selection: &LegSelection<R>,
 ) -> [Vec<(usize, &LegSelection<R>)>; 3] {
     [
-        vec![(u_nout, selection)],
+        vec![(nout, selection)],
         vec![(0, selection), (1, selection)],
         vec![(0, selection)],
     ]
 }
 
-/// `factors` cut to the [`GradedSpace::find_truncated`] decision on their
-/// spectrum `spectra`: `restrict_leg` of each factor on its
-/// [`svd_bond_legs`], with the decision itself.
+/// `vectors` and `spectrum` (`u` and `s`, or `v` and `d`) cut to the
+/// [`GradedSpace::find_truncated`] decision on `spectra`, the diagonal of
+/// `spectrum`: `restrict_leg` of each on its [`bond_legs`], with the decision
+/// itself.
+#[allow(clippy::type_complexity)]
+pub(crate) fn truncate_bond<R, D, S, V, T>(
+    engines: &mut Engines<'_>,
+    vectors: &Tensor<R, D, S>,
+    spectrum: &Tensor<R, V, T>,
+    spectra: &[SectorSpectrum<R::Sector, V>],
+    truncation: &Truncation,
+) -> Result<(Tensor<R, D, S>, Tensor<R, V, T>, TruncatedSelection<R>), Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    S: RestrictExec<R, D>,
+    V: SpectrumMagnitude,
+    T: RestrictExec<R, V>,
+{
+    let found = spectrum.domain()[0].find_truncated(spectra, truncation)?;
+    let [vector_legs, spectrum_legs, _] = bond_legs(vectors.codomain_rank(), &found.selection);
+    let vectors = S::restrict_leg(engines, vectors, &vector_legs)?;
+    let spectrum = T::restrict_leg(engines, spectrum, &spectrum_legs)?;
+    Ok((vectors, spectrum, found))
+}
+
+/// The compact SVD `factors` cut by [`truncate_bond`], `vh` with them.
 #[allow(clippy::type_complexity)]
 pub(crate) fn truncate_svd<R, D, S, V>(
     engines: &mut Engines<'_>,
@@ -647,14 +695,10 @@ where
     V: RestrictExec<R, RealOf<D>>,
 {
     let Svd { u, s, vh } = factors;
-    let found = s.domain()[0].find_truncated(spectra, truncation)?;
-    let [u_legs, s_legs, vh_legs] = svd_bond_legs(u.codomain_rank(), &found.selection);
-    let kept = Svd {
-        u: S::restrict_leg(engines, &u, &u_legs)?,
-        s: V::restrict_leg(engines, &s, &s_legs)?,
-        vh: S::restrict_leg(engines, &vh, &vh_legs)?,
-    };
-    Ok((kept, found))
+    let (u, s, found) = truncate_bond(engines, &u, &s, spectra, truncation)?;
+    let [_, _, vh_legs] = bond_legs(0, &found.selection);
+    let vh = S::restrict_leg(engines, &vh, &vh_legs)?;
+    Ok((Svd { u, s, vh }, found))
 }
 
 /// One stage of per-sector products in one batched GEMM: per job,
@@ -846,5 +890,28 @@ where
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Tensor<R, D>, Tensor<R, RealOf<D>>>, Error> {
         t.factor_eigh_full(engines, hermitian_tol)
+    }
+
+    fn eigh_trunc(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+        truncation: &Truncation,
+    ) -> Result<TruncatedEigh<R, D, Self, Self::Spectrum>, Error>
+    where
+        D: FactorizationScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let Eigh { d, v } = t.factor_eigh_full(engines, hermitian_tol)?;
+            let spectra = d.diagview(&mut *engines)?;
+            let (v, d, found) = truncate_bond(engines, &v, &d, &spectra, truncation)?;
+            Ok((Eigh { d, v }, found))
+        })
     }
 }

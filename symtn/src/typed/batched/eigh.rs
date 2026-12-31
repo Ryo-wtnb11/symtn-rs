@@ -1,9 +1,11 @@
 use super::factor::{missing_factor, StackFactorExec, StackOp, StackRoutes};
 use super::routes::{factor_routes, regions_of, values_routes, Read};
+use super::truncation::StackTruncation;
 use super::values::SpectraExec;
 use super::*;
-use crate::typed::factorize::RealSpectra;
-use crate::typed::{Eigh, ExecContext};
+use crate::typed::dispatch::TypedTruncationDispatch;
+use crate::typed::factorize::{bond_legs, RealSpectra};
+use crate::typed::{Eigh, ExecContext, Truncation};
 use symtn_dense::{DenseError, DenseFactorization, FactorGauge};
 use symtn_matrixalgebra::seam::{
     op::{EighFull, EighVals},
@@ -128,6 +130,85 @@ where
                 v: factors.next().ok_or_else(missing_factor)?,
             })
         })
+    }
+
+    /// The truncated Hermitian eigendecomposition `t ≈ v d v^H` of every
+    /// member on one common bond, with the [`StackTruncation`] that decided
+    /// it.
+    ///
+    /// Each member is decided alone, as by [`Tensor::eigh_trunc`], and the
+    /// common bond, its errors and the rank it can reach are
+    /// [`Self::svd_trunc`]'s, with eigenpairs in place of singular triplets.
+    /// A member's factors are its [`Self::eigh_full`] restricted to
+    /// `kept.selection`.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{Eigh, GradedSpace, HermitianTol, StackedTensor, Tensor, Truncation};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1, [(charge(0), 3)])?;
+    /// let mut member = |values: [f64; 3]| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| {
+    ///         if at[0] == at[1] { values[at[0]] } else { 0.0 }
+    ///     })
+    /// };
+    /// let stack = StackedTensor::pack(&[member([-4.0, 1.0, 2.0])?, member([1.0, 2.0, 5.0])?])?;
+    ///
+    /// let (Eigh { d, .. }, kept) =
+    ///     stack.eigh_trunc(engine, &[0], &[1], HermitianTol::DEFAULT, &Truncation::rank(1))?;
+    /// // Alone, member 0 keeps -4 and member 1 keeps 5, the first and the last
+    /// // state of the ascending order. The common bond has both.
+    /// let expected: [f64; 4] = [-4.0, 2.0, 1.0, 5.0];
+    /// for (got, want) in d.diagview(engine)?[0].values.iter().zip(expected) {
+    ///     assert!((got - want).abs() < 1e-12);
+    /// }
+    /// // The discarded eigenvalues: 1 of member 0 and 2 of member 1.
+    /// assert!((kept.errors[0] - 1.0).abs() < 1e-12);
+    /// assert!((kept.errors[1] - 2.0).abs() < 1e-12);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// # Cost
+    ///
+    /// [`Self::eigh_full`]'s, one [`Self::diagview`] of `d`, one
+    /// spectrum-sized decision per member, and one [`Self::restrict_leg`] of
+    /// each factor.
+    ///
+    /// # CUDA storage
+    ///
+    /// Beyond [`Self::eigh_full`] the transfers and launches of
+    /// [`Self::svd_trunc`], for `d` and the one factor `v`.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::eigh_full`], and those of
+    /// [`GradedSpace::find_truncated`] and [`Self::restrict_leg`] as
+    /// [`BatchError::Operation`].
+    #[allow(clippy::type_complexity)]
+    pub fn eigh_trunc(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Eigh<Self, StackedTensor<R, RealOf<D>, S::Spectrum>>,
+            StackTruncation<R>,
+        ),
+        BatchError,
+    >
+    where
+        R::Mode: TypedTruncationDispatch<R>,
+        S::Spectrum: StackExec<RealOf<D>>,
+    {
+        let Eigh { d, v } = self.eigh_full(cx, rows, cols, hermitian_tol)?;
+        let (d, kept) = d.truncate_bond(cx, truncation)?;
+        let [legs, ..] = bond_legs(v.space.space().nout(), &kept.selection);
+        let v = v.restrict_leg(cx, &legs)?;
+        Ok((Eigh { d, v }, kept))
     }
 }
 

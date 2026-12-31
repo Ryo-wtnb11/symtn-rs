@@ -45,9 +45,10 @@ where
 /// Device compact SVD (`svd_compact`) and Hermitian eigendecomposition
 /// (`eigh_full`) over either device payload (`f64` or `Complex64`).
 ///
-/// [`Tensor::svd_trunc`] runs on the device too: only the `K` singular
-/// values move to the host, for the decision, and the factors are restricted
-/// on the device:
+/// [`Tensor::svd_trunc`], [`Tensor::eigh_trunc`] and [`Tensor::eig_trunc`]
+/// run on the device too: for the decision only the `K` singular values or
+/// eigenvalues move to the host, and the factors are restricted on the
+/// device:
 ///
 /// ```no_run
 /// use symtn::sector::{charge, U1};
@@ -67,11 +68,6 @@ where
 /// # Ok(())
 /// # }
 /// ```
-///
-/// There is no device `eigh` truncation entry; the `d` and `v` of
-/// `eigh_full` are truncated by composition: `d.place(engine)`, `diagview`,
-/// [`GradedSpace::find_truncated`], then device `restrict_leg` on `d` and
-/// `v`. Only `d` moves to the host.
 ///
 /// `u` and `vh` follow the Host largest-pivot gauge for every payload, as
 /// TensorKit's (MatrixAlgebraKit `gaugefix!`) does. `eigh_full`
@@ -771,17 +767,18 @@ where
     /// truncation decision: one move launch gathers the `K = Σ_c k_c`
     /// diagonal entries into a `K`-element device buffer, and one download
     /// brings that buffer to the host; the download waits for the work
-    /// queued before it. `K = 0` launches and downloads nothing.
-    fn cuda_spectrum(
+    /// queued before it. `K = 0` launches and downloads nothing. `operation`
+    /// names the caller in an error.
+    pub(super) fn cuda_spectrum(
         &self,
         engines: &mut Engines<'_>,
+        operation: &'static str,
     ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, Error> {
-        const OPERATION: &str = "svd_trunc";
-        let source = self.direct_cuda_storage(OPERATION)?;
+        let source = self.direct_cuda_storage(operation)?;
         let len = self.logical_space().space().required_len();
         Self::validate_cuda_owned_len(len, source.len())?;
-        let diagonals = super::inspection::dense_diagonals(self.logical_space(), OPERATION)?;
-        let values = cuda_diagonals(engines, source, (len, 1), &diagonals, OPERATION)?;
+        let diagonals = super::inspection::dense_diagonals(self.logical_space(), operation)?;
+        let values = cuda_diagonals(engines, source, (len, 1), &diagonals, operation)?;
         let raw = diagonals
             .iter()
             .zip(values)
@@ -859,7 +856,7 @@ where
     {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let factors = t.svd_compact_matrix(engines)?;
-            let spectra = factors.s.cuda_spectrum(engines)?;
+            let spectra = factors.s.cuda_spectrum(engines, "svd_trunc")?;
             crate::typed::factorize::truncate_svd(engines, factors, &spectra, truncation)
         })
     }
@@ -871,5 +868,29 @@ where
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         t.eigh_full_matrix(engines, hermitian_tol)
+    }
+
+    fn eigh_trunc(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+        truncation: &Truncation,
+    ) -> Result<crate::typed::factorize::TruncatedEigh<R, D, Self, Self::Spectrum>, Error>
+    where
+        D: FactorizationScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let Eigh { d, v } = t.eigh_full_matrix(engines, hermitian_tol)?;
+            let spectra = d.cuda_spectrum(engines, "eigh_trunc")?;
+            let (v, d, found) =
+                crate::typed::factorize::truncate_bond(engines, &v, &d, &spectra, truncation)?;
+            Ok((Eigh { d, v }, found))
+        })
     }
 }

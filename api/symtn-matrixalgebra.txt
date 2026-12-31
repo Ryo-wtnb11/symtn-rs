@@ -590,7 +590,7 @@ impl<'a> core::fmt::Debug for symtn_matrixalgebra::truncation::WeightedSpectrum<
 pub fn symtn_matrixalgebra::truncation::WeightedSpectrum<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a> core::marker::Copy for symtn_matrixalgebra::truncation::WeightedSpectrum<'a>
 pub trait symtn_matrixalgebra::FactorScalar: symtn_operations::scalar::DenseRecouplingScalar + symtn_operations::owned_overwrite_buffer::ZeroBytes + symtn_matrixalgebra::factorize::scalar::sealed::DenseIo
-pub type symtn_matrixalgebra::FactorScalar::Eig: symtn_matrixalgebra::FactorScalar<Real = Self::Real>
+pub type symtn_matrixalgebra::FactorScalar::Eig: symtn_matrixalgebra::FactorScalar<Real = Self::Real> + symtn_matrixalgebra::SpectrumMagnitude
 pub type symtn_matrixalgebra::FactorScalar::Real: symtn_matrixalgebra::FactorScalar<Real = Self::Real> + symtn_matrixalgebra::SpectrumMagnitude + core::convert::Into<f64>
 pub fn symtn_matrixalgebra::FactorScalar::adjoint(self) -> Self
 pub fn symtn_matrixalgebra::FactorScalar::epsilon() -> f64
