@@ -1140,3 +1140,19 @@ fn uncut_pullback_is_full() {
         );
     }
 }
+
+/// With nothing discarded the kept factors are the full ones, and the
+/// recorded operation holds `D` and `V` once.
+#[test]
+fn uncut_holds_factors_once() {
+    use crate::typed::probe::{record, Event};
+    let engine = &mut CpuEngine::serial();
+    let a = su2_matrix(engine, &|n| separated(n).iter().map(|x| x + 1.0).collect());
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&a).unwrap();
+    let calls = record();
+    let _f = EighTruncOp::tracked(s, &a).unwrap();
+    assert_eq!(calls.get(Event::KeptFactorOutput), 2);
+}

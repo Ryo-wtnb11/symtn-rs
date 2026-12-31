@@ -11,6 +11,9 @@ pub(crate) enum Event {
     /// the whole leg.
     #[cfg(feature = "autodiff")]
     RecordedOperandElement,
+    /// A factor held as an output of a recorded truncated factorization.
+    #[cfg(feature = "autodiff")]
+    KeptFactorOutput,
     /// A multiplicity-free contraction or composition probed the resident
     /// route cache.
     ContractRouteProbe,

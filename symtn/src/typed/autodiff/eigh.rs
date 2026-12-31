@@ -304,10 +304,6 @@ where
         cotangents: &[AdValue],
         tol: FactorizationAdTol,
     ) -> Result<ProgramValue, SemanticAdError> {
-        if kept.complement.is_none() {
-            // The kept factors are the whole ones, on the same layout.
-            return self.vjp(map, builder, full, cotangents, tol);
-        }
         let ops = Ops::new(map, tol, SemanticAdRuleRole::PrimalVjp)?;
         let (&[d, v], &[_, v_w], &[delta_d, delta_v], [d_w_space, v_w_space]) =
             (full, cut, cotangents, &kept.factors[..])

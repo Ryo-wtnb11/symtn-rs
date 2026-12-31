@@ -21,12 +21,12 @@ use super::*;
 
 pub(super) const KEPT_FAMILY: &str = "symtn.kept_factor.v1";
 
-/// A kept set `W` of a factorization's bond: the selection, its complement
-/// `W̄` (absent when `W` is the whole bond), and the spaces of the factors
-/// cut to `W`, in the factorization's output order.
+/// A kept set `W` of a factorization's bond that discards at least one
+/// position: the selection, its complement `W̄`, and the spaces of the
+/// factors cut to `W`, in the factorization's output order.
 pub(super) struct Kept<R> {
     pub(super) selection: LegSelection<R>,
-    pub(super) complement: Option<LegSelection<R>>,
+    pub(super) complement: LegSelection<R>,
     pub(super) factors: Vec<BoundDynamicFusionMapSpace<R>>,
 }
 
@@ -74,9 +74,8 @@ where
     ) -> Result<ProgramValue, SemanticAdError>;
 }
 
-/// The positions of `selection`'s parent leg it does not keep, or `None`
-/// when it keeps all of them.
-fn complement<R>(selection: &LegSelection<R>) -> Result<Option<LegSelection<R>>, Error>
+/// The positions of `selection`'s parent leg it does not keep.
+fn complement<R>(selection: &LegSelection<R>) -> Result<LegSelection<R>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
@@ -98,11 +97,7 @@ where
             entries.push((sector, runs));
         }
     }
-    if entries.is_empty() {
-        return Ok(None);
-    }
     LegSelection::from_runs(selection.parent(), entries)
-        .map(Some)
         .map_err(|_| Error::Internal("the complement of a bond selection is a selection"))
 }
 
@@ -127,11 +122,19 @@ where
 {
     let source = t.logical_space();
     let spaces: Vec<_> = full.iter().map(|f| f.logical_space().clone()).collect();
-    let factors = spaces
-        .iter()
-        .zip(K::bond_legs(source.space().nout(), selection))
-        .map(|(space, legs)| crate::typed::space::restricted_space(space, &legs))
-        .collect::<Result<Vec<_>, _>>()?;
+    let kept = if selection.is_full() {
+        None
+    } else {
+        let legs = K::bond_legs(source.space().nout(), selection);
+        Some(Kept {
+            selection: selection.clone(),
+            complement: complement(selection)?,
+            factors: (spaces.iter().zip(&legs))
+                .map(|(space, legs)| crate::typed::space::restricted_space(space, legs))
+                .collect::<Result<_, _>>()?,
+        })
+    };
+    let factors = kept.as_ref().map_or(&spaces, |kept| &kept.factors).clone();
     let value = payload(t)?;
     let mut inputs = vec![value.clone()];
     // The owned full factors move into the constants, uncopied.
@@ -147,11 +150,7 @@ where
     }
     let map = KeptMap::<R, D, K> {
         full: FactorMap::new(source.clone(), spaces, kind),
-        kept: Kept {
-            selection: selection.clone(),
-            complement: complement(selection)?,
-            factors: factors.clone(),
-        },
+        kept,
     };
     let op = KeptOp {
         map: Arc::new(map),
@@ -171,11 +170,12 @@ where
 /// `[A, F…] → [F_W…, F…]`: the full factors `F` of `A` (computed from `A`'s
 /// value and entering as constants) cut to a static kept set `W` of the
 /// bond, the full factors returned too, erased over the rule and payload
-/// dtype it was recorded with. The op is the truncated factorization of `A`
-/// as a function of `A` alone: its rules differentiate the full factors as
-/// the full factorization's do, so the tangent and the cotangent rules are
-/// each other's transpose, and only the kept factors are returned to the
-/// caller.
+/// dtype it was recorded with. When `W` is the whole bond the kept factors
+/// are the full ones: `[A, F…] → [F…]`. The op is the truncated
+/// factorization of `A` as a function of `A` alone: its rules differentiate
+/// the full factors as the full factorization's do, so the tangent and the
+/// cotangent rules are each other's transpose, and only the kept factors are
+/// returned to the caller.
 #[derive(Clone, Debug)]
 pub(super) struct KeptOp {
     map: Arc<dyn KeptPayload>,
@@ -183,19 +183,23 @@ pub(super) struct KeptOp {
 }
 
 /// What [`KeptOp`] needs of its rule-typed map. Values and cotangents are
-/// those of the op's outputs: the kept factors, then the full ones.
+/// those of the op's outputs: the kept factors, when something is
+/// discarded, then the full ones.
 trait KeptPayload: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
-    /// The payload lengths of the kept factors, then of the full ones.
+    /// How many factors the factorization has.
+    fn factor_count(&self) -> usize;
+
+    /// The payload length of every output.
     fn output_lens(&self) -> Vec<usize>;
 
     fn key(&self, hasher: &mut dyn Hasher);
 
     fn same(&self, other: &dyn KeptPayload) -> bool;
 
-    /// The kept factors cut from the `full` ones on the spaces the
-    /// recording staged, then copies of the full ones.
+    /// The outputs from the `full` factors: the kept ones cut on the spaces
+    /// the recording staged, and copies of the full ones.
     fn execute(
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
@@ -226,13 +230,17 @@ trait KeptPayload: std::fmt::Debug + Send + Sync {
 struct KeptMap<R, D, K> {
     /// The full factorization of the source: its spaces and rules.
     full: FactorMap<R, D, K>,
-    kept: Kept<R>,
+    /// Absent when nothing is discarded.
+    kept: Option<Kept<R>>,
 }
 
 impl<R, D, K> std::fmt::Debug for KeptMap<R, D, K> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KeptMap")
-            .field("selection", &self.kept.selection.entries)
+            .field(
+                "kept",
+                &self.kept.as_ref().map(|kept| &kept.selection.entries),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -244,19 +252,20 @@ where
     D: TensorScalar,
     K: KeptKind<R, D>,
 {
-    fn legs(&self) -> Vec<CutLegs<'_, R>> {
-        K::bond_legs(self.full.source.space().nout(), &self.kept.selection)
+    fn legs<'a>(&self, kept: &'a Kept<R>) -> Vec<CutLegs<'a, R>> {
+        K::bond_legs(self.full.source.space().nout(), &kept.selection)
     }
 
     /// The restriction of full factor `slot` to the kept set, or the
     /// embedding of its kept factor back, for the rule `role`.
     fn leg(
         &self,
+        kept: &Kept<R>,
         slot: usize,
         embed: bool,
         role: SemanticAdRuleRole,
     ) -> Result<LegOp, SemanticAdError> {
-        leg_op::<R, D>(&self.full.outputs[slot], &self.legs()[slot], embed)
+        leg_op::<R, D>(&self.full.outputs[slot], &self.legs(kept)[slot], embed)
             .map(|(op, _)| op)
             .map_err(|error| invariant(KEPT_FAMILY, role, &error.to_string()))
     }
@@ -273,25 +282,33 @@ where
         self
     }
 
+    fn factor_count(&self) -> usize {
+        self.full.outputs.len()
+    }
+
     fn output_lens(&self) -> Vec<usize> {
-        self.kept
-            .factors
-            .iter()
-            .chain(&self.full.outputs)
+        let kept = self.kept.iter().flat_map(|kept| &kept.factors);
+        kept.chain(&self.full.outputs)
             .map(|space| space.space().required_len())
             .collect()
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
         self.full.key(hasher);
-        std::hash::Hash::hash(&self.kept.selection.entries, &mut HasherRef(hasher));
+        let kept = self.kept.as_ref().map(|kept| &kept.selection.entries);
+        std::hash::Hash::hash(&kept, &mut HasherRef(hasher));
     }
 
     fn same(&self, other: &dyn KeptPayload) -> bool {
         other.as_any().downcast_ref::<Self>().is_some_and(|other| {
             PayloadFactor::same(&self.full, &other.full)
-                && self.kept.selection.parent() == other.kept.selection.parent()
-                && self.kept.selection.entries == other.kept.selection.entries
+                && match (&self.kept, &other.kept) {
+                    (Some(a), Some(b)) => {
+                        a.selection.parent() == b.selection.parent()
+                            && a.selection.entries == b.selection.entries
+                    }
+                    (a, b) => a.is_none() && b.is_none(),
+                }
         })
     }
 
@@ -303,25 +320,26 @@ where
         let fail = failure(KEPT_FAMILY);
         admit_host_engine(&mut Engines::single(&mut *engine)).map_err(|error| fail(&error))?;
         let mut outputs = Vec::with_capacity(2 * full.len());
-        for (((input, space), legs), kept) in full
-            .iter()
-            .zip(&self.full.outputs)
-            .zip(&self.legs())
-            .zip(&self.kept.factors)
-        {
-            let runs = restriction_runs(space.space().rank(), legs);
-            let operand = symtn_tensors::FusionOperand::direct(space.space());
-            let data = restrict_payload(kept, operand, input.as_slice::<D>()?, &runs)
-                .map_err(|error| fail(&error))?;
-            outputs.extend(payload_output(data)?);
+        if let Some(kept) = &self.kept {
+            let spaces = self.full.outputs.iter().zip(&kept.factors);
+            for ((input, (space, cut)), legs) in full.iter().zip(spaces).zip(&self.legs(kept)) {
+                let runs = restriction_runs(space.space().rank(), legs);
+                let operand = symtn_tensors::FusionOperand::direct(space.space());
+                let data = restrict_payload(cut, operand, input.as_slice::<D>()?, &runs)
+                    .map_err(|error| fail(&error))?;
+                outputs.extend(payload_output(data)?);
+            }
         }
         for input in full {
             outputs.extend(payload_output(input.as_slice::<D>()?.to_vec())?);
         }
+        #[cfg(test)]
+        crate::typed::probe::add(crate::typed::probe::Event::KeptFactorOutput, outputs.len());
         Ok(outputs)
     }
 
-    /// The full pushforward from `δA`, restricted for the kept factors.
+    /// The full pushforward from `δA`, restricted for the kept factors when
+    /// something is discarded.
     fn linearize(
         &self,
         builder: &mut SemanticProgramBuilder,
@@ -331,16 +349,19 @@ where
         tol: FactorizationAdTol,
     ) -> Result<Vec<AdValue>, SemanticAdError> {
         let factors = self.full.outputs.len();
+        let (map, kind) = (&self.full, &self.full.kind);
+        let Some(kept) = &self.kept else {
+            return kind.linearize(map, builder, outputs, active, tangent, tol);
+        };
         let full = &outputs[factors..];
         let (kept_active, full_active) = active.split_at(factors);
         let needed: Vec<bool> = (kept_active.iter().zip(full_active))
             .map(|(&kept, &full)| kept || full)
             .collect();
-        let (map, kind) = (&self.full, &self.full.kind);
         let on_full = if full_active.contains(&true) {
             kind.linearize(map, builder, full, &needed, tangent, tol)?
         } else {
-            kind.linearize_kept(map, &self.kept, builder, full, &needed, tangent, tol)?
+            kind.linearize_kept(map, kept, builder, full, &needed, tangent, tol)?
         };
         let mut tangents = vec![AdValue::Absent; 2 * factors];
         for (slot, tangent) in on_full.into_iter().enumerate() {
@@ -348,7 +369,7 @@ where
                 continue;
             };
             if kept_active[slot] {
-                let restrict = self.leg(slot, false, SemanticAdRuleRole::Linearize)?;
+                let restrict = self.leg(kept, slot, false, SemanticAdRuleRole::Linearize)?;
                 tangents[slot] = AdValue::Value(emit(builder, restrict, &[tangent])?);
             }
             if full_active[slot] {
@@ -358,6 +379,7 @@ where
         Ok(tangents)
     }
 
+    /// The full rule when nothing is discarded. Otherwise
     /// [`KeptKind::vjp_kept`] when only the kept factors carry a cotangent
     /// (every first-order pass: the caller holds only those); otherwise the
     /// kept cotangents embedded and added to the full ones, pulled back once
@@ -370,11 +392,14 @@ where
         tol: FactorizationAdTol,
     ) -> Result<ProgramValue, SemanticAdError> {
         let factors = self.full.outputs.len();
+        let (map, kind) = (&self.full, &self.full.kind);
+        let Some(kept) = &self.kept else {
+            return kind.vjp(map, builder, outputs, cotangents, tol);
+        };
         let (cut, full) = outputs.split_at(factors);
         let (on_cut, on_full) = cotangents.split_at(factors);
-        let (map, kind) = (&self.full, &self.full.kind);
         if (on_full.iter()).all(|cotangent| matches!(cotangent, AdValue::Absent)) {
-            return kind.vjp_kept(map, &self.kept, builder, full, cut, on_cut, tol);
+            return kind.vjp_kept(map, kept, builder, full, cut, on_cut, tol);
         }
         let mut total = Vec::with_capacity(factors);
         for (slot, (&cut, &full)) in on_cut.iter().zip(on_full).enumerate() {
@@ -382,7 +407,7 @@ where
             if let AdValue::Value(cut) = cut {
                 terms.push(emit(
                     builder,
-                    self.leg(slot, true, SemanticAdRuleRole::PrimalVjp)?,
+                    self.leg(kept, slot, true, SemanticAdRuleRole::PrimalVjp)?,
                     &[cut],
                 )?);
             }
@@ -395,8 +420,8 @@ where
     }
 }
 
-// `A` and the full factors in, the kept and the full factors out.
-map_extension_op!(KeptOp, KEPT_FAMILY, |map| 1 + map.output_lens().len() / 2);
+// `A` and the full factors in.
+map_extension_op!(KeptOp, KEPT_FAMILY, |map| 1 + map.factor_count());
 
 /// The executor of [`KeptOp`]: the untracked restriction of the full
 /// factors and fresh copies of them, which may lease its context from the

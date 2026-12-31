@@ -1021,14 +1021,15 @@ where
 /// the kept positions, are those through `svd_compact` and three
 /// `restrict_leg`, whose pullback is the compact rule on cotangents
 /// zero-filled off them, for `Re inner(C, B')` with `B'` [`first_rows`] of
-/// `U' S' Vᴴ'`. And by linearity, adding `Re tr S` of the compact spectrum
-/// to the truncated loss adds its gradient.
-fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
+/// `U' S' Vᴴ'`, the values below `cutoff` discarded (none for 0). And by
+/// linearity, adding `Re tr S` of the compact spectrum to the truncated loss
+/// adds its gradient.
+fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, cutoff: f64)
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let truncation = Truncation::absolute_cutoff(2.0);
+    let truncation = Truncation::absolute_cutoff(cutoff);
     let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     let kept_loss = |s: &mut AdSession<'_>, cut: &TrackedFactors<SvdOp, R, D>| {
         let y = rebuilt(s, cut);
@@ -1079,7 +1080,9 @@ fn kept_path_matches_full() {
     let engine = &mut CpuEngine::serial();
     let fixture =
         factor_fixture::<SvdOp, _, f64>(engine, &u1_leg_2_3_2(), (2, 1), |_| 1.0, Some(&gapped));
-    check_kept_matches_full(engine, &fixture);
+    for cutoff in [2.0, 0.0] {
+        check_kept_matches_full(engine, &fixture, cutoff);
+    }
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
         &u1_leg_2_3_2(),
@@ -1087,7 +1090,9 @@ fn kept_path_matches_full() {
         |_| 1.0,
         Some(&gapped),
     );
-    check_kept_matches_full(engine, &fixture);
+    for cutoff in [2.0, 0.0] {
+        check_kept_matches_full(engine, &fixture, cutoff);
+    }
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
         &su2_leg_2_2_1(),
@@ -1095,7 +1100,9 @@ fn kept_path_matches_full() {
         su2_dim,
         Some(&gapped),
     );
-    check_kept_matches_full(engine, &fixture);
+    for cutoff in [2.0, 0.0] {
+        check_kept_matches_full(engine, &fixture, cutoff);
+    }
 }
 
 /// Every sector's two largest values equal, the rest separated below.

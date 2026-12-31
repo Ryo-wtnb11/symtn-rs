@@ -829,8 +829,11 @@ where
             let product =
                 ContractOp::compose::<R, D>([(u_space, false), (&x_space, false)], u_w_space);
             left.push(emit(builder, product, &[u, n_w])?);
-            if let (Some(w), Some(complement)) =
-                (w, self.kept.and_then(|kept| kept.complement.as_ref()))
+            if let Some(Kept {
+                selection: w,
+                complement,
+                ..
+            }) = self.kept
             {
                 let (cross, cross_space) = self.leg(s_space, &[(0, w), (1, complement)], false)?;
                 let n_cross = emit(builder, cross, &[n])?;

@@ -125,7 +125,9 @@ one decomposition. The composition stays valid; its reverse mode is the
 pullback of the whole decomposition on zero-filled cotangents, `O(m n k)` and
 `O(n³)`. One recorded operation serves both entries: it holds the full factors
 and the kept set, restricts tangents and embeds cotangents, and each
-factorization adds only its pullback on the kept positions. On device storage
+factorization adds only its pullback on the kept positions. When nothing is
+discarded the kept factors are the full ones: the operation holds them once
+and its rules are the whole decomposition's. On device storage
 the decision is the host's: a truncation entry downloads only the `K` singular
 values or eigenvalues, decides on the host and restricts the factors on the
 device.
