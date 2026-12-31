@@ -517,6 +517,8 @@ impl ExecContext for AdSession<'_> {
 /// and `eigh_pullback!` per coupled sector under the session's
 /// [`FactorizationAdTol`]; a forward-mode tangent through a degenerate pair
 /// records a [`Caution`] under either policy and is never refused.
+/// [`Tensor::eigh_trunc`] records `eigh_full`, then [`Tensor::restrict_leg`]
+/// by a decision on the detached spectrum.
 /// [`Tensor::svd_compact`] runs the untracked decomposition, returns a
 /// dense `s`, and differentiates by MatrixAlgebraKit's `svd_pushforward!`
 /// and `svd_pullback!` per coupled sector under the same tolerances; a
@@ -563,8 +565,8 @@ impl ExecContext for AdSession<'_> {
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
-/// operation above, `eigh_full`, `svd_compact`, `svd_trunc`, `qr_compact`,
-/// `lq_compact`, `left_polar`, `right_polar` and `diagonal_pow` included.
+/// operation above, `eigh_full`, `eigh_trunc`, `svd_compact`, `svd_trunc`,
+/// `qr_compact`, `lq_compact`, `left_polar`, `right_polar` and `diagonal_pow` included.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,

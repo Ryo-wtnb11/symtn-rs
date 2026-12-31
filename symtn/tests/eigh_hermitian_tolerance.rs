@@ -50,6 +50,8 @@ where
     let vals = t.eigh_vals(engine, &[0], &[1], tol);
     let full = t.eigh_full(engine, &[0], &[1], tol);
     assert_eq!(vals.is_ok(), full.is_ok());
+    let cut = t.eigh_trunc(engine, &[0], &[1], tol, &symtn::Truncation::rank(1));
+    assert_eq!(cut.err(), vals.as_ref().err().cloned());
     if let Err(error) = vals {
         assert!(
             matches!(

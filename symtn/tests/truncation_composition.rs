@@ -3,7 +3,7 @@
 //! The invariant: `svd_compact` → `diagview` → `find_truncated` →
 //! `restrict_leg` is a truncated SVD, `svd_trunc` returns exactly that
 //! composition, and `eigh_full` → … a truncated Hermitian
-//! eigendecomposition, under every policy. The expectation is independent of
+//! eigendecomposition, which `eigh_trunc` returns, under every policy. The expectation is independent of
 //! symtn (`truncation_oracle`): each coupled
 //! sector's reduced matrix is read from the input's public blocks, its
 //! singular values come from a Jacobi SVD written in the test, and the kept
@@ -42,7 +42,7 @@ use num_complex::Complex64;
 use symtn::bounds::SpectrumMagnitude;
 use symtn::sector::{charge, FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{
-    Eigh, Error, GradedSpace, LegSelection, SectorSpectrum, Svd, Tensor, TruncatedSelection,
+    Eig, Eigh, Error, GradedSpace, LegSelection, SectorSpectrum, Svd, Tensor, TruncatedSelection,
     Truncation,
 };
 
@@ -105,31 +105,6 @@ macro_rules! assert_isometry {
         let gram = $gram;
         let identity = Tensor::isomorphism($engine, [&$bond], [&$bond]).unwrap();
         assert_relation!(gram, identity, $terms, $what);
-    }};
-}
-
-/// `got` equals `want` exactly: spaces, storage form and every payload value.
-macro_rules! assert_same_tensor {
-    ($engine:ident, $got:expr, $want:expr, $what:expr) => {{
-        let (got, want) = (&$got, &$want);
-        assert_eq!(got.codomain(), want.codomain(), "{} codomain", $what);
-        assert_eq!(got.domain(), want.domain(), "{} domain", $what);
-        assert_eq!(
-            symtn::expert::diagonal_spectrum($engine, got)
-                .unwrap()
-                .is_some(),
-            symtn::expert::diagonal_spectrum($engine, want)
-                .unwrap()
-                .is_some(),
-            "{} storage",
-            $what
-        );
-        assert_eq!(
-            got.materialize($engine).unwrap().dense_data().unwrap(),
-            want.materialize($engine).unwrap().dense_data().unwrap(),
-            "{} payload",
-            $what
-        );
     }};
 }
 
@@ -268,9 +243,10 @@ macro_rules! assert_svd_composition {
     }};
 }
 
-/// The whole gate for one Hermitian eigendecomposition case. The singular
-/// values of a Hermitian block are its `|lambda|`; `t v = v d` with an
-/// isometric `v` then pins the signs.
+/// The whole gate for one Hermitian eigendecomposition case, with
+/// [`Tensor::eigh_trunc`] against the composition. The singular values of a
+/// Hermitian block are its `|lambda|`; `t v = v d` with an isometric `v` then
+/// pins the signs.
 macro_rules! assert_eigh_composition {
     ($engine:ident, $source:expr, $truncation:expr, $policy:expr, $case:expr) => {{
         let source = &$source;
@@ -295,6 +271,14 @@ macro_rules! assert_eigh_composition {
         let got_v = v
             .restrict_leg($engine, &[(v.codomain_rank(), selection)])
             .unwrap();
+        let entry = source.eigh_trunc(
+            $engine,
+            &codomain_axes(source),
+            &domain_axes(source),
+            HermitianTol::DEFAULT,
+            truncation,
+        );
+        assert_eigen_entry!($engine, entry, got_d, got_v, found, case);
 
         let offers = singular_offers!($engine, source, ClosedFormDim::closed_form_dim);
         let kept = select(&offers, &$policy);
@@ -690,6 +674,42 @@ fn svd_trunc_error_is_weighted_discarded_norm() {
     assert_eq!(kept, [vec![4.0], vec![3.0]]);
 }
 
+/// The same for both eigendecompositions, whose values are ranked by
+/// magnitude: spin 0 keeps -4 and drops a 1, spin 1/2 keeps the two ends -3
+/// and 3 of its order and drops a 2 between them.
+#[test]
+fn eigen_trunc_error_is_weighted_discarded_norm() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let leg = su2_leg(&[(0, 2), (1, 3)]);
+    let mut diagonal = |zero: [Complex64; 2], half: [Complex64; 3]| -> Tensor<_, Complex64> {
+        Tensor::from_subblock_fn(engine, [&leg], [&leg], |trees, index| {
+            match (index[0] == index[1], trees.coupled() == &su2_irrep(0)) {
+                (false, _) => Complex64::ZERO,
+                (true, true) => zero[index[0]],
+                (true, false) => half[index[0]],
+            }
+        })
+        .unwrap()
+    };
+    let [one, two, three, four] = [1.0, 2.0, 3.0, 4.0].map(Complex64::from);
+    let hermitian = diagonal([-four, one], [-three, two, three]);
+    let general = diagonal([-four, Complex64::I], [-three, two * Complex64::I, three]);
+    let cut = Truncation::absolute_cutoff(2.5);
+    let kept = [vec![-4.0], vec![-3.0, 3.0]];
+
+    let tol = HermitianTol::DEFAULT;
+    let (Eigh { d, .. }, found) = hermitian.eigh_trunc(engine, &[0], &[1], tol, &cut).unwrap();
+    assert!((found.error - 3.0).abs() < 1e-14, "error {}", found.error);
+    let values: Vec<_> = d.diagview(engine).unwrap();
+    assert!(values.into_iter().map(|e| e.values).eq(kept.clone()));
+
+    let (Eig { d, .. }, found) = general.eig_trunc(engine, &[0], &[1], &cut).unwrap();
+    assert!((found.error - 3.0).abs() < 1e-14, "error {}", found.error);
+    let kept = kept.map(|values| values.into_iter().map(Complex64::from).collect::<Vec<_>>());
+    let values: Vec<_> = d.diagview(engine).unwrap();
+    assert!(values.into_iter().map(|e| e.values).eq(kept));
+}
+
 #[test]
 fn a_whole_sector_is_dropped_from_the_bond() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -971,6 +991,14 @@ fn discarding_everything_yields_the_empty_bond_and_empty_factors() {
                 .is_empty()
             && got_vh.dense_data().unwrap().is_empty()
     );
+
+    let hermitian = hermitian_u1(0xcccc_dddd);
+    let nothing = Truncation::rank(0);
+    let found = assert_eigh_composition!(engine, hermitian, nothing, Policy::Rank(0), "eigh none");
+    assert!(found.selection.subspace().sectors().unwrap().is_empty());
+    let (cut, found) = hermitian.eig_trunc(engine, &[0], &[1], &nothing).unwrap();
+    assert!(found.selection.subspace().sectors().unwrap().is_empty());
+    assert!(cut.v.dense_data().unwrap().is_empty());
 
     // `embed_leg` with the empty selection: the adjoint of restricting to
     // nothing is the zero map back onto the parent leg.

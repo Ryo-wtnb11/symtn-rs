@@ -42,21 +42,13 @@ use single_precision_oracle::{
     tolerance, u1_leg_with,
 };
 
-/// The truncated factorizations are compositions:
-/// `svd_compact`/`eigh_full`/`eig_full` → `diagview` → `find_truncated` →
-/// `restrict_leg`.
+/// The truncated SVD as the composition `svd_compact` → `diagview` →
+/// `find_truncated` → `restrict_leg`.
 #[allow(dead_code)] // each case reads the factors it checks
 struct SvdTruncated<T, V> {
     u: T,
     s: V,
     vh: T,
-    error: f64,
-}
-
-#[allow(dead_code)] // each case reads the factors it checks
-struct EigenTruncated<T, V> {
-    d: V,
-    v: T,
     error: f64,
 }
 
@@ -72,24 +64,6 @@ macro_rules! svd_trunc {
             s: s.restrict_leg($engine, &[(0, &found.selection), (1, &found.selection)])
                 .unwrap(),
             vh: vh.restrict_leg($engine, &[(0, &found.selection)]).unwrap(),
-            error: found.error,
-        }
-    }};
-}
-
-macro_rules! eigen_trunc {
-    ($engine:ident, $full:expr, $truncation:expr) => {{
-        // `$full` is an `Eigh` or an `Eig`; both name their factors `d`, `v`.
-        let full = $full.unwrap();
-        let (d, v) = (full.d, full.v);
-        let found = d.domain()[0]
-            .find_truncated(&d.diagview($engine).unwrap(), $truncation)
-            .unwrap();
-        EigenTruncated {
-            d: d.restrict_leg($engine, &[(0, &found.selection), (1, &found.selection)])
-                .unwrap(),
-            v: v.restrict_leg($engine, &[(v.codomain_rank(), &found.selection)])
-                .unwrap(),
             error: found.error,
         }
     }};
@@ -567,29 +541,33 @@ macro_rules! factor_checks {
             );
         }
 
-        let truncated = eigen_trunc!(
-            $engine,
-            h.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT),
-            &Truncation::rank(1)
-        );
-        let wide_truncated = eigen_trunc!(
-            $engine,
-            wide_h.eigh_full($engine, &[0], &[1], HermitianTol::DEFAULT),
-            &Truncation::rank(1)
-        );
-        assert!(
-            truncated.error > 0.0,
-            "{name}: eigh_trunc discarded nothing"
-        );
+        let (kept, cut) = h
+            .eigh_trunc(
+                $engine,
+                &[0],
+                &[1],
+                HermitianTol::DEFAULT,
+                &Truncation::rank(1),
+            )
+            .unwrap();
+        let (wide_kept, wide_cut) = wide_h
+            .eigh_trunc(
+                $engine,
+                &[0],
+                &[1],
+                HermitianTol::DEFAULT,
+                &Truncation::rank(1),
+            )
+            .unwrap();
+        assert!(cut.error > 0.0, "{name}: eigh_trunc discarded nothing");
         assert_eq!(
-            truncated
-                .d
+            kept.d
                 .materialize($engine)
                 .unwrap()
                 .dense_data()
                 .unwrap()
                 .len(),
-            wide_truncated
+            wide_kept
                 .d
                 .materialize($engine)
                 .unwrap()
@@ -600,8 +578,8 @@ macro_rules! factor_checks {
         );
         assert_scalars_agree(
             &format!("{name}: eigh_trunc error"),
-            Complex64::new(truncated.error, 0.0),
-            Complex64::new(wide_truncated.error, 0.0),
+            Complex64::new(cut.error, 0.0),
+            Complex64::new(wide_cut.error, 0.0),
             h_terms,
         );
 
@@ -1090,20 +1068,28 @@ mod checked_generic {
                             .unwrap(),
                         h_terms
                     );
-                    let truncated = eigen_trunc!(
-                        engine,
-                        h.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
-                        &Truncation::rank(1)
-                    );
-                    let wide_truncated = eigen_trunc!(
-                        engine,
-                        wide_h.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT),
-                        &Truncation::rank(1)
-                    );
+                    let (_, cut) = h
+                        .eigh_trunc(
+                            engine,
+                            &[0],
+                            &[1],
+                            HermitianTol::DEFAULT,
+                            &Truncation::rank(1),
+                        )
+                        .unwrap();
+                    let (_, wide_cut) = wide_h
+                        .eigh_trunc(
+                            engine,
+                            &[0],
+                            &[1],
+                            HermitianTol::DEFAULT,
+                            &Truncation::rank(1),
+                        )
+                        .unwrap();
                     assert_scalars_agree(
                         &format!("{name}: eigh_trunc error"),
-                        Complex64::new(truncated.error, 0.0),
-                        Complex64::new(wide_truncated.error, 0.0),
+                        Complex64::new(cut.error, 0.0),
+                        Complex64::new(wide_cut.error, 0.0),
                         h_terms,
                     );
 

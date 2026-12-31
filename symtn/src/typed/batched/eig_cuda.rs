@@ -8,8 +8,11 @@ use super::factor::{StackOp, StackPayloads, StackRoutes};
 use super::factor_cuda::{admit_members, routed_jobs};
 use super::values::{sector_spectra, SolvedValues};
 use super::*;
-use crate::typed::dispatch::TypedTensorTransformDispatch;
-use crate::typed::{require_finite_cuda_input, AdvancedLinalgScalar, Eig, ExecToken};
+use crate::typed::dispatch::{TypedTensorTransformDispatch, TypedTruncationDispatch};
+use crate::typed::factorize::truncate_bond;
+use crate::typed::{
+    require_finite_cuda_input, AdvancedLinalgScalar, Eig, ExecToken, TruncatedSelection, Truncation,
+};
 use num_complex::Complex64;
 use symtn_dense::DenseFactorization;
 use symtn_matrixalgebra::seam::{op::EigVals, FactorFamily};
@@ -33,6 +36,29 @@ where
         cols: &[usize],
     ) -> Result<Eig<Tensor<R, EigOf<D>, Self::Factor>>, Error> {
         t.with_leg_roles(engines, rows, cols, |t, engines| t.eig_full_matrix(engines))
+    }
+
+    fn eig_trunc(
+        exec: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Eig<Tensor<R, EigOf<D>, Self::Factor>>,
+            TruncatedSelection<R>,
+        ),
+        Error,
+    >
+    where
+        R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    {
+        let Eig { d, v } = Self::eig_full(exec, engines, t, rows, cols)?;
+        let spectra = d.cuda_spectrum(engines, "eig_trunc")?;
+        let (v, d, found) = truncate_bond(engines, &v, &d, &spectra, truncation)?;
+        Ok((Eig { d, v }, found))
     }
 
     fn eig_vals(

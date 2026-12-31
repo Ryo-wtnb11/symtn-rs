@@ -35,7 +35,7 @@ use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{BondPositions, Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
 use super::*;
-use crate::typed::factorize::{svd_bond_legs, SpectrumMap};
+use crate::typed::factorize::{bond_legs, SpectrumMap};
 use symtn_matrixalgebra::seam::FactorSource;
 
 pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
@@ -564,7 +564,7 @@ where
     let spaces = compact
         .each_ref()
         .map(|factor| factor.logical_space().clone());
-    let legs = svd_bond_legs(spaces[0].space().nout(), selection);
+    let legs = bond_legs(spaces[0].space().nout(), selection);
     let mut kept = Vec::with_capacity(3);
     for (space, legs) in spaces.iter().zip(&legs) {
         kept.push(crate::typed::space::restricted_space(space, legs)?);
@@ -690,7 +690,7 @@ where
     /// The restriction of compact factor `slot` to the kept set, or the
     /// embedding of its kept factor back.
     fn leg(&self, slot: usize, embed: bool) -> Result<LegOp, SemanticAdError> {
-        let legs = svd_bond_legs(self.compact.outputs[0].space().nout(), &self.kept.selection);
+        let legs = bond_legs(self.compact.outputs[0].space().nout(), &self.kept.selection);
         leg_op::<R, D>(&self.compact.outputs[slot], &legs[slot], embed)
             .map(|(op, _)| op)
             .map_err(|error| {
@@ -759,7 +759,7 @@ where
         let fail = failure(KEPT_SVD_FAMILY);
         admit_host_engine(&mut Engines::single(&mut *engine)).map_err(|error| fail(&error))?;
         let compact = &self.compact.outputs;
-        let legs = svd_bond_legs(compact[0].space().nout(), &self.kept.selection);
+        let legs = bond_legs(compact[0].space().nout(), &self.kept.selection);
         let mut outputs = Vec::with_capacity(6);
         for (((input, space), legs), kept) in factors
             .iter()

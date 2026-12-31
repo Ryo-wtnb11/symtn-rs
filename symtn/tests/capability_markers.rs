@@ -49,6 +49,8 @@ fn factorization_family<D: FactorizationScalar>(tensor: &Tensor<U1, D>) {
     let _ = tensor.svd_vals(engine, &[0], &[1]);
     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
     let _ = tensor.eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT);
+    let (tol, all) = (HermitianTol::DEFAULT, symtn::Truncation::full());
+    let _ = tensor.eigh_trunc(engine, &[0], &[1], tol, &all);
     let _ = tensor.left_null(engine, &[0], &[1]);
     let _ = tensor.right_null(engine, &[0], &[1]);
     let _ = tensor.left_polar(engine, &[0], &[1]);
@@ -74,6 +76,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _ = tensor.eig_full(engine, &[0], &[1]);
+    let _ = tensor.eig_trunc(engine, &[0], &[1], &symtn::Truncation::full());
     let _ = tensor.eig_vals(engine, &[0], &[1]);
 }
 

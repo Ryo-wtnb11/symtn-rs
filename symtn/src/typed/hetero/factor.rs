@@ -68,6 +68,14 @@ struct FactorPart<'a, D: CudaPayload> {
     middle_len: usize,
 }
 
+/// The refusal of a truncated decomposition, whose decision needs the spectrum
+/// of every part on one host.
+fn several_devices(operation: &str) -> Error {
+    Error::UnsupportedOnDevice(format!(
+        "{operation} of a tensor whose blocks span several devices: place it on one device first"
+    ))
+}
+
 /// The admitted input of a factorization on [`Mixed`]: its payload and
 /// compact factor plan, every route aligned. `endomorphism` admits an
 /// endomorphism with square, stackable sectors first, as on CUDA.
@@ -382,10 +390,25 @@ where
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
     {
-        Err(Error::UnsupportedOnDevice(
-            "svd_trunc of a tensor whose blocks span several devices: place it on one device first"
-                .into(),
-        ))
+        Err(several_devices("svd_trunc"))
+    }
+
+    fn eigh_trunc(
+        _: ExecToken,
+        _: &mut Engines<'_>,
+        _: &Tensor<R, D, Self>,
+        _: &[usize],
+        _: &[usize],
+        _: HermitianTol,
+        _: &Truncation,
+    ) -> Result<crate::typed::factorize::TruncatedEigh<R, D, Self, Self::Spectrum>, Error>
+    where
+        D: FactorizationScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        Err(several_devices("eigh_trunc"))
     }
 
     fn svd_compact(

@@ -2,10 +2,11 @@
 
 use super::factor::{StackFactorExec, StackOp, StackRoutes};
 use super::routes::{routed_op, values_routes, FactorSpaces, ModeError, Read, RoutedOp};
+use super::truncation::StackTruncation;
 use super::values::SpectraExec;
 use super::*;
 use crate::typed::dispatch::TypedTruncationDispatch;
-use crate::typed::factorize::{svd_bond_legs, RealSpectra};
+use crate::typed::factorize::{bond_legs, RealSpectra};
 use crate::typed::{ExecContext, LeftPolar, RightPolar, Svd, Truncation};
 use symtn_core::MultiplicityFreeFusion;
 use symtn_dense::{DenseFactorization, FactorGauge};
@@ -18,45 +19,6 @@ use symtn_matrixalgebra::seam::{
 /// The factors of a stacked SVD on storage `S`; `s` is real.
 type StackSvd<R, D, S> =
     Svd<StackedTensor<R, D, S>, StackedTensor<R, RealOf<D>, <S as FactorExec<R, D>>::Spectrum>>;
-
-/// What a stacked truncation keeps ([`StackedTensor::svd_trunc`]): one bond
-/// for all members, and what each member would keep alone.
-pub struct StackTruncation<R> {
-    /// The common bond subspace: every state in one of [`Self::members`].
-    pub selection: LegSelection<R>,
-    /// Per member, the states its own truncation keeps;
-    /// [`LegSelection::subspace`] has their number in each sector.
-    pub members: Vec<LegSelection<R>>,
-    /// Per member, [`TruncatedSelection::error`](crate::TruncatedSelection)
-    /// of what it discards on the common bond.
-    pub errors: Vec<f64>,
-}
-
-// Hand-written: the derives would demand `R: Clone` and `R: Debug`, and the
-// provider lives behind an `Arc`.
-impl<R> Clone for StackTruncation<R> {
-    fn clone(&self) -> Self {
-        Self {
-            selection: self.selection.clone(),
-            members: self.members.clone(),
-            errors: self.errors.clone(),
-        }
-    }
-}
-
-impl<R> core::fmt::Debug for StackTruncation<R>
-where
-    R: TypedSectorAdmission + core::fmt::Debug,
-{
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter
-            .debug_struct("StackTruncation")
-            .field("selection", &self.selection)
-            .field("members", &self.members)
-            .field("errors", &self.errors)
-            .finish()
-    }
-}
 
 impl<R, D, S> StackedTensor<R, D, S>
 where
@@ -241,29 +203,10 @@ where
         S::Spectrum: StackExec<RealOf<D>>,
     {
         let Svd { u, s, vh } = self.svd_compact(cx, rows, cols)?;
-        let bond = GradedSpace {
-            provider: Arc::clone(s.space.provider_arc()),
-            leg: s.space.space().homspace().domain().legs()[0].clone(),
-        };
-        let (spectra, decision) =
-            bond.decide_truncation(&s.diagview(cx)?, self.members, truncation)?;
-        let selection = bond.masked(&spectra, &decision.kept)?;
-        let member = |member: usize| match decision.members.get(member) {
-            Some(own) if *own != decision.kept => bond.masked(&spectra, own),
-            _ => Ok(selection.clone()),
-        };
-        let kept = StackTruncation {
-            members: (0..self.members).map(member).collect::<Result<_, _>>()?,
-            selection,
-            errors: decision.errors,
-        };
-        let [u_legs, s_legs, vh_legs] = svd_bond_legs(u.space.space().nout(), &kept.selection);
         // Each compact factor is freed before the next one is cut, the dense
         // `s`, whose cut is the smallest, first.
-        let s = {
-            let compact = s;
-            compact.restrict_leg(cx, &s_legs)?
-        };
+        let (s, kept) = s.truncate_bond(cx, truncation)?;
+        let [u_legs, _, vh_legs] = bond_legs(u.space.space().nout(), &kept.selection);
         let mut cut = |compact: Self, legs: &[_]| compact.restrict_leg(cx, legs);
         let (u, vh) = (cut(u, &u_legs)?, cut(vh, &vh_legs)?);
         Ok((Svd { u, s, vh }, kept))

@@ -107,18 +107,27 @@ Truncation is a separate composition: factorize, inspect the spectrum with
 `diagview`, select with `GradedSpace::find_truncated`, then `restrict_leg`.
 The application chooses the error budget and retained space.
 
-`svd_trunc` is the SVD's truncation entry, and returns exactly that
-composition. It is the only compound factorization: a compound entry exists
-only when it carries information the composition cannot provide at reference
-cost. `svd_trunc`
-carries the kept set of `u`, `s` and `vh` as one decision: a reverse rule
+`svd_trunc`, `eigh_trunc` and `eig_trunc` are the truncation entries of the
+SVD and of the two eigendecompositions, and return exactly that composition:
+the cut factors, the kept states and the truncation error of one decision.
+They are the only compound factorizations, and one implementation of the
+decision and of the cut serves all three. The states are ranked by magnitude,
+so an eigendecomposition keeps large negative and complex eigenvalues too. The
+error is the weighted norm of the discarded values; for `eig_trunc` of a
+tensor that is not normal this is not the residual of an approximation.
+
+`svd_trunc` also carries what the composition cannot provide at reference
+cost: the kept set of `u`, `s` and `vh` as one decision. A reverse rule
 built from tracked operations needs it statically to multiply on the `p` kept
 positions alone (`O(m n p)`, MatrixAlgebraKit's `svd_trunc` pullback with its
 `ind`), while three separate `restrict_leg` calls do not tell it that they cut
 one decomposition. The composition stays valid; its reverse mode is the
-compact pullback on zero-filled cotangents, `O(m n k)`. On device storage the
-decision is the host's: `svd_trunc` downloads only the `K` singular
-values, decides on the host and restricts `u`, `s` and `vh` on the device.
+compact pullback on zero-filled cotangents, `O(m n k)`. A tracked
+`eigh_trunc` records the composition, so its derivatives cost those of
+`eigh_full` on the whole bond, however few states are kept. On device storage
+the decision is the host's: a truncation entry downloads only the `K` singular
+values or eigenvalues, decides on the host and restricts the factors on the
+device.
 
 ## Reuse and placement
 
@@ -145,7 +154,8 @@ as eager does, and returns the stacks `d` and `v`; `diagview` reads the
 eigenvalues, one flat buffer per sector. Both also have `qr_compact`,
 `qr_full`, `lq_compact`, `lq_full`, `left_null`, `right_null`, `svd_compact`,
 `svd_full`, `svd_trunc`, `left_polar`, `right_polar`, `pinv`, `svd_vals`,
-`eigh_vals`, `inv`, `solve`, `exp`, `eig_full` and `eig_vals`. The values-only methods
+`eigh_vals`, `eigh_trunc`, `inv`, `solve`, `exp`, `eig_full`, `eig_vals` and
+`eig_trunc`. The values-only methods
 form no vectors and return flat spectra as `diagview` does; on CUDA one
 download brings the values of all sectors and members. The products of a polar
 decomposition are part of its solver job on the Host, so they run on the
@@ -156,8 +166,8 @@ CUDA. `exp` chooses its algorithm per member, as the eager one does per
 tensor. Every one of them takes the leg roles of its `Tensor` form: the
 members' current split is read in place, and any other is one permute of all
 members, by the transform a stacked contraction uses, before the factorization.
-`svd_trunc` decides every member alone
-and cuts all of them to one bond, the union of the kept states: members with
+`svd_trunc`, `eigh_trunc` and `eig_trunc` decide every member alone
+and cut all of them to one bond, the union of the kept states: members with
 different bonds would not be a stack. On CUDA an eager factorization is the
 stacked one of a single member: both run one device core over a list of
 (coupled sector, member) jobs.

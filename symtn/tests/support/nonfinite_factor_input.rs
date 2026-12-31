@@ -7,6 +7,7 @@ macro_rules! nonfinite_factor_errors {
         let t = $t;
         let rows: &[usize] = &[0];
         let cols: &[usize] = &[1];
+        let all = symtn::Truncation::full();
         let text = |result: Result<(), _>| nonfinite_factor_input::refusal(&result.unwrap_err());
         vec![
             ("svd", text(t.svd_vals($engine, rows, cols).map(drop))),
@@ -36,6 +37,17 @@ macro_rules! nonfinite_factor_errors {
             ),
             ("eig", text(t.eig_vals($engine, rows, cols).map(drop))),
             ("eig", text(t.eig_full($engine, rows, cols).map(drop))),
+            (
+                "eigh",
+                text(
+                    t.eigh_trunc($engine, rows, cols, symtn::HermitianTol::DEFAULT, &all)
+                        .map(drop),
+                ),
+            ),
+            (
+                "eig",
+                text(t.eig_trunc($engine, rows, cols, &all).map(drop)),
+            ),
         ]
     }};
 }

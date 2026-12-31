@@ -22,7 +22,7 @@ Start with the examples below. The main
 | Reorder and orient legs | `permute`, `transpose`, `repartition`, `braid`, `twist`, `flip`, `adjoint` |
 | Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `add`, `sub`, `scale`, `axpby` |
 | Reduce and inspect | `trace_pairs`, `tr`, `inner`, `norm`, `blocks`, `subblocks`, `diagview` |
-| Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eig_full` |
+| Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eigh_trunc`, `eig_full`, `eig_trunc` |
 | Matrix functions | `exp`, `map_diagonal`, `diagonal_pow`, `inv`, `pinv`, `solve` |
 
 Every numerical operation takes the caller's engine first; each `_into`
