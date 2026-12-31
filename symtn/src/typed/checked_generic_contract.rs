@@ -1223,7 +1223,13 @@ where
         spec: Option<ContractSpec<'_>>,
     ) -> Result<Vec<Self>, Error> {
         #[cfg(test)]
-        super::probe::hit(super::probe::Event::ContractSeamCall);
+        {
+            super::probe::hit(super::probe::Event::ContractSeamCall);
+            super::probe::add(
+                super::probe::Event::RecordedOperandElement,
+                lhs.0.space().required_len() + rhs.0.space().required_len(),
+            );
+        }
         let output_axes = spec.map(ContractSpec::output_axes);
         contract_resident_or_staged_multiplicity_free::<R, Self, Vec<Self>, _, _>(
             engines,

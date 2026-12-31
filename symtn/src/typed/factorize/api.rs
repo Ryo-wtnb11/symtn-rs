@@ -741,13 +741,16 @@ where
     ///
     /// # Tracked storage
     ///
-    /// With feature `autodiff`, a `Tracked` tensor records the composition:
-    /// [`Self::eigh_full`], then [`Self::restrict_leg`] by the kept set, which
-    /// is decided on the detached spectrum and not differentiated (nor is
-    /// `error`). Values and derivatives of every order are the composition's.
-    /// So a derivative costs that of `eigh_full` on the whole bond, `O(n³)`
-    /// per coupled sector of order `n` however few states are kept. The
-    /// session's `FactorizationAdTol` is required as there.
+    /// With feature `autodiff`, a `Tracked` tensor records one operation that
+    /// holds the kept set, which is decided on the detached spectrum and not
+    /// differentiated (nor is `error`). Values and derivatives of every order
+    /// are those of [`Self::eigh_full`], then [`Self::restrict_leg`]; a
+    /// degenerate pair, one with the cut between its two values included, is
+    /// judged as there, under the session's `FactorizationAdTol`, which is
+    /// required. A gradient runs MatrixAlgebraKit's pullback on the `p` kept
+    /// states alone, three products of `O(n² p)` per coupled sector of order
+    /// `n`; forward mode and the derivatives of a gradient cost those of
+    /// `eigh_full` on the whole bond, `O(n³)`.
     ///
     /// # Device storage
     ///

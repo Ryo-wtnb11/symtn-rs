@@ -764,6 +764,66 @@ where
         Ok((s.value(&grad)?, s.cautions()))
     }
 
+    /// First and second derivatives under `tol` of a `loss` of the tracked
+    /// `A`: `grad`, `jvp` of `grad` and `grad` of `Re inner(δ, grad)` (`Hδ`
+    /// twice), the `jvp` along `δ`, and the session's cautions.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn derivatives(
+        &self,
+        engine: &mut CpuEngine,
+        tol: FactorizationAdTol,
+        loss: LossOfA<'_, R, D, D>,
+    ) -> Result<([Tensor<R, D>; 3], f64, Vec<Caution>), Error> {
+        let ad = AdRuntime::new().unwrap();
+        let s = &mut ad.session(engine)?;
+        s.set_factorization_tol(tol)?;
+        let a = s.variable(&self.a)?;
+        let loss = loss(s, &a);
+        let grad = s.grad(&loss, &a)?;
+        let forward = s.jvp(&grad, &a, &self.delta)?;
+        let projected = s.constant(&self.delta)?.inner(s, &grad)?;
+        let reverse = s.grad(&projected, &a)?;
+        let tensors = [s.value(&grad)?, s.value(&forward)?, s.value(&reverse)?];
+        let dl = s.jvp(&loss, &a, &self.delta)?;
+        Ok((tensors, s.value(&dl)?.widen_complex().re, s.cautions()))
+    }
+
+    /// Two emissions of one rule agree to rounding: the [`Self::derivatives`]
+    /// of `entry` and `composed`, and their cautions. Returns `entry`'s
+    /// gradient.
+    pub(super) fn check_same_derivatives(
+        &self,
+        engine: &mut CpuEngine,
+        tol: FactorizationAdTol,
+        entry: LossOfA<'_, R, D, D>,
+        composed: LossOfA<'_, R, D, D>,
+    ) -> Tensor<R, D> {
+        let terms = self.a.dense_data().unwrap().len();
+        let (got, got_jvp, got_cautions) = self.derivatives(engine, tol, entry).unwrap();
+        let (want, want_jvp, want_cautions) = self.derivatives(engine, tol, composed).unwrap();
+        for ((what, got), want) in ["grad", "jvp(grad)", "grad(grad)"]
+            .into_iter()
+            .zip(&got)
+            .zip(&want)
+        {
+            let (got, want) = (got.dense_data().unwrap(), want.dense_data().unwrap());
+            assert_slices_close_scaled(what, got, want, terms, 64.0);
+        }
+        let real = |x: f64| [D::from_real(x)];
+        assert_slices_close_scaled("jvp", &real(got_jvp), &real(want_jvp), terms, 64.0);
+        assert_eq!(got_cautions.len(), want_cautions.len());
+        for (got, want) in got_cautions.iter().zip(&want_cautions) {
+            assert_eq!(
+                (got.operation, got.sector, got.smallest_gap, got.epsilon),
+                (want.operation, want.sector, want.smallest_gap, want.epsilon)
+            );
+            let residual = (got.gauge_residual, want.gauge_residual);
+            assert_close_scaled("residual", residual.0, residual.1, terms, 64.0);
+        }
+        let [grad, ..] = got;
+        grad
+    }
+
     /// The fixture with `δ` scaled by `scale`.
     pub(super) fn along(&self, engine: &mut CpuEngine, scale: f64) -> Self {
         FactorFixture {
@@ -1305,7 +1365,7 @@ where
     assert_eq!(tracked, untracked);
 }
 
-/// A non-Hermitian input to `eigh_full`, a nonfinite one to `svd_compact`
+/// A non-Hermitian input to `eigh_full` and `eigh_trunc`, a nonfinite one to `svd_compact`
 /// and `left_polar`, a wide one to `left_polar` and a tall one to
 /// `right_polar`.
 #[test]
@@ -1318,6 +1378,7 @@ fn factor_bad_input_refused() {
         .axpby(engine, Complex64::ONE, &eigh.delta, Complex64::i())
         .unwrap();
     check_bad_input::<EighOp, _, _>(engine, &skewed);
+    check_bad_input::<super::eigh::EighTruncOp, _, _>(engine, &skewed);
     let svd = factor_fixture::<SvdOp, _, Complex64>(engine, &leg, (2, 1), su2_dim, None);
     let mut data = svd.a.dense_data().unwrap().to_vec();
     data[0] = Complex64::new(f64::NAN, 0.0);
@@ -1331,8 +1392,8 @@ fn factor_bad_input_refused() {
     check_bad_input::<PolarOp<false>, _, _>(engine, &tall.a.with_data(data));
 }
 
-/// A tracked factorization needs the session's tolerances, `svd_trunc`
-/// before it reads its input: a nonfinite one gets the same refusal.
+/// A tracked factorization needs the session's tolerances, the truncated
+/// ones before they read their input: a nonfinite one gets the same refusal.
 #[test]
 fn tolerance_required() {
     let engine = &mut CpuEngine::serial();
@@ -1348,6 +1409,7 @@ fn tolerance_required() {
         nonfinite
             .svd_trunc(s, &[0], &[1], &Truncation::rank(1))
             .unwrap_err(),
+        super::eigh::EighTruncOp::tracked(s, &nonfinite).unwrap_err(),
     ] {
         assert!(
             matches!(&refused, Error::InvalidArgument(reason) if reason.contains("set_factorization_tol")),

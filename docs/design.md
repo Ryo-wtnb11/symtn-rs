@@ -116,15 +116,18 @@ so an eigendecomposition keeps large negative and complex eigenvalues too. The
 error is the weighted norm of the discarded values; for `eig_trunc` of a
 tensor that is not normal this is not the residual of an approximation.
 
-`svd_trunc` also carries what the composition cannot provide at reference
-cost: the kept set of `u`, `s` and `vh` as one decision. A reverse rule
+`svd_trunc` and `eigh_trunc` also carry what the composition cannot provide at
+reference cost: the kept set of all factors as one decision. A reverse rule
 built from tracked operations needs it statically to multiply on the `p` kept
-positions alone (`O(m n p)`, MatrixAlgebraKit's `svd_trunc` pullback with its
-`ind`), while three separate `restrict_leg` calls do not tell it that they cut
+positions alone (`O(m n p)` and `O(n² p)`, MatrixAlgebraKit's pullbacks with
+their `ind`), while separate `restrict_leg` calls do not tell it that they cut
 one decomposition. The composition stays valid; its reverse mode is the
-compact pullback on zero-filled cotangents, `O(m n k)`. A tracked
-`eigh_trunc` records the composition, so its derivatives cost those of
-`eigh_full` on the whole bond, however few states are kept. On device storage
+pullback of the whole decomposition on zero-filled cotangents, `O(m n k)` and
+`O(n³)`. One recorded operation serves both entries: it holds the full factors
+and the kept set, restricts tangents and embeds cotangents, and each
+factorization adds only its pullback on the kept positions. When nothing is
+discarded the kept factors are the full ones: the operation holds them once
+and its rules are the whole decomposition's. On device storage
 the decision is the host's: a truncation entry downloads only the `K` singular
 values or eigenvalues, decides on the host and restricts the factors on the
 device.
