@@ -5,10 +5,15 @@ use super::eigh::{eigen_routes, non_finite_eigenvalue, require_endomorphism};
 use super::factor::{factor_stack_host, StackPayloads};
 use super::factor::{missing_factor, StackOp, StackRoutes};
 use super::routes::values_routes;
+use super::truncation::StackTruncation;
 use super::values::{sector_spectra, stack_values_host, SolvedValues};
 use super::*;
-use crate::typed::dispatch::TypedTensorTransformDispatch;
-use crate::typed::{AdvancedLinalgScalar, Eig, ExecContext, ExecToken, TypedStorage, EXEC};
+use crate::typed::dispatch::{TypedTensorTransformDispatch, TypedTruncationDispatch};
+use crate::typed::factorize::{bond_legs, truncate_bond};
+use crate::typed::{
+    AdvancedLinalgScalar, Eig, ExecContext, ExecToken, TruncatedSelection, Truncation,
+    TypedStorage, EXEC,
+};
 use num_complex::Complex64;
 use symtn_core::MultiplicityFreeFusion;
 use symtn_dense::{DenseFactorization, FactorGauge};
@@ -40,6 +45,25 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Eig<Tensor<R, EigOf<D>, Self::Factor>>, Error>;
+
+    /// [`Tensor::eig_trunc`].
+    #[allow(clippy::type_complexity)]
+    fn eig_trunc(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Eig<Tensor<R, EigOf<D>, Self::Factor>>,
+            TruncatedSelection<R>,
+        ),
+        Error,
+    >
+    where
+        R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>;
 
     /// [`Tensor::eig_vals`].
     fn eig_vals(
@@ -87,6 +111,29 @@ where
         cols: &[usize],
     ) -> Result<Eig<Tensor<R, EigOf<D>>>, Error> {
         t.eig_full_host(engines, rows, cols)
+    }
+
+    fn eig_trunc(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Eig<Tensor<R, EigOf<D>, Self::Factor>>,
+            TruncatedSelection<R>,
+        ),
+        Error,
+    >
+    where
+        R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    {
+        let Eig { d, v } = t.eig_full_host(engines, rows, cols)?;
+        let spectra = d.diagview(&mut *engines)?;
+        let (v, d, found) = truncate_bond(engines, &v, &d, &spectra, truncation)?;
+        Ok((Eig { d, v }, found))
     }
 
     fn eig_vals(
@@ -213,6 +260,83 @@ where
                 v: factors.next().ok_or_else(missing_factor)?,
             })
         })
+    }
+
+    /// The truncated general eigendecomposition `t v = v d` of every member
+    /// on one common bond, with the [`StackTruncation`] that decided it.
+    ///
+    /// Each member is decided alone, as by [`Tensor::eig_trunc`], and the
+    /// common bond, its errors and the rank it can reach are
+    /// [`Self::svd_trunc`]'s, with eigenpairs in place of singular triplets.
+    /// A member's factors are its [`Self::eig_full`] restricted to
+    /// `kept.selection`.
+    ///
+    /// ```
+    /// use num_complex::Complex64;
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{Eig, GradedSpace, StackedTensor, Tensor, Truncation};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let leg = GradedSpace::new(U1, [(charge(0), 3)])?;
+    /// // Upper triangular, with the eigenvalues on the diagonal.
+    /// let mut member = |values: [f64; 3]| {
+    ///     Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, at| match at[0].cmp(&at[1]) {
+    ///         std::cmp::Ordering::Equal => values[at[0]],
+    ///         std::cmp::Ordering::Less => 1.0,
+    ///         std::cmp::Ordering::Greater => 0.0,
+    ///     })
+    /// };
+    /// let stack = StackedTensor::pack(&[member([-4.0, 1.0, 2.0])?, member([1.0, 2.0, 5.0])?])?;
+    ///
+    /// let (Eig { d, .. }, kept) = stack.eig_trunc(engine, &[0], &[1], &Truncation::rank(1))?;
+    /// // Alone, member 0 keeps -4 and member 1 keeps 5, the first and the last
+    /// // state of the ascending order. The common bond has both.
+    /// for (got, want) in d.diagview(engine)?[0].values.iter().zip([-4.0, 2.0, 1.0, 5.0]) {
+    ///     assert!((got - Complex64::from(want)).norm() < 1e-12);
+    /// }
+    /// // The discarded eigenvalues: 1 of member 0 and 2 of member 1.
+    /// assert!((kept.errors[0] - 1.0).abs() < 1e-12);
+    /// assert!((kept.errors[1] - 2.0).abs() < 1e-12);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    ///
+    /// # Cost
+    ///
+    /// [`Self::eig_full`]'s, one [`Self::diagview`] of `d`, one spectrum-sized
+    /// decision per member, and one [`Self::restrict_leg`] of each factor.
+    ///
+    /// # CUDA storage
+    ///
+    /// Beyond [`Self::eig_full`] the transfers and launches of
+    /// [`Self::svd_trunc`], for the complex `d` and the one factor `v`.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::eig_full`], and those of
+    /// [`GradedSpace::find_truncated`] and [`Self::restrict_leg`] as
+    /// [`BatchError::Operation`].
+    #[allow(clippy::type_complexity)]
+    pub fn eig_trunc(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<
+        (
+            Eig<StackedTensor<R, <D as FactorScalar>::Eig, S::Factor>>,
+            StackTruncation<R>,
+        ),
+        BatchError,
+    >
+    where
+        R::Mode: TypedTruncationDispatch<R>,
+    {
+        let Eig { d, v } = self.eig_full(cx, rows, cols)?;
+        let (d, kept) = d.truncate_bond(cx, truncation)?;
+        let [legs, ..] = bond_legs(v.space.space().nout(), &kept.selection);
+        let v = v.restrict_leg(cx, &legs)?;
+        Ok((Eig { d, v }, kept))
     }
 
     /// The general eigenvalues of every member, without eigenvectors:

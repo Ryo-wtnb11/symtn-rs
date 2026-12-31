@@ -248,8 +248,8 @@ pub(super) fn owned_repr<R, D, S>(body: TypedTensorBody<R, D, S>) -> TypedTensor
 ///   [`Tensor::lq_compact`], [`Tensor::lq_full`],
 ///   [`Tensor::left_polar`], [`Tensor::right_polar`],
 ///   [`Tensor::left_null`], [`Tensor::right_null`],
-///   [`Tensor::eigh_full`], [`Tensor::eigh_vals`],
-///   [`Tensor::eig_full`], [`Tensor::eig_vals`];
+///   [`Tensor::eigh_full`], [`Tensor::eigh_vals`], [`Tensor::eigh_trunc`],
+///   [`Tensor::eig_full`], [`Tensor::eig_vals`], [`Tensor::eig_trunc`];
 /// - truncation of any factorization: [`Tensor::diagview`],
 ///   [`GradedSpace::find_truncated`], [`GradedSpace::truncspace`], and
 ///   [`Tensor::restrict_leg`] with a [`LegSelection`] of kept degeneracy

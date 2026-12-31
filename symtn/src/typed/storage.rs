@@ -236,7 +236,7 @@ pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engin
 /// | Legs | [`permute`](Tensor::permute), [`braid`](Tensor::braid), [`transpose`](Tensor::transpose), [`repartition`](Tensor::repartition), each with its `_into`; [`adjoint`](Tensor::adjoint), [`twist`](Tensor::twist) |
 /// | Products | [`compose`](Tensor::compose); [`contract`](Tensor::contract), [`planar_contract`](Tensor::planar_contract), each with its `_into` |
 /// | Partial trace | [`trace_pairs`](Tensor::trace_pairs), [`trace_pairs_into`](Tensor::trace_pairs_into) |
-/// | Factorizations | [`qr_compact`](Tensor::qr_compact), [`svd_compact`](Tensor::svd_compact), [`svd_trunc`](Tensor::svd_trunc), [`eigh_full`](Tensor::eigh_full) |
+/// | Factorizations | [`qr_compact`](Tensor::qr_compact), [`svd_compact`](Tensor::svd_compact), [`svd_trunc`](Tensor::svd_trunc), [`eigh_full`](Tensor::eigh_full), [`eigh_trunc`](Tensor::eigh_trunc) |
 /// | Spectrum to payload scalar | [`convert`](Tensor::convert)`::<D>` of the real `s` or `d` factor |
 ///
 /// `S::Norm` and `S::Inner` are what `norm` and `inner` return, and

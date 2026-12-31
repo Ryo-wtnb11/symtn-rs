@@ -276,6 +276,11 @@ macro_rules! check_square {
                 $label
             );
         }
+        let (tol, truncation) = (HermitianTol::DEFAULT, symtn::Truncation::rank(4));
+        let (Eigh { d, v }, _) = h.eigh_trunc($engine, rows, cols, tol, &truncation).unwrap();
+        let (expected, _) = hp.eigh_trunc($engine, ir, ic, tol, &truncation).unwrap();
+        assert_same!($engine, d, expected.d, format!("{} eigh_trunc d", $label));
+        assert_same!($engine, v, expected.v, format!("{} eigh_trunc v", $label));
         assert_eq!(
             h.eigh_vals($engine, rows, cols, HermitianTol::DEFAULT)
                 .unwrap(),
@@ -287,6 +292,10 @@ macro_rules! check_square {
         let expected = p.eig_full($engine, ir, ic).unwrap();
         assert_same!($engine, d, expected.d, format!("{} eig d", $label));
         assert_same!($engine, v, expected.v, format!("{} eig v", $label));
+        let (Eig { d, v }, _) = t.eig_trunc($engine, rows, cols, &truncation).unwrap();
+        let (expected, _) = p.eig_trunc($engine, ir, ic, &truncation).unwrap();
+        assert_same!($engine, d, expected.d, format!("{} eig_trunc d", $label));
+        assert_same!($engine, v, expected.v, format!("{} eig_trunc v", $label));
         assert_eq!(
             t.eig_vals($engine, rows, cols).unwrap(),
             p.eig_vals($engine, ir, ic).unwrap()

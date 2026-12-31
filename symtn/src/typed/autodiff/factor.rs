@@ -101,6 +101,31 @@ where
     ) -> Result<Eigh<Tensor<R, D, Self>, SpectrumMap<R, D, Self>>, Error> {
         super::eigh::record_eigh(engines, t, hermitian_tol)
     }
+
+    fn eigh_trunc(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        t: &Tensor<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        hermitian_tol: HermitianTol,
+        truncation: &Truncation,
+    ) -> Result<crate::typed::factorize::TruncatedEigh<R, D, Self, Self::Spectrum>, Error>
+    where
+        D: FactorizationScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let Eigh { d, v } = super::eigh::record_eigh(engines, t, hermitian_tol)?;
+            // The kept set is discrete: it is decided on the detached spectrum.
+            let spectra = untracked(&d, payload(&d)?)?.diagview(&mut *engines)?;
+            let (v, d, found) =
+                crate::typed::factorize::truncate_bond(engines, &v, &d, &spectra, truncation)?;
+            Ok((Eigh { d, v }, found))
+        })
+    }
 }
 
 /// The recorded kernels: each records the untracked factorization of `t`'s

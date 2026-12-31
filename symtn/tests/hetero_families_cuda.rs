@@ -225,6 +225,11 @@ macro_rules! split_svd_eigh {
             let d_expected = expected.d.materialize(cpu).unwrap();
             assert_factor!(f64, cpu, d, d_expected, devices);
             assert_factor!($scalar, cpu, v, expected.v, devices);
+            let (tol, one) = (HermitianTol::DEFAULT, Truncation::rank(1));
+            assert!(matches!(
+                mixed.eigh_trunc(&mut hx, &[0, 1], &[2, 3], tol, &one),
+                Err(Error::UnsupportedOnDevice(_))
+            ));
         }
     };
 }

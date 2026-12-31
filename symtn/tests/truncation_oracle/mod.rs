@@ -672,6 +672,55 @@ macro_rules! policies {
     }};
 }
 
+/// `got` equals `want` exactly: spaces, storage form and every payload value.
+#[macro_export]
+macro_rules! assert_same_tensor {
+    ($engine:ident, $got:expr, $want:expr, $what:expr) => {{
+        let (got, want) = (&$got, &$want);
+        assert_eq!(got.codomain(), want.codomain(), "{} codomain", $what);
+        assert_eq!(got.domain(), want.domain(), "{} domain", $what);
+        assert_eq!(
+            symtn::expert::diagonal_spectrum($engine, got)
+                .unwrap()
+                .is_some(),
+            symtn::expert::diagonal_spectrum($engine, want)
+                .unwrap()
+                .is_some(),
+            "{} storage",
+            $what
+        );
+        assert_eq!(
+            got.materialize($engine).unwrap().dense_data().unwrap(),
+            want.materialize($engine).unwrap().dense_data().unwrap(),
+            "{} payload",
+            $what
+        );
+    }};
+}
+
+/// `$entry`, the result of `eigh_trunc` or `eig_trunc`, is exactly the
+/// composition's restricted `$d` and `$v` with its decision `$found`.
+#[macro_export]
+macro_rules! assert_eigen_entry {
+    ($engine:ident, $entry:expr, $d:expr, $v:expr, $found:expr, $case:expr) => {{
+        let (entry, decision) = $entry.unwrap();
+        assert_same_tensor!($engine, entry.d, $d, format!("{}: entry d", $case));
+        assert_same_tensor!($engine, entry.v, $v, format!("{}: entry v", $case));
+        assert_eq!(
+            decision.selection.subspace(),
+            $found.selection.subspace(),
+            "{}: entry kept bond",
+            $case
+        );
+        assert_eq!(
+            decision.error.to_bits(),
+            $found.error.to_bits(),
+            "{}: entry error",
+            $case
+        );
+    }};
+}
+
 /// The kept bond leg is exactly the hand selection: same `(sector, count)`
 /// pairs, not dual.
 #[macro_export]

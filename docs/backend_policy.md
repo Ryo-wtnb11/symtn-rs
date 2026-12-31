@@ -286,8 +286,13 @@ implementation of its ties and quantum-dimension weights), then three device
 `restrict_leg`. Device-to-host: `svd_compact`'s own transfers plus exactly
 one download of `K` values in the payload's real dtype, which waits for the
 SVD; host-to-device: four small move tables (the spectrum gather and the three restrictions). `u`, `s` and `vh`
-are never downloaded, and `s` stays dense on the device. `svd_trunc` of a
-`Mixed` tensor is `UnsupportedOnDevice`: place it on one device first.
+are never downloaded, and `s` stays dense on the device. `eigh_trunc` and
+`eig_trunc` are the same steps after `eigh_full` and `eig_full`: one gather
+and one download of the `K` diagonal entries of `d`, real for `eigh_trunc` and
+complex for `eig_trunc`, and two `restrict_leg`, so three move tables.
+`svd_trunc` and `eigh_trunc` of a `Mixed` tensor are `UnsupportedOnDevice`:
+place it on one device first. `Mixed` storage has no general
+eigendecomposition.
 
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,

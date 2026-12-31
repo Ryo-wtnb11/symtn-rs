@@ -225,6 +225,8 @@ macro_rules! assert_su3_eigh_composition {
             let got_v = v
                 .restrict_leg($engine, &[(v.codomain_rank(), selection)])
                 .unwrap();
+            let entry = source.eigh_trunc($engine, &[0], &[1], HermitianTol::DEFAULT, &truncation);
+            assert_eigen_entry!($engine, entry, got_d, got_v, found, case);
             let kept = select(&offers, &policy);
 
             let kept_bond = got_d.domain()[0].clone();
@@ -303,6 +305,8 @@ macro_rules! assert_su3_eig_composition {
             let got_v = v
                 .restrict_leg($engine, &[(v.codomain_rank(), selection)])
                 .unwrap();
+            let entry = source.eig_trunc($engine, &[0], &[1], &truncation);
+            assert_eigen_entry!($engine, entry, got_d, got_v, found, case);
             let kept = select(&offers, &policy);
 
             assert_kept_bond!(got_d.domain()[0], offers, kept, case);

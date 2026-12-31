@@ -2,7 +2,8 @@
 //!
 //! The invariant: `eig_full` → `diagview` → `find_truncated` →
 //! `restrict_leg` keeps the eigenpairs a hand selection
-//! keeps, and nothing else. Every fixture is triangular in each coupled
+//! keeps, and nothing else, and `eig_trunc` returns exactly that composition.
+//! Every fixture is triangular in each coupled
 //! sector, so its eigenvalues are its diagonal (`triangular_eigenvalues`), and
 //! the kept pairs are checked through the gauge-free relation
 //! `t * v = v * d`; see `truncation_oracle` for why this expectation shares no
@@ -53,6 +54,13 @@ macro_rules! assert_eig_composition {
         let got_v = v
             .restrict_leg($engine, &[(v.codomain_rank(), &found.selection)])
             .unwrap();
+        let entry = source.eig_trunc(
+            $engine,
+            &codomain_axes(source),
+            &domain_axes(source),
+            truncation,
+        );
+        assert_eigen_entry!($engine, entry, got_d, got_v, found, case);
 
         let blocks = sector_matrices!($engine, source);
         let references: Vec<(_, Vec<Complex64>)> = blocks
