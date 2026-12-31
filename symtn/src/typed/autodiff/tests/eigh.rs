@@ -1142,17 +1142,27 @@ fn uncut_pullback_is_full() {
 }
 
 /// With nothing discarded the kept factors are the full ones, and the
-/// recorded operation holds `D` and `V` once.
+/// operation either truncation records holds each of them once.
 #[test]
 fn uncut_holds_factors_once() {
     use crate::typed::probe::{record, Event};
     let engine = &mut CpuEngine::serial();
     let a = su2_matrix(engine, &|n| separated(n).iter().map(|x| x + 1.0).collect());
+    let eigh = EighOp::untracked(engine, &a).unwrap();
+    let svd = SvdOp::untracked(engine, &a).unwrap();
+    let all = Truncation::absolute_cutoff(0.0);
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
     s.set_factorization_tol(STRICT).unwrap();
     let a = s.variable(&a).unwrap();
     let calls = record();
-    let _f = EighTruncOp::tracked(s, &a).unwrap();
-    assert_eq!(calls.get(Event::KeptFactorOutput), 2);
+    let (_eigh, _) = a
+        .eigh_trunc(s, &[0, 1], &[2, 3], HermitianTol::DEFAULT, &all)
+        .unwrap();
+    let held = calls.get(Event::KeptFactorOutput);
+    assert_eq!(held, EighOp::parts(&eigh).len(), "eigh_trunc");
+    let calls = record();
+    let (_svd, _) = a.svd_trunc(s, &[0, 1], &[2, 3], &all).unwrap();
+    let held = calls.get(Event::KeptFactorOutput);
+    assert_eq!(held, SvdOp::parts(&svd).len(), "svd_trunc");
 }
