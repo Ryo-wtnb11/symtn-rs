@@ -14,7 +14,9 @@
 //! `eigh_full` of a Hermitian `A` on `leg ← leg` (one `n × n` block per
 //! sector), recording and executing the factorization and the reverse pass:
 //! U(1) (five charges) and SU(2) (spins 0, 1/2, 1), `n` = 2, 8, 32, `f64`
-//! and `Complex64`.
+//! and `Complex64`. The `eightrunc` rows do the same through `eigh_trunc`,
+//! keeping half of every sector's `n` eigenvalues, and at `n = 32` also
+//! `keep` = 4 and 32 (all) per sector.
 //!
 //! The `svd` rows time `jvp`, `grad` and, for `svd_compact`, `hvp` (`jvp`
 //! of the `grad`) of `Re inner(C, U S Vᴴ)` through
@@ -57,10 +59,11 @@ use symtn::{
 };
 use symtn_core as sector_types;
 
-/// `grad` of `Re inner(C, V D V†)` through tracked `eigh_full` of `A + A†`,
-/// `A` random on `leg ← leg`.
+/// `grad` of `Re inner(C, V D V†)` through tracked `eigh_full`, or
+/// `eigh_trunc` by `$cut` when present, of `A + A†`, `A` random on `leg ←
+/// leg`.
 macro_rules! eigh_grad_row {
-    ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ty) => {{
+    ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ty, $cut:expr) => {{
         let engine = &mut *$engine;
         let x: Tensor<_, $scalar> = Tensor::rand_with_seed(engine, [$leg], [$leg], 1)?;
         let one = <$scalar>::from(1.0);
@@ -77,10 +80,17 @@ macro_rules! eigh_grad_row {
         let s = &mut $ad.session(engine)?;
         s.set_factorization_tol(tol)?;
         let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+        let (cut, hermitian): (Option<&Truncation>, _) = ($cut, HermitianTol::DEFAULT);
         time($label, len, || {
-            let f = variable
-                .eigh_full(s, &[0], &[1], HermitianTol::DEFAULT)
-                .unwrap();
+            let f = match cut {
+                Some(cut) => {
+                    variable
+                        .eigh_trunc(s, &[0], &[1], hermitian, cut)
+                        .unwrap()
+                        .0
+                }
+                None => variable.eigh_full(s, &[0], &[1], hermitian).unwrap(),
+            };
             let v_adjoint = f.v.adjoint(s).unwrap();
             let d = f.d.convert::<$scalar>(s).unwrap();
             let y = f.v.compose(s, &d).unwrap().compose(s, &v_adjoint).unwrap();
@@ -357,10 +367,24 @@ fn main() -> Result<(), Error> {
             (-2..=2).map(|charge| (symtn::sector::charge(charge), n)),
         )?;
         let su2 = GradedSpace::new(su2_rule(), (0..=2).map(|doubled| (su2_irrep(doubled), n)))?;
-        eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},f64"), &u1, f64);
-        eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},c64"), &u1, Complex64);
-        eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},f64"), &su2, f64);
-        eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},c64"), &su2, Complex64);
+        eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},f64"), &u1, f64, None);
+        eigh_grad_row!(
+            engine,
+            ad,
+            &format!("eigh,u1,n={n},c64"),
+            &u1,
+            Complex64,
+            None
+        );
+        eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},f64"), &su2, f64, None);
+        eigh_grad_row!(
+            engine,
+            ad,
+            &format!("eigh,su2,n={n},c64"),
+            &su2,
+            Complex64,
+            None
+        );
         // The bond of every shape below carries `n` values in each sector of
         // `leg`, so a truncation space of `keep` per sector keeps exactly that.
         let keep_u1 = |keep: usize| {
@@ -377,6 +401,29 @@ fn main() -> Result<(), Error> {
             )
             .map(|space| Truncation::space(space.truncspace()))
         };
+        let kept: &[usize] = if n == 32 { &[16, 4, 32] } else { &[n / 2] };
+        for &keep in kept {
+            let (u1_cut, su2_cut) = (keep_u1(keep)?, keep_su2(keep)?);
+            let label = |sym, dtype| format!("eightrunc,{sym},n={n},keep={keep},{dtype}");
+            eigh_grad_row!(engine, ad, &label("u1", "f64"), &u1, f64, Some(&u1_cut));
+            eigh_grad_row!(
+                engine,
+                ad,
+                &label("u1", "c64"),
+                &u1,
+                Complex64,
+                Some(&u1_cut)
+            );
+            eigh_grad_row!(engine, ad, &label("su2", "f64"), &su2, f64, Some(&su2_cut));
+            eigh_grad_row!(
+                engine,
+                ad,
+                &label("su2", "c64"),
+                &su2,
+                Complex64,
+                Some(&su2_cut)
+            );
+        }
         // Each `svd_rows!` row in `f64` and in `Complex64`.
         macro_rules! dtypes {
             ($label:expr, $codomain:expr, $domain:expr, $loss:expr) => {

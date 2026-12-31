@@ -517,8 +517,10 @@ impl ExecContext for AdSession<'_> {
 /// and `eigh_pullback!` per coupled sector under the session's
 /// [`FactorizationAdTol`]; a forward-mode tangent through a degenerate pair
 /// records a [`Caution`] under either policy and is never refused.
-/// [`Tensor::eigh_trunc`] records `eigh_full`, then [`Tensor::restrict_leg`]
-/// by a decision on the detached spectrum.
+/// [`Tensor::eigh_trunc`] has the values and derivatives of `eigh_full`,
+/// then [`Tensor::restrict_leg`] by a decision on the detached spectrum; its
+/// first-order pullback is `eigh_pullback!` with the kept indices `ind`,
+/// `O(n² p)` for `p` kept of a sector of order `n`.
 /// [`Tensor::svd_compact`] runs the untracked decomposition, returns a
 /// dense `s`, and differentiates by MatrixAlgebraKit's `svd_pushforward!`
 /// and `svd_pullback!` per coupled sector under the same tolerances; a
@@ -1840,10 +1842,10 @@ macro_rules! extension_op {
 
 /// [`ExtensionOp`] for an op that runs a rule-typed `map` (`key`, `same`,
 /// `output_lens`) under the tolerances `tol`, in family `$family` with
-/// `$inputs` inputs; one output per map output, each a flat payload of the
-/// first input's dtype.
+/// `$inputs` inputs, an expression in the map `$map`; one output per map
+/// output, each a flat payload of the first input's dtype.
 macro_rules! map_extension_op {
-    ($op:ty, $family:expr, $inputs:expr) => {
+    ($op:ty, $family:expr, |$map:ident| $inputs:expr) => {
         impl ExtensionOp for $op {
             fn family_id(&self) -> &'static str {
                 $family
@@ -1870,6 +1872,7 @@ macro_rules! map_extension_op {
             }
 
             fn input_count(&self) -> usize {
+                let $map = &self.map;
                 $inputs
             }
 
@@ -2975,6 +2978,7 @@ extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_map);
 
 mod eigh;
 mod factor;
+mod kept;
 mod phase;
 mod polar;
 mod qr;
@@ -2982,10 +2986,10 @@ mod spectral;
 mod svd;
 mod triangular;
 use factor::{execute_factor, FactorOp, FactorRule, FACTOR_FAMILY};
+use kept::{execute_kept, KeptOp, KeptRule, KEPT_FAMILY};
 use phase::{execute_phase_entry, PhaseEntryOp, PhaseEntryRule, PHASE_ENTRY_FAMILY};
 use polar::{execute_sylvester, SylvesterOp, SylvesterRule, SYLVESTER_FAMILY};
 use spectral::{execute_spectral_scale, SpectralScaleOp, SpectralScaleRule, SPECTRAL_SCALE_FAMILY};
-use svd::{execute_kept_svd, KeptSvdOp, KeptSvdRule, KEPT_SVD_FAMILY};
 use triangular::{
     execute_rank_mask, execute_triangular_solve, RankMaskOp, RankMaskRule, TriangularSolveOp,
     TriangularSolveRule, RANK_MASK_FAMILY, TRIANGULAR_SOLVE_FAMILY,
@@ -2998,13 +3002,7 @@ extension_module!(
     FACTOR_FAMILY,
     execute_factor
 );
-extension_module!(
-    kept_svd_module,
-    KeptSvdRuntime,
-    KeptSvdOp,
-    KEPT_SVD_FAMILY,
-    execute_kept_svd
-);
+extension_module!(kept_module, KeptRuntime, KeptOp, KEPT_FAMILY, execute_kept);
 extension_module!(
     spectral_scale_module,
     SpectralScaleRuntime,
@@ -3074,8 +3072,8 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
         .with_primal_vjp(Arc::new(FactorRule))?
-        .with_linearize(Arc::new(KeptSvdRule))?
-        .with_primal_vjp(Arc::new(KeptSvdRule))?;
+        .with_linearize(Arc::new(KeptRule))?
+        .with_primal_vjp(Arc::new(KeptRule))?;
     Ok(rules)
 }
 
@@ -3096,7 +3094,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         trace_module::extension_module::<CpuEngine>(id.clone()),
         leg_module::extension_module::<CpuEngine>(id.clone()),
         factor_module::extension_module::<CpuEngine>(id.clone()),
-        kept_svd_module::extension_module::<CpuEngine>(id.clone()),
+        kept_module::extension_module::<CpuEngine>(id.clone()),
         spectral_scale_module::extension_module::<CpuEngine>(id.clone()),
         phase_entry_module::extension_module::<CpuEngine>(id.clone()),
         triangular_solve_module::extension_module::<CpuEngine>(id.clone()),

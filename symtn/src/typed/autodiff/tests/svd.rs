@@ -999,7 +999,7 @@ fn truncated_svd_derivatives() {
 
 /// `B'`: `y` restricted to the first position of every sector of its first
 /// codomain leg, a second `restrict_leg` after the truncation's.
-fn first_rows<R, D, S>(cx: &mut impl ExecContext, y: &Tensor<R, D, S>) -> Tensor<R, D, S>
+pub(super) fn first_rows<R, D, S>(cx: &mut impl ExecContext, y: &Tensor<R, D, S>) -> Tensor<R, D, S>
 where
     R: TensorRule<D>,
     D: TensorScalar,
@@ -1017,18 +1017,19 @@ where
     y.restrict_leg(&mut *cx, &[(0, &first)]).unwrap()
 }
 
-/// Two emissions of one rule agree to rounding: the gradient through
-/// `svd_trunc`, whose pullback runs on the kept positions, equals the
-/// gradient through `svd_compact` and three `restrict_leg`, whose pullback is
-/// the compact rule on cotangents zero-filled off them, for `Re inner(C, B')`
-/// with `B'` [`first_rows`] of `U' S' Vᴴ'`. And by linearity, adding `Re tr S`
-/// of the compact spectrum to the truncated loss adds its gradient.
-fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
+/// The derivatives through `svd_trunc`, whose first-order pullback runs on
+/// the kept positions, are those through `svd_compact` and three
+/// `restrict_leg`, whose pullback is the compact rule on cotangents
+/// zero-filled off them, for `Re inner(C, B')` with `B'` [`first_rows`] of
+/// `U' S' Vᴴ'`, the values below `cutoff` discarded (none for 0). And by
+/// linearity, adding `Re tr S` of the compact spectrum to the truncated loss
+/// adds its gradient.
+fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, cutoff: f64)
 where
     R: TensorRule<D> + Send + Sync + std::fmt::Debug,
     D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
-    let truncation = Truncation::absolute_cutoff(2.0);
+    let truncation = Truncation::absolute_cutoff(cutoff);
     let (rows, cols) = (codomain_axes(&fixture.a), domain_axes(&fixture.a));
     let kept_loss = |s: &mut AdSession<'_>, cut: &TrackedFactors<SvdOp, R, D>| {
         let y = rebuilt(s, cut);
@@ -1050,25 +1051,12 @@ where
     let trace = |s: &mut AdSession<'_>, a: &Tensor<R, D, Tracked>| {
         SvdOp::tracked(s, a).unwrap().s.tr(s).unwrap()
     };
-    let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D, D>| {
-        let ad = AdRuntime::new().unwrap();
-        let s = &mut ad.session(engine).unwrap();
-        s.set_factorization_tol(STRICT).unwrap();
-        let a = s.variable(&fixture.a).unwrap();
-        let loss = loss(s, &a);
-        let grad = s.grad(&loss, &a).unwrap();
-        s.value(&grad).unwrap()
-    };
     let terms = fixture.a.dense_data().unwrap().len();
-    let kept = grad(engine, &entry);
-    let full = grad(engine, &composed);
-    assert_slices_close_scaled(
-        "svd_trunc",
-        kept.dense_data().unwrap(),
-        full.dense_data().unwrap(),
-        terms,
-        8.0,
-    );
+    let kept = fixture.check_same_derivatives(engine, STRICT, &entry, &composed);
+    let grad = |engine: &mut CpuEngine, loss: LossOfA<'_, R, D, D>| {
+        let ([grad, ..], _, _) = fixture.derivatives(engine, STRICT, loss).unwrap();
+        grad
+    };
     let sum = grad(engine, &|s, a| {
         let kept = entry(s, a);
         let trace = trace(s, a);
@@ -1092,7 +1080,9 @@ fn kept_path_matches_full() {
     let engine = &mut CpuEngine::serial();
     let fixture =
         factor_fixture::<SvdOp, _, f64>(engine, &u1_leg_2_3_2(), (2, 1), |_| 1.0, Some(&gapped));
-    check_kept_matches_full(engine, &fixture);
+    for cutoff in [2.0, 0.0] {
+        check_kept_matches_full(engine, &fixture, cutoff);
+    }
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
         &u1_leg_2_3_2(),
@@ -1100,7 +1090,9 @@ fn kept_path_matches_full() {
         |_| 1.0,
         Some(&gapped),
     );
-    check_kept_matches_full(engine, &fixture);
+    for cutoff in [2.0, 0.0] {
+        check_kept_matches_full(engine, &fixture, cutoff);
+    }
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
         &su2_leg_2_2_1(),
@@ -1108,7 +1100,9 @@ fn kept_path_matches_full() {
         su2_dim,
         Some(&gapped),
     );
-    check_kept_matches_full(engine, &fixture);
+    for cutoff in [2.0, 0.0] {
+        check_kept_matches_full(engine, &fixture, cutoff);
+    }
 }
 
 /// Every sector's two largest values equal, the rest separated below.

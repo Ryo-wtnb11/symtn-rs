@@ -32,9 +32,10 @@ this page records intentional differences.
 - **Composable operations.** Truncation is factorization, spectrum selection
   (`find_truncated`), then `restrict_leg`. `svd_trunc`, `eigh_trunc` and
   `eig_trunc` are the only compound factorizations, and return exactly that
-  composition with its decision. `svd_trunc` also carries the kept set of the
-  three factors as one decision, which a derivative rule needs to work on the
-  kept positions alone (as MatrixAlgebraKit's `svd_trunc` holds its `ind`).
+  composition with its decision. `svd_trunc` and `eigh_trunc` also carry the
+  kept set of all factors as one decision, which a derivative rule needs to
+  work on the kept positions alone (as MatrixAlgebraKit's rules for the two
+  hold their `ind`).
   On a GPU, TensorKit decides on the device and moves the keep mask to the
   host; symtn moves the `K` spectrum values to the host and decides there, so
   the decision has one implementation. Both move `O(K)` values and keep the

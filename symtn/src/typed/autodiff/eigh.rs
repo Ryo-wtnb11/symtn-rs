@@ -1,16 +1,33 @@
-//! Tracked `eigh_full`: the untracked Hermitian eigendecomposition, and
-//! MatrixAlgebraKit's `eigh_pushforward!` and `eigh_pullback!` emitted as
-//! tracked ops (`compose`, `combine` and the spectral and phase-entry
-//! scales), so a derivative through it differentiates again.
+//! Tracked `eigh_full` and `eigh_trunc`: the untracked Hermitian
+//! eigendecomposition, and MatrixAlgebraKit's `eigh_pushforward!` and
+//! `eigh_pullback!` emitted as tracked ops (`compose`, `combine` and the
+//! spectral, leg and phase-entry ones), so a derivative through either
+//! differentiates again.
+//!
+//! The truncated decomposition records [`KeptOp`] with
+//! the full one of the source's value and the kept set `W` of the bond.
+//! Holding `W` and every eigenvector lets reverse mode run
+//! `eigh_pullback!(.., ind)` (`src/pullbacks/eigh.jl:67-104`) on the kept
+//! positions, as MatrixAlgebraKit's `eigh_trunc` rrule does
+//! (`ext/MatrixAlgebraKitChainRulesCoreExt.jl:120-141`): `O(n² p)` for `p`
+//! kept of a sector of order `n`, not `O(n³)`, whenever only the kept
+//! factors carry a cotangent (every first-order pass); otherwise the
+//! cotangents are summed on the whole bond and pulled back once. Why not
+//! `eigh_trunc_pullback!` (lines 142-182): it reads the kept eigenvectors
+//! alone and solves for the discarded ones iteratively, where the op has
+//! them.
 
 use super::contract::ContractOp;
 use super::factor::{
     payload_spectrum, publish_spectrum, record_factor, session_tol, with_payload, FactorKind,
     FactorMap, FactorOperation, FACTOR_FAMILY,
 };
+use super::kept::{record_kept, CutLegs, Kept, KeptKind};
+use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
 use super::*;
+use crate::typed::factorize::bond_legs;
 use symtn_matrixalgebra::seam::FactorSource;
 
 /// Records `eigh_full` of `t`'s current split as one factorization op: the factor
@@ -198,12 +215,7 @@ where
                 ops.compose([Space::VAdjoint, Space::V], true),
                 &[*v, *delta_v],
             )?;
-            let gap = ops.spectral(Spectral {
-                part: Part::AntiHermitian,
-                check: Check::Cotangent,
-                ..Spectral::plain(Kernel::Diff)
-            })?;
-            terms.push(emit(builder, gap, &[x, *d])?);
+            terms.push(emit(builder, ops.gap()?, &[x, *d])?);
         }
         if let AdValue::Value(delta_d) = delta_d {
             terms.push(emit(builder, ops.diag_re()?, &[*delta_d])?);
@@ -225,6 +237,126 @@ where
             ops.compose([Space::V, Space::VAdjoint], false),
             &[vm, *v],
         )
+    }
+}
+
+/// Records tracked `eigh_trunc` of `t`: [`KeptOp`] on
+/// `t` and its untracked decomposition `full`, `[d, v]` (computed under
+/// `hermitian_tol`), cut to `selection` of the bond, under the session's
+/// tolerances `tol`. Returns the kept factors.
+#[allow(clippy::type_complexity)]
+pub(super) fn record_trunc<R, D>(
+    engines: &mut Engines<'_>,
+    t: &Tensor<R, D, Tracked>,
+    hermitian_tol: HermitianTol,
+    full: [Tensor<R, D>; 2],
+    selection: &LegSelection<R>,
+    tol: FactorizationAdTol,
+) -> Result<Eigh<Tensor<R, D, Tracked>, Tensor<R, RealOf<D>, Tracked>>, Error>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    let kind = EighKind { hermitian_tol };
+    let [d, v] = record_kept(engines, t, kind, full, selection, tol)?;
+    let d = publish_spectrum(engines, d)?;
+    Ok(Eigh { d, v })
+}
+
+impl<R, D> KeptKind<R, D> for EighKind
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    fn bond_legs(nout: usize, selection: &LegSelection<R>) -> Vec<CutLegs<'_, R>> {
+        let [v, d, _] = bond_legs(nout, selection);
+        vec![d, v]
+    }
+
+    /// MatrixAlgebraKit's `eigh_pullback!(ΔA, A, DV, ΔDV, ind)`
+    /// (`src/pullbacks/eigh.jl:67-104`, with
+    /// `check_and_prepare_eigh_cotangents`, lines 1-44) on every coupled
+    /// sector, `ind` the kept set `W`. The full rule's middle factor `N =
+    /// a(V†ΔV) ∘ F + diag(Re ΔD)` is Hermitian and vanishes outside the rows
+    /// and columns `W`, so `N = M + M†` with `M` its columns `W`, the entries
+    /// in the rows `W` halved (they are in both), and
+    ///
+    /// `ΔA = Q + Q†`, `Q = V M V_W†`:
+    ///
+    /// three products of extent `n² p` with `V†ΔV_W`, for a sector of order
+    /// `n` and `p` kept. MatrixAlgebraKit applies the two blocks `N[:, W]`
+    /// and `N[W, W̄]` one after the other instead, two products more. With a
+    /// cotangent of `D` alone `ΔA = (V_W diag(Re ΔD)) V_W†` is one product.
+    ///
+    /// Why `N` is formed on the whole bond, `O(n²)` elementwise: its gap
+    /// factor is the full rule's own op on the zero-filled `V†ΔV_W`, so a
+    /// degenerate pair, one across the cut included, is judged as the full
+    /// rule judges it.
+    fn vjp_kept(
+        &self,
+        map: &FactorMap<R, D, Self>,
+        kept: &Kept<R>,
+        builder: &mut SemanticProgramBuilder,
+        full: &[ProgramValue],
+        cut: &[ProgramValue],
+        cotangents: &[AdValue],
+        tol: FactorizationAdTol,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let ops = Ops::new(map, tol, SemanticAdRuleRole::PrimalVjp)?;
+        let (&[d, v], &[_, v_w], &[delta_d, delta_v], [d_w_space, v_w_space]) =
+            (full, cut, cotangents, &kept.factors[..])
+        else {
+            return Err(ops.fail("eigh_trunc pulls back from d, v and their cotangents"));
+        };
+        let (bond, v_space) = (&map.outputs[0], &map.outputs[1]);
+        let times_v_w =
+            ContractOp::compose::<R, D>([(v_w_space, false), (v_w_space, true)], &map.source);
+        let delta_d = match delta_d {
+            AdValue::Value(delta_d) => {
+                let diag = ops.spectral_on(d_w_space, d_w_space, Spectral::diag_re())?;
+                Some(emit(builder, diag, &[delta_d])?)
+            }
+            AdValue::Absent => None,
+        };
+        let delta_v = match (delta_v, delta_d) {
+            (AdValue::Value(delta_v), _) => delta_v,
+            (AdValue::Absent, Some(delta_d)) => {
+                let columns = Spectral::plain(Kernel::ColValue);
+                let columns = ops.spectral_on(v_w_space, d_w_space, columns)?;
+                let scaled = emit(builder, columns, &[v_w, delta_d])?;
+                return emit(builder, times_v_w, &[scaled, v_w]);
+            }
+            (AdValue::Absent, None) => {
+                return Err(ops.fail("eigh_trunc pulls back from a present cotangent"));
+            }
+        };
+        let w = &kept.selection;
+        let (into_bond, x_space) = ops.leg(bond, &[(1, w)], true)?;
+        let product = ContractOp::compose::<R, D>([(v_space, true), (v_w_space, false)], &x_space);
+        let x = emit(builder, product, &[v, delta_v])?;
+        let x = emit(builder, into_bond, &[x])?;
+        let n = emit(builder, ops.gap()?, &[x, d])?;
+        let n_w = emit(builder, ops.leg(bond, &[(1, w)], false)?.0, &[n])?;
+        // `½ (diag(Re ΔD) − N[W, W])` added to the rows `W` of `N[:, W]`.
+        let rows_w = [(0, w)];
+        let n_ww = emit(builder, ops.leg(&x_space, &rows_w, false)?.0, &[n_w])?;
+        let halves = match delta_d {
+            Some(delta_d) => emit(builder, combine(-0.5, Some(0.5)), &[n_ww, delta_d])?,
+            None => emit(builder, combine(-0.5, None), &[n_ww])?,
+        };
+        let halves = emit(builder, ops.leg(&x_space, &rows_w, true)?.0, &[halves])?;
+        let m = emit(builder, combine(1.0, Some(1.0)), &[n_w, halves])?;
+        let product = ContractOp::compose::<R, D>([(v_space, false), (&x_space, false)], v_w_space);
+        let vm = emit(builder, product, &[v, m])?;
+        let q = emit(builder, times_v_w, &[vm, v_w])?;
+        let adjoint = AdjointOp {
+            parent: map.source.space().clone(),
+            adjoint: map.source.space().clone(),
+        };
+        let q_adjoint = emit(builder, adjoint, &[q])?;
+        emit(builder, combine(1.0, Some(1.0)), &[q, q_adjoint])
     }
 }
 
@@ -290,14 +422,46 @@ where
 
     /// `spec` on the eigenvalue bond.
     fn spectral(&self, spec: Spectral) -> Result<SpectralScaleOp, SemanticAdError> {
-        SpectralScaleOp::new::<R, D>(
-            &self.map.outputs[0],
-            &self.map.outputs[0],
-            spec,
-            FactorOperation::EighFull.name(),
-            self.tol,
-        )
-        .map_err(|error| invariant(FACTOR_FAMILY, self.role, &error.to_string()))
+        self.spectral_on(&self.map.outputs[0], &self.map.outputs[0], spec)
+    }
+
+    /// `spec` of a payload on `on`, with the spectrum on `bond`.
+    fn spectral_on(
+        &self,
+        on: &BoundDynamicFusionMapSpace<R>,
+        bond: &BoundDynamicFusionMapSpace<R>,
+        spec: Spectral,
+    ) -> Result<SpectralScaleOp, SemanticAdError> {
+        SpectralScaleOp::new::<R, D>(on, bond, spec, FactorOperation::EighFull.name(), self.tol)
+            .map_err(|error| self.fail(&error.to_string()))
+    }
+
+    /// `a(X) ∘ F` of `X = V†ΔV`, its degenerate pairs judged as a
+    /// cotangent's.
+    fn gap(&self) -> Result<SpectralScaleOp, SemanticAdError> {
+        self.spectral(Spectral {
+            part: Part::AntiHermitian,
+            check: Check::Cotangent,
+            ..Spectral::plain(Kernel::Diff)
+        })
+    }
+
+    /// The restriction of `legs` of a payload on `parent` (or, when
+    /// `embed`, the embedding back onto it), and the restricted space.
+    fn leg(
+        &self,
+        parent: &BoundDynamicFusionMapSpace<R>,
+        legs: &[(usize, &LegSelection<R>)],
+        embed: bool,
+    ) -> Result<(LegOp, BoundDynamicFusionMapSpace<R>), SemanticAdError>
+    where
+        R::Mode: TypedTensorRootDispatch<R>,
+    {
+        leg_op::<R, D>(parent, legs, embed).map_err(|error| self.fail(&error.to_string()))
+    }
+
+    fn fail(&self, message: &str) -> SemanticAdError {
+        invariant(FACTOR_FAMILY, self.role, message)
     }
 
     fn diag_re(&self) -> Result<SpectralScaleOp, SemanticAdError> {

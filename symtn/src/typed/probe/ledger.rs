@@ -6,6 +6,14 @@ pub(crate) enum Event {
     /// A multiplicity-free contraction or composition entered the tensor
     /// contract seam.
     ContractSeamCall,
+    /// A payload element of an operand of a recorded multiplicity-free
+    /// contraction or composition: tells a product on a cut leg from one on
+    /// the whole leg.
+    #[cfg(feature = "autodiff")]
+    RecordedOperandElement,
+    /// A factor held as an output of a recorded truncated factorization.
+    #[cfg(feature = "autodiff")]
+    KeptFactorOutput,
     /// A multiplicity-free contraction or composition probed the resident
     /// route cache.
     ContractRouteProbe,
