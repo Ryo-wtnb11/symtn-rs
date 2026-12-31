@@ -1,5 +1,5 @@
-//! Tracked `eigh_full` and `eigh_trunc`: MatrixAlgebraKit's pullback and pushforward on every
-//! coupled sector, against central differences of losses of the untracked
+//! Tracked `eigh_full` and `eigh_trunc`: MatrixAlgebraKit's pullback and
+//! pushforward on every coupled sector, against central differences of losses of the untracked
 //! decomposition (gauge-invariant ones, and in forward mode the gauged
 //! eigenvectors themselves), its second derivatives against closed forms
 //! and central differences of the first, the degeneracy policies on exactly
@@ -13,11 +13,11 @@ use crate::fixtures::{codomain_axes, domain_axes};
 type Fixture<R, D> = FactorFixture<R, D, EighOp>;
 
 /// `eigh_trunc` cut at magnitude 1.
-struct EighTruncOp;
+pub(super) struct EighTruncOp;
 
 impl Factorization for EighTruncOp {
     type Factors<T> = Eigh<T, T>;
-    const NAME: &'static str = "eigh_trunc";
+    const NAME: &'static str = "eigh_full";
     const DELTA: f64 = EighOp::DELTA;
 
     fn tracked<R, D>(
@@ -98,35 +98,313 @@ where
     assert!(v.dense_data().unwrap() == want.v.dense_data().unwrap());
 }
 
-/// Tracked `eigh_trunc` keeps the untracked bits, and the derivative of `Re
-/// inner(C, V D² V†)` on its kept pairs, of both signs, is the central
-/// difference in both modes.
+/// `0.35, -1.1, 1.85, -2.6, …`: [`EighTruncOp`] keeps all but the first.
+fn signed(n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|i| (0.35 + 0.75 * i as f64) * [1.0, -1.0][i % 2])
+        .collect()
+}
+
+/// `tr f(D_W)`, `f = x³`, has a closed form in the untracked `V D V† = A`:
+/// its derivative along `δ` is `Σ_W g(λ_i) K_ii` and its second one `Σ_ij
+/// |K_ij|² (g(λ_i) − g(λ_j))/(λ_i − λ_j)`, `g'(λ_i)` on the diagonal, with
+/// `K = V†δV`, `g = 3x²` on the kept eigenvalues and zero on the others: the
+/// pairs across the cut enter with the discarded one at zero.
+fn check_kept_cube<R, D>(engine: &mut CpuEngine, fixture: &FactorFixture<R, D, EighTruncOp>)
+where
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
+{
+    let f = EighOp::untracked(engine, &fixture.a).unwrap();
+    let v_adjoint = f.v.adjoint(engine).unwrap();
+    let k = v_adjoint.compose(engine, &fixture.delta).unwrap();
+    let k = k.compose(engine, &f.v).unwrap();
+    let (lambda, k_data) = (f.d.dense_data().unwrap(), k.dense_data().unwrap());
+    let kept = |x: f64| if x.abs() >= 1.0 { x } else { 0.0 };
+    let mut orders = [
+        vec![D::from_real(0.0); lambda.len()],
+        vec![D::from_real(0.0); lambda.len()],
+    ];
+    for (_, start, n, _) in blocks(&f.d) {
+        let at = |data: &[D], i: usize, j: usize| data[start + i + j * n].widen_complex();
+        for i in 0..n {
+            let (x, g) = (at(lambda, i, i).re, 3.0 * kept(at(lambda, i, i).re).powi(2));
+            let mut second = 6.0 * kept(x) * at(k_data, i, i).norm_sqr();
+            for j in (0..n).filter(|&j| j != i) {
+                let y = at(lambda, j, j).re;
+                second += at(k_data, i, j).norm_sqr() * (g - 3.0 * kept(y).powi(2)) / (x - y);
+            }
+            orders[0][start + i * (n + 1)] = D::from_real(g * at(k_data, i, i).re);
+            orders[1][start + i * (n + 1)] = D::from_real(second);
+        }
+    }
+    let [first, second] =
+        orders.map(|terms| f.d.with_data(terms).tr(engine).unwrap().widen_complex().re);
+    let cubic: TrackedLoss<'_, R, D, EighTruncOp> = &|s, f| cube(s, &f.d).tr(s).unwrap();
+    let (grad, _) = fixture.grad(engine, STRICT, cubic).unwrap();
+    let got = tk_inner(&grad, &fixture.delta, &fixture.dim).re;
+    let terms = lambda.len();
+    assert_close_scaled("grad", got, first, terms, 64.0);
+    fixture.check_second(engine, STRICT, cubic, second, Reverse::Full);
+}
+
+/// Tracked `eigh_trunc` keeps the untracked bits, and under `Strict`, with
+/// no caution, `Re inner(C, V D² V†)` on its kept pairs, of both signs, and
+/// the projector `Re inner(P, V V†)`, which reaches the discarded vectors
+/// through the gaps across the cut, have the central differences as their
+/// first derivatives in both modes and as their second ones in every
+/// composition; [`check_kept_cube`] too. The SU(2) and SU(3) legs hold a
+/// sector of order one, which the cut empties.
 #[test]
 fn eigh_trunc_derivatives() {
+    fn check<R, D>(
+        engine: &mut CpuEngine,
+        leg: &GradedSpace<R>,
+        shape: (usize, usize),
+        dim: fn(&R::Sector) -> f64,
+    ) where
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+        D: FactorizationScalar + SpectrumMagnitude + Numeric,
+    {
+        let f = factor_fixture::<EighTruncOp, _, D>(engine, leg, shape, dim, Some(&signed));
+        check_values(engine, &f);
+        if shape == (2, 2) {
+            check_moved_roles(engine, &f.a);
+        }
+        let product: TrackedLoss<'_, R, D, EighTruncOp> = &|s, kept| {
+            let c = s.constant(&f.c).unwrap();
+            let y = sandwich_square(s, &kept.v, &kept.d);
+            c.inner(s, &y).unwrap()
+        };
+        let product_value: Loss<'_, R, D, EighTruncOp> = &|e, kept| {
+            let y = sandwich_square(e, &kept.v, &kept.d);
+            f.c.inner(e, &y).unwrap().widen_complex()
+        };
+        let projector: TrackedLoss<'_, R, D, EighTruncOp> = &|s, kept| {
+            let p = s.constant(&f.p).unwrap();
+            let y = gram(s, &kept.v, false);
+            p.inner(s, &y).unwrap()
+        };
+        let projector_value: Loss<'_, R, D, EighTruncOp> = &|e, kept| {
+            let y = gram(e, &kept.v, false);
+            f.p.inner(e, &y).unwrap().widen_complex()
+        };
+        for (tracked, value) in [(product, product_value), (projector, projector_value)] {
+            f.check_loss(engine, STRICT, tracked, value);
+            f.check_jvp(engine, STRICT, tracked, value);
+            let want = f.central_second(engine, STRICT, tracked);
+            f.check_second(engine, STRICT, tracked, want, Reverse::Full);
+        }
+        check_kept_cube(engine, &f);
+    }
+    let engine = &mut CpuEngine::serial();
+    check::<_, f64>(engine, &u1_leg_2_3_2(), (2, 2), |_| 1.0);
+    check::<_, Complex64>(engine, &su2_leg_2_2_1(), (2, 2), su2_dim);
+    check::<_, Complex64>(engine, &fz2_u1_legs().0, (2, 2), |_| 1.0);
+    #[cfg(feature = "cgc-gen")]
+    check::<_, Complex64>(engine, &su3_leg(SU3_SECTORS), (1, 1), su3_dim);
+}
+
+/// `loss` of `eigh_trunc`'s `(d, v)` by `cut`, with the legs of each side of
+/// `A` in the order `rows` and `cols`; with `composed`, of `eigh_full`
+/// restricted by the selection of its values.
+#[allow(clippy::type_complexity)]
+fn truncated<'a, R, D>(
+    (rows, cols): (&'a [usize], &'a [usize]),
+    cut: &'a Truncation,
+    composed: bool,
+    loss: TrackedLoss<'a, R, D, EighTruncOp>,
+) -> impl Fn(&mut AdSession<'_>, &Tensor<R, D, Tracked>) -> AdScalar<D> + 'a
+where
+    R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+    D: FactorizationScalar + SpectrumMagnitude,
+{
+    move |s, a| {
+        let tol = HermitianTol::DEFAULT;
+        let Eigh { d, v } = if composed {
+            let Eigh { d, v } = a.eigh_full(s, rows, cols, tol).unwrap();
+            let value = s.value(&d).unwrap();
+            let spectra = value.diagview(s).unwrap();
+            let kept = value.domain()[0].find_truncated(&spectra, cut).unwrap();
+            let kept = kept.selection;
+            Eigh {
+                d: d.restrict_leg(s, &[(0, &kept), (1, &kept)]).unwrap(),
+                v: v.restrict_leg(s, &[(rows.len(), &kept)]).unwrap(),
+            }
+        } else {
+            a.eigh_trunc(s, rows, cols, tol, cut).unwrap().0
+        };
+        let d = d.convert(s).unwrap();
+        loss(s, &Eigh { d, v })
+    }
+}
+
+/// First and second derivatives through `eigh_trunc` are those through the
+/// hand composition, for some, all and none of the pairs kept, on dual legs,
+/// with the legs of each side swapped, in every dtype.
+#[test]
+fn eigh_trunc_matches_composition() {
+    fn check<R, D>(
+        engine: &mut CpuEngine,
+        legs: &[&GradedSpace<R>],
+        dim: fn(&R::Sector) -> f64,
+        tol: FactorizationAdTol,
+    ) where
+        R: TensorRule<D> + Send + Sync + std::fmt::Debug,
+        D: FactorizationScalar + SpectrumMagnitude + Numeric,
+    {
+        let f = factor_fixture_on::<EighTruncOp, _, D>(engine, (legs, legs), dim, Some(&signed));
+        let loss: TrackedLoss<'_, R, D, EighTruncOp> = &|s, kept| {
+            let y = sandwich_square(s, &kept.v, &kept.d);
+            let y = super::svd::first_rows(s, &y);
+            against_c(s, &y)
+        };
+        let n = legs.len();
+        let in_order: Vec<usize> = (0..2 * n).collect();
+        let swapped: Vec<usize> = (0..n).rev().chain((n..2 * n).rev()).collect();
+        for roles in [&in_order, &swapped] {
+            for cutoff in [1.0, 0.0, 1e6] {
+                let cut = Truncation::absolute_cutoff(cutoff);
+                let of = |composed| truncated(roles.split_at(n), &cut, composed, loss);
+                f.check_same_derivatives(engine, tol, &of(false), &of(true));
+            }
+        }
+    }
+    let engine = &mut CpuEngine::serial();
+    let single = FactorizationAdTol {
+        degeneracy_atol: 1e-4,
+        gauge_atol: 1e-2,
+        ..STRICT
+    };
+    let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
+    let (u1_dual, fermion_dual) = (u1.dual().unwrap(), fermion.dual().unwrap());
+    check::<_, f32>(engine, &[&u1, &u1_dual], |_| 1.0, single);
+    check::<_, f64>(engine, &[&su2, &su2.dual().unwrap()], su2_dim, STRICT);
+    check::<_, Complex32>(engine, &[&su2, &su2], su2_dim, single);
+    check::<_, Complex64>(engine, &[&fermion_dual, &fermion], |_| 1.0, STRICT);
+    #[cfg(feature = "cgc-gen")]
+    check::<_, Complex64>(engine, &[&su3_leg(SU3_SECTORS)], su3_dim, STRICT);
+}
+
+/// Sessions of one `AdRuntime` share its derivative programs, not across
+/// kept sets: `A` and `-A` keep as many pairs of every sector, at opposite
+/// ends of the ascending spectrum, and each gets the gradient a runtime of
+/// its own gives.
+#[test]
+fn kept_set_keys_program() {
+    let engine = &mut CpuEngine::serial();
+    let leg = u1_leg_2_3_2();
+    let values = |n: usize| (0..n).map(|i| 0.5 + 0.75 * i as f64).collect();
+    let mut f = factor_fixture::<EighTruncOp, _, f64>(engine, &leg, (2, 2), |_| 1.0, Some(&values));
+    let ad = AdRuntime::new().unwrap();
+    for _ in 0..2 {
+        let loss: TrackedLoss<'_, _, _, EighTruncOp> = &|s, kept| {
+            let y = sandwich_square(s, &kept.v, &kept.d);
+            against_c(s, &y)
+        };
+        let (shared, _) = f.grad_on(&ad, engine, STRICT, loss).unwrap();
+        let (own, _) = f.grad(engine, STRICT, loss).unwrap();
+        assert_eq!(shared.dense_data().unwrap(), own.dense_data().unwrap());
+        f.a = f.a.scale(engine, -1.0).unwrap();
+    }
+}
+
+/// `c` on the kept columns of `V` and zero on the others, for the full
+/// factors `f` cut at magnitude 1 (every eigenvalue ascending).
+fn on_whole_bond<R, D>(f: &Eigh<Tensor<R, D>, Tensor<R, D>>, c: &Tensor<R, D>) -> Tensor<R, D>
+where
+    R: TensorRule<D>,
+    D: FactorizationScalar + SpectrumMagnitude,
+{
+    let (d, c_data) = (f.d.dense_data().unwrap(), c.dense_data().unwrap());
+    let mut data = vec![D::from_real(0.0); f.v.dense_data().unwrap().len()];
+    let (bond, cut) = (blocks(&f.d), blocks(c));
+    for (sector, start, rows, cols) in blocks(&f.v) {
+        let values = bond.iter().find(|block| block.0 == sector).unwrap().1;
+        let Some(cut) = cut.iter().find(|block| block.0 == sector) else {
+            continue;
+        };
+        let kept = (0..cols).filter(|j| d[values + j * (cols + 1)].widen_complex().norm() >= 1.0);
+        for (to, column) in kept.zip(c_data[cut.1..].chunks(rows)) {
+            data[start + to * rows..][..rows].copy_from_slice(column);
+        }
+    }
+    f.v.with_data(data)
+}
+
+/// The gauge of a truncated decomposition is judged on the whole bond.
+/// Degenerate pairs wholly kept and wholly discarded never refuse the
+/// projector `Re inner(C, V_W V_W†)`, whose derivative is the central
+/// difference. A degenerate pair with the cut between its two values makes
+/// `V_W V_W†` itself depend on the basis: `Strict` refuses the projector
+/// loss with that pair's residual and `Broadened` cautions, in both modes
+/// exactly where the hand composition does, while `Re tr D_W³` passes. A
+/// loss of `V_W` itself is refused for its phases.
+#[test]
+fn eigh_trunc_judges_gauge() {
     fn check<R, D>(engine: &mut CpuEngine, leg: &GradedSpace<R>, dim: fn(&R::Sector) -> f64)
     where
         R: TensorRule<D> + Send + Sync + std::fmt::Debug,
         D: FactorizationScalar + SpectrumMagnitude + Numeric,
     {
-        // 0.35, -1.1, 1.85, -2.6, ...
-        let signed = |n: usize| {
-            let value = |i: usize| (0.35 + 0.75 * i as f64) * [1.0, -1.0][i % 2];
-            (0..n).map(value).collect::<Vec<_>>()
+        let pairs = |n: usize| [0.5, 0.5, 2.0, 2.0].into_iter().cycle().take(n).collect();
+        let f = factor_fixture::<EighTruncOp, _, D>(engine, leg, (2, 2), dim, Some(&pairs));
+        // Not `V_W D_W² V_W†`: the rule has no term between the two vectors
+        // of an exactly degenerate pair, which that loss reads.
+        f.check_loss(
+            engine,
+            STRICT,
+            &|s, kept| {
+                let c = s.constant(&f.c).unwrap();
+                let y = gram(s, &kept.v, false);
+                c.inner(s, &y).unwrap()
+            },
+            &|e, kept| {
+                let y = gram(e, &kept.v, false);
+                f.c.inner(e, &y).unwrap().widen_complex()
+            },
+        );
+
+        let split = |n: usize| {
+            let mut values = separated(n);
+            values.iter_mut().for_each(|x| *x += 2.0);
+            values[0] = 1.0 - 1e-12;
+            if n > 1 {
+                values[1] = 1.0 + 1e-12;
+            }
+            values
         };
-        let f = factor_fixture::<EighTruncOp, _, D>(engine, leg, (2, 2), dim, Some(&signed));
-        check_values(engine, &f);
-        check_moved_roles(engine, &f.a);
-        let tracked: TrackedLoss<'_, R, D, EighTruncOp> = &|s, kept| {
+        let f = factor_fixture::<EighTruncOp, _, D>(engine, leg, (2, 2), dim, Some(&split));
+        let (full, kept) = (
+            EighOp::untracked(engine, &f.a).unwrap(),
+            EighTruncOp::untracked(engine, &f.a).unwrap(),
+        );
+        let over = |engine: &mut CpuEngine, c: &Tensor<R, D>| -> Vec<_> {
+            gauge_residuals(engine, &full, &on_whole_bond(&full, c))
+                .into_iter()
+                .filter(|&(_, residual)| residual > STRICT.gauge_atol)
+                .collect()
+        };
+        let projector: TrackedLoss<'_, R, D, EighTruncOp> = &|s, kept| {
             let c = s.constant(&f.c).unwrap();
-            let y = sandwich_square(s, &kept.v, &kept.d);
+            let y = gram(s, &kept.v, false);
             c.inner(s, &y).unwrap()
         };
-        let untracked: Loss<'_, R, D, EighTruncOp> = &|e, kept| {
-            let y = sandwich_square(e, &kept.v, &kept.d);
-            f.c.inner(e, &y).unwrap().widen_complex()
-        };
-        f.check_loss(engine, STRICT, tracked, untracked);
-        f.check_jvp(engine, STRICT, tracked, untracked);
+        // `C` is Hermitian, so the projector loss's cotangent is `2 C V_W`.
+        let c = f.c.compose(engine, &kept.v).unwrap();
+        let c = c.scale(engine, D::from_real(2.0)).unwrap();
+        let across = over(engine, &c);
+        f.check_gauge_refusal(engine, projector, across[0], &across);
+        let cut = Truncation::absolute_cutoff(1.0);
+        let of = |composed| truncated((&[0, 1], &[2, 3]), &cut, composed, projector);
+        f.check_same_derivatives(engine, broadened(1e-6), &of(false), &of(true));
+        let phases = over(engine, &c_on(&kept.v));
+        let on_v = &gauge_dependent::<EighOp, R, D>;
+        f.check_gauge_refusal(engine, on_v, phases[0], &phases);
+
+        let cubic: TrackedLoss<'_, R, D, EighTruncOp> = &|s, f| cube(s, &f.d).tr(s).unwrap();
+        let (_, cautions) = f.grad(engine, STRICT, cubic).unwrap();
+        assert!(cautions.is_empty(), "{cautions:?}");
     }
     let engine = &mut CpuEngine::serial();
     check::<_, f64>(engine, &u1_leg_2_3_2(), |_| 1.0);
@@ -776,32 +1054,62 @@ fn gauge_correction_has_no_cut() {
     );
 }
 
-/// The pullback runs MatrixAlgebraKit's three products, `V†ΔV`, `V·M` and
-/// `(VM)·V†`, each one contraction over every coupled sector at once: a
-/// gradient of a loss that reads `V` and `D` through `inner` alone enters
-/// the contraction seam exactly three times.
-#[test]
-fn pullback_three_contractions() {
-    let engine = &mut CpuEngine::serial();
-    let fixture = factor_fixture::<EighOp, _, f64>(
-        engine,
-        &su2_leg_2_2_1(),
-        (2, 2),
-        su2_dim,
-        Some(&separated),
-    );
-    let f = EighOp::untracked(engine, &fixture.a).unwrap();
-    let (cv, cd) = (c_on(&f.v), c_on(&f.d));
+/// The contraction-seam calls of a `grad`, and the operand elements they
+/// read, of a loss that reads `F`'s `D`, and with `vectors` its `V`, through
+/// `inner` alone.
+fn grad_contractions<F, R>(engine: &mut CpuEngine, a: &Tensor<R, f64>, vectors: bool) -> [usize; 2]
+where
+    F: Factorization<
+        Factors<Tensor<R, f64, Tracked>> = Eigh<Tensor<R, f64, Tracked>, Tensor<R, f64, Tracked>>,
+    >,
+    R: TensorRule<f64> + Send + Sync + std::fmt::Debug,
+{
+    use crate::typed::probe::Event;
     let ad = AdRuntime::new().unwrap();
     let s = &mut ad.session(engine).unwrap();
     s.set_factorization_tol(STRICT).unwrap();
-    let a = s.variable(&fixture.a).unwrap();
-    let f = EighOp::tracked(s, &a).unwrap();
-    let (cv, cd) = (s.constant(&cv).unwrap(), s.constant(&cd).unwrap());
-    let on_v = cv.inner(s, &f.v).unwrap();
-    let on_d = cd.inner(s, &f.d).unwrap();
-    let loss = on_v.add(s, &on_d).unwrap();
+    let a = s.variable(a).unwrap();
+    let f = F::tracked(s, &a).unwrap();
+    let mut loss = against_c(s, &f.d);
+    if vectors {
+        let on_v = against_c(s, &f.v);
+        loss = loss.add(s, &on_v).unwrap();
+    }
     let calls = crate::typed::probe::record();
     s.grad(&loss, &a).unwrap();
-    assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 3);
+    [Event::ContractSeamCall, Event::RecordedOperandElement].map(|event| calls.get(event))
+}
+
+/// The pullback runs MatrixAlgebraKit's three products, `V†ΔV`, `V·M` and
+/// `(VM)·V†`, each one contraction over every coupled sector at once. A
+/// first-order pass through a cut runs them on the kept columns alone, `V†
+/// ΔV_W`, `V·M`, `(VM)·V_W†`, and one product when `D` alone is read; with
+/// nothing discarded it is the full rule.
+#[test]
+fn pullback_three_contractions() {
+    let engine = &mut CpuEngine::serial();
+    let leg = su2_leg_2_2_1();
+    let fixture = |engine: &mut CpuEngine, values: &dyn Fn(usize) -> Vec<f64>| {
+        factor_fixture::<EighOp, _, f64>(engine, &leg, (2, 2), su2_dim, Some(values)).a
+    };
+    let len = |t: &Tensor<_, f64>| t.dense_data().unwrap().len();
+    let cut = fixture(engine, &signed);
+    let v = EighOp::untracked(engine, &cut).unwrap().v;
+    let v_w = EighTruncOp::untracked(engine, &cut).unwrap().v;
+    let x = v.adjoint(engine).unwrap().compose(engine, &v_w).unwrap();
+    let (n, p, x) = (len(&v), len(&v_w), len(&x));
+    assert!(p < n);
+    let full = grad_contractions::<EighOp, _>(engine, &cut, true);
+    assert_eq!(full, [3, 6 * n]);
+    let kept = grad_contractions::<EighTruncOp, _>(engine, &cut, true);
+    assert_eq!(kept, [3, (n + p) + (n + x) + (p + p)]);
+    let values = grad_contractions::<EighTruncOp, _>(engine, &cut, false);
+    assert_eq!(values, [1, p + p]);
+    let whole = fixture(engine, &|n| separated(n).iter().map(|x| x + 1.0).collect());
+    for vectors in [true, false] {
+        assert_eq!(
+            grad_contractions::<EighTruncOp, _>(engine, &whole, vectors),
+            grad_contractions::<EighOp, _>(engine, &whole, vectors)
+        );
+    }
 }

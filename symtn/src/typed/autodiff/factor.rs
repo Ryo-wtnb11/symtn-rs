@@ -118,12 +118,20 @@ where
             + TypedTruncationDispatch<R>,
     {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let Eigh { d, v } = super::eigh::record_eigh(engines, t, hermitian_tol)?;
-            // The kept set is discrete: it is decided on the detached spectrum.
-            let spectra = untracked(&d, payload(&d)?)?.diagview(&mut *engines)?;
-            let (v, d, found) =
-                crate::typed::factorize::truncate_bond(engines, &v, &d, &spectra, truncation)?;
-            Ok((Eigh { d, v }, found))
+            let tol = session_tol(engines)?;
+            // As for the truncated SVD: the op takes the decomposition of
+            // `t`'s value as constants and differentiates it from `t`.
+            let full = with_payload(t, |data| {
+                let space = t.logical_space();
+                let source = FactorSource::Dense(BoundDynamicTensorRef::try_new(space, data)?);
+                Tensor::eigh_full_of(engines, space, source, hermitian_tol)
+            })?;
+            let spectra = full.d.diagview(&mut *engines)?;
+            let found = full.d.domain()[0].find_truncated(&spectra, truncation)?;
+            let full = [payload_spectrum(engines, &full.d)?, full.v];
+            let kept =
+                super::eigh::record_trunc(engines, t, hermitian_tol, full, &found.selection, tol)?;
+            Ok((kept, found))
         })
     }
 }
@@ -747,7 +755,7 @@ pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     }
 }
 
-map_extension_op!(FactorOp, FACTOR_FAMILY, 1);
+map_extension_op!(FactorOp, FACTOR_FAMILY, |_map| 1);
 
 /// The executor of [`FactorOp`]: the untracked factorization, which leases
 /// its context from the engine's store.
