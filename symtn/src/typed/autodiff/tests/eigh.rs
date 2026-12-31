@@ -1080,36 +1080,63 @@ where
     [Event::ContractSeamCall, Event::RecordedOperandElement].map(|event| calls.get(event))
 }
 
-/// The pullback runs MatrixAlgebraKit's three products, `V†ΔV`, `V·M` and
-/// `(VM)·V†`, each one contraction over every coupled sector at once. A
-/// first-order pass through a cut runs them on the kept columns alone, `V†
-/// ΔV_W`, `V·M`, `(VM)·V_W†`, and one product when `D` alone is read; with
-/// nothing discarded it is the full rule.
-#[test]
-fn pullback_three_contractions() {
-    let engine = &mut CpuEngine::serial();
+/// A symmetric matrix on the SU(2) leg with the given eigenvalues per sector.
+fn su2_matrix(
+    engine: &mut CpuEngine,
+    values: &dyn Fn(usize) -> Vec<f64>,
+) -> Tensor<crate::su2::Su2Rule, f64> {
     let leg = su2_leg_2_2_1();
-    let fixture = |engine: &mut CpuEngine, values: &dyn Fn(usize) -> Vec<f64>| {
-        factor_fixture::<EighOp, _, f64>(engine, &leg, (2, 2), su2_dim, Some(values)).a
-    };
+    factor_fixture::<EighOp, _, f64>(engine, &leg, (2, 2), su2_dim, Some(values)).a
+}
+
+/// The full pullback runs MatrixAlgebraKit's three products, `V†ΔV`, `V·M`
+/// and `(VM)·V†`, each one contraction over every coupled sector at once.
+#[test]
+fn full_pullback_three_products() {
+    let engine = &mut CpuEngine::serial();
+    let a = su2_matrix(engine, &signed);
+    let v = EighOp::untracked(engine, &a).unwrap().v;
+    let n = v.dense_data().unwrap().len();
+    let full = grad_contractions::<EighOp, _>(engine, &a, true);
+    assert_eq!(full, [3, 6 * n]);
+}
+
+/// A first-order pass through a cut runs the three products on the kept
+/// columns alone: `V†ΔV_W`, `V·M`, `(VM)·V_W†`.
+#[test]
+fn cut_pullback_kept_columns() {
+    let engine = &mut CpuEngine::serial();
     let len = |t: &Tensor<_, f64>| t.dense_data().unwrap().len();
-    let cut = fixture(engine, &signed);
-    let v = EighOp::untracked(engine, &cut).unwrap().v;
-    let v_w = EighTruncOp::untracked(engine, &cut).unwrap().v;
+    let a = su2_matrix(engine, &signed);
+    let v = EighOp::untracked(engine, &a).unwrap().v;
+    let v_w = EighTruncOp::untracked(engine, &a).unwrap().v;
     let x = v.adjoint(engine).unwrap().compose(engine, &v_w).unwrap();
     let (n, p, x) = (len(&v), len(&v_w), len(&x));
     assert!(p < n);
-    let full = grad_contractions::<EighOp, _>(engine, &cut, true);
-    assert_eq!(full, [3, 6 * n]);
-    let kept = grad_contractions::<EighTruncOp, _>(engine, &cut, true);
+    let kept = grad_contractions::<EighTruncOp, _>(engine, &a, true);
     assert_eq!(kept, [3, (n + p) + (n + x) + (p + p)]);
-    let values = grad_contractions::<EighTruncOp, _>(engine, &cut, false);
+}
+
+/// A cotangent on the kept `D` alone takes one product of kept columns.
+#[test]
+fn cut_values_pullback_one_product() {
+    let engine = &mut CpuEngine::serial();
+    let a = su2_matrix(engine, &signed);
+    let v_w = EighTruncOp::untracked(engine, &a).unwrap().v;
+    let p = v_w.dense_data().unwrap().len();
+    let values = grad_contractions::<EighTruncOp, _>(engine, &a, false);
     assert_eq!(values, [1, p + p]);
-    let whole = fixture(engine, &|n| separated(n).iter().map(|x| x + 1.0).collect());
+}
+
+/// With nothing discarded, the truncated pullback is the full rule.
+#[test]
+fn uncut_pullback_is_full() {
+    let engine = &mut CpuEngine::serial();
+    let a = su2_matrix(engine, &|n| separated(n).iter().map(|x| x + 1.0).collect());
     for vectors in [true, false] {
         assert_eq!(
-            grad_contractions::<EighTruncOp, _>(engine, &whole, vectors),
-            grad_contractions::<EighOp, _>(engine, &whole, vectors)
+            grad_contractions::<EighTruncOp, _>(engine, &a, vectors),
+            grad_contractions::<EighOp, _>(engine, &a, vectors)
         );
     }
 }

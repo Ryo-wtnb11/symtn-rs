@@ -249,17 +249,16 @@ where
     }
 
     /// The restriction of full factor `slot` to the kept set, or the
-    /// embedding of its kept factor back.
-    fn leg(&self, slot: usize, embed: bool) -> Result<LegOp, SemanticAdError> {
+    /// embedding of its kept factor back, for the rule `role`.
+    fn leg(
+        &self,
+        slot: usize,
+        embed: bool,
+        role: SemanticAdRuleRole,
+    ) -> Result<LegOp, SemanticAdError> {
         leg_op::<R, D>(&self.full.outputs[slot], &self.legs()[slot], embed)
             .map(|(op, _)| op)
-            .map_err(|error| {
-                invariant(
-                    KEPT_FAMILY,
-                    SemanticAdRuleRole::PrimalVjp,
-                    &error.to_string(),
-                )
-            })
+            .map_err(|error| invariant(KEPT_FAMILY, role, &error.to_string()))
     }
 }
 
@@ -349,7 +348,7 @@ where
                 continue;
             };
             if kept_active[slot] {
-                let restrict = self.leg(slot, false)?;
+                let restrict = self.leg(slot, false, SemanticAdRuleRole::Linearize)?;
                 tangents[slot] = AdValue::Value(emit(builder, restrict, &[tangent])?);
             }
             if full_active[slot] {
@@ -381,7 +380,11 @@ where
         for (slot, (&cut, &full)) in on_cut.iter().zip(on_full).enumerate() {
             let mut terms = Vec::new();
             if let AdValue::Value(cut) = cut {
-                terms.push(emit(builder, self.leg(slot, true)?, &[cut])?);
+                terms.push(emit(
+                    builder,
+                    self.leg(slot, true, SemanticAdRuleRole::PrimalVjp)?,
+                    &[cut],
+                )?);
             }
             if let AdValue::Value(full) = full {
                 terms.push(full);
