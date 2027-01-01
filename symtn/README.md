@@ -34,13 +34,14 @@ are in [tensor-map mathematics](src/mathematics.md).
 
 The host provider is Tenferro's colmat-backed CPU stack (`cpu-faer`); see the
 [backend policy](../docs/backend_policy.md). `cuda` adds the typed CUDA surface. `Lie::su2()` is the SU(2) rule and
-`Lie::su(n)?` the SU(N) rule for `n >= 3`, which needs `cgc-gen`; `Lie::multiplicity_free` and
+`Lie::su(n)?` the SU(N) rule for `n >= 3`; `Lie::multiplicity_free` and
 `Lie::generic` take the `GroupId` of any group. `Lie` uses
 fusion-symbols categories of every simple type, A–G, their products, tori and U(n),
 labelled by fusion-symbols' `LieIrrep` with explicit `GroupId` global forms, both
-re-exported from `symtn::sector`. Without `cgc-gen` it serves groups whose simple
-factors are A1, B1, C1 or D2; constructing another group then fails with
-`LieRuleError::MissingFeature`.
+re-exported from `symtn::sector`. The feature `cgc-gen`, on by default, serves
+groups with any simple factor other than A1, B1, C1 or D2. Turn it off with
+`default-features = false, features = ["cpu-faer"]`; constructing such a group
+then fails with `LieRuleError::MissingFeature`.
 A rule from `Lie::multiplicity_free` serves multiplicity-free groups (SU(2), U(2), tori, D2 and their products) on the
 multiplicity-free tensor pipeline, CUDA included, with a physical carrier
 basis for dense conversion (TensorKit's descending-`m` SU(2) order per

@@ -13,9 +13,11 @@ name = "symtn"
 path = "src/lib.rs"
 
 [features]
-default = ["cpu-faer"]
+default = ["cpu-faer", "cgc-gen"]
 cpu-faer = ["symtn-tensors/cpu-faer", "symtn-matrixalgebra/cpu-faer"]
 cuda = ["symtn-dense/cuda", "symtn-tensors/cuda"]
+# The rest of the Lie groups: without it `Lie` builds only groups whose simple
+# factors are A1, B1, C1 or D2, so SU(N) for `n >= 3` is a typed error.
 cgc-gen = ["symtn-core/cgc-gen", "symtn-tensors/cgc-gen"]
 # `Tensor` on every untracked storage as a `krylov::Vector`, re-exported as `symtn::krylov`.
 krylov = ["dep:krylov"]

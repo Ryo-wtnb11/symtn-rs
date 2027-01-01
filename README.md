@@ -45,6 +45,11 @@ symtn = { git = "https://github.com/Ryo-wtnb11/symtn-rs" }
 symtn-network = { git = "https://github.com/Ryo-wtnb11/symtn-rs" }
 ```
 
+The default features are `cpu-faer`, the Host backend, and `cgc-gen`, which
+provides SU(N) for N ≥ 3 and the other Lie groups. To leave out `cgc-gen`, set
+`default-features = false, features = ["cpu-faer"]` on both crates; such a group
+then returns a typed error (see the [crate guide](symtn/README.md)).
+
 ## Example
 
 Truncate the SVD of a U(1)-symmetric matrix to two singular values and check

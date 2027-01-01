@@ -46,9 +46,9 @@ COMBOS=(
     "symtn-matrixalgebra default -"
     "symtn-matrixalgebra all cgc-gen"
     "symtn default -"
-    "symtn all cuda,cgc-gen,krylov,autodiff"
+    "symtn all cuda,krylov,autodiff"
     "symtn-network default -"
-    "symtn-network all cuda,cgc-gen,omeco,autodiff"
+    "symtn-network all cuda,omeco,autodiff"
 )
 
 if [ "$mode" = --write ]; then

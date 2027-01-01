@@ -3,7 +3,7 @@
 //! checked Generic Lie (`su2cg`) for permute, braid, repartition and
 //! contract), and the wide checked Generic SU(3) contraction
 //! (`su3cg_contract`). Run with `cargo bench -p symtn
-//! --features cgc-gen --bench checked_generic_transform`.
+//! --bench checked_generic_transform`.
 //!
 //! Each case runs in a child process so provider and cache state start
 //! cold. Allocation counts cover requested bytes on the caller thread.

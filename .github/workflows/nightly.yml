@@ -57,7 +57,9 @@ jobs:
         working-directory: symtn
       - name: Run remaining workspace tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked --workspace --exclude symtn-tensors --tests
+        # Without `cgc-gen`, as in the coverage job: its tests need the memory
+        # cap and the timeout they have on Linux.
+        run: cargo test --locked --workspace --exclude symtn-tensors --no-default-features --features cpu-faer --tests
         working-directory: symtn
       - name: Run workspace doctests
         if: ${{ !cancelled() }}

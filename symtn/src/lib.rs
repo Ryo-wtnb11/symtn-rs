@@ -54,6 +54,15 @@
 //! | Feature `cuda` | `CudaEngine`, `CudaDeviceId`, `CudaStorage`; `HeteroEngine` with `By`, `BlockShape`, `Mixed` and `Residency` for a payload split between Host and devices |
 //! | Feature `autodiff` | `AdRuntime`, `AdSession`, `AdScalar`, `Tracked`, `DegeneracyPolicy`, `FactorizationAdTol`, `Caution`: gradients in TensorKit's dimension-weighted inner product, which differentiate again for higher derivatives |
 //!
+//! # Lie groups and the `cgc-gen` feature
+//!
+//! [`sector::Lie`] builds SU(N), Sp(2N), SO(N), the exceptional groups and
+//! their products through the feature `cgc-gen`, which is on by default. With
+//! `default-features = false, features = ["cpu-faer"]` it is off: only groups
+//! whose simple factors are A1, B1, C1 or D2 (SU(2), SO(3), Spin(4), U(2), ...)
+//! remain, and any other group returns
+//! [`LieRuleError::MissingFeature`](sector::LieRuleError::MissingFeature).
+//!
 //! # Execution model
 //!
 //! A [`Tensor`] stores TensorKit-equivalent reduced blocks indexed by
