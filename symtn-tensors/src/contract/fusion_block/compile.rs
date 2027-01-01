@@ -261,7 +261,7 @@ where
             [0; 3],
             [MatrixOp::Identity; 2],
             D::one(),
-            D::zero(),
+            ContractDestinationInit::Axpby(D::zero()),
         )
     }
 
@@ -300,7 +300,7 @@ where
             [0; 3],
             [MatrixOp::Identity; 2],
             alpha,
-            D::zero(),
+            ContractDestinationInit::Axpby(D::zero()),
         )
     }
 }

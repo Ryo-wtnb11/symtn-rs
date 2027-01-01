@@ -30,7 +30,8 @@ pub(crate) enum Event {
     /// The native block GEMM kernel made one provider call into an
     /// initialized destination.
     GemmCall,
-    /// The lanes the block lane driver placed one batch on.
+    /// The lanes the block lane driver runs one batch's blocks on, without
+    /// those left empty.
     BlockLanes,
     /// The lane parts the native runner lent one multi-lane placed batch.
     RunnerLanes,

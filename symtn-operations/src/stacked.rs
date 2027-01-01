@@ -14,7 +14,8 @@ use symtn_core::{HostReadableStorage, HostWritableStorage, Placement, TensorStor
 use symtn_dense::{Engine, MatrixOp};
 
 use crate::fusion_replay::{
-    FusionBlockContractPlan, FusionScaleBlockLayout, Rank2Gemm, Rank2GemmBatchJob,
+    ContractDestinationInit, FusionBlockContractPlan, FusionScaleBlockLayout, Rank2Gemm,
+    Rank2GemmBatchJob,
 };
 use crate::OperationError;
 use crate::RecouplingCoefficientAction;
@@ -309,16 +310,16 @@ where
             zero_inactive,
             None,
             D::one(),
-            D::zero(),
+            ContractDestinationInit::Axpby(D::zero()),
         )
     }
 
     /// Replays exact +1 and -1 classes in at most two batch submissions:
-    /// `dst[i] = alpha · lhs[i] · rhs[i] + beta · dst[i]`. The GEMMs carry
-    /// `alpha` and `beta`; with `scale_inactive` the first submission also
-    /// leaves `beta · dst` in each inactive layout (a zero fill for
-    /// `beta = 0`, nothing for `beta = 1`), else the caller proves them zero.
-    /// `beta = 0` never reads `dst`.
+    /// `dst[i] = alpha · lhs[i] · rhs[i] + init(dst[i])`. The GEMMs carry
+    /// `alpha` and the `beta` of `init`; under `Axpby(beta)` the first
+    /// submission also leaves `beta · dst` in each inactive layout (a zero
+    /// fill for `beta = 0`, nothing for `beta = 1`). `beta = 0` never reads
+    /// `dst`.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
     pub fn execute_signed_host<G, D, SD, SL, SR>(
@@ -328,9 +329,8 @@ where
         dst: &mut StackedStorageViewMut<'_, SD>,
         lhs: &StackedStorageView<'_, SL>,
         rhs: &StackedStorageView<'_, SR>,
-        scale_inactive: bool,
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
         G: Rank2Gemm<D>,
@@ -346,10 +346,10 @@ where
             dst,
             lhs,
             rhs,
-            scale_inactive,
+            matches!(init, ContractDestinationInit::Axpby(_)),
             Some(D::coefficient_as_data(-C::one())),
             alpha,
-            beta,
+            init,
         )
     }
 
@@ -364,7 +364,7 @@ where
         scale_inactive: bool,
         negative_alpha: Option<D>,
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
         G: Rank2Gemm<D>,
@@ -394,7 +394,9 @@ where
         crate::host_pool::admit(engine)?;
         let dst_data = dst.storage.as_mut_slice();
         // `beta = 1` keeps the inactive layouts as they are.
-        let positive = self.positive.batch(scale_inactive && beta != D::one());
+        let positive = self
+            .positive
+            .batch(scale_inactive && init.active_beta() != D::one());
         let negative = self.negative.batch(true);
         for (jobs, sign) in [(positive, Some(D::one())), (negative, negative_alpha)] {
             let Some(sign) = sign.filter(|_| !jobs.is_empty()) else {
@@ -411,7 +413,7 @@ where
                 self.member_lens,
                 [MatrixOp::Identity; 2],
                 sign * alpha,
-                beta,
+                init,
             )?;
         }
         Ok(())

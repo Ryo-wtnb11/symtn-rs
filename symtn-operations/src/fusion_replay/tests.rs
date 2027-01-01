@@ -97,8 +97,9 @@ where
         _strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: T,
-        beta: T,
+        init: ContractDestinationInit<T>,
     ) -> Result<(), OperationError> {
+        let beta = init.active_beta();
         if ops != [MatrixOp::Identity; 2] {
             return Err(OperationError::Internal {
                 message: "naive GEMM does not implement transpose/adjoint batches",
@@ -680,7 +681,7 @@ impl Rank2Gemm<f64> for CountingBatchGemm {
         _strides: [usize; 3],
         _ops: [MatrixOp; 2],
         _alpha: f64,
-        _beta: f64,
+        _init: ContractDestinationInit<f64>,
     ) -> Result<(), OperationError> {
         debug_assert_eq!(runs.iter().sum::<usize>(), jobs.len());
         self.batch_calls += 1;
@@ -1009,7 +1010,7 @@ impl Rank2Gemm<f64> for FailingAtJob {
         _strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: f64,
-        beta: f64,
+        init: ContractDestinationInit<f64>,
     ) -> Result<(), OperationError> {
         for job in jobs {
             let call = self.calls;
@@ -1030,7 +1031,7 @@ impl Rank2Gemm<f64> for FailingAtJob {
                 [0; 3],
                 ops,
                 alpha,
-                beta,
+                init,
             )?;
         }
         Ok(())

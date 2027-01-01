@@ -14,7 +14,7 @@ path = "src/lib.rs"
 
 [features]
 default = ["cpu-faer"]
-# The host backend: tenferro's faer-backed CPU stack. It is always compiled
+# The host backend: tenferro's colmat-backed CPU stack. It is always compiled
 # (CUDA builds keep the native host factorizations too); the feature names it.
 cpu-faer = []
 # Unstable, internal: the engine override of the device factorizations'

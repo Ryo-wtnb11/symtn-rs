@@ -110,7 +110,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
     type Lane = IntoLane;
     const DIVISIBLE: bool = true;
 
-    fn parts(&self, job: &Self::Job) -> usize {
+    fn parts(&self, _: usize, job: &Self::Job, _: &Exec<'_>, _: usize) -> usize {
         cut::axis::<F>(job).map_or(1, |axis| job.input.shape()[axis])
     }
 

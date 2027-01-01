@@ -156,6 +156,172 @@ fn single_job_driver_reserves_the_policy_slots() {
     }
 }
 
+/// Purpose: a block's parts are counted at the slots of the lane that would
+/// run it whole, so a block whose provider widens it only on the whole engine
+/// is cut where its own lane holds fewer.
+#[test]
+fn blocks_are_cut_by_the_width_of_their_lane() {
+    use crate::block_kernel::driver::{self, BlockOp, Entry, LaneMembers};
+    use crate::cost::Grant;
+    use crate::lanes::{GrantKey, Outcome};
+    use std::sync::Mutex;
+    use tcontract_exec::WorkModel;
+
+    /// Four parts on a lane of fewer than eight slots; keeps the pieces.
+    struct Cuts(Mutex<Vec<usize>>);
+    impl BlockOp for Cuts {
+        type Job = ();
+        type Lane = ();
+        const ENTRY: Entry = Entry::Contraction;
+        const KIND: OpKind = OpKind::Gemm;
+        const LABEL: &'static str = "cuts";
+        const DIVISIBLE: bool = true;
+
+        fn work(&self, _: usize, _: &()) -> f64 {
+            1e6
+        }
+        fn serial(&self, _: usize, _: &(), _: &WorkModel, _: f64) -> Duration {
+            Duration::from_millis(1)
+        }
+        fn parts(&self, _: usize, _: &(), _: &Exec<'_>, share: usize) -> usize {
+            if share < 8 {
+                4
+            } else {
+                1
+            }
+        }
+        fn run_cut(
+            &self,
+            _: &mut Exec<'_>,
+            _: &mut [()],
+            pieces: &[usize],
+            _: &mut LaneTables,
+        ) -> tenferro_tensor::Result<Outcome<DenseError>> {
+            *self.0.lock().unwrap() = pieces.to_vec();
+            Ok(Ok(()))
+        }
+        fn grant(&self, _: usize, _: &(), _: &Exec<'_>, budget: usize, _: Duration) -> Grant {
+            crate::cost::single(if budget < 8 { 1 } else { 2 })
+        }
+        fn grant_key(&self, _: usize, _: &()) -> GrantKey {
+            [0; 4]
+        }
+        fn lane(&self, _: &mut LaneMembers<'_, ()>, _: &Exec<'_>) {}
+        fn run(&self, _: usize, _: &mut (), _: &mut (), _: Exec<'_>) -> Result<(), DenseError> {
+            Ok(())
+        }
+    }
+
+    let op = Cuts(Mutex::default());
+    driver::drive(
+        &mut engine(8, BatchPolicy::default(), row(100)),
+        &op,
+        &mut [(); 5],
+        &mut LaneTables::default(),
+    )
+    .unwrap();
+    assert_eq!(*op.0.lock().unwrap(), [4; 5]);
+
+    // One block, whose work pays for some of the eight slots only.
+    let mut engine = engine(8, BatchPolicy::default(), row(300_000));
+    let time = [Duration::from_millis(1)];
+    let share = on(&mut engine, 8, |exec| {
+        crate::lanes::capacity(&exec, &time, || tcontract_exec::BatchQuery::new(1, 1e6)).0
+    });
+    assert!((2..8).contains(&share), "{share} slots");
+    driver::drive(&mut engine, &op, &mut [()], &mut LaneTables::default()).unwrap();
+    assert_eq!(*op.0.lock().unwrap(), [4]);
+}
+
+/// What: gathered jobs of one stretch run on one of the lanes that they were
+/// placed on, the least loaded, longer stretches first; every lane keeps its
+/// slots and its number, also one left empty, on which nothing runs, and no
+/// job's slots change. A repeated call allocates nothing.
+#[test]
+fn gathered_jobs_share_a_lane_that_one_of_them_had() {
+    // The lanes' jobs before and after, on the same slots.
+    let gathered = |exec: &Exec<'_>, tables: &mut LaneTables, times: &[u64], stretch: usize| {
+        let times: Vec<_> = times.iter().copied().map(Duration::from_nanos).collect();
+        let lanes = |tables: &LaneTables| -> (Vec<Vec<usize>>, Vec<usize>) {
+            let placement = tables.placement();
+            (0..placement.lanes())
+                .map(|lane| (placement.jobs(lane).to_vec(), placement.share(lane)))
+                .unzip()
+        };
+        place(exec, &times, tables);
+        let (placed, shares) = lanes(tables);
+        tables.gather(&times, |j| j / stretch);
+        let (jobs, after) = lanes(tables);
+        assert_eq!(after, shares);
+        (placed, jobs, shares)
+    };
+    let vecs =
+        |lanes: &[&[usize]]| -> Vec<Vec<usize>> { lanes.iter().map(|x| x.to_vec()).collect() };
+    // Two lanes of two slots and two of one: a stretch is split by them.
+    let mut six = engine(6, BatchPolicy::default(), row(100));
+    on(&mut six, 6, |mut exec| {
+        let mut tables = LaneTables::default();
+        assert_eq!(
+            gathered(&exec, &mut tables, &[10_000_000; 4], 4),
+            (
+                vecs(&[&[0], &[1], &[2], &[3]]),
+                vecs(&[&[0, 1], &[], &[2, 3], &[]]),
+                vec![2, 2, 1, 1]
+            )
+        );
+        let spy = Spy {
+            count: 4,
+            fail: vec![1, 3],
+        };
+        let mut seen = vec![vec![]; 4];
+        let outcome = run_native(
+            exec.reborrow(),
+            &spy,
+            Placed {
+                tables: &mut tables,
+            },
+            &mut seen,
+            &mut [(); 4],
+        )
+        .unwrap();
+        assert_eq!(outcome, Err((1, injected(1))));
+        assert_eq!(seen, [[2], [2], [1], [1]]);
+    });
+    let mut engine = engine(4, forced_lanes(4), row(100));
+    on(&mut engine, 4, |exec| {
+        let mut tables = LaneTables::default();
+        let mut gathered = |times: [u64; 8], stretch| {
+            let (placed, jobs, _) = gathered(&exec, &mut tables, &times, stretch);
+            (placed, jobs)
+        };
+        let placed = vecs(&[&[0, 4], &[1, 5], &[2, 6], &[3, 7]]);
+        assert_eq!(
+            gathered([1; 8], 2),
+            (placed.clone(), vecs(&[&[0, 1], &[4, 5], &[2, 3], &[6, 7]]))
+        );
+        assert_eq!(
+            gathered([1; 8], 4),
+            (placed, vecs(&[&[0, 1, 2, 3], &[4, 5, 6, 7], &[], &[]]))
+        );
+        // The heavier stretches choose first: the lightest two take what is
+        // left of the lanes that their jobs were on.
+        assert_eq!(
+            gathered([2, 2, 2, 2, 5, 5, 3, 3], 2),
+            (
+                vecs(&[&[2, 4], &[3, 5], &[0, 6], &[1, 7]]),
+                vecs(&[&[4, 5], &[2, 3], &[6, 7], &[0, 1]])
+            )
+        );
+        let times = uniform(8, 1);
+        let allocations = counting_alloc::measure(|| {
+            place(&exec, &times, &mut tables);
+            tables.gather(&times, |j| j / 2);
+        })
+        .1;
+        assert_eq!(allocations.calls, 0);
+    });
+}
+
 /// `count` jobs of `ns` each.
 fn uniform(count: usize, ns: u64) -> Vec<Duration> {
     vec![Duration::from_nanos(ns); count]

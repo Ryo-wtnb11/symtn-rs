@@ -38,9 +38,9 @@ mod tests {
             _: [usize; 3],
             _: [MatrixOp; 2],
             alpha: f64,
-            beta: f64,
+            init: symtn_tensors::ContractDestinationInit<f64>,
         ) -> Result<(), OperationError> {
-            assert_eq!((alpha, beta), (1.0, 0.0));
+            assert_eq!((alpha, init.active_beta()), (1.0, 0.0));
             self.calls += 1;
             self.members = members;
             self.jobs += jobs.len();

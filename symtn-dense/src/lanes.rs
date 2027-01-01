@@ -72,6 +72,10 @@
 //! search reads, so a call whose inputs were all searched before, on any
 //! executor, rebuilds its tables in `O(J + B + L)` without a sort or a grant
 //! query, and without allocating once the tables have the capacity.
+//!
+//! `LaneTables::gather` then moves the jobs of a placement between lanes of
+//! equal shares, so that jobs a caller wants on one lane share it. No job's
+//! slots change, so no result does.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -122,6 +126,11 @@ impl Placement {
     /// The slots lane `lane` reserves.
     pub(crate) fn share(&self, lane: usize) -> usize {
         self.shares[lane]
+    }
+
+    /// The slots of the lane that runs `job`.
+    pub(crate) fn share_of(&self, job: usize) -> usize {
+        self.shares[self.lane_of[job]]
     }
 
     /// Lane `lane`'s jobs, ascending.

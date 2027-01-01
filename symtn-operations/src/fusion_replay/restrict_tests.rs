@@ -194,8 +194,9 @@ impl<D: Scalar> Rank2Gemm<D> for OpGemm {
         _strides: [usize; 3],
         [lhs_op, rhs_op]: [MatrixOp; 2],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
+        let beta = init.active_beta();
         for job in jobs {
             let (m, k, n) = (job.rows, job.contracted, job.cols);
             let l = |r: usize, c: usize| match lhs_op {

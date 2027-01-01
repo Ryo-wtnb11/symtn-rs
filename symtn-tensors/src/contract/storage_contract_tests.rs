@@ -121,6 +121,8 @@ struct CountingDense {
     inner: symtn_dense::DefaultDenseExecutor,
     /// The jobs and the members of each batch submission.
     submissions: Vec<(usize, usize)>,
+    /// Whether each batch submission's destination was said to be new memory.
+    new_memory: Vec<bool>,
 }
 
 impl symtn_dense::DenseExecutor for CountingDense {
@@ -156,6 +158,8 @@ impl symtn_dense::DenseExecutor for CountingDense {
         beta: symtn_dense::DenseScalar,
     ) -> Result<(), symtn_dense::DenseError> {
         self.submissions.push((jobs.len(), members));
+        self.new_memory
+            .push(matches!(&output, symtn_dense::DenseWrite::F64(view) if view.is_in_new_memory()));
         symtn_dense::DenseExecutor::matmul_batch_axpby_into(
             &mut self.inner,
             engine,
@@ -412,6 +416,38 @@ fn dynamic_artifact_replays_host_members() {
                 }
             }
         }
+    }
+}
+
+/// What: the core tells the dense executor that its destination is new memory
+/// in the call that allocates it, and not for a kept buffer. A stack whose
+/// buffer grew is not said to be new either: its core also writes the inactive
+/// blocks.
+#[test]
+fn only_the_call_that_allocates_the_core_destination_writes_new_memory() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let case = lhs_identity_case();
+    let destination = case.dst();
+    let artifact = members_artifact(&case);
+    let mut scratch = super::route_host::MemberScratch::default();
+    for (members, new_memory) in [(1, true), (1, false), (2, false)] {
+        let mut backend = DenseTreeTransformOperations::new(CountingDense::default());
+        super::route_host::execute_dynamic_tree_execution_artifact_members_host(
+            engine,
+            &mut DenseTreeTransformOperations::default(),
+            &mut backend,
+            &mut crate::contract::backend::TensorContractWorkspace::default(),
+            &mut crate::contract::fusion_block::FusionBlockContractWorkspace::default(),
+            &artifact,
+            destination.space().structure(),
+            &mut scratch,
+            &mut vec![0.0; members * destination.space().required_len()],
+            &host_data(case.lhs.space(), 3).repeat(members),
+            &host_data(case.rhs.space(), 5).repeat(members),
+            members,
+        )
+        .unwrap();
+        assert_eq!(backend.dense_mut().new_memory, [new_memory], "{members}");
     }
 }
 
