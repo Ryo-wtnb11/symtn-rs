@@ -532,7 +532,7 @@ impl<R, D: CudaPayload> Tensor<R, D, CudaStorage<D>> {
             0,
         )?;
         Ok(CudaOrientedRead {
-            sources: smallvec::smallvec![source],
+            sources: smallvec::smallvec![&**source],
             moves: lowering.copies,
             conj: true,
         })

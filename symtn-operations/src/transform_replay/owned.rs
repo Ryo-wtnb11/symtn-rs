@@ -1,9 +1,10 @@
 use super::*;
 
 /// Internal, unstable owned-output path for the built-in host executor:
-/// allocates the destination uninitialised and writes every element exactly
-/// once. Returns `Ok(None)` without allocating output when the destination
-/// does not have a proof of exact physical overwrite coverage.
+/// takes the destination uninitialised, a large one from the engine's kept
+/// blocks, and writes every element exactly once. Returns `Ok(None)` without
+/// allocating output when the destination does not have a proof of exact
+/// physical overwrite coverage.
 ///
 /// The writer runs on the same route as the initialised replay ([`replay`]).
 /// Nothing is published unless every write succeeded. A forced batch policy `dense` cannot honor is refused first,
@@ -62,7 +63,9 @@ where
         task: ReplayParts::new(task),
         alpha,
     };
-    let output = initialize_owned::<D, OperationError>(proof.required_len, |dst_data| {
+    let len = proof.required_len;
+    let block = take_block(engine, len);
+    let output = initialize_block::<D, OperationError>(block, len, |dst_data| {
         replay(
             engine,
             workspace,

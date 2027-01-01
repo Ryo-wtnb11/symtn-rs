@@ -482,7 +482,7 @@ pub(in crate::typed) fn transform_source_len<R, D, S: TensorStorage<D>>(
     body: &TypedTensorBody<R, D, S>,
 ) -> usize {
     match body.data.as_ref() {
-        TypedData::Dense(data) => TensorStorage::len(data),
+        TypedData::Dense(data) => TensorStorage::len(&**data),
         TypedData::Diagonal(_) => body.space.space().required_len(),
     }
 }

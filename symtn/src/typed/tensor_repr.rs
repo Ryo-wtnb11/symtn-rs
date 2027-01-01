@@ -36,7 +36,7 @@ pub(super) struct TypedTensorBody<R, D, S = Vec<D>> {
 impl<R, D, S> TypedTensorBody<R, D, S> {
     /// A body holding an already-dense payload.
     pub(super) fn dense(space: BoundDynamicFusionMapSpace<R>, data: S) -> Self {
-        Self::new(space, TypedData::Dense(data))
+        Self::new(space, TypedData::Dense(data.into()))
     }
 
     pub(super) fn new(space: BoundDynamicFusionMapSpace<R>, data: TypedData<D, S>) -> Self {
@@ -906,7 +906,7 @@ where
         let destination_body = self.materialized_body_uncached(engines)?;
         let source_body = source.materialized_body_uncached(engines)?;
         let mut output = match destination_body.data.as_ref() {
-            TypedData::Dense(data) => data.clone(),
+            TypedData::Dense(data) => data.to_vec(),
             TypedData::Diagonal(spectrum) => symtn_matrixalgebra::seam::diagonal_bond_data(
                 destination_space,
                 spectrum,
@@ -1054,7 +1054,8 @@ impl<R, D: Copy> TypedTensorBody<R, D> {
     fn convert_payload<E>(&self, convert: impl Fn(D) -> E) -> Arc<TypedTensorBody<R, E>> {
         let data = match self.data.as_ref() {
             TypedData::Dense(values) => {
-                TypedData::Dense(values.iter().map(|&value| convert(value)).collect())
+                let values: Vec<E> = values.iter().map(|&value| convert(value)).collect();
+                TypedData::Dense(values.into())
             }
             TypedData::Diagonal(spectrum) => {
                 TypedData::Diagonal(map_spectrum_dtype(spectrum, convert))

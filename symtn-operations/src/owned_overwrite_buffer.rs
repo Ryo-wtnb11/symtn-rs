@@ -80,11 +80,11 @@ struct OwnedOverwriteBuffer<D: Copy> {
 }
 
 impl<D: Copy> OwnedOverwriteBuffer<D> {
-    fn new(target_len: usize) -> Self {
-        Self {
-            data: Vec::with_capacity(target_len),
-            target_len,
-        }
+    /// Why `data` is cleared: [`Self::finish`] counts `target_len` from its
+    /// start.
+    fn new(mut data: Vec<D>, target_len: usize) -> Self {
+        data.clear();
+        Self { data, target_len }
     }
 
     fn spare_mut(&mut self) -> &mut [MaybeUninit<D>] {
@@ -130,7 +130,20 @@ pub(crate) fn initialize_owned<D, E>(
 where
     D: Copy,
 {
-    let mut buffer = OwnedOverwriteBuffer::new(target_len);
+    initialize_block(Vec::with_capacity(target_len), target_len, write)
+}
+
+/// [`initialize_owned`] in the storage of `block`, whose capacity must hold
+/// `target_len` elements and whose contents are discarded.
+pub(crate) fn initialize_block<D, E>(
+    block: Vec<D>,
+    target_len: usize,
+    write: impl FnOnce(&mut [MaybeUninit<D>]) -> Result<(), E>,
+) -> Result<Vec<D>, E>
+where
+    D: Copy,
+{
+    let mut buffer = OwnedOverwriteBuffer::new(block, target_len);
     write(buffer.spare_mut())?;
     Ok(buffer.finish())
 }

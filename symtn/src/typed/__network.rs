@@ -33,7 +33,7 @@ where
     let first = tensors
         .iter()
         .find_map(|tensor| match tensor.storage_body().data.as_ref() {
-            TypedData::Dense(data) => Some(data),
+            TypedData::Dense(data) => Some(&**data),
             TypedData::Diagonal(_) => None,
         });
     S::network_home(engines, first)

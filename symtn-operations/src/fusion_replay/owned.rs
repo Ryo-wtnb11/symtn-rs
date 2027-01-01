@@ -18,7 +18,8 @@
 use std::ops::Range;
 
 use super::*;
-use crate::owned_overwrite_buffer::{initialize_owned, write_zeros};
+use crate::owned_overwrite_buffer::{initialize_block, write_zeros};
+use symtn_dense::engine_slot::take_block;
 
 /// One coefficient batch of `direct_batch`: its jobs and their runs.
 #[derive(Clone, Debug)]
@@ -243,7 +244,8 @@ where
         // must still be refused before anything is written, as initialized
         // replay refuses it in its inactive-block region.
         crate::host_pool::admit(engine)?;
-        initialize_owned(len, |spare| {
+        let block = take_block(engine, len);
+        initialize_block(block, len, |spare| {
             self.write_fresh(
                 engine,
                 gemm,
@@ -256,7 +258,7 @@ where
         })
     }
 
-    /// Initializes every element of `spare` (the `initialize_owned`
+    /// Initializes every element of `spare` (the `initialize_block`
     /// obligation): zero parts here, GEMM parts by their calls' reports.
     #[allow(clippy::too_many_arguments)]
     fn write_fresh<'a, G, D>(

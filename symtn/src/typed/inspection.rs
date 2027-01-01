@@ -791,7 +791,7 @@ where
                 }
                 let payload = match self.storage_body().data.as_ref() {
                     TypedData::Dense(storage) => CoupledBlockPayload::Dense {
-                        storage,
+                        storage: &**storage,
                         offset: 0,
                         adjoint: matches!(self.repr, TypedTensorRepr::Adjoint(_)),
                     },
@@ -875,7 +875,7 @@ where
                     return Err(internal_layout_error("coupled region outside the payload"));
                 }
                 CoupledBlockPayload::Dense {
-                    storage,
+                    storage: &**storage,
                     offset: region.range().start,
                     adjoint,
                 }

@@ -2216,10 +2216,10 @@ fn into_dense_payload<R, D: TensorScalar>(t: Tensor<R, D>) -> Result<Vec<D>, Err
             let body = Arc::try_unwrap(body)
                 .map_err(|_| Error::Internal("a uniquely owned body unwraps"))?;
             return match Arc::try_unwrap(body.data) {
-                Ok(TypedData::Dense(data)) => Ok(data),
+                Ok(TypedData::Dense(data)) => Ok(data.into_vec()),
                 Ok(TypedData::Diagonal(_)) => Err(Error::Internal("a transform result is dense")),
                 Err(data) => match &*data {
-                    TypedData::Dense(data) => Ok(data.clone()),
+                    TypedData::Dense(data) => Ok(data.to_vec()),
                     TypedData::Diagonal(_) => Err(Error::Internal("a transform result is dense")),
                 },
             };

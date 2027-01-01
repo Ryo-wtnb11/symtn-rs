@@ -475,16 +475,33 @@ operations concurrently, hold one engine per thread and share the tensors;
 the structure caches and the network plan store are process-wide.
 
 An owned output (`permute`, `contract`, a factorization's factors) is a new
-allocation on every call. To repeat an operation of the same shape, use its
-destination form (`permute_into`, `braid_into`, `transpose_into`,
-`repartition_into`, `contract_into`, `planar_contract_into`, `trace_pairs_into`,
-`axpby_into`, or a stack's `contract_into`) with a destination kept
-between calls. symtn's owned outputs come from the process allocator, not
-from the engine's buffer pool; that pool holds Tenferro's own recycled
-buffers and contraction scratch, and `CpuEngine::set_buffer_pool_limit_bytes`, `buffer_pool_stats`
-and `reset_buffer_pool` bound, report and release what it retains. The
-process allocator (glibc malloc or a replacement on Linux) is the
-application's choice; symtn does not install or tune one.
+allocation of the process allocator, with one exception. A Host result of a
+contraction (`contract`, `compose`, `planar_contract`) or tree transform
+(`permute`, `braid`, `transpose`, `repartition`) above 32 MiB gives its block
+back to the `CpuEngine` that computed it when its last tensor is dropped, on
+any thread, and the engine's next such result uses a kept block of its scalar
+type with room for it and at most an eighth more. 32 MiB is where glibc stops
+reusing freed memory by itself.
+
+An engine keeps at most 1 GiB of these blocks, over all scalar types, and frees
+the oldest first; a smaller byte limit the caller set on the engine's extension
+store wins. The blocks then get the room its entries left at the engine's latest
+such result, so scratch kept or a limit lowered afterwards takes effect at the
+next such result or `trim`. `symtn::scratch::engine_stats` counts them,
+`symtn::scratch::trim` and dropping the engine free them, and a tensor may
+outlive both. A reused block keeps its pages on the NUMA nodes where they were
+first written.
+
+To repeat an operation of the same shape without an allocation at any size, use
+its destination form (`permute_into`, `braid_into`, `transpose_into`,
+`repartition_into`, `contract_into`, `planar_contract_into`,
+`trace_pairs_into`, `axpby_into`, or a stack's `contract_into`) with a
+destination kept between calls. No owned output comes from the engine's buffer
+pool; that pool holds Tenferro's own recycled buffers and contraction scratch,
+and `CpuEngine::set_buffer_pool_limit_bytes`, `buffer_pool_stats` and
+`reset_buffer_pool` bound, report and release what it retains. The process
+allocator (glibc malloc or a replacement on Linux) is the application's choice;
+symtn does not install or tune one.
 
 On Linux with glibc, a program that repeats operations of the same shape can
 ask malloc to keep freed blocks instead of returning them to the system, by an
@@ -496,11 +513,12 @@ GLIBC_TUNABLES=glibc.malloc.mmap_threshold=33554432:glibc.malloc.trim_threshold=
 
 This is optional and applies to the whole process, not only to symtn. On one
 96-core Xeon host repeated `eigh_trunc` gradient steps ran between 0 and 23 %
-faster in `f64` and mostly 0–5 % in `c64`, depending on the block sizes. Blocks above 32 MiB, the largest
-threshold glibc accepts, are still mapped anew on every allocation and gain
-nothing. The process held up to about 100 MiB more memory while idle; the trim
-threshold allows up to 16 GiB, so lower it where memory is tight. Measure your
-own program before keeping the setting.
+faster in `f64` and mostly 0–5 % in `c64`, depending on the block sizes.
+Blocks above 32 MiB, the largest threshold glibc accepts, gain nothing: they
+are mapped anew on every allocation, except for the results the engine keeps as
+described above. The process held up to about 100 MiB more memory while idle;
+the trim threshold allows up to 16 GiB, so lower it where memory is tight.
+Measure your own program before keeping the setting.
 
 On a multi-socket or NUMA host, thread placement is the pool's setting.
 `symtn::Pool` is threadteam's pool, whose default
@@ -1209,6 +1227,8 @@ automatic limit, reads as not set. Under a limit that is not raised, a ledger
 that does not fit sheds payload-sized buffers, largest first, and keeps its
 structure-derived state, so that workload reallocates only the shed buffers
 per call; it is dropped whole only when the rest alone does not fit.
+Large blocks of dropped results, kept as described under the owned outputs
+above, are not charged to that limit, so they never displace scratch.
 [`symtn::scratch::engine_stats`](../symtn/src/scratch.rs) counts each shed, each
 drop and each cold call. Movement
 widths live in that context's replay workspace. Movement constants use

@@ -3,6 +3,7 @@ use core::ops::{Add, Mul};
 use std::sync::{Arc, Weak};
 
 use crate::host_pool::Exec;
+use symtn_dense::engine_slot::take_block;
 use symtn_dense::Engine;
 
 use num_traits::{One, Zero};
@@ -15,7 +16,7 @@ use crate::host_scratch::HostScratchBuffer;
 use crate::kernel_adapter::movement::{span, with_payload_map, with_transform_map, Uninit, Write};
 use crate::kernel_adapter::sealed::LeafGate;
 use crate::kernel_adapter::{leaf_widens, wide_write_uninit};
-use crate::owned_overwrite_buffer::initialize_owned;
+use crate::owned_overwrite_buffer::initialize_block;
 use crate::storage_scratch::TreeTransformScratchBuffers;
 use crate::strided::offset_to_isize;
 use crate::task_view::TreeTransformTaskView;
