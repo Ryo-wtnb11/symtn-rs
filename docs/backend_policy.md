@@ -486,6 +486,22 @@ and `reset_buffer_pool` bound, report and release what it retains. The
 process allocator (glibc malloc or a replacement on Linux) is the
 application's choice; symtn does not install or tune one.
 
+On Linux with glibc, a program that repeats operations of the same shape can
+ask malloc to keep freed blocks instead of returning them to the system, by an
+environment variable set when the program starts:
+
+```sh
+GLIBC_TUNABLES=glibc.malloc.mmap_threshold=33554432:glibc.malloc.trim_threshold=17179869184 ./my_program
+```
+
+This is optional and applies to the whole process, not only to symtn. On one
+96-core Xeon host repeated `eigh_trunc` gradient steps ran between 0 and 23 %
+faster in `f64` and mostly 0–5 % in `c64`, depending on the block sizes. Blocks above 32 MiB, the largest
+threshold glibc accepts, are still mapped anew on every allocation and gain
+nothing. The process held up to about 100 MiB more memory while idle; the trim
+threshold allows up to 16 GiB, so lower it where memory is tight. Measure your
+own program before keeping the setting.
+
 On a multi-socket or NUMA host, thread placement is the pool's setting.
 `symtn::Pool` is threadteam's pool, whose default
 `symtn::ProcBind::Auto` keeps a team that fits the caller's NUMA node on that
