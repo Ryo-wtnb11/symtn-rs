@@ -1139,11 +1139,12 @@ samples). Beyond its largest online working set (4 MiB) an element curve keeps
 the checked-in reference curve's shape, scaled to meet its last online knot;
 the reference table records the CI CPU, date and run provenance. The constants
 depend on timing but not on how many points happened to fit a budget. On a
-96-thread Xeon Platinum 9242 the dispatch row takes 12 x 32 tree splits
-(2-10 µs each), a few ms; the element rows take a few ms and the 7
-bandwidth points about 5 ms. The dispatch part grows with the number of
-candidate widths (at most 12) times the fork's cost; the bandwidth part
-shrinks per point as q grows.
+96-thread Xeon Platinum 9242 the dispatch row takes 12 x 32 tree splits of
+1-15 µs, about 2.5 ms, and the 7 bandwidth points three runs each of about
+8 MiB of traffic, about 1 ms by the constants measured there; the element
+rows take a few ms. The dispatch part grows with the number of candidate
+widths (at most 12) times the fork's cost; the copies of a bandwidth point
+shrink as q grows, while the fork around them grows.
 These measurements affect only symtn's movement model; the pool's dispatch
 table and dense provider remain unchanged.
 Bandwidth uses the same element costs as the serial model:

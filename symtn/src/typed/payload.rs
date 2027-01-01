@@ -62,6 +62,9 @@ impl<S> Deref for Payload<S> {
     }
 }
 
+/// For writing the elements. Why not to replace the storage: `home` belongs to
+/// the block it was made for, and would keep another `Vec` whatever its size
+/// or origin.
 impl<S> DerefMut for Payload<S> {
     fn deref_mut(&mut self) -> &mut S {
         &mut self.storage
