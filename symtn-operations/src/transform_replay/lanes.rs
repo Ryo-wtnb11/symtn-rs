@@ -24,7 +24,7 @@ use core::ops::Range;
 
 use core::num::NonZeroUsize;
 
-use symtn_dense::lanes::{self, recycle, Cut, Split, SplitTables, Work};
+use symtn_dense::lanes::{self, recycle, Split, SplitTables, Work};
 use symtn_dense::{DenseDType, DenseScalar, DenseView, DenseViewMut, LaneGemm};
 
 use super::writers::{box_index, scheduled_single, DestinationWriter, TileRows};
@@ -561,12 +561,15 @@ pub(super) fn for_each_box(
     Ok(())
 }
 
-/// The per-lane destination slices of one call, `lanes × pieces`, lane-major;
-/// between calls only the allocation is kept.
+/// The destination slices of one call, `lanes × pieces`, lane-major, and its
+/// lanes; between calls only the allocations are kept.
 #[derive(Default)]
-pub(super) struct LanePieces(Vec<&'static mut [()]>);
+pub(super) struct LanePieces {
+    table: Vec<&'static mut [()]>,
+    lanes: Vec<Lane<'static, 'static, (), ()>>,
+}
 
-/// A clone starts empty: the table holds no state between calls.
+/// A clone starts empty: the tables hold no state between calls.
 impl Clone for LanePieces {
     fn clone(&self) -> Self {
         Self::default()
@@ -576,14 +579,15 @@ impl Clone for LanePieces {
 impl core::fmt::Debug for LanePieces {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("LanePieces")
-            .field("capacity", &self.0.capacity())
+            .field("retained_bytes", &self.retained_bytes())
             .finish()
     }
 }
 
 impl LanePieces {
     pub(super) fn retained_bytes(&self) -> usize {
-        self.0.capacity() * core::mem::size_of::<&mut [()]>()
+        self.table.capacity() * core::mem::size_of::<&mut [()]>()
+            + self.lanes.capacity() * core::mem::size_of::<Lane<'_, '_, (), ()>>()
     }
 }
 
@@ -626,14 +630,12 @@ where
         });
     }
     let bounds = &plan.bounds[..];
-    let mut table: Vec<&mut [T]> = recycle(core::mem::take(&mut store.0));
+    let mut table: Vec<&mut [T]> = recycle(core::mem::take(&mut store.table));
     table.resize_with(lanes * pieces.len(), Default::default);
     // The nonempty parts tile the destination in address order.
     let mut rest = dst;
     for &(slot, len) in &plan.parts {
-        let (part, tail) = core::mem::take(&mut rest).split_at_mut(len);
-        table[slot] = part;
-        rest = tail;
+        table[slot] = split_front(&mut rest, len);
     }
     let rank = layouts.max_fused_rank();
     reserve(scratch, lanes);
@@ -650,26 +652,25 @@ where
         rank,
         target: core::marker::PhantomData,
     };
-    let mut lane = Lane {
-        pieces: &mut table[..],
-        scratch: &mut scratch[..],
-        first: 0,
-        kernels: writer.kernels(),
-        zero_strides: Vec::new(),
-        index: LaneIndex::Shared(fused_indices),
-        box_dims: LaneIndex::Shared(box_dims),
+    let mut states: Vec<Lane<'_, '_, T, D>> = recycle(core::mem::take(&mut store.lanes));
+    let (mut rest, mut index, mut box_dims) = (&mut table[..], fused_indices, box_dims);
+    for scratch in &mut scratch[..lanes] {
+        // Up to the inline rank the shared lists hold one lane's.
+        let shared = rank.min(index.len());
+        states.push(Lane {
+            pieces: split_front(&mut rest, pieces.len()),
+            scratch,
+            index: split_front(&mut index, shared),
+            box_dims: split_front(&mut box_dims, shared),
+        });
+    }
+    let split = Split {
+        threads: lanes,
+        tables,
     };
-    let mut states = vec![(); lanes];
-    let split = split(lanes, |lane, cut| work.cut(lane, cut), tables);
-    let ran = lanes::run_native(
-        exec,
-        &work,
-        split,
-        &mut states,
-        core::slice::from_mut(&mut lane),
-    );
-    drop(lane);
-    store.0 = recycle(table);
+    let ran = lanes::run_native(exec, &work, split, &mut states, &mut []);
+    store.lanes = recycle(states);
+    store.table = recycle(table);
     outcome(ran)
 }
 
@@ -688,43 +689,14 @@ struct LaneDirect<'a, 't, 'd, W, T, D> {
     target: core::marker::PhantomData<fn(&'t mut [&'d mut [T]])>,
 }
 
-/// The lanes `first..` of a split: their piece slices (one row of the table
-/// per lane), tile scratch (one buffer per lane), kernel state, traversal
-/// scratch and box dims.
-struct Lane<'t, 'd, T, D, K> {
+/// One lane of a split: its slices of the pieces, its tile scratch, and
+/// above the inline rank its traversal indices and box dims
+/// ([`fused_index_lanes`]).
+struct Lane<'t, 'd, T, D> {
     pieces: &'t mut [&'d mut [T]],
-    scratch: &'t mut [Vec<D>],
-    first: usize,
-    kernels: K,
-    zero_strides: Vec<isize>,
-    index: LaneIndex<'t>,
-    box_dims: LaneIndex<'t>,
-}
-
-impl<'t, 'd, W, T, D> LaneDirect<'_, 't, 'd, W, T, D>
-where
-    W: DestinationWriter<T, D>,
-{
-    fn cut(
-        &self,
-        lane: &mut Lane<'t, 'd, T, D, W::Kernels>,
-        cut: Cut,
-    ) -> Result<Lane<'t, 'd, T, D, W::Kernels>, OperationError> {
-        let at = (cut.job - lane.first) * self.geometry.pieces().len();
-        let (left, right) = core::mem::take(&mut lane.pieces).split_at_mut(at);
-        lane.pieces = left;
-        let (left, scratch) = core::mem::take(&mut lane.scratch).split_at_mut(cut.job - lane.first);
-        lane.scratch = left;
-        Ok(Lane {
-            pieces: right,
-            scratch,
-            first: cut.job,
-            kernels: self.writer.kernels(),
-            zero_strides: Vec::new(),
-            index: lane.index.split_off(cut.left, cut.threads, self.rank),
-            box_dims: lane.box_dims.split_off(cut.left, cut.threads, self.rank),
-        })
-    }
+    scratch: &'t mut Vec<D>,
+    index: &'t mut [usize],
+    box_dims: &'t mut [usize],
 }
 
 impl<'t, 'd, W, T, D> Work for LaneDirect<'_, 't, 'd, W, T, D>
@@ -733,8 +705,8 @@ where
     T: Send + Sync,
     D: DenseRecouplingScalar + ConjugateValue,
 {
-    type Job = ();
-    type Lane = Lane<'t, 'd, T, D, W::Kernels>;
+    type Job = Lane<'t, 'd, T, D>;
+    type Lane = ();
     type Error = OperationError;
 
     fn count(&self) -> usize {
@@ -744,23 +716,23 @@ where
     fn run(
         &self,
         job: usize,
-        _: &mut (),
-        lane: &mut Self::Lane,
+        lane: &mut Self::Job,
+        (): &mut (),
         exec: lanes::Exec<'_>,
     ) -> Result<(), OperationError> {
-        let count = self.geometry.pieces().len();
         let Lane {
             pieces,
             scratch,
-            first,
-            kernels,
-            zero_strides,
             index,
             box_dims,
         } = lane;
-        let pieces = &mut pieces[(job - *first) * count..][..count];
-        let index = &mut index.get()[..self.rank];
-        let box_dims = &mut box_dims.get()[..self.rank];
+        let (kernels, zero_strides) = (&mut self.writer.kernels(), &mut Vec::new());
+        let mut own = [[0; INLINE_FUSED_RANK]; 2];
+        let [index, box_dims] = if self.rank <= INLINE_FUSED_RANK {
+            own.each_mut().map(|own| &mut own[..self.rank])
+        } else {
+            [&mut index[..self.rank], &mut box_dims[..self.rank]]
+        };
         let mut exec = exec;
         // A box never widens, so the gate is never asked.
         let mut gate = LeafGate::new(0);
@@ -800,7 +772,6 @@ where
         let Some(groups) = &self.groups else {
             return Ok(());
         };
-        let scratch = &mut scratch[job - *first];
         let (gemms, starts) = self.gemms;
         let gemms = &gemms[starts[job] as usize..starts[job + 1] as usize];
         // Every destination of a group lies in pieces of one class, so the
@@ -848,19 +819,6 @@ pub(super) fn outcome(
         Err(_) => Err(OperationError::InvalidArgument {
             message: "tree transform replay split refused its supply",
         }),
-    }
-}
-
-/// A [`Split`] over `threads` logical threads whose cut is `cut`, on
-/// `tables`; the signature makes the closure generic over its lane borrow.
-pub(super) fn split<L, E, F>(threads: usize, cut: F, tables: &mut SplitTables) -> Split<'_, F>
-where
-    F: Fn(&mut L, Cut) -> Result<L, E> + Sync,
-{
-    Split {
-        threads,
-        split: cut,
-        tables,
     }
 }
 

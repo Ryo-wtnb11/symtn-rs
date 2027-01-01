@@ -10,8 +10,8 @@ use tenferro_cpu::{CpuEngine, Pool};
 use super::counting_alloc;
 use crate::block_kernel::driver::OpKind;
 use crate::lanes::{
-    allocate, lane_allocations, run_native, split_leaves, Assignment, Cut, Each,
-    LaneAllocationCache, LaneTables, Placed, Refusal, Split, SplitTables, Work,
+    allocate, lane_allocations, run_native, split_leaves, Assignment, Each, LaneAllocationCache,
+    LaneTables, Placed, Refusal, Split, SplitTables, Work,
 };
 use crate::DenseError;
 
@@ -720,14 +720,8 @@ fn offered(seen: &[Vec<usize>]) -> Vec<usize> {
     seen.iter().flatten().copied().collect()
 }
 
-type UnitCut<E> = fn(&mut (), Cut) -> Result<(), E>;
-
-fn split<E>(threads: usize, tables: &mut SplitTables) -> Split<'_, UnitCut<E>> {
-    Split {
-        threads,
-        split: |_, _| Ok(()),
-        tables,
-    }
+fn split(threads: usize, tables: &mut SplitTables) -> Split<'_> {
+    Split { threads, tables }
 }
 
 /// `split_leaves`' leaves: each leaf's job range and slot share.
@@ -820,92 +814,6 @@ fn a_split_leaf_stops_at_its_first_failure_and_the_lowest_wins() {
     assert_eq!(attempted, [0, 1, 2, 3, 4, 6, 7]);
 }
 
-/// Jobs that record their attempt and check that their part's lane, the
-/// job range `split` handed it, holds them.
-struct Ranged(usize);
-
-impl Work for Ranged {
-    type Job = bool;
-    type Lane = std::ops::Range<usize>;
-    type Error = usize;
-    fn count(&self) -> usize {
-        self.0
-    }
-    fn run(
-        &self,
-        job: usize,
-        attempted: &mut bool,
-        lane: &mut Self::Lane,
-        _: Exec<'_>,
-    ) -> Result<(), usize> {
-        *attempted = true;
-        if lane.contains(&job) {
-            Ok(())
-        } else {
-            Err(usize::MAX)
-        }
-    }
-}
-
-/// `split` cuts the lane left to right before the fork: six jobs over four
-/// threads have leaves [0, 2), [2, 3), [3, 5) and [5, 6), so the cuts are at
-/// jobs 2, 3 and 5 with four, three and two leaves left, and every job runs
-/// inside its own range. A cut `split` refuses runs no job and is reported
-/// as the first job of the leaf it was cutting.
-#[test]
-fn a_split_lane_is_cut_once_per_leaf_before_any_job() {
-    let work = Ranged(6);
-    let mut engine = engine(4, BatchPolicy::default(), row(60));
-    let mut tables = SplitTables::default();
-    for refused in [None, Some(2), Some(5)] {
-        let mut attempted = vec![false; 6];
-        let cuts = std::sync::Mutex::new(vec![]);
-        let outcome = on(&mut engine, 4, |exec| {
-            let divide = |lane: &mut std::ops::Range<usize>, cut: Cut| {
-                cuts.lock().unwrap().push((cut.job, cut.left, cut.threads));
-                if Some(cut.job) == refused {
-                    return Err(cut.job);
-                }
-                let right = cut.job..lane.end;
-                lane.end = cut.job;
-                Ok(right)
-            };
-            let split = Split {
-                threads: 4,
-                split: divide,
-                tables: &mut tables,
-            };
-            let root = 0..6;
-            run_native(
-                exec,
-                &work,
-                split,
-                &mut attempted,
-                std::slice::from_mut(&mut { root }),
-            )
-            .unwrap()
-        });
-        let cuts = cuts.into_inner().unwrap();
-        match refused {
-            None => {
-                assert_eq!(outcome, Ok(()));
-                assert_eq!(attempted, [true; 6]);
-                assert_eq!(cuts, [(2, 1, 4), (3, 1, 3), (5, 1, 2)]);
-            }
-            Some(2) => {
-                assert_eq!(outcome, Err((0, 2)));
-                assert_eq!(attempted, [false; 6]);
-                assert_eq!(cuts, [(2, 1, 4)]);
-            }
-            Some(_) => {
-                assert_eq!(outcome, Err((3, 5)));
-                assert_eq!(attempted, [false; 6]);
-                assert_eq!(cuts, [(2, 1, 4), (3, 1, 3), (5, 1, 2)]);
-            }
-        }
-    }
-}
-
 /// `Each` runs every job on one slot of its own and returns the lowest
 /// failure; a context narrower than the jobs is refused before any job.
 #[test]
@@ -926,55 +834,25 @@ fn each_runs_every_job_on_one_slot_and_refuses_too_few_slots() {
     assert!(seen.iter().all(Vec::is_empty));
 }
 
-/// No job work, every job failing with a unit error.
-struct Failing(usize);
-
-impl Work for Failing {
-    type Job = ();
-    type Lane = ();
-    type Error = ();
-    fn count(&self) -> usize {
-        self.0
-    }
-    fn run(&self, _: usize, _: &mut (), _: &mut (), _: Exec<'_>) -> Result<(), ()> {
-        Err(())
-    }
-}
-
-/// A warm `Split` reuses its tables and lends lanes on the stack: no heap
-/// allocation on the caller, whether every job succeeds or every leaf fails.
+/// A warm `Split` reuses its tables: no heap allocation on the caller.
 #[test]
-fn split_lends_without_allocating_on_success_and_failure() {
-    let (noop, failing) = (Noop(64), Failing(64));
+fn a_warm_split_does_not_allocate() {
+    let noop = Noop(64);
     let mut engine = engine(8, BatchPolicy::default(), row(60));
     let mut states = vec![(); 64];
     let mut tables = SplitTables::default();
-    {
-        let mut lanes = [()];
-        let mut call = |engine: &mut CpuEngine, fails: bool| {
-            on(engine, 8, |exec| {
-                counting_alloc::measure(|| {
-                    let outcome = if fails {
-                        run_native(
-                            exec,
-                            &failing,
-                            split(8, &mut tables),
-                            &mut states,
-                            &mut lanes,
-                        )
-                    } else {
-                        run_native(exec, &noop, split(8, &mut tables), &mut states, &mut lanes)
-                    };
-                    assert_eq!(outcome.unwrap().is_err(), fails);
-                })
-                .1
+    let mut call = || {
+        on(&mut engine, 8, |exec| {
+            counting_alloc::measure(|| {
+                run_native(exec, &noop, split(8, &mut tables), &mut states, &mut [])
+                    .unwrap()
+                    .unwrap()
             })
-        };
-        for fails in [false, true] {
-            call(&mut engine, fails);
-            assert_eq!(call(&mut engine, fails).calls, 0, "failing {fails}");
-        }
-    }
+            .1
+        })
+    };
+    call();
+    assert_eq!(call().calls, 0);
 }
 
 /// `Send`-only job, lane and error state (`Cell`).
@@ -1022,11 +900,7 @@ fn every_assignment_lends_send_only_state() {
             if each {
                 run_native(exec, &work, Each, &mut states, &mut lanes)
             } else if split {
-                let split = Split {
-                    threads: 4,
-                    split: |_: &mut std::cell::Cell<usize>, _| Ok(std::cell::Cell::new(0)),
-                    tables: &mut split_tables,
-                };
+                let split = self::split(4, &mut split_tables);
                 run_native(exec, &work, split, &mut states, &mut lanes)
             } else {
                 let tables = &mut tables;
@@ -1035,8 +909,8 @@ fn every_assignment_lends_send_only_state() {
         });
         assert_eq!(outcome.unwrap().map_err(|(job, _)| job), Err(3));
         assert!(states.iter().all(|state| state.get() == 1));
-        // Split's cut lanes are its own; only the first leaf runs on `lanes[0]`.
-        let lent = if split { 1 } else { 4 };
+        // Split's leaves make their own lanes.
+        let lent = if split { 0 } else { 4 };
         assert_eq!(lanes.iter().map(std::cell::Cell::get).sum::<usize>(), lent);
     }
 }
@@ -1051,8 +925,8 @@ fn unit<R>(refusal: Refusal<R>) -> Refusal<()> {
 }
 
 /// A state or lane supply short of what an assignment lends is refused
-/// before any job runs: `Each` and `Split` against the work's jobs (a
-/// nonempty `Split` lends one lane), `Placed` against the placement.
+/// before any job runs: `Each` and `Split` (which lends no lane) against the
+/// work's jobs, `Placed` against the placement.
 #[test]
 fn short_supplies_are_refused_before_any_job() {
     let short = [
@@ -1076,31 +950,14 @@ fn short_supplies_are_refused_before_any_job() {
         assert_eq!(outcome.map(|_| ()).map_err(unit), Err(refusal), "Each");
         assert!(seen.iter().all(Vec::is_empty));
     }
-    for (states, lanes, refusal) in [
-        (1, 1, Refusal::States { jobs: 2, given: 1 }),
-        (
-            2,
-            0,
-            Refusal::Lanes {
-                needed: 1,
-                given: 0,
-            },
-        ),
-    ] {
-        let mut seen = vec![vec![]; states];
-        let outcome = on(&mut pool, 2, |exec| {
-            let tables = &mut SplitTables::default();
-            run_native(
-                exec,
-                &spy,
-                split(2, tables),
-                &mut seen,
-                &mut vec![(); lanes],
-            )
-        });
-        assert_eq!(outcome.map(|_| ()).map_err(unit), Err(refusal), "Split");
-        assert!(seen.iter().all(Vec::is_empty));
-    }
+    let mut seen = vec![vec![]];
+    let outcome = on(&mut pool, 2, |exec| {
+        let tables = &mut SplitTables::default();
+        run_native(exec, &spy, split(2, tables), &mut seen, &mut [])
+    });
+    let refusal = Refusal::States { jobs: 2, given: 1 };
+    assert_eq!(outcome.map(|_| ()).map_err(unit), Err(refusal), "Split");
+    assert!(seen.iter().all(Vec::is_empty));
 
     let work = packed(&[1, 1], vec![]);
     let mut tables = LaneTables::default();
