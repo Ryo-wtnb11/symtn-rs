@@ -86,7 +86,7 @@ pub(crate) const EXP_SPECTRAL_ROUTE_EPSILONS: f64 = 64.0;
 ///
 /// Writes into `order` (`order.len() == values.len()`) the stable permutation
 /// with `values[order[k]]` ascending, and returns whether it is not the
-/// identity. Already-ascending input, the order every LAPACK/faer/cuSOLVER
+/// identity. Already-ascending input, the order every LAPACK/colmat/cuSOLVER
 /// `syev`-family solver returns, costs one O(n) scan and no sort, so callers
 /// skip the value and eigenvector permutation on `false`.
 ///
@@ -948,8 +948,8 @@ pub fn order_eigh_values<V: Copy + Into<f64>>(values: &mut [V]) -> Result<(), Op
 /// Result checks, in this order: eigenvalues finite
 /// ([`validate_complex_eigenvalues`]), then every eigenvector entry finite
 /// ([`validate_eigenvectors`]). Both are the solver's numerical failure on an
-/// admitted finite input; faer's back-substitution overflows to NaN on large
-/// Jordan blocks where LAPACK `xTREVC` rescales, and a nonfinite column has
+/// admitted finite input: a back-substitution that does not rescale, as LAPACK
+/// `xTREVC` does, overflows on large Jordan blocks, and a nonfinite column has
 /// no unit-norm representative to publish.
 #[doc(hidden)]
 pub fn order_eig_sector<E: FactorScalar>(
@@ -1107,9 +1107,8 @@ where
 
 /// Scales `column` to `column / ‖column‖₂`: LAPACK `geev`'s unit 2-norm
 /// eigenvector columns, which MAK `eig_full_qr_iteration!` publishes before
-/// `gaugefix!`. Providers that already normalize (LAPACK) are
-/// unchanged up to rounding; faer does not normalize. The phase gauge runs
-/// after, as in MAK; it is a unit-modulus scaling, so the two commute.
+/// `gaugefix!`. Columns that a provider already normalized, as LAPACK does,
+/// are unchanged up to rounding. The phase gauge runs after, as in MAK; it is a unit-modulus scaling, so the two commute.
 ///
 /// The column is first divided by its largest magnitude and the arithmetic
 /// runs in `f64`, so neither huge nor tiny finite columns overflow or

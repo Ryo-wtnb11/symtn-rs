@@ -76,7 +76,7 @@ impl Geometry {
         })
     }
 
-    /// This product on a serial engine if `serial`: `c64` then stays with faer
+    /// This product on a serial engine if `serial`: `c64` then stays with colmat
     /// at every volume, where tcontract's default gives products above `2^17`
     /// multiply-adds to its packed driver, which is meant for threads to
     /// share. tenferro's own contractions lift that bound by the thread budget

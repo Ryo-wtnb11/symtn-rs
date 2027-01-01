@@ -32,7 +32,7 @@ For index notation and network planning, add `symtn-network` and run its
 [contract example](../symtn-network/examples/contract.rs). Mathematical conventions
 are in [tensor-map mathematics](src/mathematics.md).
 
-The host provider is Tenferro's faer-backed CPU stack (`cpu-faer`); see the
+The host provider is Tenferro's colmat-backed CPU stack (`cpu-faer`); see the
 [backend policy](../docs/backend_policy.md). `cuda` adds the typed CUDA surface. `Lie::su2()` is the SU(2) rule and
 `Lie::su(n)?` the SU(N) rule for `n >= 3`, which needs `cgc-gen`; `Lie::multiplicity_free` and
 `Lie::generic` take the `GroupId` of any group. `Lie` uses

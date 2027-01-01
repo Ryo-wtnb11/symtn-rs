@@ -410,7 +410,7 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     /// policy (`Inner`, `Outer`, `Split`) as the engine's batch decision
     /// places it. A replay that cannot honor such a policy through its
     /// executor refuses it rather than running another placement. The default
-    /// (faer) executor answers `true`; every custom executor answers `false`.
+    /// (colmat) executor answers `true`; every custom executor answers `false`.
     #[doc(hidden)]
     fn honors_forced_batch_policy(&self) -> bool {
         false

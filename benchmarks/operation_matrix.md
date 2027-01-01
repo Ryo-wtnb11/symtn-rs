@@ -75,7 +75,7 @@ before disconnecting if they are not already in the local Cargo cache.
 
 `OP_MATRIX_DEGENERACY` selects the common per-sector degeneracy (default 8).
 `OP_MATRIX_THREADS` is the width of the caller's engine every row runs on
-(default 1, a serial engine). The CPU provider is Tenferro's faer stack.
+(default 1, a serial engine). The CPU provider is Tenferro's colmat stack.
 `OP_MATRIX_OPERATION` can select one exact operation name for focused profiling.
 `OP_MATRIX_FORM` similarly selects `owned` or `destination`.
 `OP_MATRIX_PROFILE_PAUSE_MS` pauses after that row's warm phase so an external
