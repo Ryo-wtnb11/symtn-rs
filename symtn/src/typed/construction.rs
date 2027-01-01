@@ -159,7 +159,7 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         codomain: Codomain,
         domain: Domain,
-        fill: F,
+        mut fill: F,
     ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
@@ -168,19 +168,25 @@ where
         R: 'a,
     {
         let engines = &mut cx.engines();
-        Self::from_subblock_fn_impl(engines, codomain, domain, fill)
+        Self::from_blocks(engines, codomain, domain, |_, trees| {
+            Ok(move |block: usize, indices: &[usize]| fill(&trees[block], indices))
+        })
     }
 
-    fn from_subblock_fn_impl<'a, Codomain, Domain, F>(
+    /// Tensor map with the value `v(block, indices)` at each element, blocks
+    /// by their index in the structure. `values` makes `v` from the admitted
+    /// structure and the decoded trees of every block: work per block belongs
+    /// there, and its error precedes the payload.
+    pub(super) fn from_blocks<'a, Codomain, Domain, V>(
         engines: &mut Engines<'_>,
         codomain: Codomain,
         domain: Domain,
-        mut fill: F,
+        values: impl FnOnce(&BlockStructure, Vec<BlockFusionTrees<R::Sector>>) -> Result<V, Error>,
     ) -> Result<Self, Error>
     where
         Codomain: IntoIterator<Item = &'a GradedSpace<R>>,
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
-        F: FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> D,
+        V: FnMut(usize, &[usize]) -> D,
         R: 'a,
     {
         admit_host_engine(engines)?;
@@ -190,21 +196,13 @@ where
         let provider = Arc::clone(Self::authority(&legs)?);
         let space = Self::build_space(Arc::clone(&provider), &codomain, &domain)?;
         let structure = space.space().structure();
-        let mut labelled = HashMap::with_capacity(structure.block_count());
-        for index in 0..structure.block_count() {
-            let key = structure.block(index).map_err(Error::from)?.key().clone();
-            let decoded = decode_block_fusion_trees(provider.as_ref(), &key)?;
-            labelled.insert(key, decoded);
-        }
-        let mut callback = |key: &BlockKey, indices: &[usize]| {
-            fill(
-                labelled
-                    .get(key)
-                    .expect("all admitted block keys were decoded before payload fill"),
-                indices,
-            )
-        };
-        Self::fill_space(engines, space, Fill::BlockFn(&mut callback))
+        let trees = (0..structure.block_count())
+            .map(|block| {
+                decode_block_fusion_trees(provider.as_ref(), structure.block(block)?.key())
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let mut value = values(structure, trees)?;
+        Self::fill_space(engines, space, Fill::BlockFn(&mut value))
     }
 
     /// Random tensor map using an explicit deterministic splitmix64 seed.
