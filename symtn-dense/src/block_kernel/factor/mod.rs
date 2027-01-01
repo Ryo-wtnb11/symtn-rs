@@ -9,7 +9,7 @@
 //! `svdvals_read`, `eig_read`, `eigvals`) does (same provider, same validation, same error
 //! values, and for `eig` tenferro's eigenvector normalization), but on its
 //! lane's child token limited to the block's placed width instead of the
-//! whole engine, so a block's faer width is the engine's decision within
+//! whole engine, so a block's colmat width is the engine's decision within
 //! that offer.
 //!
 //! The owned batch ([`factorize`]) returns each factor as a fresh `Vec` from

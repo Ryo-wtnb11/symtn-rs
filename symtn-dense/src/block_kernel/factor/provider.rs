@@ -117,7 +117,7 @@ pub(in crate::block_kernel) fn linalg_error(
     )
 }
 
-/// tenferro-linalg's `map_error` for the faer provider (`cpu/tlinalg_error.rs`),
+/// tenferro-linalg's `map_error` for the colmat provider (`cpu/tlinalg_error.rs`),
 /// so a provider failure is the same `tenferro_tensor::Error` value either
 /// route reports.
 pub(super) fn provider_error(op: tlinalg::Op, error: tlinalg::Error) -> tenferro_tensor::Error {
@@ -137,7 +137,7 @@ pub(super) fn provider_error(op: tlinalg::Op, error: tlinalg::Error) -> tenferro
             tenferro_tensor::Error::invalid_argument(op, role, detail)
         }
         // tenferro wraps the same fields in its private `BackendError`, whose
-        // message is this variant's; the faer provider never reports it.
+        // message is this variant's; the colmat provider never reports it.
         error @ tlinalg::Error::InvalidWorkspace { .. } => {
             tenferro_tensor::Error::backend_source(op, error)
         }

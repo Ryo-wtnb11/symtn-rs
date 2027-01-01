@@ -53,7 +53,7 @@ These steps stay inside one public operation.
 ## Factorization
 
 Dense factorization groups the tensor into coupled-sector matrices and
-delegates the dense problems to Tenferro. On the native (faer) provider, the
+delegates the dense problems to Tenferro. On the native (colmat) provider, the
 Host batches are the exception: every compact and full SVD, compact QR,
 full QR, compact and full LQ batch, the `left_null` and `right_null` bases, both
 polar decompositions, `exp`, the inverse
@@ -66,7 +66,7 @@ pseudo-inverse, every Hermitian eigendecomposition (full and values-only,
 over all three input routes) and the general eigendecomposition (full and
 values-only), and the left solve `A \ B`
 (`A_c X_c = B_c` of every nonempty sector). For these, symtn's block kernel spreads the blocks over the engine's lanes inside
-the engine's guarded linalg entry and calls tlinalg (Tenferro's faer provider)
+the engine's guarded linalg entry and calls tlinalg (Tenferro's colmat provider)
 per block; compact QR, compact and full LQ, full QR, the `left_null` and
 `right_null` bases, compact and full SVD, full EIGH, the left and right polar
 factors, `exp`, the inverse and the left solve write each block's factors into the

@@ -182,7 +182,7 @@ where
     {
         // BLAS `gemm` at `alpha == 0` leaves `beta * C` without forming
         // `A * B`, as TensorKit's `mul!` reaches it; a backend that multiplies
-        // through (faer) would turn `0 * Inf` into NaN.
+        // through (colmat) would turn `0 * Inf` into NaN.
         if alpha.is_zero() {
             let beta = init.active_beta();
             for job in jobs {

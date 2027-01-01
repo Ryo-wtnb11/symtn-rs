@@ -70,7 +70,7 @@
 //! which every [`Engine`] is. The caller owns the engine; symtn stores none.
 //! Eager Host contractions and tree transforms keep their execution scratch in
 //! the caller's CPU engine between calls ([`scratch`]). The dense provider is
-//! Tenferro's faer-backed CPU stack (`cpu-faer`). Prepared structural data is
+//! Tenferro's colmat-backed CPU stack (`cpu-faer`). Prepared structural data is
 //! process-wide ([`cache`]). `symtn-network` keeps its contraction plans in one
 //! process-wide store and the idle step results of a network call in the engine
 //! that ran it.
