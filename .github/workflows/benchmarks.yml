@@ -63,7 +63,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo bench --locked --profile release -p symtn --bench contract_batch_timing
         working-directory: symtn
-      - name: checked-Generic public transform (cgc-gen)
+      - name: checked-Generic public transform
         if: ${{ !cancelled() }}
-        run: cargo bench --locked -p symtn --no-default-features --features cgc-gen,cpu-faer --bench checked_generic_transform
+        run: cargo bench --locked -p symtn --bench checked_generic_transform
         working-directory: symtn

@@ -13,7 +13,8 @@ name = "symtn_network"
 path = "src/lib.rs"
 
 [features]
-default = ["cpu-faer"]
+# symtn is a dependency without its default features, so they are repeated here.
+default = ["cpu-faer", "cgc-gen"]
 cpu-faer = ["symtn/cpu-faer"]
 cgc-gen = ["symtn/cgc-gen"]
 cuda = ["symtn/cuda"]

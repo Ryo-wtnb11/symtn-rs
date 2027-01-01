@@ -28,9 +28,10 @@ schedules; symtn does not prescribe them.
 fusion-symbols owns elementary fusion, multiplicities, dimensions, duals,
 Frobenius–Schur data, twists, F/R/A/B/CGC data, gauges and coefficient caches.
 It owns no symtn tensor, fusion tree, block layout or `SectorId` encoding.
-symtn disables its default features, so `Lie` serves the
+symtn disables its default features, so by itself `Lie` serves the
 A1/B1/C1/D2 factors fusion-symbols executes without a feature; `cgc-gen` opts
-into `lie-generated` for every other simple factor.
+into `lie-generated` for every other simple factor. `symtn` and `symtn-network`
+enable it by default; the internal crates do not.
 
 | Provider data | Boundary |
 | --- | --- |

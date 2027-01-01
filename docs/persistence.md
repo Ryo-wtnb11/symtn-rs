@@ -119,7 +119,7 @@ Decoding checks, in order and before reading any label: the key starts with
 `SYR1` (`NotBuiltin`), each tag is the requested type's (`RuleMismatch`),
 each convention is implemented (`UnknownConvention`), the parameters build the
 rule (`MalformedKey`, `Unbuildable`; a Lie group outside A1, B1, C1 and D2
-needs the `cgc-gen` feature), and re-encoding the rebuilt rule reproduces the
+needs the `cgc-gen` feature, on by default in `symtn`), and re-encoding the rebuilt rule reproduces the
 key (`ProviderMismatch`). Labels of the wrong length, a Z_N charge at or above
 the modulus, `i32::MIN`, an invalid CU(1) pair and a Lie label the group does
 not admit are `MalformedLabel`. All of these are `PersistedRuleError`s inside

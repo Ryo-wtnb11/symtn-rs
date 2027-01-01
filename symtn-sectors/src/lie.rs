@@ -512,7 +512,8 @@ impl Lie<GenericFusion> {
     ///
     /// [`LieRuleError::Su2IsMultiplicityFree`] for `n == 2`: use
     /// [`Lie::su2`]. [`LieRuleError::Group`] for `n < 2`. Without the
-    /// `cgc-gen` feature every `n >= 3` fails as [`Lie::generic`] does.
+    /// `cgc-gen` feature, a default feature of `symtn`, every `n >= 3` fails
+    /// as [`Lie::generic`] does.
     pub fn su(n: usize) -> Result<Self, LieRuleError> {
         if n == 2 {
             return Err(LieRuleError::Su2IsMultiplicityFree);
@@ -528,9 +529,9 @@ impl Lie<GenericFusion> {
     /// groups, tori, U(n) and semisimple×torus central quotients, whatever
     /// their fusion style. A group it rejects returns
     /// [`LieRuleError::Provider`] with its `LieError`. Without the
-    /// `cgc-gen` feature fusion-symbols executes only A1, B1, C1 and D2
-    /// factors (with tori), and every other group returns
-    /// [`LieRuleError::MissingFeature`].
+    /// `cgc-gen` feature, a default feature of `symtn`, fusion-symbols
+    /// executes only A1, B1, C1 and D2 factors (with tori), and every other
+    /// group returns [`LieRuleError::MissingFeature`].
     ///
     /// The `RankNotRepresentable` bound covers this rule's label buffers only.
     /// The rule's identity records the canonical [`GroupId`]'s hash input

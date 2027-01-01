@@ -189,7 +189,9 @@ Every build provides the rule. Without `cgc-gen`, fusion-symbols executes
 only groups whose simple factors are A1, B1, C1 or D2 (SU(2), SO(3), Sp(2),
 Spin(4), U(2), tori and their products and quotients); any other group returns
 `LieRuleError::MissingFeature { feature: "cgc-gen" }`. `cgc-gen`
-enables fusion-symbols' `lie-generated` for the rest.
+enables fusion-symbols' `lie-generated` for the rest. It is a default feature of
+`symtn` and `symtn-network`; `default-features = false, features = ["cpu-faer"]`
+turns it off.
 
 The typed label is fusion-symbols' `LieIrrep`, built with
 `rule.category().irrep(..)`, `irrep_with_charges(..)` or `irrep_spin(..)`.

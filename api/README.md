@@ -19,15 +19,15 @@ this table together.
 
 | File | Crate | Features |
 |---|---|---|
-| `<crate>.txt` | every crate below | default features |
+| `<crate>.txt` | every crate below | default features (`cpu-faer`; `symtn` and `symtn-network` also `cgc-gen`) |
 | `symtn-sectors+all.txt` | `symtn-sectors` | `cgc-gen,testing` |
 | `symtn-core+all.txt` | `symtn-core` | `cgc-gen,testing` |
 | `symtn-dense+all.txt` | `symtn-dense` | default + `cuda,testing` |
 | `symtn-operations+all.txt` | `symtn-operations` | default + `cuda,testing` |
 | `symtn-tensors+all.txt` | `symtn-tensors` | default + `cuda,cgc-gen,testing` |
 | `symtn-matrixalgebra+all.txt` | `symtn-matrixalgebra` | default + `cgc-gen` |
-| `symtn+all.txt` | `symtn` | default + `cuda,cgc-gen,krylov,autodiff` |
-| `symtn-network+all.txt` | `symtn-network` | default + `cuda,cgc-gen,omeco,autodiff` |
+| `symtn+all.txt` | `symtn` | default + `cuda,krylov,autodiff` |
+| `symtn-network+all.txt` | `symtn-network` | default + `cuda,omeco,autodiff` |
 
 The `+all` file of a crate enables every additive feature that widens its
 public surface, including the unstable `testing` tiers: they are reachable by
