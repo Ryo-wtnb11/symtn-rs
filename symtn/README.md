@@ -62,7 +62,7 @@ counterpart of each vector operation.
 Each example covers one topic, prints its results and asserts its key
 invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 
-- [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
+- [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces, and Fibonacci anyons; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
 - [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, plain arrays in the physical basis (no symmetry, and the SU(2) Heisenberg operator).
 - [rearrange](examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
 - [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.

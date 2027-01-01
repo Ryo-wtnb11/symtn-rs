@@ -53,7 +53,7 @@ mod abelian;
 pub use abelian::{Trivial, TrivialIrrep, U1};
 
 mod enumerated;
-pub use enumerated::{FermionParity, CU1, ZN};
+pub use enumerated::{Anyon, FermionParity, CU1, ZN};
 pub use fusion_symbols::{
     category::{BraidingStyle, FusionCategory, FusionStyle},
     fermion::FermionParityIrrep,
@@ -66,7 +66,7 @@ pub use fusion_symbols::{
 };
 
 mod into_sector;
-pub use into_sector::{charge, Charge, IntoSector};
+pub use into_sector::{charge, object, Charge, IntoSector};
 
 mod lie;
 pub use lie::{Lie, LieRuleError};

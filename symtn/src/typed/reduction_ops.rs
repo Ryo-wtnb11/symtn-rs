@@ -892,24 +892,11 @@ where
     /// complex categorical coefficients (TensorKit's real `dimscalartype`):
     ///
     /// ```
-    /// use symtn::sector::{
-    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
-    ///     TableCategory,
-    /// };
+    /// use symtn::sector::{object, Anyon};
     /// use symtn::{Complex64, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let category = TableCategory::fibonacci();
-    /// let rule = CategoryRule::try_new(
-    ///     category,
-    ///     EnumeratedCodec::<MultiplicityFreeFusion>::new(),
-    /// )
-    /// .unwrap();
-    /// let tau_label = rule.decode_sector(SectorId::new(1)).unwrap();
-    /// let tau = GradedSpace::new(
-    ///     rule,
-    ///     [(tau_label, 1)],
-    /// )?;
+    /// let tau = GradedSpace::new(Anyon::fibonacci(), [(object(1), 1)])?;
     /// let id: Tensor<_, Complex64> =
     ///     Tensor::isomorphism(engine, [&tau], [&tau])?;
     /// let golden_ratio = (1.0 + 5.0_f64.sqrt()) / 2.0;

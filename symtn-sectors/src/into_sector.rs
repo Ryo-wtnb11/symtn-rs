@@ -4,7 +4,7 @@
 use fusion_symbols::finite::ZNIrrep;
 use fusion_symbols::lie::{CU1Irrep, HalfInt, U1Irrep};
 
-use crate::{FusionAlgebraError, TypedSectorAdmission, CU1, U1, ZN};
+use crate::{Anyon, FusionAlgebraError, SectorCodec, SectorId, TypedSectorAdmission, CU1, U1, ZN};
 
 /// A value that names a sector label of rule `R`: TensorKit's
 /// `convert(I, c)` in the `GradedSpace{I}` constructors.
@@ -19,6 +19,7 @@ use crate::{FusionAlgebraError, TypedSectorAdmission, CU1, U1, ZN};
 /// | [`ZN`] | [`charge(q)`](charge), reduced modulo the rule's `N` |
 /// | [`Lie`](crate::Lie) | `HalfInt` spin, written `spin(1) / 2` ([`spin`](crate::spin); SU(2), SO(3)); `[i64; N]` Dynkin labels; `([i64; N], [i64; K])` Dynkin labels and torus charges; `&LieIrrep` |
 /// | [`CU1`] | `(HalfInt, u8)` |
+/// | [`Anyon`] | [`object(index)`](object), the position in the category's table |
 /// | [`Product`](crate::Product) | a pair `(x, y)` of values its factors accept, nesting |
 ///
 /// A bare integer is not a label: in a `(label, degeneracy)` pair both
@@ -108,6 +109,24 @@ impl IntoSector<ZN, marker::Value> for Charge {
 impl IntoSector<CU1, marker::Value> for (HalfInt, u8) {
     fn into_sector(self, rule: &CU1) -> Result<CU1Irrep, FusionAlgebraError> {
         CU1Irrep::new(self.0, self.1).map_err(|_| unrepresentable(rule, self))
+    }
+}
+
+/// The object at position `index` of an anyon table, as in
+/// `GradedSpace::new(Anyon::fibonacci(), [(object(1), 1)])`; `0` is the unit.
+/// [`Anyon::fibonacci`] and [`Anyon::ising`] list their objects.
+///
+/// The position is the object's [`SectorId`] under an [`Anyon`] rule. Only the
+/// rule knows how many objects there are, so an index past the last one is
+/// rejected where the rule receives it, with
+/// [`FusionAlgebraError::InvalidSector`].
+pub const fn object(index: usize) -> SectorId {
+    SectorId::new(index)
+}
+
+impl IntoSector<Anyon, marker::Value> for SectorId {
+    fn into_sector(self, rule: &Anyon) -> Result<crate::TableObject, FusionAlgebraError> {
+        rule.decode_sector(self)
     }
 }
 

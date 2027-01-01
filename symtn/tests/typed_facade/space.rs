@@ -941,3 +941,37 @@ fn rejected_plain_label_is_the_rule_error() {
         "-2147483648"
     );
 }
+
+/// What: `object(i)` labels the spaces of an anyon rule and, in a pair, of
+/// its products.
+#[test]
+fn anyon_object_labels_spaces() {
+    let _serial = crate::counting_alloc::serial();
+    use symtn::sector::{object, Anyon, Product, U1};
+
+    let v = GradedSpace::new(Anyon::ising(), [(object(2), 2), (object(0), 1)]).unwrap();
+    assert_eq!(v.degeneracy(object(2)).unwrap(), 2);
+    // sigma x sigma = 1 + psi, so 2 * 2 copies of psi.
+    assert_eq!(v.fuse(&v).unwrap().degeneracy(object(1)).unwrap(), 4);
+
+    let rule = Product::new(Anyon::fibonacci(), U1).unwrap();
+    let p = GradedSpace::new(rule, [((object(1), charge(1)), 3)]).unwrap();
+    assert_eq!(p.degeneracy((object(1), charge(1))).unwrap(), 3);
+}
+
+/// What: an index past the table's last object is the rule's typed error.
+#[test]
+fn foreign_anyon_object_rejected() {
+    let _serial = crate::counting_alloc::serial();
+    use symtn::sector::{object, Anyon, SectorId};
+
+    match GradedSpace::new(Anyon::fibonacci(), [(object(2), 1)]) {
+        Err(symtn::Error::FusionAlgebra(error)) => assert_eq!(
+            *error,
+            FusionAlgebraError::InvalidSector {
+                sector: SectorId::new(2)
+            }
+        ),
+        other => panic!("expected a label error, got {other:?}"),
+    }
+}
