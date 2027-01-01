@@ -73,7 +73,7 @@ where
 }
 
 /// `svd_compact`: outputs `u`, `s` (dense) and `vh`.
-struct SvdKind;
+pub(super) struct SvdKind;
 
 impl<R, D> FactorKind<R, D> for SvdKind
 where

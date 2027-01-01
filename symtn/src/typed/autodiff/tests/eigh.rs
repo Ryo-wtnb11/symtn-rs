@@ -1166,3 +1166,59 @@ fn uncut_holds_factors_once() {
     let held = calls.get(Event::KeptFactorOutput);
     assert_eq!(held, SvdOp::parts(&svd).len(), "svd_trunc");
 }
+
+/// Executing the recorded truncated operation, as a derivative program that
+/// replays it does, gives the outputs it was recorded with.
+#[test]
+fn replay_gives_recorded_outputs() {
+    use super::super::{eigh::EighKind, kept::kept_op, svd::SvdKind};
+    fn bits(value: &EagerTensor) -> Vec<u64> {
+        let guard = value.value().unwrap();
+        let data = guard.as_slice::<f64>().unwrap();
+        data.iter().map(|x| x.to_bits()).collect()
+    }
+    fn spaces<R>(parts: &[&Tensor<R, f64>]) -> Vec<BoundDynamicFusionMapSpace<R>> {
+        parts.iter().map(|t| t.logical_space().clone()).collect()
+    }
+    let engine = &mut CpuEngine::serial();
+    let a = su2_matrix(engine, &signed);
+    let full = EighOp::untracked(engine, &a).unwrap();
+    let eigh_spaces = spaces(&EighOp::parts(&full));
+    let full = SvdOp::untracked(engine, &a).unwrap();
+    let svd_spaces = spaces(&SvdOp::parts(&full));
+    let cut = Truncation::absolute_cutoff(1.0);
+    let tol = HermitianTol::DEFAULT;
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    s.set_factorization_tol(STRICT).unwrap();
+    let a = s.variable(&a).unwrap();
+    let input = payload(&a).unwrap();
+
+    let (Eigh { d, v }, found) = a.eigh_trunc(s, &[0, 1], &[2, 3], tol, &cut).unwrap();
+    let kind = EighKind { hermitian_tol: tol };
+    let (op, _) = kept_op::<_, f64, _>(
+        a.logical_space(),
+        eigh_spaces,
+        kind,
+        &found.selection,
+        STRICT,
+    )
+    .unwrap();
+    let replay = record_all(&mut s.engines(), Arc::new(op), &[input]).unwrap();
+    assert!(bits(&replay[0]) == bits(payload(&d).unwrap()), "d");
+    assert!(bits(&replay[1]) == bits(payload(&v).unwrap()), "v");
+
+    let (Svd { u, s: values, vh }, found) = a.svd_trunc(s, &[0, 1], &[2, 3], &cut).unwrap();
+    let (op, _) = kept_op::<_, f64, _>(
+        a.logical_space(),
+        svd_spaces,
+        SvdKind,
+        &found.selection,
+        STRICT,
+    )
+    .unwrap();
+    let replay = record_all(&mut s.engines(), Arc::new(op), &[input]).unwrap();
+    assert!(bits(&replay[0]) == bits(payload(&u).unwrap()), "u");
+    assert!(bits(&replay[1]) == bits(payload(&values).unwrap()), "s");
+    assert!(bits(&replay[2]) == bits(payload(&vh).unwrap()), "vh");
+}

@@ -172,8 +172,9 @@ pub(super) fn take_block_above<D: Copy + Send + 'static>(
 }
 
 /// The home of a result whose block holds `capacity` elements of `D`; `None`
-/// at 32 MiB and below, and on an engine that has allocated no larger result
-/// with [`take_block`], which would never serve the block again.
+/// at 32 MiB and below, and on an engine that keeps no blocks yet, because it
+/// has not asked [`take_block`] for a larger one: that block is freed, even if
+/// a later request could have used it.
 ///
 /// Brings the room of the kept blocks up to date. Why not [`take_block`]: it
 /// runs while the operation has its scratch checked out, which the store then
