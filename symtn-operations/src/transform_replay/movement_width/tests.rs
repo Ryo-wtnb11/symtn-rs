@@ -1,4 +1,4 @@
-use super::calibrate::{bandwidth_ladder, dispatch_ladder, fit_row};
+use super::calibrate::{bandwidth_ladder, dispatch_ladder, fit_bandwidth, fit_row};
 use super::*;
 use std::cell::Cell;
 use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
@@ -927,8 +927,8 @@ fn a_serial_engine_has_no_calibration_status() {
     );
 }
 
-/// Purpose: every bandwidth width has its D_item measured (the ladder is
-/// a subset of the dispatch ladder) and the budget is always measured;
+/// Purpose: every bandwidth width is one the chooser can take (the ladder
+/// is a subset of the dispatch ladder) and the budget is always measured;
 /// a width outside the dispatch ladder (128 of 192 slots) is the control
 /// the bandwidth ladder skips.
 #[test]
@@ -941,6 +941,16 @@ fn bandwidth_widths_are_dispatch_widths() {
     }
     assert!(!dispatch_ladder(192).any(|q| q == 128));
     assert!(!bandwidth_ladder(192).any(|q| q == 128));
+}
+
+/// Purpose: a bandwidth point is the traffic over the longest leaf of the
+/// median run, whatever the other leaves and runs took; a point without a
+/// positive leaf time is rejected.
+#[test]
+fn longest_leaf_decides_bandwidth() {
+    let leaves = [1.0, 50.0, 2.0, 4.0, 3.0, 1.0, 5.0, 9.0, 6.0];
+    assert_eq!(fit_bandwidth(900.0, 3, &leaves), Some(900.0 / 9.0));
+    assert_eq!(fit_bandwidth(900.0, 3, &[0.0; 9]), None);
 }
 
 /// Purpose: accepted online constants outrank references and survive warm reentry.

@@ -1075,15 +1075,19 @@ no row filled from another row. It measures, in order:
   warm-up.
 - The two element rows (contiguous and strided), through the real replay
   writer on shared buffers, three samples per point.
-- B(q) at the powers of two among those candidate widths, and p (so every
-  point's D_item(q) is measured): q serial copy leaves of the movement
-  tree split over the whole token on the row buffers (about 8 MiB of
-  traffic), the median of three runs less D_item(q). The model reads widths
+- B(q) at the powers of two among those candidate widths, and p: q serial
+  copy leaves of the movement tree split over the whole token on the row
+  buffers (about 8 MiB of traffic). Each leaf times its own copy; a run
+  counts its longest leaf, and the point is the traffic over the median of
+  three runs. The fork is not in that time: D_item(q), which the model adds,
+  already holds the leaves' staggered starts and the join. Leaves that do not
+  overlap contend less, so where the stagger is as long as the copies B(q) is
+  an upper estimate of the saturated bandwidth. The model reads widths
   between these points by linear interpolation in q.
 
 A point fails when a fixture cannot be built, the lane runner refuses its
 supply, an element row stays non-physical after the refit below, or a
-bandwidth point's time less its D_item is not finite and positive. Any
+bandwidth point is not finite and positive. Any
 failure leaves the entry uncalibrated. An Auto region of more than one slot
 without calibrated constants fails closed: every modeled phase takes width
 one, so no role fans out inside it either; this is the replay's

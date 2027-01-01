@@ -192,8 +192,8 @@ pub(super) fn dispatch_ladder(budget: usize) -> impl Iterator<Item = usize> {
 }
 
 /// The widths whose B(q) is measured: the powers of two of
-/// [`dispatch_ladder`], then the budget, so each point's D_item(q) is
-/// measured by construction. The model reads widths between them by linear
+/// [`dispatch_ladder`], then the budget, so only widths the chooser can take
+/// are measured. The model reads widths between them by linear
 /// interpolation in q.
 pub(super) fn bandwidth_ladder(budget: usize) -> impl Iterator<Item = usize> {
     dispatch_ladder(budget).filter(move |&q| q.is_power_of_two() || q == budget)
@@ -267,7 +267,8 @@ fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) 
 }
 
 /// The bandwidth fixture's leaves: leaf `job` copies source part `job` into
-/// its lane's destination part, serially.
+/// its lane's destination part, serially, and leaves the copy's own time in
+/// ns in its job state.
 struct CopyLeaves<'f> {
     fixture: &'f Fixture,
     source: &'f [f64],
@@ -290,7 +291,7 @@ impl<'f> CopyLeaves<'f> {
 }
 
 impl<'f> lanes::Work for CopyLeaves<'f> {
-    type Job = ();
+    type Job = f64;
     type Lane = (usize, &'f mut [MaybeUninit<f64>]);
     type Error = ();
 
@@ -301,7 +302,7 @@ impl<'f> lanes::Work for CopyLeaves<'f> {
     fn run(
         &self,
         job: usize,
-        _: &mut (),
+        time: &mut f64,
         lane: &mut Self::Lane,
         exec: lanes::Exec<'_>,
     ) -> Result<(), ()> {
@@ -311,14 +312,41 @@ impl<'f> lanes::Work for CopyLeaves<'f> {
             .source
             .get(job * self.part..(job + 1) * self.part)
             .ok_or(())?;
+        let start = Instant::now();
         self.fixture
             .run(exec.limit(NonZeroUsize::MIN), source, destination)
-            .map_err(|_| ())
+            .map_err(|_| ())?;
+        // The states of several leaves share a cache line: written only here,
+        // after the timed copy.
+        *time = start.elapsed().as_secs_f64() * 1e9;
+        Ok(())
     }
 }
 
+/// Runs per bandwidth point.
+const BANDWIDTH_RUNS: usize = 3;
+
+/// B(q) in bytes per ns from the leaf times in ns of [`BANDWIDTH_RUNS`] runs
+/// of `bytes` of traffic each, run by run with `q` leaves each: `bytes` over
+/// the median run's longest leaf; `None` when that is not finite and positive.
+///
+/// The model adds the copies' time to D_item(q), which already holds the
+/// fork, the spread of the leaves' starts and the join, so a run counts only
+/// its longest leaf. Why not the run's whole time less D_item(q): at wide
+/// splits the fork takes as long as the copies, and the difference of two
+/// such noisy times can be zero or negative.
+pub(super) fn fit_bandwidth(bytes: f64, q: usize, leaves: &[f64]) -> Option<f64> {
+    let mut longest = [0.0; BANDWIDTH_RUNS];
+    for (longest, run) in longest.iter_mut().zip(leaves.chunks_exact(q)) {
+        *longest = run.iter().copied().fold(0.0, f64::max);
+    }
+    longest.sort_by(f64::total_cmp);
+    let bandwidth = bytes / longest[BANDWIDTH_RUNS / 2];
+    (bandwidth.is_finite() && bandwidth > 0.0).then_some(bandwidth)
+}
+
 /// B(q) on the doubling ladder: q serial copy leaves of the movement
-/// split over the whole token, the median of three runs less D_item(q).
+/// split over the whole token, timed by the leaves ([`fit_bandwidth`]).
 /// The fixture is the row buffers (an `elements`-element source and
 /// destination, about 8 MiB of traffic), so the cap applies from that
 /// working set on.
@@ -337,8 +365,8 @@ fn measure_bandwidth(
         let Ok(fixture) = Fixture::new(part, 1, 0) else {
             return false;
         };
-        let mut samples = [0.0; 3];
-        for sample in &mut samples {
+        let mut leaves = vec![0.0; BANDWIDTH_RUNS * q];
+        for times in leaves.chunks_exact_mut(q) {
             let Some(parts) = destination.get_mut(..part * q) else {
                 return false;
             };
@@ -349,32 +377,26 @@ fn measure_bandwidth(
                 parts: q,
             };
             let mut lane = (0, parts);
-            let mut states = vec![(); q];
             let split = super::super::lanes::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
-            let start = Instant::now();
             let ran = lanes::run_native(
                 exec.reborrow(),
                 &work,
                 split,
-                &mut states,
+                times,
                 core::slice::from_mut(&mut lane),
             );
-            *sample = start.elapsed().as_secs_f64() * 1e9;
             if !matches!(ran, Ok(Ok(()))) {
                 return false;
             }
         }
-        samples.sort_by(f64::total_cmp);
-        let elapsed = samples[1] - constants.item_cost(q);
         let bytes = (part * q * pair) as f64;
-        let Some(slot) = constants.bandwidth.get_mut(q) else {
+        let (Some(bandwidth), Some(slot)) = (
+            fit_bandwidth(bytes, q, &leaves),
+            constants.bandwidth.get_mut(q),
+        ) else {
             return false;
         };
-        if elapsed.is_finite() && elapsed > 0.0 {
-            *slot = bytes / elapsed;
-        } else {
-            return false;
-        }
+        *slot = bandwidth;
         constants.bandwidth_bytes = if constants.bandwidth_bytes.is_finite() {
             constants.bandwidth_bytes.max(bytes)
         } else {
