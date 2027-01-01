@@ -228,7 +228,9 @@ pub use fusion_tree::{
 };
 mod dest;
 pub use dest::Dest;
+mod payload;
 mod tensor_repr;
+use payload::Payload;
 pub use tensor_repr::ConvertExec;
 use tensor_repr::{
     materialize_unsupported, owned_repr, TypedAdjointView, TypedTensorBody, TypedTensorRepr,

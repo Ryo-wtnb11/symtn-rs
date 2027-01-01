@@ -563,7 +563,9 @@ fn scratch_above_the_default_limit_stays_warm() {
     let a = Tensor::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 1).unwrap();
     let b = Tensor::<_, f64>::rand_with_seed(engine, [&c], [&s], 2).unwrap();
     let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
-    let out = payload_bytes(&a.contract(engine, &b, spec).unwrap());
+    // Alive, so that the second call cannot take its block.
+    let first = a.contract(engine, &b, spec).unwrap();
+    let out = payload_bytes(&first);
     let stats = symtn::scratch::engine_stats(engine);
     assert!(stats.retained_bytes >= payload_bytes(&a) + out);
     assert!(stats.retained_bytes > 64 << 20, "{stats:?}");
@@ -808,5 +810,75 @@ fn stale_engine_scratch_never_reaches_the_output() {
                 .unwrap();
             crate::numerics::assert_slices_close(&format!("{what}: into"), &dense(&dst), &want, 16);
         }
+    }
+}
+
+/// A dropped result above 32 MiB serves the next one: the kept block is
+/// counted, returns only with the last alias of its tensor, is fully
+/// overwritten, and goes with `trim`.
+#[test]
+fn large_result_block_reused() {
+    let (m, n) = (2100, 2050);
+    let leg = |d| GradedSpace::new(U1, [(charge(0), d)]).unwrap();
+    let (rows, cols, one) = (leg(m), leg(n), leg(1));
+    let engine = &mut CpuEngine::serial();
+    let kept = |engine: &mut CpuEngine| symtn::scratch::engine_stats(engine).retained_bytes;
+    let block = m * n * size_of::<f64>();
+
+    let t: Tensor<U1, f64> = Tensor::rand_with_seed(engine, [&rows], [&cols], 1).unwrap();
+    let turned = t.permute(engine, &[1], &[0]).unwrap();
+    let address = turned.dense_data().unwrap().as_ptr();
+    let (alias, view) = (turned.clone(), turned.adjoint(engine).unwrap());
+    drop(turned);
+    drop(alias);
+    assert!(kept(engine) < block);
+    drop(view);
+    assert!(kept(engine) >= block);
+
+    let column: Tensor<U1, f64> = Tensor::rand_with_seed(engine, [&rows], [&one], 2).unwrap();
+    let row: Tensor<U1, f64> = Tensor::rand_with_seed(engine, [&one], [&cols], 3).unwrap();
+    let outer = column.compose(engine, &row).unwrap();
+    let data = outer.dense_data().unwrap();
+    assert_eq!(data.as_ptr(), address);
+    let (x, y) = (column.dense_data().unwrap(), row.dense_data().unwrap());
+    for (j, values) in data.chunks(m).enumerate() {
+        assert!(values.iter().zip(x).all(|(&z, &x)| z == x * y[j]));
+    }
+    drop(outer);
+
+    let turned = t.permute(engine, &[1], &[0]).unwrap();
+    let data = turned.dense_data().unwrap();
+    assert_eq!(data.as_ptr(), address);
+    for (j, column) in t.dense_data().unwrap().chunks(m).enumerate() {
+        assert!(column
+            .iter()
+            .enumerate()
+            .all(|(i, &z)| data[j + n * i] == z));
+    }
+    drop(turned);
+    assert!(kept(engine) >= block);
+    symtn::scratch::trim(engine);
+    assert_eq!(symtn::scratch::engine_stats(engine).retained_bytes, 0);
+}
+
+/// Under a byte limit the caller set, the blocks of dropped large results get
+/// only the room that the scratch of the same contraction leaves.
+#[test]
+fn large_results_leave_room_for_scratch() {
+    let engine = &mut CpuEngine::serial();
+    let (c, p, q, r, s) = (u1(1), u1(49), u1(50), u1(51), u1(2));
+    let a = Tensor::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 1).unwrap();
+    let b = Tensor::<_, f64>::rand_with_seed(engine, [&c], [&s], 2).unwrap();
+    let spec = ContractSpec::new(&[2], &[0], &[0, 3], &[1, 2]);
+    let first = a.contract(engine, &b, spec).unwrap();
+    let scratch = symtn::scratch::engine_stats(engine).retained_bytes;
+    let limit = scratch + payload_bytes(&first) / 2;
+    drop(first);
+    set_byte_limit(engine, limit);
+    for _ in 0..2 {
+        drop(a.contract(engine, &b, spec).unwrap());
+        let stats = symtn::scratch::engine_stats(engine);
+        assert!(stats.retained_bytes <= limit, "{stats:?}");
+        assert_eq!((stats.shed_checkins, stats.dropped_checkins), (0, 0));
     }
 }

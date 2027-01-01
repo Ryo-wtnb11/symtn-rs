@@ -423,9 +423,11 @@ where
     /// The transformed operands, the core destination or `copyC` temporary
     /// and the other execution scratch of a Host contraction are kept in the
     /// caller's CPU engine between calls ([`crate::scratch`]): a warm repeated
-    /// call allocates no operand or core scratch, only its owned output,
-    /// when the engine's kept ledger fits its extension-store limits;
-    /// otherwise it is correct and allocates them per call.
+    /// call allocates no operand or core scratch, only its owned output (which
+    /// may reuse the block of a dropped
+    /// [large result](crate::scratch#large-results)), when the engine's kept
+    /// ledger fits its extension-store limits; otherwise it is correct and
+    /// allocates them per call.
     ///
     /// # CUDA storage
     ///
@@ -552,7 +554,7 @@ where
         let (space, data) = <R::Mode as TypedTensorContractDispatch<R, D>>::contract(
             EXEC, engines, self, other, spec, None,
         )?;
-        Ok(Tensor::published(space, data))
+        Ok(Tensor::published_by(engines, space, data))
     }
 
     /// `destination = alpha * self.contract(other, spec) + beta * destination`,
@@ -767,9 +769,11 @@ where
     /// Planarity is checked for every style, Bosonic included (stricter than
     /// `planarcontract!`, which skips it for Bosonic, and equal to `@planar`).
     ///
-    /// **Cost.** The owned output is the only payload allocation of a warm
-    /// multiplicity-free call: each operand transpose writes execution scratch the caller's CPU
-    /// engine keeps between calls, as for [`Self::contract`] (TensorKit
+    /// **Cost.** The owned output (possibly a dropped
+    /// [large result](crate::scratch#large-results)'s block) is the only
+    /// payload allocation of a warm multiplicity-free call: each operand
+    /// transpose writes execution scratch the caller's CPU engine keeps between
+    /// calls, as for [`Self::contract`] (TensorKit
     /// allocates these temporaries per call), and is skipped when the
     /// operand already has its planar core layout (TensorKit `A′ = A`), and
     /// the output transpose is skipped when the requested order is the
@@ -863,7 +867,7 @@ where
             spec,
             Some(&orders),
         )?;
-        Ok(Tensor::published(space, data))
+        Ok(Tensor::published_by(engines, space, data))
     }
 
     /// `destination = alpha * self.planar_contract(other, spec) + beta *
@@ -1173,7 +1177,7 @@ where
         }
         let (space, data) =
             <R::Mode as TypedTensorContractDispatch<R, D>>::compose(EXEC, engines, self, other)?;
-        Ok(Tensor::published(space, data))
+        Ok(Tensor::published_by(engines, space, data))
     }
 }
 

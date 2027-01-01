@@ -21,6 +21,15 @@
 //! dynamic reporter while it inserts, and offers no insertion that skips its
 //! own eviction.
 //!
+//! One slot holds the large blocks of dropped Host results ([`take_block`]),
+//! at most 1 GiB. The store is not charged for them: its eviction could then
+//! drop a kept value for a block that only saves page faults, and an automatic
+//! byte limit would count them as needed. Under a byte limit the caller set,
+//! they get the room the store's entries left at the engine's latest large
+//! result ([`block_home`]), so values kept or a limit lowered afterwards count
+//! from the next one or [`clear`]. [`stats`] and [`retained_bytes`] count the
+//! blocks.
+//!
 //! Each slot counts its cold checkouts, shed and refused check-ins ([`SlotStats`])
 //! next to its value, so a value dropped under the limits is never silent.
 //!
@@ -31,12 +40,15 @@
 
 use tenferro_tensor::Engine;
 
+mod blocks;
+pub use blocks::{block_home, take_block, BlockHome};
+
 mod store {
     use std::any::{type_name, TypeId};
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     use std::num::NonZeroUsize;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Arc, Mutex, PoisonError};
 
     use tenferro_cpu::{with_cpu_engine, CpuEngine};
     use tenferro_runtime::{
@@ -45,6 +57,7 @@ mod store {
     };
     use tenferro_tensor::Engine;
 
+    use super::blocks::Shelf;
     use super::SlotStats;
 
     #[cfg(feature = "cuda")]
@@ -329,6 +342,41 @@ mod store {
         }
     }
 
+    pub(super) fn shelf(store: &mut ExtensionCacheStore) -> Option<Arc<Shelf>> {
+        peek::<Arc<Shelf>, _>(store, |shelf| shelf.cloned())
+    }
+
+    /// The CPU engine's shelf, created if absent; `None` if the store's limits
+    /// refuse the slot, or on a CUDA engine.
+    pub(super) fn shelf_or_insert(
+        store: &mut ExtensionCacheStore,
+        host: bool,
+        new: impl FnOnce() -> Shelf,
+    ) -> Option<Arc<Shelf>> {
+        if !host {
+            return None;
+        }
+        if shelf(store).is_none() {
+            checkin(store, host, Arc::new(new()), |_| 0, |_| 0, |_, _| {});
+        }
+        shelf(store)
+    }
+
+    /// The shelf, given the room that a byte limit the caller set leaves beside
+    /// the store's entries, or all it may have under an automatic one.
+    pub(super) fn fitted_shelf(store: &mut ExtensionCacheStore) -> Option<Arc<Shelf>> {
+        let shelf = shelf(store)?;
+        let mut room = usize::MAX;
+        if !limit_is_automatic(store) {
+            if let Some(limit) = store.limits().max_retained_bytes() {
+                let entries = store.stats(ExtensionCacheSelector::All).retained_bytes;
+                room = limit.get().saturating_sub(entries);
+            }
+        }
+        shelf.set_room(room);
+        Some(shelf)
+    }
+
     /// Puts the lent `store` back into `engine` until drop, then takes it
     /// back out into the lender's slot, on unwind too.
     struct ReturnTxn<'e, E: ExecutionEngine> {
@@ -377,8 +425,9 @@ mod store {
         }
     }
 
-    pub(super) fn retained_bytes(store: &ExtensionCacheStore) -> usize {
-        store.stats(SELECTOR).retained_bytes
+    pub(super) fn retained_bytes(store: &mut ExtensionCacheStore) -> usize {
+        let blocks = shelf(store).map_or(0, |shelf| shelf.bytes());
+        store.stats(SELECTOR).retained_bytes.saturating_add(blocks)
     }
 
     pub(super) fn clear(store: &mut ExtensionCacheStore, host: bool) {
@@ -484,7 +533,8 @@ pub fn stats(engine: &mut dyn Engine) -> (usize, SlotStats) {
 }
 
 /// The sum of the slots' charges in the engine's store: each slot's fixed
-/// allocation, even while empty, plus its kept value's charge; 0 without slots.
+/// allocation, even while empty, plus its kept value's charge, and the blocks
+/// of dropped results ([`take_block`]); 0 without slots.
 pub fn retained_bytes(engine: &mut dyn Engine) -> usize {
     store::with_store(engine, |s, _| store::retained_bytes(s)).unwrap_or(0)
 }

@@ -128,6 +128,11 @@ pub fn symtn_dense::cost::single(usize) -> symtn_dense::cost::Grant
 pub fn symtn_dense::cost::work_model_ns(&tcontract_exec::batch::WorkModel, f64) -> f64
 pub type symtn_dense::cost::Grant = [usize; 3]
 pub mod symtn_dense::engine_slot
+pub struct symtn_dense::engine_slot::BlockHome(_)
+impl symtn_dense::engine_slot::BlockHome
+pub fn symtn_dense::engine_slot::BlockHome::give<D: core::marker::Copy + core::marker::Send + 'static>(&self, alloc::vec::Vec<D>)
+impl core::fmt::Debug for symtn_dense::engine_slot::BlockHome
+pub fn symtn_dense::engine_slot::BlockHome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::engine_slot::SlotStats
 pub symtn_dense::engine_slot::SlotStats::cold_checkouts: u64
 pub symtn_dense::engine_slot::SlotStats::dropped_checkins: u64
@@ -145,12 +150,14 @@ impl core::fmt::Debug for symtn_dense::engine_slot::SlotStats
 pub fn symtn_dense::engine_slot::SlotStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_dense::engine_slot::SlotStats
 impl core::marker::StructuralPartialEq for symtn_dense::engine_slot::SlotStats
+pub fn symtn_dense::engine_slot::block_home<D>(&mut dyn tenferro_tensor::backend::Engine, usize) -> core::option::Option<symtn_dense::engine_slot::BlockHome>
 pub fn symtn_dense::engine_slot::checkin<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine, T, fn(&T) -> usize, fn(&T) -> usize, fn(&mut T, usize))
 pub fn symtn_dense::engine_slot::checkout<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine) -> core::option::Option<T>
 pub fn symtn_dense::engine_slot::clear(&mut dyn tenferro_tensor::backend::Engine)
 pub fn symtn_dense::engine_slot::peek<T: core::marker::Send + 'static, R>(&mut dyn tenferro_tensor::backend::Engine, impl core::ops::function::FnOnce(core::option::Option<&T>) -> R) -> R
 pub fn symtn_dense::engine_slot::retained_bytes(&mut dyn tenferro_tensor::backend::Engine) -> usize
 pub fn symtn_dense::engine_slot::stats(&mut dyn tenferro_tensor::backend::Engine) -> (usize, symtn_dense::engine_slot::SlotStats)
+pub fn symtn_dense::engine_slot::take_block<D: core::marker::Copy + core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine, usize) -> alloc::vec::Vec<D>
 pub fn symtn_dense::engine_slot::with_store_returned<R>(&mut dyn tenferro_tensor::backend::Engine, &mut tenferro_runtime::extension_cache::ExtensionCacheStore, impl core::ops::function::FnOnce(&mut dyn tenferro_tensor::backend::Engine) -> R) -> R
 pub mod symtn_dense::lanes
 pub use symtn_dense::lanes::BatchPolicy

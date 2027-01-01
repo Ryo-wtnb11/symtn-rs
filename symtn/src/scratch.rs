@@ -17,6 +17,9 @@
 //! coefficients, dense staging and movement widths. A repeated transform on a
 //! warm engine therefore allocates none of that scratch.
 //!
+//! The CPU engine also keeps the blocks of dropped large results, for its next
+//! ones: see [Large results](self#large-results).
+//!
 //! A stacked Host factorization (such as
 //! [`StackedTensor::qr_compact`](crate::StackedTensor::qr_compact))
 //! keeps the solver's factors and its spectra, one buffer each, in a slot of
@@ -72,10 +75,11 @@
 //! **CPU engine, no byte limit set by the caller**: the byte limit follows
 //! the need. When a call returns with more scratch than the limit holds next
 //! to the other entries, symtn raises the limit to hold it. The retained
-//! bytes are at most the limit, which is the largest total needed since the
-//! last [`trim`], and at least 64 MiB. **The memory of one very large call
-//! stays until [`trim`] or until the engine is dropped**: nothing is released
-//! by age, and several engines each keep their own. The idle `symtn-network`
+//! bytes, without the [large results](self#large-results), are at most the
+//! limit, which is the largest total needed since the last [`trim`], and at
+//! least 64 MiB. **The memory of one very large call stays until [`trim`] or
+//! until the engine is dropped**: nothing is released by age, and several
+//! engines each keep their own. The idle `symtn-network`
 //! workspaces of networks other than the one that ran last, and `Mixed` ones,
 //! are not need: the limit rises for at most 64 MiB of them, and the least
 //! recently parked are released first.
@@ -138,6 +142,23 @@
 //! longer fits sheds its buffers on every call until [`trim`] or a higher limit
 //! restores the room.
 //!
+//! # Large results
+//!
+//! An owned Host result above 32 MiB of an eager contraction or tree transform
+//! gives its block back to the CPU engine that computed it when the last
+//! tensor holding it is dropped, on any thread. The engine's next such result
+//! takes a kept block of its scalar type with room for it and at most an
+//! eighth more, instead of memory whose pages the system must provide again.
+//! Smaller results and every other operation use the process allocator alone.
+//!
+//! An engine keeps at most 1 GiB of these blocks, over all scalar types, and
+//! frees the oldest first. They are not charged to the store's byte limit and
+//! never displace scratch. Under a limit the caller set they get only the room
+//! the store's entries left at the engine's latest such result, so scratch kept
+//! or a limit lowered afterwards takes effect at the next such result or
+//! [`trim`]. [`engine_stats`] counts them; [`trim`] and dropping the engine free
+//! them, and a tensor that outlives either frees its own block.
+//!
 //! # Scope
 //!
 //! The CPU and CUDA engines keep state; on any other engine
@@ -163,8 +184,9 @@ pub struct ScratchStats {
     /// engine keeps between calls: every kept buffer at capacity, the box
     /// that holds its execution context, the boxes of its later payload-type
     /// lanes, calibration constants, on a CUDA engine the device bytes of its
-    /// kept structures, templates and scratch with their host metadata, and
-    /// the fixed slots that hold them. A checked-out slot reports only its
+    /// kept structures, templates and scratch with their host metadata, the
+    /// fixed slots that hold them, and the blocks of dropped
+    /// [large results](self#large-results). A checked-out slot reports only its
     /// fixed allocation; other slots still report their kept values. It is 0
     /// when no slot exists (never created, or [`trim`]med). It is not peak or
     /// in-flight memory.
@@ -218,11 +240,12 @@ pub fn engine_stats(engine: &mut dyn Engine) -> ScratchStats {
     }
 }
 
-/// Releases retained scratch, movement calibration and device state with their
-/// slots; the next contraction or transform is cold (on a CUDA engine it
-/// uploads its coefficients, templates and scratch again) and the next
-/// eligible movement phase calibrates again. Resets [`engine_stats`], and
-/// returns a CPU engine's byte limit to 64 MiB if symtn raised it (see
+/// Releases retained scratch, movement calibration, device state and the blocks
+/// of dropped [large results](self#large-results) with their slots; the next
+/// contraction or transform is cold (on a CUDA engine it uploads its
+/// coefficients, templates and scratch again) and the next eligible movement
+/// phase calibrates again. Resets [`engine_stats`], and returns a CPU engine's
+/// byte limit to 64 MiB if symtn raised it (see
 /// [Bound](self#bound)). Checked-out values are unaffected
 /// and return under the store's limits. Does nothing on an engine other than
 /// the CPU and CUDA engines.

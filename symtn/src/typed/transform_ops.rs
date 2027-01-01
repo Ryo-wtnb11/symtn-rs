@@ -803,9 +803,7 @@ where
         let (space, data) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform(
             EXEC, engines, self, operation,
         )?;
-        Ok(Self {
-            repr: owned_repr(TypedTensorBody::dense(space, data)),
-        })
+        Ok(Tensor::published_by(engines, space, data))
     }
 }
 
