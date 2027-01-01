@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/Ryo-wtnb11/symtn-rs"
 
 [workspace.dependencies]
-strided-kernel = { version = "0.19.5", features = ["parallel"] }
+strided-kernel = { version = "0.19.6", features = ["parallel"] }
 
 [profile.dev]
 debug = "line-tables-only"
