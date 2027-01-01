@@ -177,6 +177,24 @@ fn key_mismatch_reasons() {
     }
 }
 
+/// The identity is not built when no well-formed entry of the table and
+/// model version could match it, so a process without one reads no host
+/// files for it.
+#[test]
+fn key_unused_without_candidate() {
+    let other_table = svd_text(SMALL_FACTOR_MODELS[2], &a100(), &fitted());
+    let other_model = entry_text(MOVEMENT_TABLE, MOVEMENT_MODEL + 1, &[], &[]);
+    let malformed = entry_text(MOVEMENT_TABLE, MOVEMENT_MODEL, &[], &[]) + "no equals sign\n";
+    for text in [String::new(), other_table, other_model, malformed] {
+        let found = MachineProfile::parse("", &text)
+            .find(MOVEMENT_TABLE, MOVEMENT_MODEL, || {
+                panic!("key built for {text}")
+            })
+            .is_ok();
+        assert!(!found);
+    }
+}
+
 /// An entry of another model version is ignored: a model change makes
 /// every stored entry stale.
 #[test]
@@ -224,8 +242,8 @@ fn oldest_entry_dropped_past_cap() {
         .collect();
     let profile = MachineProfile::parse("", &text);
     assert_eq!(profile.entries().count(), MAX_ENTRIES);
-    assert!(profile.find(SMALL_FACTOR_TABLES[2], 1, &key(0)).is_err());
-    assert!(profile.find(SMALL_FACTOR_TABLES[2], 1, &key(1)).is_ok());
+    assert!(profile.find(SMALL_FACTOR_TABLES[2], 1, || key(0)).is_err());
+    assert!(profile.find(SMALL_FACTOR_TABLES[2], 1, || key(1)).is_ok());
 }
 
 /// `SYMTN_MACHINE_PROFILE=off` disables the profile even where a config

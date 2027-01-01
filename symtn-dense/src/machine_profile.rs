@@ -22,7 +22,9 @@
 //! [`machine_profile_status`] and [`MachineProfileStatus`]. symtn reads the
 //! file and never writes it.
 
+use std::cell::LazyCell;
 use std::ffi::OsString;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -269,21 +271,25 @@ impl MachineProfile {
     /// exactly `key`. `Err(None)` when the profile has no entry of `table`;
     /// `Err(Some(reason))` when it has some but none matches, or the file
     /// cannot be read.
-    pub fn find(
+    ///
+    /// `key` is called only for a well-formed entry of `table` at `model`:
+    /// reading a host's identity can take 10 ms.
+    pub fn find<'k>(
         &self,
         table: &str,
         model: u32,
-        key: &[(&str, String)],
+        key: impl FnOnce() -> Vec<(&'k str, String)>,
     ) -> Result<&Entry, Option<String>> {
         if let Some(reason) = &self.unreadable {
             return Err(Some(reason.clone()));
         }
+        let key = LazyCell::new(key);
         let mut reasons = Vec::new();
         for parsed in self.entries.iter().rev() {
             if parsed.entry.table != table {
                 continue;
             }
-            match self.mismatch(parsed, model, key) {
+            match self.mismatch(parsed, model, &key) {
                 None => return Ok(&parsed.entry),
                 Some(reason) => reasons.push(reason),
             }
@@ -291,7 +297,12 @@ impl MachineProfile {
         Err((!reasons.is_empty()).then(|| reasons.join("; ")))
     }
 
-    fn mismatch(&self, parsed: &Parsed, model: u32, key: &[(&str, String)]) -> Option<String> {
+    fn mismatch<'k>(
+        &self,
+        parsed: &Parsed,
+        model: u32,
+        key: &impl Deref<Target = Vec<(&'k str, String)>>,
+    ) -> Option<String> {
         let entry = &parsed.entry;
         let reason = if let Some(reason) = &parsed.malformed {
             reason.clone()
@@ -484,7 +495,9 @@ mod tables {
         key: &[(&str, String)],
     ) -> SmallFactorTables {
         core::array::from_fn(|op| {
-            let found = profile.find(SMALL_FACTOR_TABLES[op], SMALL_FACTOR_MODELS[op], key);
+            let found = profile.find(SMALL_FACTOR_TABLES[op], SMALL_FACTOR_MODELS[op], || {
+                key.to_vec()
+            });
             core::array::from_fn(|slot| match &found {
                 Ok(entry) => match entry.value(DTYPES[slot]).map(decode_small_factor) {
                     Some(Ok(costs)) => (profile.status(), Some(costs)),
@@ -658,7 +671,7 @@ mod tables {
         budget: usize,
     ) -> (MachineProfileStatus, Option<MovementEntry>) {
         let ignored = |reason| (MachineProfileStatus::Ignored { reason }, None);
-        match profile.find(MOVEMENT_TABLE, MOVEMENT_MODEL, &cpu_key(budget)) {
+        match profile.find(MOVEMENT_TABLE, MOVEMENT_MODEL, || cpu_key(budget)) {
             Ok(entry) => match MovementEntry::decode(entry, budget) {
                 Ok(constants) => (profile.status(), Some(constants)),
                 Err(reason) => ignored(reason),
