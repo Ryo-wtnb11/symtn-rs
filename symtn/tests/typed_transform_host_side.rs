@@ -77,14 +77,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
     // and would trip the unique-ownership check instead.
     let destination = |engine: &mut dyn Engine| source.permute(engine, &[2, 0], &[1, 3]).unwrap();
 
-    let message = |error: symtn::Error| {
-        std::iter::successors(Some(&error as &dyn std::error::Error), |&error| {
-            error.source()
-        })
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(": ")
-    };
+    let message = |error: symtn::Error| error.to_string();
 
     let z2 = Arc::new(symtn::sector::ZN::new(2).unwrap());
     let z3 = Arc::new(symtn::sector::ZN::new(3).unwrap());
@@ -161,7 +154,7 @@ fn the_host_into_preconditions_have_a_fixed_order_and_wording() {
                 .permute_into(engine, &[2, 0], &[1, 3], Dest::overwrite(&mut wrong_space))
                 .unwrap_err()
         ),
-        "tensor operation failed: space mismatch: destination fusion space or block layout \
+        "space mismatch: destination fusion space or block layout \
          does not match the operation result"
     );
     drop(wrong_space_handle);

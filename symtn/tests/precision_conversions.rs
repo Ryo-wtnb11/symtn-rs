@@ -29,8 +29,6 @@ use single_precision_oracle::{fermion_su2_leg, u1_leg, u1_leg_with};
 use crate::common::su_irrep;
 use crate::counting_alloc;
 use crate::numerics::nan_folded_bits;
-#[cfg(feature = "cgc-gen")]
-use crate::report;
 
 // Every test takes the target-wide serial guard so no sibling can warm or
 // evict the shared layout cache between allocation measurements.
@@ -1022,10 +1020,8 @@ fn checked_generic_su3_conversions_are_exact_and_keep_structure() {
     complex.dense_data().unwrap();
     let error = complex.qr_compact(engine, &[0, 1], &[2, 3]).unwrap_err();
     assert_eq!(
-        report::cause::<symtn::error::OperationError>(&error),
-        Some(&symtn::error::OperationError::InvalidArgument {
-            message: "qr input components must be finite"
-        }),
+        error.to_string(),
+        "qr input components must be finite",
         "{error:?}"
     );
 }

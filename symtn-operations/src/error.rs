@@ -20,9 +20,9 @@ pub enum BraidingOp {
 #[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OperationError {
-    /// A structural error from `symtn-core`; the cause is on `source()`.
+    /// A structural error from `symtn-core`, printed as is.
     Core(CoreError),
-    /// A dense-backend failure; the cause is on `source()`.
+    /// A dense-backend failure, printed as is.
     Dense(DenseError),
     /// A finite encoded fusion algebra cannot represent a lowered layout.
     FusionAlgebra(Box<FusionAlgebraError>),
@@ -167,11 +167,9 @@ pub enum OperationError {
 impl fmt::Display for OperationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Core(_) => f.write_str("invalid tensor structure"),
-            Self::Dense(_) => f.write_str("dense backend failed"),
-            Self::FusionAlgebra(_) => f.write_str(
-                "the fusion algebra cannot represent the requested dual or fusion output",
-            ),
+            Self::Core(err) => err.fmt(f),
+            Self::Dense(err) => err.fmt(f),
+            Self::FusionAlgebra(err) => err.fmt(f),
             Self::BlockIndexOutOfBounds {
                 tensor,
                 index,
@@ -297,9 +295,9 @@ impl fmt::Display for OperationError {
 impl std::error::Error for OperationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Core(err) => Some(err),
-            Self::Dense(err) => Some(err),
-            Self::FusionAlgebra(err) => Some(err.as_ref()),
+            Self::Core(err) => err.source(),
+            Self::Dense(err) => err.source(),
+            Self::FusionAlgebra(err) => err.source(),
             _ => None,
         }
     }

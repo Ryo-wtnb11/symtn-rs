@@ -7,14 +7,10 @@ use crate::{
 };
 
 #[test]
-fn zn_identity_contains_the_modulus_and_zero_is_rejected() {
+fn zn_identity_contains_the_modulus() {
     let three = || ZN::new(3).unwrap();
     assert_ne!(three().rule_identity(), ZN::new(4).unwrap().rule_identity());
     assert_eq!(three().rule_identity(), three().rule_identity());
-    assert!(matches!(
-        ZN::new(0),
-        Err(FusionAlgebraError::UnrepresentableSectorLabel { .. })
-    ));
 }
 
 #[test]

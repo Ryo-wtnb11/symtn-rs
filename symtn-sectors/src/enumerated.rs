@@ -19,8 +19,8 @@ use fusion_symbols::{
 
 use crate::category_rule::AdapterAccess;
 use crate::{
-    CategoryRule, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeFusion, RuleIdentity,
-    SectorId,
+    CategoryFailure, CategoryRule, EnumeratedCodec, FusionAlgebraError, MultiplicityFreeFusion,
+    RuleIdentity, SectorId,
 };
 
 type Enumerated = EnumeratedCodec<MultiplicityFreeFusion>;
@@ -94,14 +94,11 @@ impl ZN {
     ///
     /// # Errors
     ///
-    /// `UnrepresentableSectorLabel` for a zero modulus.
+    /// `CategoryFailure` of a [`ZNError`](fusion_symbols::finite::ZNError) for
+    /// a zero modulus.
     pub fn new(modulus: u32) -> Result<Self, FusionAlgebraError> {
-        let category = finite::ZN::new(modulus).map_err(|_| {
-            FusionAlgebraError::UnrepresentableSectorLabel {
-                rule: RuleIdentity::of_type::<Self>(),
-                label: "Z_N modulus must be nonzero".into(),
-            }
-        })?;
+        let category = finite::ZN::new(modulus)
+            .map_err(|error| FusionAlgebraError::CategoryFailure(CategoryFailure::new(error)))?;
         // Z_N is multiplicity-free, has a known braiding style and a
         // canonical unit at enumeration index 0, so the codec admits it.
         Ok(CategoryRule::try_new(category, EnumeratedCodec::new())

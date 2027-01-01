@@ -19,8 +19,8 @@ impl<E> From<CoreError> for CheckedGenericStructureError<E> {
 impl<E: fmt::Display> fmt::Display for CheckedGenericStructureError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Provider(_) => formatter.write_str("fusion provider failed"),
-            Self::Core(_) => formatter.write_str("invalid tensor structure"),
+            Self::Provider(error) => error.fmt(formatter),
+            Self::Core(error) => error.fmt(formatter),
         }
     }
 }
@@ -28,8 +28,8 @@ impl<E: fmt::Display> fmt::Display for CheckedGenericStructureError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for CheckedGenericStructureError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Provider(error) => Some(error),
-            Self::Core(error) => Some(error),
+            Self::Provider(error) => error.source(),
+            Self::Core(error) => error.source(),
         }
     }
 }
@@ -58,7 +58,7 @@ impl<E> From<CoreError> for CheckedGenericSymbolError<E> {
 impl<E: fmt::Display> fmt::Display for CheckedGenericSymbolError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Provider(_) => formatter.write_str("fusion provider failed"),
+            Self::Provider(error) => error.fmt(formatter),
             Self::Shape {
                 symbol,
                 expected,
@@ -67,7 +67,7 @@ impl<E: fmt::Display> fmt::Display for CheckedGenericSymbolError<E> {
                 formatter,
                 "{symbol} shape mismatch: expected {expected:?}, got {actual:?}"
             ),
-            Self::Core(_) => formatter.write_str("invalid tensor structure"),
+            Self::Core(error) => error.fmt(formatter),
         }
     }
 }
@@ -75,8 +75,8 @@ impl<E: fmt::Display> fmt::Display for CheckedGenericSymbolError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for CheckedGenericSymbolError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Provider(error) => Some(error),
-            Self::Core(error) => Some(error),
+            Self::Provider(error) => error.source(),
+            Self::Core(error) => error.source(),
             Self::Shape { .. } => None,
         }
     }

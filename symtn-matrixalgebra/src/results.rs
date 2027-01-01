@@ -32,6 +32,14 @@
 /// owned compact-diagonal inputs; U and Vh remain dense. Other full-SVD
 /// inputs and CUDA routes store S densely. A facade caller needing a dense
 /// buffer can explicitly materialize S.
+///
+/// # Type
+///
+/// `s` is real, so the SVD of a `Tensor<R, Complex64>` is a
+/// `Svd<Tensor<R, Complex64>, Tensor<R, f64>>`. Convert `s` to compose it
+/// with `u` or `vh`; a struct that holds the converted factors is a
+/// `Svd<Tensor<R, Complex64>, Tensor<R, Complex64>>`. Write both parameters:
+/// neither has a default.
 #[derive(Clone, Debug)]
 pub struct Svd<T, V> {
     /// Left singular vectors, `codomain(t) <- W`.

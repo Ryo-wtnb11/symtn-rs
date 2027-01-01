@@ -138,7 +138,7 @@ fn contract_rejects_operands_with_distinct_rule_identities() {
         .contract(engine, &rhs, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("fusion rule mismatch"));
 }
 
@@ -162,7 +162,7 @@ fn otimes_rejects_another_rule_identity() {
         .otimes(engine, &other_rule)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("fusion rule mismatch"));
 }
 
@@ -209,7 +209,7 @@ fn otimes_matches_tensorkit_planar_trivial_without_requesting_braiding() {
         .contract(engine, &rhs, ContractSpec::new(&[], &[], &[0, 2], &[1, 3]))
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("ordinary contraction requires symmetric"));
 
     let actual = lhs.otimes(engine, &rhs).unwrap();

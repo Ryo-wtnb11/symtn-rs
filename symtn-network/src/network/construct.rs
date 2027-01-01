@@ -146,7 +146,7 @@ impl Network {
     /// not in the network, or when a [`crate::SlicedPlan`]'s slicing does
     /// not lower against these tensors. An unreachable
     /// [`crate::Sliced::to_width`] target is
-    /// [`ContractError::SliceWidthUnreachable`], kept as the source of
+    /// [`ContractError::SliceWidthUnreachable`], kept in
     /// [`Error::External`].
     pub fn plan<R, D, S>(
         &self,

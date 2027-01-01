@@ -154,6 +154,7 @@ where
 }
 
 mod eigh_eig;
+mod error_chain;
 mod exact_generic_dim;
 mod generic_dispatch;
 mod matrix_functions;

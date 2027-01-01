@@ -4,13 +4,9 @@
 //! The fixtures share their first sector, which the former first-sector
 //! comparison admitted: the trace then summed only the shared sectors.
 
-use crate::report;
-
 use std::sync::Arc;
 
 use crate::common::su_irrep;
-use report::cause;
-use symtn::error::OperationError;
 use symtn::sector::{GenericFusion, Lie};
 use symtn::{GradedSpace, Tensor};
 
@@ -28,14 +24,10 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
         [(su_irrep(&[0i64, 0]), 1), (su_irrep(&[1, 1]), 1)],
     )
     .unwrap();
-    let rejects = |result: Result<Tensor<Lie<GenericFusion>, f64>, _>, what: &str| {
+    let rejects = |result: Result<Tensor<Lie<GenericFusion>, f64>, symtn::Error>, what: &str| {
         let error = result.expect_err(what);
         assert!(
-            matches!(
-                cause::<OperationError>(&error),
-                Some(OperationError::SpaceMismatch { message })
-                    if message.contains("mutually dual")
-            ),
+            error.to_string().contains("mutually dual"),
             "{what}: {error:?}"
         );
     };

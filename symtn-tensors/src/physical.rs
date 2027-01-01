@@ -26,8 +26,8 @@ pub enum PhysicalConversionError<E> {
 impl<E: fmt::Display> fmt::Display for PhysicalConversionError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Operation(_) => formatter.write_str("tensor operation failed"),
-            Self::Provider(_) => formatter.write_str("fusion provider failed"),
+            Self::Operation(error) => error.fmt(formatter),
+            Self::Provider(error) => error.fmt(formatter),
         }
     }
 }
@@ -38,8 +38,8 @@ where
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Operation(error) => Some(error),
-            Self::Provider(error) => Some(error),
+            Self::Operation(error) => error.source(),
+            Self::Provider(error) => error.source(),
         }
     }
 }

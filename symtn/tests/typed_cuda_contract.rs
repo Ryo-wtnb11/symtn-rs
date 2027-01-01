@@ -19,8 +19,6 @@ use symtn::Dest;
 
 use crate::contract_cases;
 use crate::numerics;
-use crate::report;
-use report::Report;
 
 use crate::fixtures::{cache_shared, counted_with};
 use common::{DevicePayload, DeviceRule};
@@ -322,8 +320,8 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
             let expected = host_lhs
                 .contract(engine, host_rhs, spec)
                 .unwrap_err()
-                .report();
-            let actual = lhs.contract(cuda, &rhs, spec).unwrap_err().report();
+                .to_string();
+            let actual = lhs.contract(cuda, &rhs, spec).unwrap_err().to_string();
             assert_eq!(actual, expected, "device error text must be the Host's");
             errors.push(actual);
         }
@@ -563,11 +561,11 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
                 Dest::overwrite(&mut host_destination),
             )
             .unwrap_err()
-            .report();
+            .to_string();
         let (actual, counters) = counted_with(|| {
             lhs.contract_into(cuda, &rhs, spec, Dest::overwrite(&mut destination))
                 .unwrap_err()
-                .report()
+                .to_string()
         });
         assert_eq!(actual, device_text(expected), "{spec:?}");
         assert_eq!(counters, CudaTransferStats::default(), "{actual}");

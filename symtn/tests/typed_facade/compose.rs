@@ -184,7 +184,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     assert!(endo
         .compose(engine, &narrow)
         .unwrap_err()
-        .report()
+        .to_string()
         .contains("leg degeneracy mismatch"));
 
     // Matching ranks and matching degeneracies, opposite dual flags.
@@ -204,7 +204,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     assert!(endo
         .compose(engine, &dual_endo)
         .unwrap_err()
-        .report()
+        .to_string()
         .ends_with(
             "contracted fusion leg duality flags do not match: lhs axis 1 (is_dual = true) \
          and rhs axis 0 (is_dual = true) must have opposite duality flags"
@@ -214,7 +214,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     assert!(tall
         .contract(engine, &dual_endo, ContractSpec::new(&[2], &[0], &[0, 1], &[2]))
         .unwrap_err()
-        .report()
+        .to_string()
         .ends_with("lhs axis 2 (is_dual = true) and rhs axis 0 (is_dual = true) must have opposite duality flags"));
 
     // Matching ranks and flags, different sector content.
@@ -228,7 +228,7 @@ fn compose_rejects_operands_whose_domain_and_codomain_do_not_meet() {
     assert!(endo
         .compose(engine, &even_endo)
         .unwrap_err()
-        .report()
+        .to_string()
         .contains("dimension mismatch"));
 }
 

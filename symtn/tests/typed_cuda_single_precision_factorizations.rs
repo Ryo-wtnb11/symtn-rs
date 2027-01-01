@@ -37,8 +37,6 @@
 #![cfg(feature = "cuda")]
 
 use crate::legs::u1_leg;
-use crate::report;
-use report::Report;
 use symtn::sector::charge;
 
 use std::sync::Arc;
@@ -892,7 +890,7 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
             .eigh_full(cuda, &[0], &[1], HermitianTol::DEFAULT)
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("eigh requires Hermitian coupled-sector blocks"),
         "the same numbers at f64 exceed eps(f64)^(3/4) and must be rejected"
     );

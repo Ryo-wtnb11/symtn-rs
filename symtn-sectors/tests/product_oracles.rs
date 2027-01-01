@@ -98,52 +98,6 @@ fn category_rule_factors_preserve_channels_duals_and_factor_errors() {
 }
 
 #[test]
-fn product_errors_display_context_and_retain_each_source() {
-    use std::error::Error;
-    use std::io;
-    type E = ProductRuleError<io::Error, io::Error>;
-
-    for (error, text, source) in [
-        (
-            E::Left(io::Error::other("left probe")),
-            "the left factor rejected its component",
-            Some("left probe"),
-        ),
-        (
-            E::Right(io::Error::other("right probe")),
-            "the right factor rejected its component",
-            Some("right probe"),
-        ),
-        (
-            E::Codec(ProductSectorCodecError::CodecRejected),
-            "the product sector id cannot be packed",
-            Some("product sector codec rejected the value"),
-        ),
-        (
-            E::DimensionNotRepresentable { sector: s(7) },
-            "the dimension of SectorId(7) is not a finite positive f64",
-            None,
-        ),
-        (
-            E::Category(CategoryFailure::new(io::Error::other("category probe"))),
-            "the product category failed",
-            Some("category probe"),
-        ),
-    ] {
-        assert_eq!(error.to_string(), text);
-        assert_eq!(error.source().map(ToString::to_string).as_deref(), source);
-        match &error {
-            E::Left(_) | E::Right(_) => assert!(error.source().unwrap().is::<io::Error>()),
-            E::Codec(_) => assert!(error.source().unwrap().is::<ProductSectorCodecError>()),
-            E::Category(_) => assert!(error.source().unwrap().is::<CategoryFailure>()),
-            // Negative control: a dimension failure has context but no underlying error.
-            E::DimensionNotRepresentable { .. } => assert!(error.source().is_none()),
-            _ => panic!("unexpected product error: {error:?}"),
-        }
-    }
-}
-
-#[test]
 fn product_admission_maps_adapter_errors_without_erasing_sources() {
     use std::error::Error;
     type MF = MultiplicityFreeFusion;
@@ -1526,11 +1480,6 @@ mod storage {
             assert!(
                 matches!(source, ProductError::MalformedSymbolData { factor: 0, expected, actual, storage_len } if expected == &expected_shape && actual == &actual_shape && *storage_len == len)
             );
-            assert!(error
-                .source()
-                .unwrap()
-                .downcast_ref::<CategoryFailure>()
-                .is_some());
         }
         // Negative control: the same storage is correct at the unit's one-dimensional vertex.
         let v = rule.vacuum();

@@ -434,8 +434,8 @@ impl fmt::Display for LieRuleError {
                     "{rank} label coordinates exceed this platform's Vec limit"
                 )
             }
-            Self::LabelAllocation { len, .. } => {
-                write!(f, "could not allocate {len} label coordinates")
+            Self::LabelAllocation { len, source } => {
+                write!(f, "could not allocate {len} label coordinates: {source}")
             }
             Self::LabelLength { expected, found } => {
                 write!(
@@ -466,7 +466,9 @@ impl fmt::Display for LieRuleError {
                 "exact dimension for SectorId {} is not a finite positive f64",
                 sector.id()
             ),
-            Self::MalformedSymbolData(_) => f.write_str("malformed provider symbol data"),
+            Self::MalformedSymbolData(error) => {
+                write!(f, "malformed provider symbol data: {error}")
+            }
             Self::MalformedSymbolAxes { expected, actual } => write!(
                 f,
                 "provider symbol axes {actual:?} disagree with the fusion multiplicities {expected:?}"
@@ -479,10 +481,10 @@ impl fmt::Display for LieRuleError {
 impl std::error::Error for LieRuleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Group(error) => Some(error),
-            Self::LabelAllocation { source, .. } => Some(source),
-            Self::MalformedSymbolData(error) => Some(error),
-            Self::Provider(error) => Some(error),
+            Self::Group(error) => error.source(),
+            Self::LabelAllocation { source, .. } => source.source(),
+            Self::MalformedSymbolData(error) => error.source(),
+            Self::Provider(error) => error.source(),
             _ => None,
         }
     }
@@ -547,6 +549,20 @@ impl Lie<GenericFusion> {
 impl Lie<MultiplicityFreeFusion> {
     /// The SU(2) rule; the same rule as [`Lie::multiplicity_free`] of
     /// `GroupId::su(2)`.
+    ///
+    /// Its type, to write in a struct or a signature, is
+    /// `Lie<MultiplicityFreeFusion>`, so an SU(2) tensor is a
+    /// `Tensor<Lie<MultiplicityFreeFusion>, f64>`.
+    ///
+    /// ```
+    /// use symtn_sectors::{Lie, MultiplicityFreeFusion};
+    ///
+    /// struct Chain {
+    ///     rule: Lie<MultiplicityFreeFusion>,
+    /// }
+    /// let chain = Chain { rule: Lie::su2() };
+    /// # let _ = chain.rule;
+    /// ```
     pub fn su2() -> Self {
         // SU(2) is one A1 factor: its rank is representable, its fusion is
         // `Simple`, and fusion-symbols executes A1 in every build.

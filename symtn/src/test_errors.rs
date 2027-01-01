@@ -36,5 +36,8 @@ impl<T> ErrorKind for Result<T, Error> {
 pub(crate) fn plan_cause<E: std::error::Error + 'static>(
     error: &Error,
 ) -> Option<&crate::error::CheckedGenericPlanError<E>> {
-    std::error::Error::source(error)?.downcast_ref()
+    let Error::CheckedGenericPlan(cause) = error else {
+        return None;
+    };
+    cause.downcast_ref()
 }

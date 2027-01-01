@@ -45,7 +45,15 @@ is a closure
 that runs on the context it receives rather than capturing one. A closure
 annotates that argument as `&mut (dyn ExecContext + 'static)`, the type
 krylov passes; a plain `&mut dyn ExecContext` annotation does not satisfy the
-solver's bound.
+solver's bound. A function that forwards its engine to a solver needs the same
+type (otherwise E0521, "borrowed data escapes"); an alias of your own,
+`type Cx = dyn ExecContext;`, makes both `&mut Cx`.
+
+With a concrete scalar, `R: TensorRule<f64>` is the only bound such a function
+needs. A function generic over the scalar `T` adds `T: krylov::Scalar` and
+`Tensor<R, T>: Vector<Scalar = T, Error = symtn::Error, Context = dyn ExecContext>`;
+the `symtn::krylov` module documentation compiles both forms.
+
 `svdsolve` also needs an adjoint and uses a caller-defined `AdjointMap`.
 See the [adapter and example](../symtn/src/krylov.rs) and
 [vector tests](../symtn/tests/krylov_vector.rs); solver theory belongs in the
@@ -64,4 +72,4 @@ See the [adapter and example](../symtn/src/krylov.rs) and
 - Operation errors become `krylov::Error::Vector`; krylov checks nonfinite
   values. `?` converts a `krylov::Error<symtn::Error>` back into
   `symtn::Error`: `Vector(e)` to `e`, any other failure to
-  `Error::External` with the krylov error as its source.
+  `Error::External` holding the krylov error.

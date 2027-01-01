@@ -617,7 +617,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     let recording = probe::record();
     assert!(matches!(
         stranded.qr_compact(cpu, &codomain_axes(&stranded), &domain_axes(&stranded)),
-        Err(error) if error_chain(&error).contains("CUDA engine")
+        Err(error) if error.to_string().contains("CUDA engine")
     ));
     assert_eq!(factor_counts(&recording), (0, 0, 0, 0, 0));
 

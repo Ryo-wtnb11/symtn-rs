@@ -44,7 +44,7 @@ where
     /// divisor is not isomorphic, then the borrowed-view refusal below; an
     /// operation `Dense(NumericalFailure)` when a sector is singular comes
     /// after all of them. If a checked provider rejects the output space, its
-    /// original error is available as the source. If any preflight, sector
+    /// original error is held by the variant. If any preflight, sector
     /// solve, or output-space creation fails, no result tensor is returned.
     /// Non-identity roles also return the existing [`Self::permute`] errors for
     /// malformed axes or unsupported braiding.
@@ -225,7 +225,7 @@ where
     ///
     /// Dense execution returns [`Error::Operation`], while factor-layout
     /// failures return [`Error::Core`] where applicable. If a checked provider
-    /// rejects an output space, its original error is available as the source.
+    /// rejects an output space, its original error is held by the variant.
     ///
     /// ```
     /// use symtn::sector::{charge, U1};
@@ -575,7 +575,7 @@ where
     /// returns [`Error::Operation`]. Layout failures retain [`Error::Core`],
     /// and multiplicity-free algebra failures retain [`Error::FusionAlgebra`]
     /// where applicable. For checked Generic, the original layout or provider
-    /// error is available as the source. Factors are returned only after every
+    /// error is held by the variant. Factors are returned only after every
     /// sector succeeds; otherwise the method returns an error and no factors.
     /// The direct compact path sorts in `O(Σ_c k_c log k_c)` time and writes
     /// `O(Σ_c k_c²)` eigenvector elements; the general dense route costs
@@ -1212,7 +1212,7 @@ where
     /// [`Error::Operation`] (an `InvalidArgument`: `svd input components must be finite`).
     /// A dense failure returns
     /// [`Error::Operation`]; if a provider cannot decode a sector label, its
-    /// original error is available as the source. See [`Self::svd_compact`] for
+    /// original error is held by the variant. See [`Self::svd_compact`] for
     /// the decomposition contract and representative example.
     /// For the direct path, validating `B` source blocks, sorting `k_c` values
     /// in each of `G` sectors and sorting public labels costs
@@ -1284,7 +1284,7 @@ where
     /// operation-local dense payload. Dense failures return
     /// [`Error::Operation`],
     /// layout failures return [`Error::Core`], and an original provider or
-    /// label-decoding error is available as the source. No spectrum is returned
+    /// label-decoding error is held by the variant. No spectrum is returned
     /// unless every sector succeeds.
     ///
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix

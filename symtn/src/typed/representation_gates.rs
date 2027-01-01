@@ -6,7 +6,6 @@ use crate::test_errors::ErrorKind as _;
 use crate::typed::probe::{self, Event};
 
 include!("../../tests/common/predicate_chains.rs");
-include!("../../tests/support/report.rs");
 
 #[cfg(feature = "cgc-gen")]
 mod compact_admission;
@@ -31,14 +30,6 @@ mod lazy_adjoint_spectral;
 mod network_restriction;
 mod overwrite;
 mod preflight_order;
-
-/// The innermost message of an error chain: the cause both fusion modes must
-/// agree on, below each mode's own wrapper context.
-fn root_cause(error: &(dyn std::error::Error + 'static)) -> String {
-    std::iter::successors(Some(error), |&error| error.source())
-        .last()
-        .map_or_else(String::new, ToString::to_string)
-}
 
 impl<T: ScalarOps> ChainCoefficient for T {
     fn real(value: f64) -> Self {
@@ -145,20 +136,6 @@ impl HostReadableStorage<f64> for NonCloneHost {
 
 fn owned<R, D, S>(tensor: &Tensor<R, D, S>) -> &Arc<TypedTensorBody<R, D, S>> {
     tensor.owned_body().expect("test fixture must be owned")
-}
-
-/// `error` and every source below it, joined: the facade's own message
-/// names only the layer, and a refusal's cause is in its source chain.
-#[cfg(feature = "cuda")]
-fn error_chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(next) = source {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        source = next.source();
-    }
-    text
 }
 
 fn u1_lazy_fixture(engine: &mut dyn Engine) -> Tensor<U1, f64> {

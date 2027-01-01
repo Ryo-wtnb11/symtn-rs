@@ -329,7 +329,7 @@ pub enum FusionAlgebraError {
         dual: SectorId,
     },
     /// The category authority of a [`CategoryRule`](crate::CategoryRule)
-    /// failed outside this vocabulary; the failure is kept as the source.
+    /// failed outside this vocabulary; the payload's `source` is its error.
     CategoryFailure(crate::CategoryFailure),
 }
 
@@ -352,8 +352,8 @@ impl fmt::Display for FusionAlgebraError {
                 formatter,
                 "fusion rule dual is not injective: two sectors share the dual {dual:?}"
             ),
-            Self::ProductCodec(_) => formatter.write_str("product sector codec failed"),
-            Self::CategoryFailure(_) => formatter.write_str("fusion category failed"),
+            Self::ProductCodec(error) => error.fmt(formatter),
+            Self::CategoryFailure(failure) => failure.fmt(formatter),
         }
     }
 }
@@ -361,8 +361,8 @@ impl fmt::Display for FusionAlgebraError {
 impl std::error::Error for FusionAlgebraError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::ProductCodec(error) => Some(error),
-            Self::CategoryFailure(failure) => Some(failure),
+            Self::ProductCodec(error) => error.source(),
+            Self::CategoryFailure(failure) => failure.source()?.source(),
             _ => None,
         }
     }
@@ -524,7 +524,7 @@ pub enum PhysicalBasisError<Coefficient> {
 impl<Coefficient: fmt::Display> fmt::Display for PhysicalBasisError<Coefficient> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::FusionAlgebra(_) => formatter.write_str("fusion algebra error"),
+            Self::FusionAlgebra(error) => error.fmt(formatter),
             Self::CarrierIndexOutOfBounds {
                 sector,
                 index,
@@ -547,7 +547,9 @@ impl<Coefficient: fmt::Display> fmt::Display for PhysicalBasisError<Coefficient>
                 formatter,
                 "sector {sector:?} has no physical carrier basis in this provider"
             ),
-            Self::Coefficient(_) => formatter.write_str("basis coefficient provider failed"),
+            Self::Coefficient(error) => {
+                write!(formatter, "basis coefficient provider failed: {error}")
+            }
         }
     }
 }
@@ -558,8 +560,8 @@ where
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::FusionAlgebra(error) => Some(error),
-            Self::Coefficient(error) => Some(error),
+            Self::FusionAlgebra(error) => error.source(),
+            Self::Coefficient(error) => error.source(),
             _ => None,
         }
     }
@@ -907,6 +909,10 @@ impl<Scalar> GenericRMatrix<Scalar> {
 /// Interior warm caches may change performance, but never catalog/gauge
 /// semantics. This permits one operation to use shared `&self` queries and
 /// equal-identity provider allocations as the same mathematical authority.
+///
+/// symtn prints [`Self::Error`] as it is, so its text should say that the
+/// provider failed; a [`CategoryRule`](crate::CategoryRule) does so through
+/// [`CategoryFailure`](crate::CategoryFailure).
 pub trait CheckedGenericFusion: crate::seal::Provider {
     type Error: std::error::Error + Send + Sync + 'static;
 

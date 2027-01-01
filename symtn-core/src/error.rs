@@ -339,10 +339,8 @@ pub enum CheckedFusionSpaceError {
 impl fmt::Display for CheckedFusionSpaceError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Core(_) => formatter.write_str("invalid tensor structure"),
-            Self::FusionAlgebra(_) => formatter.write_str(
-                "the fusion algebra cannot represent the requested dual or fusion output",
-            ),
+            Self::Core(error) => error.fmt(formatter),
+            Self::FusionAlgebra(error) => error.fmt(formatter),
         }
     }
 }
@@ -350,8 +348,8 @@ impl fmt::Display for CheckedFusionSpaceError {
 impl std::error::Error for CheckedFusionSpaceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Core(error) => Some(error.as_ref()),
-            Self::FusionAlgebra(error) => Some(error.as_ref()),
+            Self::Core(error) => error.source(),
+            Self::FusionAlgebra(error) => error.source(),
         }
     }
 }

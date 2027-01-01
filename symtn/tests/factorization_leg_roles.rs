@@ -19,8 +19,6 @@ use symtn::error::OperationError;
 use symtn::sector::{FermionParity, FermionParityIrrep, ProductSector, U1Irrep, U1};
 use symtn::{Eig, Eigh, Error, GradedSpace, LeftPolar, Lq, Qr, RightPolar, Svd, Tensor};
 
-use crate::report;
-
 use crate::counting_alloc;
 
 use crate::common::completed_transformers;
@@ -154,9 +152,23 @@ macro_rules! check_rectangular {
             let expected = p.svd_compact($engine, ir, ic).unwrap();
             assert_same!($engine, u, expected.u, format!("{} svd_compact u", $label));
             assert_same!($engine, s, expected.s, format!("{} svd_compact s", $label));
-            assert_same!($engine, vh, expected.vh, format!("{} svd_compact vh", $label));
+            assert_same!(
+                $engine,
+                vh,
+                expected.vh,
+                format!("{} svd_compact vh", $label)
+            );
             let s_payload = s.convert($engine).unwrap();
-            assert_close!($engine, u.compose($engine, &s_payload).unwrap().compose($engine, &vh).unwrap(), p, tol, $label);
+            assert_close!(
+                $engine,
+                u.compose($engine, &s_payload)
+                    .unwrap()
+                    .compose($engine, &vh)
+                    .unwrap(),
+                p,
+                tol,
+                $label
+            );
         }
 
         let Svd { u, s, vh } = t.svd_full($engine, rows, cols).unwrap();
@@ -165,7 +177,16 @@ macro_rules! check_rectangular {
         assert_same!($engine, s, expected.s, format!("{} svd_full s", $label));
         assert_same!($engine, vh, expected.vh, format!("{} svd_full vh", $label));
         let s_payload = s.convert($engine).unwrap();
-        assert_close!($engine, u.compose($engine, &s_payload).unwrap().compose($engine, &vh).unwrap(), p, tol, $label);
+        assert_close!(
+            $engine,
+            u.compose($engine, &s_payload)
+                .unwrap()
+                .compose($engine, &vh)
+                .unwrap(),
+            p,
+            tol,
+            $label
+        );
 
         assert_eq!(
             t.svd_vals($engine, rows, cols).unwrap(),
@@ -177,7 +198,10 @@ macro_rules! check_rectangular {
         for full in [false, true] {
             if full || $shared {
                 let (Qr { q, r }, expected) = if full {
-                    (t.qr_full($engine, rows, cols).unwrap(), p.qr_full($engine, ir, ic).unwrap())
+                    (
+                        t.qr_full($engine, rows, cols).unwrap(),
+                        p.qr_full($engine, ir, ic).unwrap(),
+                    )
                 } else {
                     (
                         t.qr_compact($engine, rows, cols).unwrap(),
@@ -190,7 +214,10 @@ macro_rules! check_rectangular {
             }
 
             let (Lq { l, q }, expected) = if full {
-                (t.lq_full($engine, rows, cols).unwrap(), p.lq_full($engine, ir, ic).unwrap())
+                (
+                    t.lq_full($engine, rows, cols).unwrap(),
+                    p.lq_full($engine, ir, ic).unwrap(),
+                )
             } else {
                 (
                     t.lq_compact($engine, rows, cols).unwrap(),
@@ -202,17 +229,20 @@ macro_rules! check_rectangular {
             assert_close!($engine, l.compose($engine, &q).unwrap(), p, tol, $label);
         }
 
-        assert_same!($engine,
+        assert_same!(
+            $engine,
             t.left_null($engine, rows, cols).unwrap(),
             p.left_null($engine, ir, ic).unwrap(),
             format!("{} left_null", $label)
         );
-        assert_same!($engine,
+        assert_same!(
+            $engine,
             t.right_null($engine, rows, cols).unwrap(),
             p.right_null($engine, ir, ic).unwrap(),
             format!("{} right_null", $label)
         );
-        assert_same!($engine,
+        assert_same!(
+            $engine,
             t.pinv($engine, rows, cols, 1e-12).unwrap(),
             p.pinv($engine, ir, ic, 1e-12).unwrap(),
             format!("{} pinv", $label)
@@ -225,7 +255,7 @@ macro_rules! check_rectangular {
             assert_same!($engine, pos2, pos, format!("{} left_polar p", $label));
         } else {
             let error = t.left_polar($engine, rows, cols).unwrap_err();
-            assert!(matches!(report::cause::<OperationError>(&error), Some(OperationError::InvalidArgument { message }) if message.contains("left_polar requires")));
+            assert!(error.to_string().contains("left_polar requires"));
         }
         if let Ok(RightPolar { p: pos, wh }) = p.right_polar($engine, ir, ic) {
             let RightPolar { p: pos2, wh: wh2 } = t.right_polar($engine, rows, cols).unwrap();
@@ -233,7 +263,7 @@ macro_rules! check_rectangular {
             assert_same!($engine, pos2, pos, format!("{} right_polar p", $label));
         } else {
             let error = t.right_polar($engine, rows, cols).unwrap_err();
-            assert!(matches!(report::cause::<OperationError>(&error), Some(OperationError::InvalidArgument { message }) if message.contains("right_polar requires")));
+            assert!(error.to_string().contains("right_polar requires"));
         }
     }};
 }

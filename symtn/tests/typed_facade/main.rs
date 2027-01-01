@@ -45,10 +45,6 @@ use crate::tables::*;
 use symtn::error::FusionAlgebraError;
 use symtn::{Complex32, Complex64, GradedSpace, LeftPolar, Lq, Qr, Svd, Tensor};
 
-use crate::report;
-
-use report::Report;
-
 /// Orders the local cache probes in addition to the target-wide serial guard.
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 

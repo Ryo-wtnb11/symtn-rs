@@ -13,9 +13,7 @@
 //!   different map on odd sectors.
 
 use crate::common::ErrorKind as _;
-use crate::report;
 use crate::su2::{su2_irrep, su2_rule};
-use report::Report;
 use symtn::sector::charge;
 use symtn::Engine;
 
@@ -636,7 +634,7 @@ fn a_valid_selection_with_no_admissible_block_returns_an_empty_tensor() {
     assert!(LegSelection::new(&charged, [(charge(1), 2..4)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("exceeds its"));
 }
 
@@ -654,30 +652,30 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
     assert!(LegSelection::new(&leg, [(charge(0), 1..1)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("must name at least one position"));
     assert!(
         LegSelection::new(&leg, [(charge(0), Range { start: 2, end: 1 })])
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("must name at least one position")
     );
     assert!(LegSelection::new(&leg, [(charge(0), 0..3)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("exceeds its"));
     assert!(LegSelection::new(&leg, [(charge(5), 0..1)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("absent from the selected leg"));
     assert!(
         LegSelection::new(&leg, [(charge(0), 0..1), (charge(0), 1..2)].into_iter())
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("selected more than once")
     );
     // A dual leg's own labels are the dualised ones; the non-dual label is
@@ -686,7 +684,7 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
     assert!(LegSelection::new(&dual, [(charge(1), 0..1)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("absent from the selected leg"));
     assert!(LegSelection::new(&dual, [(charge(-1), 0..1)]).is_ok());
 
@@ -696,46 +694,46 @@ fn selections_are_validated_against_their_parent_leg_before_anything_is_built() 
         .restrict_leg(engine, &[(2, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 2 is out of range"));
     assert!(source
         .restrict_leg(engine, &[(1, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 1 is not the leg"));
     // `embed_leg` wants the subspace, not the parent.
     assert!(source
         .embed_leg(engine, &[(0, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 0 is not the leg"));
     let small = source.restrict_leg(engine, &[(0, &selection)]).unwrap();
     assert!(small
         .restrict_leg(engine, &[(0, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 0 is not the leg"));
     assert!(small.embed_leg(engine, &[(0, &selection)]).is_ok());
     assert!(small
         .embed_leg(engine, &[(0, &selection), (0, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 0 appears twice"));
     assert!(small
         .embed_leg(engine, &[(2, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 2 is out of range"));
     assert!(small
         .embed_leg(engine, &[])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("needs at least one"));
 }
 

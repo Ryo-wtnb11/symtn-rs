@@ -305,12 +305,12 @@ fn a_non_endomorphism_is_never_hermitian_and_never_errors() {
     assert!(project_hermitian!(engine, typed)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("tensors live on different spaces or block layouts"));
     assert!(project_antihermitian!(engine, typed)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("tensors live on different spaces or block layouts"));
 }
 

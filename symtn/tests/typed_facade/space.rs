@@ -514,8 +514,9 @@ fn fibonacci_ordinary_permute_rejection_does_not_publish_a_cache_entry() {
     let error = source.permute(engine, &[0, 2, 1], &[3]).unwrap_err();
     assert!(
         matches!(
-            crate::report::cause::<symtn::error::OperationError>(&error),
-            Some(symtn::error::OperationError::UnsupportedBraidingStyle { .. })
+            &error,
+            symtn::Error::Operation(cause)
+                if matches!(**cause, symtn::error::OperationError::UnsupportedBraidingStyle { .. })
         ),
         "{error:?}"
     );
@@ -657,7 +658,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         .oplus(&right.dual().unwrap())
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("opposite duality"));
     let huge = GradedSpace::new(
         Arc::clone(&provider),
@@ -668,13 +669,13 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         .oplus(&ordinary)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("oplus: degeneracy overflow"));
     assert!(huge
         .fuse(&left)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("fuse: degeneracy overflow"));
 
     let su2_provider = Arc::new(su2_rule());
@@ -775,7 +776,7 @@ fn graded_space_reports_an_unrepresentable_label() {
     let provider = Arc::new(external_z3());
     let error = GradedSpace::new(provider, [(Z3Charge(7), 2)]).unwrap_err();
 
-    assert!(error.report().contains("Z3 charge 7"), "{error}");
+    assert!(error.to_string().contains("Z3 charge 7"), "{error}");
     let provider = Arc::new(external_z3());
     let space = z3_leg(&provider, false);
     assert!(matches!(
@@ -837,7 +838,7 @@ fn graded_space_dual_reports_a_non_injective_dual_instead_of_panicking() {
             .and_then(|space| space.dual())
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("not injective")
     );
 }

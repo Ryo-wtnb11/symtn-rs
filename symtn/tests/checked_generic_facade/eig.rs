@@ -863,12 +863,7 @@ fn eig_full_never_returns_nonfinite_eigenvectors_of_finite_input_in_both_modes()
                 }
                 Err(error) => {
                     assert!(
-                        matches!(
-                            crate::report::cause::<symtn::error::OperationError>(&error),
-                            Some(symtn::error::OperationError::Dense(
-                                symtn::expert::DenseError::NumericalFailure { .. }
-                            ))
-                        ),
+                        error.to_string().contains("numerical failure in"),
                         "{error:?}"
                     );
                 }

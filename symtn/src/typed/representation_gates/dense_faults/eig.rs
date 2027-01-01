@@ -488,15 +488,9 @@ fn eig_full_rejects_provider_nonfinite_eigenvectors_in_both_modes() {
                 probe::inject_dense(Box::new(NonfiniteEigenvectors(DefaultDenseExecutor::new())));
             let error = source.eig_full(engine, &[0], &[1]).unwrap_err();
             assert!(
-                matches!(
-                    cause::<symtn_tensors::OperationError>(&error),
-                    Some(symtn_tensors::OperationError::Dense(
-                        DenseError::NumericalFailure {
-                            op: "eig eigenvector check",
-                            ..
-                        }
-                    ))
-                ),
+                error
+                    .to_string()
+                    .contains("numerical failure in eig eigenvector check"),
                 "{error:?}"
             );
         }};

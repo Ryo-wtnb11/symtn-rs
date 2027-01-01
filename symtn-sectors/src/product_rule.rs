@@ -98,7 +98,7 @@ generic_pair!((MF, CG), (CG, MF), (CG, CG));
 /// The error of a product with a checked-Generic factor.
 ///
 /// Holds the factors' own errors, product id packing, and representability of
-/// `f64` dimensions. Product-category failures retain their original source.
+/// `f64` dimensions. A wrapped error is printed after its context and recovered from the variant.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ProductRuleError<LeftError, RightError> {
@@ -110,23 +110,23 @@ pub enum ProductRuleError<LeftError, RightError> {
     Codec(ProductSectorCodecError),
     /// The product dimension of `sector` is not a finite positive `f64`.
     DimensionNotRepresentable { sector: SectorId },
-    /// The category or adapter failed; the original failure is retained as the source.
+    /// The category or adapter failed; the payload's `source` is the original failure.
     Category(CategoryFailure),
 }
 
 impl<L: std::error::Error, R: std::error::Error> core::fmt::Display for ProductRuleError<L, R> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Left(_) => f.write_str("the left factor rejected its component"),
-            Self::Right(_) => f.write_str("the right factor rejected its component"),
-            Self::Codec(_) => f.write_str("the product sector id cannot be packed"),
+            Self::Left(error) => write!(f, "the left factor rejected its component: {error}"),
+            Self::Right(error) => write!(f, "the right factor rejected its component: {error}"),
+            Self::Codec(error) => write!(f, "the product sector id cannot be packed: {error}"),
             Self::DimensionNotRepresentable { sector } => {
                 write!(
                     f,
                     "the dimension of {sector:?} is not a finite positive f64"
                 )
             }
-            Self::Category(_) => f.write_str("the product category failed"),
+            Self::Category(failure) => failure.fmt(f),
         }
     }
 }
@@ -138,11 +138,11 @@ where
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Left(error) => Some(error),
-            Self::Right(error) => Some(error),
-            Self::Codec(error) => Some(error),
+            Self::Left(error) => error.source(),
+            Self::Right(error) => error.source(),
+            Self::Codec(error) => error.source(),
             Self::DimensionNotRepresentable { .. } => None,
-            Self::Category(error) => Some(error),
+            Self::Category(failure) => failure.source()?.source(),
         }
     }
 }

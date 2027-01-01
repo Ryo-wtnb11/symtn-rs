@@ -243,7 +243,7 @@ impl Display for ContractError {
 impl std::error::Error for ContractError {}
 
 /// `?` from a network description into the facade's error, which keeps it
-/// as the source of [`symtn::Error::External`].
+/// in [`symtn::Error::External`].
 impl From<ContractError> for symtn::Error {
     fn from(err: ContractError) -> Self {
         Self::External(err.into())

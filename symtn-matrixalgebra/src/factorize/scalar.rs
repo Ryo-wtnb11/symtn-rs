@@ -10,8 +10,10 @@ pub trait FactorScalar: DenseRecouplingScalar + ZeroBytes + sealed::DenseIo {
     /// Real scalar used by singular-value/eigenvalue outputs.
     type Real: FactorScalar<Real = Self::Real> + SpectrumMagnitude + Into<f64>;
 
+    /// The scalar with real part `value` and no imaginary part.
     fn from_real(value: f64) -> Self;
-    /// Widens to `Complex64` (general eigenvalue bookkeeping).
+    /// The value as a `Complex64`, whatever the scalar: read a real part as
+    /// `x.widen_complex().re` and a modulus as `x.widen_complex().norm()`.
     fn widen_complex(self) -> Complex64;
     /// Narrows from `Complex64` (lossy for the single-precision scalars).
     fn from_complex64(value: Complex64) -> Self;

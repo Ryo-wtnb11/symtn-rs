@@ -115,6 +115,64 @@
 //! assert!((values[0] - 3.0).abs() < 1e-10);
 //! # Ok::<(), symtn::Error>(())
 //! ```
+//!
+//! # A function that calls a solver
+//!
+//! Its engine argument is `&mut (dyn ExecContext + 'static)`, the type krylov
+//! passes on: with a plain `&mut dyn ExecContext` the call fails with "borrowed
+//! data escapes" (E0521). A type alias of your own, as `Cx` here, keeps the
+//! signatures short, closures included. With a concrete scalar the rule's
+//! usual bound is enough; a function generic over the scalar also names the
+//! scalar and the vector:
+//!
+//! ```
+//! use symtn::bounds::{FactorizationScalar, TensorRule};
+//! use symtn::krylov::{self, Lanczos, Vector, Which, Workspace};
+//! use symtn::{Dest, Error, ExecContext, Tensor};
+//!
+//! type Cx = dyn ExecContext;
+//!
+//! fn lowest_f64<R: TensorRule<f64>>(
+//!     engine: &mut Cx,
+//!     h: &Tensor<R, f64>,
+//!     x0: &Tensor<R, f64>,
+//! ) -> Result<f64, Error> {
+//!     let mut op = |engine: &mut Cx, x: &Tensor<R, f64>, y: &mut Tensor<R, f64>| {
+//!         h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
+//!     };
+//!     let mut ws = Workspace::with_capacity(x0, 5, engine)?;
+//!     let alg = Lanczos::new(5, 100, 1e-12);
+//!     let (values, _, _) =
+//!         krylov::eigsolve(&mut op, x0, 1, Which::SmallestReal, &alg, &mut ws, engine)?;
+//!     Ok(values[0])
+//! }
+//!
+//! fn lowest<R, T>(engine: &mut Cx, h: &Tensor<R, T>, x0: &Tensor<R, T>) -> Result<f64, Error>
+//! where
+//!     R: TensorRule<T>,
+//!     T: FactorizationScalar + krylov::Scalar,
+//!     Tensor<R, T>: Vector<Scalar = T, Error = Error, Context = Cx>,
+//! {
+//!     let mut op = |engine: &mut Cx, x: &Tensor<R, T>, y: &mut Tensor<R, T>| {
+//!         h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
+//!     };
+//!     let mut ws = Workspace::with_capacity(x0, 5, engine)?;
+//!     let alg = Lanczos::new(5, 100, 1e-12);
+//!     let (_, vectors, _) =
+//!         krylov::eigsolve(&mut op, x0, 1, Which::SmallestReal, &alg, &mut ws, engine)?;
+//!     let hx = h.compose(engine, &vectors[0])?;
+//!     Ok(Tensor::inner(&vectors[0], engine, &hx)?.widen_complex().re)
+//! }
+//!
+//! # use symtn::sector::{charge, U1};
+//! # let engine = &mut symtn::CpuEngine::serial();
+//! # let v = symtn::GradedSpace::new(U1, [(charge(0), 3)])?;
+//! # let h = Tensor::<_, f64>::diagonal(engine, &v, [(charge(0), vec![1.0, 2.0, 3.0])])?;
+//! # let x0 = Tensor::<_, f64>::rand_with_seed(engine, [&v], [], 1)?;
+//! # assert!((lowest_f64(engine, &h, &x0)? - 1.0).abs() < 1e-10);
+//! # assert!((lowest(engine, &h, &x0)? - 1.0).abs() < 1e-10);
+//! # Ok::<(), symtn::Error>(())
+//! ```
 
 pub use ::krylov::*;
 
@@ -183,8 +241,8 @@ macro_rules! vector {
 }
 
 /// `?` from a solver: a failed vector operation is already the facade's
-/// error and comes back as itself; any other solver failure is kept as the
-/// source of [`crate::Error::External`].
+/// error and comes back as itself; any other solver failure is kept in
+/// [`crate::Error::External`].
 impl From<Error<crate::Error>> for crate::Error {
     fn from(err: Error<crate::Error>) -> Self {
         match err {

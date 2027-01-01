@@ -789,12 +789,11 @@ where
     /// - [`Error::UnsupportedOnDevice`] for CUDA or `Mixed` storage.
     /// - [`Error::Operation`] with the malformed-spec errors of
     ///   [`Self::contract`]; then
-    ///   [`crate::error::OperationError::InvalidAxisSet`] (`"lhs"` / `"rhs"`)
-    ///   when a contracted set is not one boundary arc or the pairing does
-    ///   not reverse orientation, and
-    ///   [`crate::error::OperationError::InvalidPermutation`] when the output
-    ///   is not a rotation of the open boundary. All are reported before any
-    ///   provider work.
+    ///   [`crate::error::OperationError::InvalidArgument`], whose message says
+    ///   that `spec` is not planar and which condition fails: a contracted set
+    ///   that is not one boundary arc, a pairing that does not reverse
+    ///   orientation, or an output that is not a rotation of the open
+    ///   boundary. All are reported before any provider work.
     /// - Contracted-leg, rule-identity and provider failures as for
     ///   [`Self::contract`], without its ordinary braiding admission.
     ///

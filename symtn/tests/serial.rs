@@ -30,8 +30,6 @@ mod product_codec;
 #[path = "support/nonfinite_factor_input.rs"]
 mod nonfinite_factor_input;
 mod prepared;
-#[path = "support/report.rs"]
-mod report;
 #[macro_use]
 mod single_precision_oracle;
 #[path = "../../tests/support/toy_rules.rs"]

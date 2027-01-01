@@ -215,7 +215,7 @@ where
     /// - [`Error::UnsupportedOnDevice`] for any other `p != 2` on CUDA
     ///   storage, rather than a hidden Host transfer.
     /// - If a checked provider cannot supply a quantum dimension, its original
-    ///   error is available as the source. An invalid coupled-sector layout
+    ///   error is held by the variant. An invalid coupled-sector layout
     ///   returns [`Error::Core`].
     /// - A multiplicity-free provider whose `Complex64` quantum dimension has
     ///   a nonzero imaginary part (no unitary category has one) is refused

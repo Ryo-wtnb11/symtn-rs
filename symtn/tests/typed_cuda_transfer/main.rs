@@ -8,9 +8,6 @@
 include!("../common/predicate_chains.rs");
 include!("../common/predicate_chain_coefficients.rs");
 
-use crate::report;
-use report::Report;
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use symtn::HermitianTol;

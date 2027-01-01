@@ -337,8 +337,8 @@ impl<E> From<DenseError> for CheckedGenericFactorPlanError<E> {
 impl<E: fmt::Display> fmt::Display for CheckedGenericFactorPlanError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Provider(_) => f.write_str("fusion provider failed"),
-            Self::Operation(_) => f.write_str("tensor operation failed"),
+            Self::Provider(error) => error.fmt(f),
+            Self::Operation(error) => error.fmt(f),
         }
     }
 }
@@ -346,8 +346,8 @@ impl<E: fmt::Display> fmt::Display for CheckedGenericFactorPlanError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for CheckedGenericFactorPlanError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Provider(error) => Some(error),
-            Self::Operation(error) => Some(error),
+            Self::Provider(error) => error.source(),
+            Self::Operation(error) => error.source(),
         }
     }
 }

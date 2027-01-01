@@ -308,6 +308,24 @@ fn c32_device_qr(engine: &mut dyn symtn::Engine, tensor: &Tensor<U1, Complex32, 
 }
 ```"
 )]
+///
+/// # Reading and making a generic scalar
+///
+/// `widen_complex` gives any of the four scalars as a [`num_complex::Complex64`]
+/// and `from_real` makes one from an `f64`; both come with this bound, from
+/// [`FactorScalar`]. Adding `num_complex`'s
+/// `ComplexFloat` beside `krylov::Scalar` instead makes `x.re()` ambiguous
+/// (E0034).
+///
+/// ```
+/// use symtn::bounds::FactorizationScalar;
+///
+/// fn halve<T: FactorizationScalar>(x: T) -> (f64, f64, T) {
+///     let z = x.widen_complex();
+///     (z.re, z.norm(), T::from_real(z.re / 2.0))
+/// }
+/// assert_eq!(halve(-3.0_f32), (-3.0, 3.0, -1.5));
+/// ```
 pub trait FactorizationScalar: TensorScalar {}
 
 impl<T: RealScalar> FactorizationScalar for T {}

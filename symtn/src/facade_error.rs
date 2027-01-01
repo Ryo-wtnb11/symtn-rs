@@ -27,9 +27,12 @@ use crate::typed::{PayloadRepresentation, SignatureField};
 /// detects it; the remaining variants report user-level misuse (such as
 /// mixing rules).
 ///
-/// A wrapping variant's `Display` names only its own layer; the wrapped error
-/// is reached through [`std::error::Error::source`], so a chain printer shows
-/// each message once.
+/// A variant that wraps a cause prints it, and its
+/// [`source`](std::error::Error::source) continues below it, so `{error}`
+/// shows the reason and a chain printer shows each message once. The
+/// error of a [`CategoryRule`](crate::sector::CategoryRule)'s category is
+/// introduced by "fusion category failed". To
+/// recover the cause, match the variant: see [`error`](crate::error).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
@@ -161,29 +164,26 @@ pub enum Error {
         /// The bytes still available there.
         available: usize,
     },
-    /// A checked Generic provider or structural admission failed. The source
-    /// is the [`CheckedGenericStructureError`]
-    /// of the rule's provider error type; recover it with `downcast_ref`.
+    /// A checked Generic provider or structural admission failed: a
+    /// [`CheckedGenericStructureError`] of the rule's provider error type.
     CheckedGenericStructure(ExternalError),
-    /// A checked Generic operation plan failed to build or replay. The source
-    /// is the [`CheckedGenericPlanError`]
-    /// of the rule's provider error type; recover it with `downcast_ref`.
+    /// A checked Generic operation plan failed to build or replay: a
+    /// [`CheckedGenericPlanError`] of the rule's provider error type.
     CheckedGenericPlan(ExternalError),
-    /// A checked Generic tensor product failed to prepare or execute. The
-    /// source is the
-    /// [`CheckedGenericTensorProductError`]
-    /// of the rule's provider error type; recover it with `downcast_ref`.
+    /// A checked Generic tensor product failed to prepare or execute: a
+    /// [`CheckedGenericTensorProductError`] of the rule's provider error type.
     CheckedGenericTensorProduct(ExternalError),
-    /// A step outside the tensor operations failed: building a sector label,
-    /// group or fusion rule, a physical-basis conversion, serialization, a
-    /// batched factorization's member or solver, building a thread pool,
-    /// opening a CUDA engine, or a krylov solver. The original error is the
-    /// [`source`](std::error::Error::source); recover its type with
-    /// `downcast_ref`.
+    /// The error of a step outside the tensor operations: building a sector
+    /// label, group or fusion rule, a physical-basis conversion,
+    /// serialization, a batched factorization's member or solver, building a
+    /// thread pool, opening a CUDA engine, or a krylov solver.
     External(ExternalError),
 }
 
-/// The original error of an [`Error::External`], kept as is.
+/// The cause an [`Error`] wraps when its type is not fixed, kept as is.
+///
+/// It dereferences to the `dyn Error`, so `cause.downcast_ref::<T>()` recovers
+/// the type.
 ///
 /// Every `std::error::Error + Send + Sync + 'static` converts into it, so an
 /// application can carry its own errors through `?` as well. Equality is
@@ -197,6 +197,14 @@ pub struct ExternalError(Arc<dyn std::error::Error + Send + Sync>);
 impl<E: std::error::Error + Send + Sync + 'static> From<E> for ExternalError {
     fn from(error: E) -> Self {
         Self(Arc::new(error))
+    }
+}
+
+impl std::ops::Deref for ExternalError {
+    type Target = dyn std::error::Error + Send + Sync;
+
+    fn deref(&self) -> &Self::Target {
+        &*self.0
     }
 }
 
@@ -224,11 +232,9 @@ pub enum Alternative {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Core(_) => f.write_str("invalid tensor structure"),
-            Self::Operation(_) => f.write_str("tensor operation failed"),
-            Self::FusionAlgebra(_) => {
-                f.write_str("the fusion algebra cannot represent the requested dual or fusion output")
-            }
+            Self::Core(err) => err.fmt(f),
+            Self::Operation(err) => err.fmt(f),
+            Self::FusionAlgebra(err) => err.fmt(f),
             Self::RuleMismatch => write!(f, "operands use different fusion rules"),
             Self::PlacementMismatch => write!(
                 f,
@@ -303,14 +309,10 @@ impl fmt::Display for Error {
                 f,
                 "placing needs {needed} bytes on {device:?}, {available} are available"
             ),
-            Self::CheckedGenericStructure(_) => {
-                f.write_str("checked Generic structure admission failed")
-            }
-            Self::CheckedGenericPlan(_) => f.write_str("checked Generic operation plan failed"),
-            Self::CheckedGenericTensorProduct(_) => {
-                f.write_str("checked Generic tensor product failed")
-            }
-            Self::External(_) => f.write_str("a step outside the tensor operations failed"),
+            Self::CheckedGenericStructure(err)
+            | Self::CheckedGenericPlan(err)
+            | Self::CheckedGenericTensorProduct(err)
+            | Self::External(err) => err.0.fmt(f),
         }
     }
 }
@@ -326,13 +328,13 @@ impl fmt::Display for Alternative {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Core(err) => Some(err.as_ref()),
-            Self::Operation(err) => Some(err.as_ref()),
-            Self::FusionAlgebra(err) => Some(err.as_ref()),
+            Self::Core(err) => err.source(),
+            Self::Operation(err) => err.source(),
+            Self::FusionAlgebra(err) => err.source(),
             Self::CheckedGenericStructure(err)
             | Self::CheckedGenericPlan(err)
             | Self::CheckedGenericTensorProduct(err)
-            | Self::External(err) => Some(&*err.0),
+            | Self::External(err) => err.source(),
             _ => None,
         }
     }
@@ -413,7 +415,7 @@ external! {
 }
 
 /// A batched factorization: its eager operation error comes back as itself;
-/// a member rejection or a solver failure is kept as the source.
+/// a member rejection or a solver failure is kept as is.
 impl From<crate::error::BatchError> for Error {
     fn from(err: crate::error::BatchError) -> Self {
         match err {
@@ -425,7 +427,7 @@ impl From<crate::error::BatchError> for Error {
 
 /// A physical-basis conversion: its tensor-operation failure is the
 /// facade's own, converted as every operation converts it; the provider's
-/// own error is kept as the source.
+/// own error is kept as is.
 pub(crate) fn physical_conversion_error<E>(err: PhysicalConversionError<E>) -> Error
 where
     E: std::error::Error + Send + Sync + 'static,

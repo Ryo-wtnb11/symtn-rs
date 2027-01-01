@@ -20,7 +20,7 @@ Start with the examples below. The main
 | --- | --- |
 | Construct | `from_subblock_fn`, `from_array`, `zeros`, `isomorphism`, `isometry`, `rand_with_seed`, `diagonal` |
 | Reorder and orient legs | `permute`, `transpose`, `repartition`, `braid`, `twist`, `flip`, `adjoint` |
-| Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `add`, `sub`, `scale`, `axpby` |
+| Combine | `compose`, `contract` with `ContractSpec`, `planar_contract` (anyons), `otimes`, `add`, `sub`, `scale`, `axpby` |
 | Reduce and inspect | `trace_pairs`, `tr`, `inner`, `norm`, `blocks`, `subblocks`, `diagview` |
 | Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eigh_trunc`, `eig_full`, `eig_trunc` |
 | Matrix functions | `exp`, `map_diagonal`, `diagonal_pow`, `inv`, `pinv`, `solve` |
@@ -62,15 +62,15 @@ counterpart of each vector operation.
 Each example covers one topic, prints its results and asserts its key
 invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 
-- [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
+- [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces, and Fibonacci anyons; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
 - [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, plain arrays in the physical basis (no symmetry, and the SU(2) Heisenberg operator).
 - [rearrange](examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
-- [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
+- [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms; `planar_contract` for anyons.
 - [factorize](examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
-- [truncate](examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
+- [truncate](examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`; a complex tensor and its real `s`.
 - [matrix_functions](examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.
 - [threads](examples/threads.rs): a `CpuEngine` over a `Pool` with a `ProcBind` and a `CpuBatchPolicy`, and one engine per thread.
-- [errors](examples/errors.rs): matching typed errors, including `Unsupported` with `Alternative::Materialize`.
+- [errors](examples/errors.rs): matching typed errors, a cause recovered by its type, and `Unsupported` with `Alternative::Materialize`.
 - [autodiff](examples/autodiff.rs) (`--features autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
 - [krylov](examples/krylov.rs) (`--features krylov`): `eigsolve` and `linsolve` with a closure map.
 - [cuda](examples/cuda.rs) (`--features cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.

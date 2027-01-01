@@ -16,9 +16,6 @@ use symtn::sector::charge;
 include!("common/predicate_chains.rs");
 include!("common/predicate_chain_coefficients.rs");
 
-use crate::report;
-use report::Report;
-
 use num_complex::{Complex32, Complex64};
 use numerics::Numeric;
 use symtn::sector::U1;
@@ -148,12 +145,12 @@ macro_rules! check_family {
         assert!(project_hermitian!($engine, isometry)
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("tensors live on different spaces or block layouts"));
         assert!(project_antihermitian!($engine, isometry)
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("tensors live on different spaces or block layouts"));
 
         assert_projection("hermitian", &h, &value, 1.0, tol);
@@ -267,7 +264,7 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     assert!(project_hermitian!(engine, isometry)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("tensors live on different spaces or block layouts"));
 
     let tol = 1e-10;

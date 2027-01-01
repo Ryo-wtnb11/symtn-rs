@@ -13,9 +13,6 @@ use crate::su2::{su2_irrep, su2_rule};
 use crate::numerics;
 use crate::prepared;
 
-use crate::report;
-use report::Report;
-
 use std::fmt::Debug;
 use symtn::bounds::FactorScalar;
 use symtn::HermitianTol;
@@ -366,7 +363,7 @@ fn a_non_endomorphism_is_a_typed_error() {
     else {
         panic!("a rectangular stack has no eigendecomposition")
     };
-    assert!(error.report().contains("eigh requires an endomorphism"));
+    assert!(error.to_string().contains("eigh requires an endomorphism"));
 }
 
 fn bits<D: crate::numerics::Numeric>(data: &[D]) -> Vec<(u64, u64)> {

@@ -116,7 +116,9 @@ impl<E: fmt::Display> fmt::Display for CategoryAdmissionError<E> {
             Self::MissingCanonicalUnit => {
                 formatter.write_str("canonical-unit admission requires a canonical-unit category")
             }
-            Self::Codec(_) => formatter.write_str("the category codec rejected the unit"),
+            Self::Codec(error) => {
+                write!(formatter, "the category codec rejected the unit: {error}")
+            }
         }
     }
 }
@@ -146,7 +148,7 @@ pub(crate) fn admit_styles<E>(
 impl<E: std::error::Error + 'static> std::error::Error for CategoryAdmissionError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Codec(error) => Some(error),
+            Self::Codec(error) => error.source(),
             _ => None,
         }
     }
@@ -178,7 +180,7 @@ pub enum CategoryAdapterError<E> {
 impl<E: fmt::Display> fmt::Display for CategoryAdapterError<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Provider(_) => formatter.write_str("the fusion category failed"),
+            Self::Provider(error) => error.fmt(formatter),
             Self::ForeignObject {
                 sector: Some(sector),
             } => {
@@ -191,9 +193,10 @@ impl<E: fmt::Display> fmt::Display for CategoryAdapterError<E> {
                 formatter,
                 "the dimension of {sector:?} is not a finite positive f64"
             ),
-            Self::MalformedSymbolData(_) => {
-                formatter.write_str("symbol storage disagrees with its fusion multiplicities")
-            }
+            Self::MalformedSymbolData(error) => write!(
+                formatter,
+                "symbol storage disagrees with its fusion multiplicities: {error}"
+            ),
             Self::MalformedSymbolAxes { expected, actual } => write!(
                 formatter,
                 "symbol axes {actual:?} disagree with the fusion multiplicities {expected:?}"
@@ -206,14 +209,18 @@ impl<E: fmt::Display> fmt::Display for CategoryAdapterError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for CategoryAdapterError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Provider(error) => Some(error),
-            Self::MalformedSymbolData(error) => Some(error),
+            Self::Provider(error) => error.source(),
+            Self::MalformedSymbolData(error) => error.source(),
             _ => None,
         }
     }
 }
 
 /// An opaque, cloneable category failure that keeps its concrete source.
+///
+/// Its `Display` names the category and then prints the kept error, and its
+/// [`source`](std::error::Error::source) is that error itself: recover the
+/// type with `downcast_ref`.
 ///
 /// Equality is identity of the retained failure: clones compare equal, and
 /// two independently created failures are not promised equal, because an
@@ -242,7 +249,7 @@ impl fmt::Debug for CategoryFailure {
 
 impl fmt::Display for CategoryFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, formatter)
+        write!(formatter, "fusion category failed: {}", self.0)
     }
 }
 

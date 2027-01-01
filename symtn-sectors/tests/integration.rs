@@ -12,12 +12,15 @@ mod numerics;
 mod product_codec;
 #[path = "../../tests/support/sector_ids.rs"]
 mod sector_ids;
+#[path = "../../tests/support/error_chain.rs"]
+mod wrapped;
 
 mod abelian_cu1_values;
 mod builtin_rules;
 mod category_rule;
 mod downstream_contracts;
 mod enumerated_rule_equivalence;
+mod error_chain;
 mod fibonacci_providers;
 mod infallible_matches_checked_domain;
 mod infallible_tier_gate;

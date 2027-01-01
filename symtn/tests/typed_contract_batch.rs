@@ -1,7 +1,5 @@
 use crate::common::ErrorKind as _;
-use crate::report;
 use crate::su2::{su2_irrep, su2_rule};
-use report::Report;
 use symtn::{Dest, Engine};
 
 use crate::braiding_probe;
@@ -258,7 +256,7 @@ fn rejected_calls_case(case: Case<symtn::sector::U1, f64>) {
         .contract_into(engine, &rhs, case.spec(), Dest::overwrite(&mut destination))
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("operand stacks have different member counts"));
     assert_eq!(bits(engine, &destination), before);
     let mut wrong_destination = destination.select(engine, &[0]).unwrap();
@@ -272,7 +270,7 @@ fn rejected_calls_case(case: Case<symtn::sector::U1, f64>) {
         )
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("destination member count differs"));
     assert_eq!(bits(engine, &wrong_destination), wrong_before);
     let v = u1(&[(0, 1)]);

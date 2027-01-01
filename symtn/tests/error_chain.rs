@@ -1,119 +1,91 @@
-//! What: every facade error wrapper names only its own layer, so a reporter
-//! that walks `source()` prints each message of the chain exactly once.
-
-use std::error::Error as StdError;
+//! What: every facade wrapper prints its cause once, with the context that
+//! tells where it arose, and its `source` continues below the cause.
 
 use symtn::error::{
-    BatchError, CheckedGenericPlanError, CheckedGenericStructureError,
-    CheckedGenericTensorProductError, CoreError, FusionAlgebraError, OperationError,
+    BatchError, CheckedGenericTensorProductError, CoreError, DecodeError, EncodeError,
+    FusionAlgebraError, OperationError,
 };
-use symtn::sector::{SectorId, U1Irrep};
+use symtn::sector::CategoryFailure;
 use symtn::Error;
 
-/// The chain as a standard reporter prints it: each `Display`, outermost
-/// first.
-fn chain(error: &(dyn StdError + 'static)) -> Vec<String> {
-    std::iter::successors(Some(error), |&error| error.source())
-        .map(ToString::to_string)
-        .collect()
-}
+use crate::wrapped::{chain, Layered};
 
-fn u1(charge: i32) -> SectorId {
-    SectorId::from(U1Irrep::new(charge).unwrap())
-}
+#[test]
+fn wrappers_print_each_message_once() {
+    type Product = CheckedGenericTensorProductError<Layered>;
+    type Encode = EncodeError<Layered, Layered>;
+    type Decode = DecodeError<Layered, Layered>;
 
-fn core() -> CoreError {
-    CoreError::DimensionMismatch {
+    let core = CoreError::DimensionMismatch {
         expected: 3,
         actual: 5,
-    }
-}
-
-/// `error`'s chain shows `root`'s message exactly once, at its end.
-fn assert_printed_once(error: &(dyn StdError + 'static), root: &dyn StdError) {
-    let messages = chain(error);
-    let root = root.to_string();
-    let printed = messages.join(": ");
-    assert_eq!(printed.matches(&root).count(), 1, "{printed}");
-    assert_eq!(messages.last(), Some(&root), "{printed}");
-}
-
-#[test]
-fn facade_wrappers_print_each_message_once() {
-    let operation = OperationError::from(core());
-    let algebra = FusionAlgebraError::FusionNotRepresentable {
-        left: u1(i32::MAX),
-        right: u1(1),
     };
-    let cases: Vec<(Error, Box<dyn StdError>)> = vec![
-        (Error::Core(Box::new(core())), Box::new(core())),
-        (
-            Error::Operation(Box::new(operation.clone())),
-            Box::new(core()),
-        ),
-        (
-            Error::FusionAlgebra(Box::new(algebra.clone())),
-            Box::new(algebra),
-        ),
-    ];
-    for (error, root) in &cases {
-        assert_printed_once(error, root.as_ref());
-    }
-    assert_eq!(
-        chain(&Error::Operation(Box::new(operation))),
-        [
-            "tensor operation failed",
-            "invalid tensor structure",
-            "dimension mismatch: expected 3, got 5"
-        ]
-    );
-}
-
-#[test]
-fn batch_wrappers_print_each_message_once() {
-    let inner = Error::InvalidArgument("bad axis".into());
+    let algebra = || FusionAlgebraError::CategoryFailure(CategoryFailure::new(Layered));
+    let operation = || OperationError::FusionAlgebra(Box::new(algebra()));
     let solver = BatchError::Solver {
         block: 2,
-        source: inner.clone(),
+        source: Error::External(Layered.into()),
     };
-    assert_printed_once(&solver, &inner);
-    assert_eq!(
-        solver.to_string(),
-        "solver failed on coupled-sector block 2"
-    );
-
-    // `Operation` is the eager error itself, as that operation reports it.
-    let operation = BatchError::Operation(Error::Operation(Box::new(core().into())));
-    assert_eq!(
-        chain(&operation),
-        chain(&Error::Operation(Box::new(core().into())))
-    );
-    assert_printed_once(&operation, &core());
-}
-
-#[test]
-fn generic_wrappers_print_each_message_once() {
-    type Never = std::convert::Infallible;
-    let cases = [
+    for (error, want) in [
         (
-            Error::CheckedGenericStructure(
-                CheckedGenericStructureError::<Never>::Core(core()).into(),
-            ),
-            "checked Generic structure admission failed",
+            chain(&Error::Core(Box::new(core.clone()))),
+            core.to_string(),
         ),
         (
-            Error::CheckedGenericPlan(CheckedGenericPlanError::<Never>::Core(core()).into()),
-            "checked Generic operation plan failed",
+            chain(&Error::Operation(Box::new(operation()))),
+            "fusion category failed: middle / root".into(),
         ),
         (
-            Error::CheckedGenericTensorProduct(
-                CheckedGenericTensorProductError::<Never>::Core(core()).into(),
-            ),
-            "checked Generic tensor product failed",
+            chain(&Error::FusionAlgebra(Box::new(algebra()))),
+            "fusion category failed: middle / root".into(),
         ),
-    ];
-    for (error, message) in &cases {
-        assert_eq!(error.to_string(), *message);
-        assert_printed_once(error, &core());
+        (
+            chain(&Error::CheckedGenericStructure(Layered.into())),
+            "middle / root".into(),
+        ),
+        (
+            chain(&Error::CheckedGenericPlan(Layered.into())),
+            "middle / root".into(),
+        ),
+        (
+            chain(&Error::CheckedGenericTensorProduct(Layered.into())),
+            "middle / root".into(),
+        ),
+        (
+            chain(&Error::External(Layered.into())),
+            "middle / root".into(),
+        ),
+        (chain(&Product::Core(core.clone())), core.to_string()),
+        (chain(&Product::Provider(Layered)), "middle / root".into()),
+        (
+            chain(&Product::Operation(operation())),
+            "fusion category failed: middle / root".into(),
+        ),
+        (
+            chain(&solver),
+            "solver failed on coupled-sector block 2: middle / root".into(),
+        ),
+        (
+            chain(&BatchError::Operation(Error::External(Layered.into()))),
+            "middle / root".into(),
+        ),
+        (
+            chain(&Encode::Codec(Layered)),
+            "persistence codec error: middle / root".into(),
+        ),
+        (
+            chain(&Encode::Provider(Layered)),
+            "provider label error: middle / root".into(),
+        ),
+        (
+            chain(&Decode::Codec(Layered)),
+            "persistence codec error: middle / root".into(),
+        ),
+        (
+            chain(&Decode::Facade(Layered)),
+            "typed admission error: middle / root".into(),
+        ),
+    ] {
+        assert_eq!(error, want);
     }
 }

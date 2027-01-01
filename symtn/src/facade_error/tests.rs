@@ -13,29 +13,29 @@ fn lower_internal_invariants_are_the_facade_internal_error() {
     ));
 }
 
-/// `?` moves a rule-construction error into `External` and keeps it as the
-/// source, so `downcast_ref` recovers the original value.
+/// `?` moves a rule-construction error into `External`, from which
+/// `downcast_ref` recovers the original value.
 #[test]
-fn question_mark_keeps_the_source() {
+fn question_mark_keeps_the_cause() {
     use crate::sector::{GroupError, GroupId};
     fn build() -> Result<GroupId, Error> {
         Ok(GroupId::su(0)?)
     }
     let want = GroupId::su(0).unwrap_err();
     let err = build().unwrap_err();
-    assert!(matches!(err, Error::External(_)));
-    let source = std::error::Error::source(&err).unwrap();
-    assert_eq!(source.downcast_ref::<GroupError>(), Some(&want));
+    assert!(
+        matches!(&err, Error::External(cause) if cause.downcast_ref::<GroupError>() == Some(&want))
+    );
 }
 
 #[test]
-fn physical_provider_error_is_the_source() {
+fn physical_provider_error_is_the_cause() {
     use crate::sector::{GroupError, GroupId};
     let want = GroupId::su(0).unwrap_err();
     let err = physical_conversion_error(PhysicalConversionError::Provider(want.clone()));
-    assert!(matches!(err, Error::External(_)));
-    let source = std::error::Error::source(&err).unwrap();
-    assert_eq!(source.downcast_ref::<GroupError>(), Some(&want));
+    assert!(
+        matches!(&err, Error::External(cause) if cause.downcast_ref::<GroupError>() == Some(&want))
+    );
 }
 
 /// A wrapper whose payload is already the facade's error unwraps to it.
@@ -70,12 +70,11 @@ fn checked_plan_errors_reported_at_the_facade_leave_plan() {
         Error::Operation(operation)
             if matches!(*operation, OperationError::UnsupportedContractionBraiding { .. })
     ));
-    let plan = route(OperationError::ElementCountOverflow);
-    assert!(matches!(plan, Error::CheckedGenericPlan(_)));
+    let Error::CheckedGenericPlan(plan) = route(OperationError::ElementCountOverflow) else {
+        panic!("not a plan error")
+    };
     assert!(matches!(
-        std::error::Error::source(&plan).and_then(
-            |source| source.downcast_ref::<CheckedGenericPlanError<std::convert::Infallible>>()
-        ),
+        plan.downcast_ref::<CheckedGenericPlanError<std::convert::Infallible>>(),
         Some(CheckedGenericPlanError::Operation(
             OperationError::ElementCountOverflow
         ))

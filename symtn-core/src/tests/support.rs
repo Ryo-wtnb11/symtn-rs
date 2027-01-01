@@ -2142,7 +2142,6 @@ pub(super) fn assert_rigid_provider_error(
     error: CheckedGenericSymbolError<RigidSpyError>,
     expected: RigidSpyError,
 ) {
-    assert!(std::error::Error::source(&error).is_some());
     assert!(matches!(
         error,
         CheckedGenericSymbolError::Provider(actual) if actual == expected
