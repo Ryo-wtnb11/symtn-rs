@@ -67,7 +67,7 @@ macro_rules! row {
             // The checked mode reports a plan failure in a
             // `CheckedGeneric*` variant; the root cause is what both must
             // agree on.
-            Err(error) => Route::Failed(super::root_cause(&error)),
+            Err(error) => Route::Failed(error.to_string()),
         }
     };
 }

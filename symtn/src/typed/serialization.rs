@@ -133,8 +133,8 @@ pub enum EncodeError<C, P> {
 impl<C: fmt::Display, P: fmt::Display> fmt::Display for EncodeError<C, P> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Codec(_) => formatter.write_str("persistence codec error"),
-            Self::Provider(_) => formatter.write_str("provider label error"),
+            Self::Codec(error) => write!(formatter, "persistence codec error: {error}"),
+            Self::Provider(error) => write!(formatter, "provider label error: {error}"),
             Self::InvalidState(message) => write!(formatter, "invalid tensor state: {message}"),
             Self::LengthOverflow => formatter.write_str("length does not fit the v1 wire format"),
         }
@@ -148,8 +148,8 @@ where
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Codec(error) => Some(error),
-            Self::Provider(error) => Some(error),
+            Self::Codec(error) => error.source(),
+            Self::Provider(error) => error.source(),
             Self::InvalidState(_) | Self::LengthOverflow => None,
         }
     }
@@ -209,13 +209,13 @@ impl<C: fmt::Display, F: fmt::Display> fmt::Display for DecodeError<C, F> {
                 formatter,
                 "typed snapshot {resource} {actual} exceeds decode limit {limit}"
             ),
-            Self::Codec(_) => formatter.write_str("persistence codec error"),
+            Self::Codec(error) => write!(formatter, "persistence codec error: {error}"),
             Self::ScalarMismatch { actual, expected } => write!(
                 formatter,
                 "typed snapshot stores {actual} values, but {expected} was requested"
             ),
             Self::ProviderMismatch => formatter.write_str("resolved provider key does not match"),
-            Self::Facade(_) => formatter.write_str("typed admission error"),
+            Self::Facade(error) => write!(formatter, "typed admission error: {error}"),
         }
     }
 }
@@ -227,8 +227,8 @@ where
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Codec(error) => Some(error),
-            Self::Facade(error) => Some(error),
+            Self::Codec(error) => error.source(),
+            Self::Facade(error) => error.source(),
             Self::InvalidFormat(_)
             | Self::UnsupportedVersion { .. }
             | Self::LimitExceeded { .. }

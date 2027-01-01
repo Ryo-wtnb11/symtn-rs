@@ -14,9 +14,7 @@
 use crate::common;
 
 use crate::numerics;
-use crate::report;
 use crate::trace_cases;
-use report::Report;
 
 use crate::fixtures::counted_with;
 use common::{DevicePayload, DeviceRule};
@@ -107,8 +105,12 @@ fn rejections_match_the_host_in_order_and_do_no_device_work() {
         malformed
             .iter()
             .map(|pairs| {
-                let expected = case.tensor.trace_pairs(engine, pairs).unwrap_err().report();
-                let actual = source.trace_pairs(cuda, pairs).unwrap_err().report();
+                let expected = case
+                    .tensor
+                    .trace_pairs(engine, pairs)
+                    .unwrap_err()
+                    .to_string();
+                let actual = source.trace_pairs(cuda, pairs).unwrap_err().to_string();
                 assert_eq!(actual, expected, "device error text must be the Host's");
                 actual
             })

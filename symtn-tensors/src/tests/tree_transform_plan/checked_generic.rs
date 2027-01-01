@@ -677,11 +677,6 @@ fn checked_generic_plan_preserves_provider_sources_and_rejects_bad_f_r_shapes() 
             ),
             "{error:?}"
         );
-        assert_eq!(
-            std::error::Error::source(&error)
-                .and_then(|source| source.downcast_ref::<CheckedPlanSpyError>()),
-            Some(&CheckedPlanSpyError(call))
-        );
         // Checked planning is a standalone compile step: a failed provider
         // query cannot publish a partial cache entry or statistic.
         assert_owner_untouched(owner_activity());

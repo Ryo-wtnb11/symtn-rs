@@ -1101,15 +1101,10 @@ fn device_network_admission_refuses_a_cpu_engine_before_any_operand_check() {
     let cpu = &mut symtn::CpuEngine::serial();
     let error = cuda_operand_admission::<U1, f64>(&mut symtn::ExecContext::engines(cpu), &[], true)
         .unwrap_err();
-    let mut chain = error.to_string();
-    let mut source = std::error::Error::source(&error);
-    while let Some(cause) = source {
-        chain.push_str(&format!(": {cause}"));
-        source = cause.source();
-    }
+    let text = error.to_string();
     assert!(
-        chain.contains("unsupported") && chain.contains("CUDA engine"),
-        "{chain}"
+        text.contains("unsupported") && text.contains("CUDA engine"),
+        "{text}"
     );
 }
 
@@ -2297,5 +2292,8 @@ mod mixed_host {
 fn structure_cause<E: std::error::Error + 'static>(
     error: &symtn::Error,
 ) -> Option<&symtn::error::CheckedGenericStructureError<E>> {
-    std::error::Error::source(error)?.downcast_ref()
+    let symtn::Error::CheckedGenericStructure(cause) = error else {
+        return None;
+    };
+    cause.downcast_ref()
 }

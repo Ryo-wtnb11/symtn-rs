@@ -306,9 +306,9 @@ fn finite_extreme_input_passes_the_finite_input_stage() {
         ];
         for outcome in outcomes {
             if let Err(error) = outcome {
-                let (message, text) = nonfinite_factor_input::refusal(&error);
+                let text = error.to_string();
                 assert!(
-                    !message.is_some_and(|message| message.ends_with("input components must be finite")),
+                    !text.contains("input components must be finite"),
                     "{storage}: {text}"
                 );
             }

@@ -462,7 +462,7 @@ where
     /// permutation their braiding style refuses
     /// ([`crate::error::OperationError::UnsupportedBraidingStyle`]) in
     /// the same [`Error`], and other failures in [`Error::CheckedGenericPlan`]
-    /// with the concrete provider error preserved in its source. On CUDA a payload of another device or engine
+    /// with the concrete provider error held by the variant. On CUDA a payload of another device or engine
     /// is [`Error::PlacementMismatch`], before any device write.
     ///
     /// # CUDA storage

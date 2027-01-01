@@ -46,6 +46,37 @@
 //! # }
 //! ```
 //!
+//! # Writing and reading labels
+//!
+//! Every label argument takes the short written form ([`IntoSector`]); a label
+//! that symtn returns is the stored type, read by its methods:
+//!
+//! | Rule | Write | Stored label | Read |
+//! |---|---|---|---|
+//! | [`U1`] | `charge(-1)` | [`U1Irrep`] | `label.charge()`, an `i32` |
+//! | [`ZN`] | `charge(1)` | [`ZNIrrep`] | `label.charge()`, a `u32` below N |
+//! | [`Lie::su2`] | `spin(1) / 2` | [`LieIrrep`] | `label.spin()`, an `Option<HalfInt>` |
+//! | [`Product`] | `(charge(1), spin(1) / 2)` | [`ProductSector`] | `label.left()`, `label.right()` |
+//!
+//! To compare a stored label with a written one, turn the written one into a
+//! label of the rule with [`IntoSector::into_sector`]:
+//!
+//! ```
+//! use symtn::sector::{charge, spin, IntoSector, Lie, Product, U1};
+//! use symtn::GradedSpace;
+//!
+//! # fn main() -> Result<(), symtn::Error> {
+//! let rule = Product::new(U1, Lie::su2())?;
+//! let wanted = (charge(1), spin(1) / 2).into_sector(&rule)?;
+//! let v = GradedSpace::new(rule, [((charge(1), spin(1) / 2), 3)])?;
+//! let label = &v.sectors()?[0];
+//! assert_eq!(label.left().charge(), 1);
+//! assert_eq!(label.right().spin(), Some(spin(1) / 2));
+//! assert_eq!(*label, wanted);
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! # Product symmetries
 //!
 //! A product of rules is a rule: build it with [`Product::new`] and

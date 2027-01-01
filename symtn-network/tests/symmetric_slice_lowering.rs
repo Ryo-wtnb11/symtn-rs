@@ -180,12 +180,11 @@ fn unreachable_width_rejected() {
         &pair,
         &Sliced::to_width(GreedyDenseOptimizer, 17, SliceLabels::InternalOnly),
     );
-    let source = match &result {
-        Err(error @ Error::External(_)) => std::error::Error::source(error),
-        other => panic!("expected an external error, got {:?}", other.as_ref().err()),
+    let Err(Error::External(cause)) = &result else {
+        panic!("expected an external error, got {:?}", result.err());
     };
     assert!(matches!(
-        source.and_then(|source| source.downcast_ref::<ContractError>()),
+        cause.downcast_ref::<ContractError>(),
         Some(ContractError::SliceWidthUnreachable {
             target: 17,
             reached: 18,

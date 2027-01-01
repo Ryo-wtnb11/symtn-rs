@@ -188,7 +188,7 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
             .compose(engine, &narrow_s)
             .err()
             .unwrap()
-            .report()
+            .to_string()
             .contains("leg degeneracy mismatch"),
         "composing spectra on mismatched bond spaces must be refused"
     );
@@ -198,7 +198,7 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
         .compose(engine, &narrow_s)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("leg degeneracy mismatch"));
     let wide_vh = wide.svd_compact(engine, &[0, 1], &[2]).unwrap().vh;
     let result = narrow_s.compose(engine, &wide_vh);
@@ -207,7 +207,7 @@ fn compose_declines_a_compact_arm_it_cannot_prove() {
             && result
                 .err()
                 .unwrap()
-                .report()
+                .to_string()
                 .contains("leg degeneracy mismatch")
     );
 }
@@ -550,7 +550,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
         .contract(engine, &typed, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("contracted fusion leg duality flags do not match"));
     // The mirror direction needs its own case, because it is the `t · D` arm's
     // own leg comparison that has to reject it: `leg <- dual` contracted on its
@@ -561,7 +561,7 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
         .contract(engine, &s, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("contracted fusion leg duality flags do not match"));
     // A degeneracy mismatch on an otherwise well-oriented pair is the other way
     // the comparison earns its keep: nothing about the axis pattern is wrong, so
@@ -588,13 +588,13 @@ fn the_diagonal_contract_arm_declines_an_illegal_contraction() {
         )
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("leg degeneracy mismatch"));
     assert!(narrow_bond
         .contract(engine, &wide, ContractSpec::new(&[1], &[0], &[0], &[1]))
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("leg degeneracy mismatch"));
     // And a wrong-length axis list or a non-permutation output order is still
     // the expert layer's error rather than a fast-path answer. `[0, 2]` is the

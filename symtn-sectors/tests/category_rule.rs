@@ -2287,7 +2287,7 @@ fn checked_generic_r_of_an_absent_channel_is_empty() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn admission_errors_report_their_cause_and_keep_the_codec_error_as_source() {
+fn admission_errors_report_their_cause_and_keep_the_codec_error() {
     use std::error::Error as _;
 
     let style = CategoryRule::try_new(
@@ -2316,16 +2316,14 @@ fn admission_errors_report_their_cause_and_keep_the_codec_error_as_source() {
     assert!(unit.source().is_none());
 
     let codec = CategoryRule::try_new(ForeignUnit, RawU8).unwrap_err();
-    assert!(matches!(codec, CategoryAdmissionError::Codec(_)));
-    let source = codec.source().unwrap().downcast_ref::<FusionAlgebraError>();
     assert!(matches!(
-        source,
-        Some(FusionAlgebraError::CategoryFailure(_))
+        codec,
+        CategoryAdmissionError::Codec(FusionAlgebraError::CategoryFailure(_))
     ));
 }
 
 #[test]
-fn adapter_errors_name_their_failure_and_keep_authority_and_storage_sources() {
+fn adapter_errors_name_their_failure_and_keep_authority_and_storage_errors() {
     use std::error::Error as _;
 
     // The authority's own error, kept whole by an expert codec.
@@ -2333,11 +2331,6 @@ fn adapter_errors_name_their_failure_and_keep_authority_and_storage_sources() {
     let error = rule.try_fusion_channels(s(1), s(0)).unwrap_err();
     let provider = adapter_source::<AuthorityFailed>(&error);
     assert_eq!(provider, &CategoryAdapterError::Provider(AuthorityFailed));
-    assert!(provider
-        .source()
-        .unwrap()
-        .downcast_ref::<AuthorityFailed>()
-        .is_some());
 
     // A decoded object outside the category (index 3 unranks to 3).
     let error = rule.try_dual_sector(s(3)).unwrap_err();
@@ -2384,10 +2377,6 @@ fn adapter_errors_name_their_failure_and_keep_authority_and_storage_sources() {
         expected_len: Some(0),
     };
     assert_eq!(storage, &CategoryAdapterError::MalformedSymbolData(shape));
-    assert_eq!(
-        storage.source().unwrap().downcast_ref::<SymbolShapeError>(),
-        Some(&shape)
-    );
 
     let axes = CategoryAdapterError::<AuthorityFailed>::MalformedSymbolAxes {
         expected: vec![2, 2],
@@ -2414,18 +2403,15 @@ fn a_category_failure_reports_and_exposes_the_failure_it_keeps() {
 
     let error = cg(Faulty).try_fusion_channels(s(1), s(0)).unwrap_err();
     assert!(matches!(error, FusionAlgebraError::CategoryFailure(_)));
-    // The one `Display` check for this error type.
-    assert_eq!(error.to_string(), "fusion category failed");
-    let failure = error.source().unwrap();
+    let FusionAlgebraError::CategoryFailure(failure) = &error else {
+        unreachable!();
+    };
     // The failure's source is the authority's own error.
     assert!(failure
         .source()
         .unwrap()
         .downcast_ref::<AuthorityFailed>()
         .is_some());
-    let FusionAlgebraError::CategoryFailure(failure) = &error else {
-        unreachable!();
-    };
     // Equality is identity of the kept failure.
     assert_eq!(failure.clone(), *failure);
     assert_ne!(CategoryFailure::new(AuthorityFailed), *failure);

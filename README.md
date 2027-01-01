@@ -71,6 +71,11 @@ fn main() -> Result<(), Error> {
 }
 ```
 
+`contract` contracts any legs of two tensors whose symmetry braids like bosons
+or fermions. For anyons use `planar_contract`, which accepts contractions
+without leg crossings; the [contract example](symtn/examples/contract.rs) shows
+both.
+
 ## Documentation
 
 - [Crate guide and runnable examples](symtn/README.md#examples).

@@ -6,8 +6,6 @@ use symtn::sector::{charge, U1};
 use symtn::{Error, GradedSpace, Tensor};
 
 use crate::counting_alloc;
-use crate::report;
-use report::Report;
 
 fn tensor(n: usize, value: f64) -> Tensor<U1, f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -72,7 +70,7 @@ fn axpby_into_rejects_a_layout_mismatch_without_mutating_the_destination() {
                 if matches!(**operation, OperationError::SpaceMismatch { .. })
         ),
         "{}",
-        error.report()
+        error.to_string()
     );
     assert_eq!(destination.dense_data().unwrap(), &[2.0, 0.0, 0.0, 2.0]);
 }

@@ -77,13 +77,11 @@ fn zn_ids_are_canonical_charges_below_the_modulus() {
         })
     );
 
-    assert_eq!(
-        ZN::new(0).unwrap_err(),
-        FusionAlgebraError::UnrepresentableSectorLabel {
-            rule: RuleIdentity::of_type::<ZN>(),
-            label: "Z_N modulus must be nonzero".into(),
-        }
-    );
+    assert!(matches!(
+        ZN::new(0),
+        Err(FusionAlgebraError::CategoryFailure(failure))
+            if failure.to_string() == "fusion category failed: Z_N modulus must be nonzero"
+    ));
 }
 
 #[test]

@@ -1,4 +1,3 @@
-use crate::report;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 use symtn::Dest;
@@ -20,7 +19,6 @@ use symtn::{Complex64, Error, GradedSpace, StackedTensor, Tensor};
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use report::cause;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 enum Label {
@@ -1347,8 +1345,8 @@ fn factorization_leg_roles_keep_the_permute_braiding_boundary() {
     assert!(t.svd_compact(engine, &[0], &[1]).is_ok());
     let anyonic_permute = |error: &Error| {
         matches!(
-            cause::<OperationError>(error),
-            Some(OperationError::UnsupportedBraidingStyle {
+            error,
+            Error::Operation(cause) if matches!(**cause, OperationError::UnsupportedBraidingStyle {
                 style: BraidingStyleKind::Anyonic,
                 ..
             })
@@ -1440,11 +1438,11 @@ fn checked_generic_trace_gates_non_symmetric_braiding_before_the_pair_list() {
                 let error = result.expect_err("a non-symmetric trace is rejected");
                 assert!(
                     matches!(
-                        cause::<OperationError>(&error),
-                        Some(OperationError::UnsupportedContractionBraiding {
+                        &error,
+                        Error::Operation(cause) if matches!(**cause, OperationError::UnsupportedContractionBraiding {
                             operation: symtn::error::BraidingOp::Trace,
                             style,
-                        }) if *style == braiding
+                        } if style == braiding)
                     ),
                     "{braiding:?} {pairs:?}: {error:?}"
                 );

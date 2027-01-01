@@ -319,8 +319,5 @@ fn split_eigh_fault_ranking() {
     assert_eq!((placed[2], placed[5]), (G, H));
     let error = mixed.eigh_full(&mut hx, &[0], &[1], tol).unwrap_err();
     assert_eq!(error, expected);
-    assert_eq!(
-        crate::nonfinite_factor_input::refusal(&error).0,
-        Some("eigh input components must be finite")
-    );
+    assert_eq!(error.to_string(), "eigh input components must be finite");
 }

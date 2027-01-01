@@ -31,9 +31,7 @@
 //! charges and SU(2) spins, whose TensorKit order is the label order the hand
 //! selection breaks ties in, so the kept bond is part of the exact gate.
 
-use crate::report;
 use crate::su2::su2_irrep;
-use report::Report;
 
 use std::sync::Arc;
 use symtn::HermitianTol;
@@ -1291,7 +1289,7 @@ fn find_truncated_rejects_a_truncation_space_from_another_rule() {
     assert!(result
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("truncation space profile was built for a different fusion rule"));
 }
 
@@ -1306,13 +1304,13 @@ fn a_selection_from_another_leg_is_rejected_by_both_appliers() {
         .restrict_leg(engine, &[(0, &selection), (1, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 0 is not the leg"));
     assert!(tensor
         .restrict_leg(engine, &[(0, &selection)])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("axis 0 is not the leg"));
 }
 

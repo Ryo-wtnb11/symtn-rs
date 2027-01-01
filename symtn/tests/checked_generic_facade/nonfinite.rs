@@ -99,27 +99,31 @@ fn checked_generic_factorizations_refuse_nonfinite_input() {
         let errors = vec![
             (
                 "polar",
-                nonfinite_factor_input::refusal(
-                    &adjoint.left_polar(engine, &[0], &[1]).unwrap_err(),
-                ),
+                adjoint
+                    .left_polar(engine, &[0], &[1])
+                    .unwrap_err()
+                    .to_string(),
             ),
             (
                 "polar",
-                nonfinite_factor_input::refusal(
-                    &adjoint.right_polar(engine, &[0], &[1]).unwrap_err(),
-                ),
+                adjoint
+                    .right_polar(engine, &[0], &[1])
+                    .unwrap_err()
+                    .to_string(),
             ),
             (
                 "null",
-                nonfinite_factor_input::refusal(
-                    &adjoint.left_null(engine, &[0], &[1]).unwrap_err(),
-                ),
+                adjoint
+                    .left_null(engine, &[0], &[1])
+                    .unwrap_err()
+                    .to_string(),
             ),
             (
                 "null",
-                nonfinite_factor_input::refusal(
-                    &adjoint.right_null(engine, &[0], &[1]).unwrap_err(),
-                ),
+                adjoint
+                    .right_null(engine, &[0], &[1])
+                    .unwrap_err()
+                    .to_string(),
             ),
         ];
         assert_finite_input_refusals(errors, &format!("lazy adjoint {bad}"));

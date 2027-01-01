@@ -1030,5 +1030,8 @@ fn su3_octet() -> symtn_core::LieIrrep {
 fn plan_cause<E: std::error::Error + 'static>(
     error: &symtn::Error,
 ) -> Option<&CheckedGenericPlanError<E>> {
-    std::error::Error::source(error)?.downcast_ref()
+    let symtn::Error::CheckedGenericPlan(cause) = error else {
+        return None;
+    };
+    cause.downcast_ref()
 }

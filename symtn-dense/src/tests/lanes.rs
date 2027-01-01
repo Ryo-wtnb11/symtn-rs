@@ -7,7 +7,7 @@ use tcontract_exec::{BatchPolicy, BatchStrategy, Exec};
 use tenferro_cpu::threadteam::{self, DispatchCosts, WidthCosts};
 use tenferro_cpu::{CpuEngine, Pool};
 
-use super::counting_alloc;
+use super::{counting_alloc, wrapped};
 use crate::block_kernel::driver::OpKind;
 use crate::lanes::{
     allocate, lane_allocations, run_native, split_leaves, Assignment, Cut, Each,
@@ -1039,6 +1039,13 @@ fn every_assignment_lends_send_only_state() {
         let lent = if split { 1 } else { 4 };
         assert_eq!(lanes.iter().map(std::cell::Cell::get).sum::<usize>(), lent);
     }
+}
+
+/// A context's refusal prints as the context's own error.
+#[test]
+fn a_context_refusal_prints_its_cause_once() {
+    let refusal = Refusal::Context(wrapped::Layered);
+    assert_eq!(wrapped::chain(&refusal), "middle / root");
 }
 
 /// A refusal with its context's error forgotten, to compare across runners.

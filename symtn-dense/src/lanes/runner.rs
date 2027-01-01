@@ -234,7 +234,7 @@ impl<R: std::fmt::Display> std::fmt::Display for Refusal<R> {
 impl<R: std::error::Error + 'static> std::error::Error for Refusal<R> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Context(refused) => Some(refused),
+            Self::Context(refused) => refused.source(),
             _ => None,
         }
     }

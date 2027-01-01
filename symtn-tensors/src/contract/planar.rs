@@ -61,11 +61,10 @@ impl PlanarContractOrders {
     /// leg roles (open legs numbered left-ascending then right-ascending).
     ///
     /// A malformed spec reports exactly the ordinary contraction's error. A
-    /// contracted set that is not one boundary arc is
-    /// [`OperationError::InvalidAxisSet`] of that side; a pairing that does
-    /// not reverse orientation is `InvalidAxisSet` of `"rhs"`; an output that
-    /// is not a rotation of the open boundary is
-    /// [`OperationError::InvalidPermutation`] of `output_axes`. TensorKit
+    /// contracted set that is not one boundary arc, a pairing that does not
+    /// reverse orientation and an output that is not a rotation of the open
+    /// boundary are [`OperationError::InvalidArgument`]s that name the broken
+    /// condition and the alternative. TensorKit
     /// asserts the same conditions (`reorder_indices`) and `@planar` throws
     /// `ArgumentError`.
     ///
@@ -105,10 +104,11 @@ impl PlanarContractOrders {
                 .filter(|&p| on_arc(p) && !on_arc(p + lhs_rank - 1))
                 .collect();
             if starts.len() != 1 {
-                return Err(OperationError::InvalidAxisSet {
-                    tensor: "lhs",
-                    axes: lhs_axes.to_vec(),
-                    rank: lhs_rank,
+                return Err(OperationError::InvalidArgument {
+                    message: "the contraction is not planar: the contracted legs of the left tensor are not \
+                              adjacent on its boundary (codomain, then domain reversed); use \
+                              contract if the braiding is symmetric or, if the category has a \
+                              braiding, braid the legs first",
                 });
             }
             starts
@@ -132,10 +132,11 @@ impl PlanarContractOrders {
             .filter_map(|&start| reversed(start).map(|q0| (start, q0)))
             .collect();
         if starts.is_empty() {
-            return Err(OperationError::InvalidAxisSet {
-                tensor: "rhs",
-                axes: rhs_axes.to_vec(),
-                rank: rhs_rank,
+            return Err(OperationError::InvalidArgument {
+                message: "the contraction is not planar: the contracted legs of the right tensor are not \
+                          adjacent on its boundary (codomain, then domain reversed) in the reverse \
+                          of the left tensor's order; use contract if the braiding is symmetric \
+                          or, if the category has a braiding, braid the legs first",
             });
         }
 
@@ -227,9 +228,11 @@ impl PlanarContractOrders {
             }
         }
         best.map(|(_, orders)| orders)
-            .ok_or_else(|| OperationError::InvalidPermutation {
-                axes: output_axes.to_vec(),
-                rank: open_rank,
+            .ok_or_else(|| OperationError::InvalidArgument {
+                message:
+                    "the contraction is not planar: the output legs are not a rotation of the open \
+                          boundary; use contract if the braiding is symmetric or, if the category \
+                          has a braiding, braid the result",
             })
     }
 

@@ -308,13 +308,13 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     let recording = probe::record();
     assert!(matches!(
         lazy_device.norm(cpu),
-        Err(error) if error_chain(&error).contains("CUDA engine")
+        Err(error) if error.to_string().contains("CUDA engine")
     ));
     assert_eq!(reduction(&recording), 0);
     let recording = probe::record();
     assert!(matches!(
         lazy_device.zeros_like(cpu),
-        Err(error) if error_chain(&error).contains("CUDA engine")
+        Err(error) if error.to_string().contains("CUDA engine")
     ));
     assert_eq!(arithmetic(&recording), (0, 0));
     let device_clone = lazy_device.clone();
@@ -611,7 +611,7 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
             .axpby_into(cpu, Dest::scaled(&mut destination, 1.0, 0.5))
             .unwrap_err(),
     ] {
-        assert!(error_chain(&error).contains("CUDA engine"), "{error}");
+        assert!(error.to_string().contains("CUDA engine"), "{error}");
     }
     assert_eq!(symtn_dense::cuda_transfer_stats(), transfers);
     assert_eq!(
@@ -625,7 +625,7 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
 
     let spec = ContractSpec::new(&[1], &[0], &[0], &[1]);
     let error = host.contract(cuda, &host, spec).unwrap_err();
-    assert!(error_chain(&error).contains("CPU engine"), "{error}");
+    assert!(error.to_string().contains("CPU engine"), "{error}");
 }
 
 /// A repeated device contraction reuses the route its first call published.

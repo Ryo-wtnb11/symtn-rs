@@ -20,8 +20,6 @@
 //! correct reciprocal satisfies: `inv(2^k z) = 2^-k inv(z)`,
 //! `inv(conj z) = conj(inv z)`, and `z * inv(z) ≈ 1`.
 
-use crate::report;
-use report::Report;
 use symtn::sector::charge;
 
 use std::f64::consts::{E, FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
@@ -314,6 +312,6 @@ fn zero_entry_is_still_reported_as_a_singular_diagonal() {
         .inv(engine, &[0], &[1])
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("inv of a singular diagonal"));
 }

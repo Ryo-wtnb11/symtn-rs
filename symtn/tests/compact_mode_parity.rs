@@ -34,10 +34,8 @@
 //! multiplicity-free twist needs `Scalar = f64`). Fibonacci contract is
 //! anyonic and asserted as the unchanged `contract` rejection.
 
-use crate::report;
 #[cfg(feature = "cgc-gen")]
 use crate::su2::{su2_irrep, su2_rule};
-use report::{cause, report};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -857,7 +855,7 @@ where
                     Some(got)
                 }
                 (Err(got), Err(want)) => {
-                    assert_eq!(report(&got), report(&want), "{what}");
+                    assert_eq!(got.to_string(), want.to_string(), "{what}");
                     None
                 }
                 (got, want) => panic!(
@@ -1209,20 +1207,9 @@ where
     // Each error must be the dense route's mismatch of `t`'s leg against
     // the bond, not an earlier boundary.
     let message = |result: Result<Tensor<R, f64>, symtn::Error>| {
-        let error = result.unwrap_err();
-        assert!(
-            matches!(
-                cause::<symtn_core::CoreError>(&error),
-                Some(symtn_core::CoreError::LegDegeneracyMismatch { .. })
-            ) || matches!(
-                cause::<symtn::error::OperationError>(&error),
-                Some(symtn::error::OperationError::Core(
-                    symtn_core::CoreError::LegDegeneracyMismatch { .. }
-                ))
-            ),
-            "{error:?}"
-        );
-        format!("{error}")
+        let error = result.unwrap_err().to_string();
+        assert!(error.starts_with("leg degeneracy mismatch"), "{error}");
+        error
     };
     let one_leg = ContractSpec::new(&[1], &[0], &[0], &[1]);
     [
@@ -3240,27 +3227,26 @@ fn checked_trace_pairs_into_reports_the_same_error_cold_and_warm() {
         index.iter().sum::<usize>() as f64 + 1.0
     })
     .unwrap();
-    let eager = report(&source.trace_pairs(engine, &[(0, 2)]).unwrap_err());
+    let eager = source
+        .trace_pairs(engine, &[(0, 2)])
+        .unwrap_err()
+        .to_string();
     let mut right = Tensor::from_subblock_fn(engine, [&leg], [&leg], |_, _| 0.0).unwrap();
     let mut wrong = Tensor::from_subblock_fn(engine, [&leg, &leg], [&leg], |_, _| 0.0).unwrap();
     let mut seen = Vec::new();
     for pass in ["cold", "warm"] {
-        let right_error = report(
-            &source
-                .trace_pairs_into(engine, &[(0, 2)], Dest::scaled(&mut right, 1.0, 0.5))
-                .unwrap_err(),
-        );
+        let right_error = source
+            .trace_pairs_into(engine, &[(0, 2)], Dest::scaled(&mut right, 1.0, 0.5))
+            .unwrap_err()
+            .to_string();
         let wrong_error = source
             .trace_pairs_into(engine, &[(0, 2)], Dest::scaled(&mut wrong, 1.0, 0.5))
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
-            matches!(
-                cause::<symtn::error::OperationError>(&wrong_error),
-                Some(symtn::error::OperationError::SpaceMismatch { message }) if message.contains("destination")
-            ),
-            "{pass}: {wrong_error:?}"
+            wrong_error.starts_with("space mismatch") && wrong_error.contains("destination"),
+            "{pass}: {wrong_error}"
         );
-        let wrong_error = report(&wrong_error);
         assert_eq!(right_error, eager, "{pass}");
         seen.push((right_error, wrong_error));
         // Warms the source's trace structures on a valid pair.

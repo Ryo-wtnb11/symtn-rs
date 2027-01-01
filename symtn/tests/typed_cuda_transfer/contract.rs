@@ -246,7 +246,7 @@ fn typed_cuda_direct_supports_canonical_lazy_and_rejects_other_scopes_before_mut
         .compose(cuda, &zn4_device)
         .err()
         .unwrap()
-        .report()
+        .to_string()
         .contains("fusion rule mismatch"));
     assert_eq!(
         zn3_device

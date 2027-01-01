@@ -32,6 +32,8 @@ mod lie_groups;
 #[cfg(feature = "cgc-gen")]
 #[path = "../../tests/support/su3.rs"]
 mod su3;
+#[path = "../../tests/support/error_chain.rs"]
+mod wrapped;
 #[macro_use]
 #[path = "support/nonfinite_factor_input.rs"]
 mod nonfinite_factor_input;
@@ -41,8 +43,6 @@ mod prepared;
 // Only the eigh suites of this binary use the complex spectral fixtures.
 #[path = "prepared/complex_eigh.rs"]
 mod prepared_complex_eigh;
-#[path = "support/report.rs"]
-mod report;
 #[macro_use]
 mod single_precision_oracle;
 #[macro_use]

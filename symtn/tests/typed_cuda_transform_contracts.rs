@@ -16,8 +16,6 @@
 use crate::common::completed_transformers;
 use crate::fixtures::counted_with;
 
-use crate::report;
-use report::Report;
 use std::sync::Arc;
 use symtn::{Dest, Direction};
 
@@ -119,14 +117,14 @@ fn device_transform_rejections_happen_before_any_device_work() {
                 $call
             }
             .unwrap_err()
-            .report();
+            .to_string();
             let actual = {
                 let $e: &mut dyn symtn::Engine = &mut *cuda;
                 let $t = &device;
                 $call
             }
             .unwrap_err()
-            .report();
+            .to_string();
             assert_eq!(actual, expected, "device error text must be the Host's");
             actual
         }};
@@ -465,7 +463,7 @@ fn device_into_rejections_happen_before_any_device_work() {
             witness,
             source.permute_into(cuda, &[2, 0], &[1, 3], Dest::overwrite(&mut shared))
         );
-        assert!(error.report().contains("shares its storage"), "{error}");
+        assert!(error.to_string().contains("shares its storage"), "{error}");
     }
     drop(shared_handle);
     drop(host_shared_handle);
@@ -502,7 +500,7 @@ fn device_into_rejections_happen_before_any_device_work() {
             source.repartition_into(cuda, Dest::overwrite(&mut rank_three))
         );
         assert!(
-            error.report().contains("does not match source rank"),
+            error.to_string().contains("does not match source rank"),
             "{error}"
         );
     }
@@ -612,19 +610,19 @@ fn device_twist_rejections_happen_before_any_device_work() {
                 device
                     .twist(cuda, &[4], Direction::Forward)
                     .unwrap_err()
-                    .report(),
+                    .to_string(),
                 host.twist(engine, &[4], Direction::Forward)
                     .unwrap_err()
-                    .report(),
+                    .to_string(),
             ),
             (
                 device
                     .twist(cuda, &[1, 9], Direction::Inverse)
                     .unwrap_err()
-                    .report(),
+                    .to_string(),
                 host.twist(engine, &[1, 9], Direction::Inverse)
                     .unwrap_err()
-                    .report(),
+                    .to_string(),
             ),
         ]
     });

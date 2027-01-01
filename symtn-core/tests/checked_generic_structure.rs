@@ -1,4 +1,4 @@
-use std::{cell::Cell, error::Error, fmt};
+use std::{cell::Cell, fmt};
 
 use symtn_core::{
     structure_cache_info, BraidingStyleKind, CheckedGenericFusion, CheckedGenericStructureError,
@@ -311,12 +311,6 @@ fn checked_generic_structure_preserves_order_and_never_publishes_on_provider_fai
             .unwrap_err();
         assert!(
             matches!(error, CheckedGenericStructureError::Provider(ToyError(actual)) if actual == fail)
-        );
-        assert_eq!(
-            error
-                .source()
-                .and_then(|source| source.downcast_ref::<ToyError>()),
-            Some(&ToyError(fail))
         );
         assert_eq!(
             before,

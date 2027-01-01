@@ -38,7 +38,7 @@ length), never the category. That sequence must determine the category, as
 fusion-symbols' `FusionCategory` contract requires ("category equality and
 hashing use full mathematical identity").
 `FusionAlgebraError` distinguishes invalid IDs, unrepresentable labels or
-fusion outcomes, and category failures with their source errors.
+fusion outcomes, and category failures with their causes.
 
 Implement `CategoryCodec` only for labels, numbering, or validation order of
 your own. Its `admit` hook admits an operation's inputs (`CategoryOperation`)

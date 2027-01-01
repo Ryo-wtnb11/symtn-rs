@@ -23,12 +23,11 @@ const NOT_ISO_SOLVE: &str =
 const NOT_ISO_INV: &str = "space mismatch: inv requires isomorphic codomain and domain";
 const NOT_ENDO: &str = "space mismatch: exp requires an endomorphism (codomain == domain)";
 
-/// The row text of a result: `ok`, or the error's root cause without the
-/// checked mode's `CheckedGeneric*` wrapper.
-fn text<T, E: std::error::Error + 'static>(result: &Result<T, E>) -> String {
+/// The row text of a result: `ok`, or the error's message.
+fn text<T, E: std::fmt::Display>(result: &Result<T, E>) -> String {
     match result {
         Ok(_) => "ok".to_string(),
-        Err(error) => super::root_cause(error),
+        Err(error) => error.to_string(),
     }
 }
 

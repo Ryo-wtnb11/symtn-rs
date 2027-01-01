@@ -41,8 +41,6 @@
 //! - Checked Generic and complex-coefficient rules have no CUDA methods
 //!   (compile-time absent).
 
-use crate::report;
-use report::Report;
 use symtn::{Dest, Engine};
 
 use num_complex::Complex64;
@@ -359,7 +357,7 @@ macro_rules! storage_rows {
         ));
         // `a` is not Hermitian; malformed axes are the permute's error.
         let result = a.eigh_full($engine, &[0], &[1], tol);
-        assert!(matches!(result, Err(Error::Operation(_))) && result.err().unwrap().report().contains("eigh requires Hermitian coupled-sector blocks"));
+        assert!(matches!(result, Err(Error::Operation(_))) && result.err().unwrap().to_string().contains("eigh requires Hermitian coupled-sector blocks"));
         assert!(matches!(
             h.eigh_full($engine, &[0], &[0], tol),
             Err(Error::Operation(op)) if matches!(*op, OperationError::InvalidPermutation { .. })

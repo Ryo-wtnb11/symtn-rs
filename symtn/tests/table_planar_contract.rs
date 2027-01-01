@@ -260,32 +260,27 @@ fn non_planar_specs_are_rejected(case: &Case) {
         (
             "same_orientation",
             ContractSpec::new(&[2, 0], &[2, 0], &[0, 1], &[2, 3]),
-            "rhs",
+            "legs of the right tensor",
         ),
         (
             "not_an_arc",
             ContractSpec::new(&[0, 3], &[0, 1], &[0, 1], &[2, 3]),
-            "lhs",
+            "legs of the left tensor",
         ),
         (
             "not_a_rotation",
             ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2]),
-            "",
+            "output legs",
         ),
     ];
-    for (name, spec, side) in rejected {
+    for (name, spec, condition) in rejected {
         let error = a.planar_contract(engine, &b, spec).unwrap_err();
-        match (side, &error) {
-            ("", Error::Operation(op)) => assert!(
-                matches!(**op, OperationError::InvalidPermutation { .. }),
-                "{name}: {error:?}"
-            ),
-            (side, Error::Operation(op)) => assert!(
-                matches!(**op, OperationError::InvalidAxisSet { tensor, .. } if tensor == side),
-                "{name}: {error:?}"
-            ),
-            _ => panic!("{name}: {error:?}"),
-        }
+        assert!(
+            matches!(&error, Error::Operation(op)
+                if matches!(**op, OperationError::InvalidArgument { message }
+                    if message.contains("not planar") && message.contains(condition))),
+            "{name}: {error:?}"
+        );
         let mut destination = case.filled("dst", 2, 2);
         let before = destination.dense_data().unwrap().to_vec();
         let into = a
@@ -375,7 +370,7 @@ macro_rules! bosonic_planar_is_contract {
         );
         // Planarity is checked for Bosonic rules too (as `@planar`).
         assert!(matches!(a
-            .planar_contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2])), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidPermutation { rank: 4, .. })));
+            .planar_contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2])), Err(symtn::Error::Operation(e)) if matches!(*e, symtn::error::OperationError::InvalidArgument { .. })));
         assert!(a
             .contract($engine, &b, ContractSpec::new(&[0, 2], &[2, 0], &[1, 0], &[3, 2]))
             .is_ok());

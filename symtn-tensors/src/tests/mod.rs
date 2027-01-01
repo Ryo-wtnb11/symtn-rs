@@ -1833,6 +1833,8 @@ fn assert_tree_multi_keyed_dtype<T>(
 
 mod adjoint_memo;
 
+mod error_chain;
+
 mod logical_homspace;
 
 mod alternating_bicharacter;

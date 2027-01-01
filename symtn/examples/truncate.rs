@@ -1,12 +1,12 @@
 //! Truncated SVD of a map with singular values 3, 1 (charge 0) and 0.5
 //! (charge 1): `svd_trunc` under a rank, a relative-error and a combined
-//! policy, the same cut as `find_truncated` + `restrict_leg`, and
-//! `embed_leg` back onto the full bond.
+//! policy, the same cut as `find_truncated` + `restrict_leg`, `embed_leg`
+//! back onto the full bond, and the same for a complex tensor.
 //!
 //! Run with `cargo run -p symtn --example truncate`.
 
 use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Error, GradedSpace, Svd, Tensor, Truncation};
+use symtn::{Complex64, CpuEngine, Error, GradedSpace, Svd, Tensor, Truncation};
 
 fn main() -> Result<(), Error> {
     let engine = &mut CpuEngine::serial();
@@ -45,6 +45,14 @@ fn main() -> Result<(), Error> {
     let u_full = u1.embed_leg(engine, &[(1, pick)])?;
     assert_eq!(u_full.domain(), u.domain());
     assert!((u_full.norm(engine)? - 1.0).abs() < 1e-12);
+
+    // Singular values are real, so `s` of a complex tensor is a real tensor:
+    // convert it before composing it with `u` or `vh`.
+    let z = Tensor::<_, Complex64>::rand_with_seed(engine, [&v], [&v], 1)?;
+    let (Svd { u, s, vh }, info) = z.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
+    let s = s.convert::<Complex64>(engine)?;
+    let usv = u.compose(engine, &s)?.compose(engine, &vh)?;
+    assert!((z.sub(engine, &usv)?.norm(engine)? - info.error).abs() < 1e-12);
 
     println!("rank-1 error {}, policy error {}", found.error, cut.error);
     println!("truncate: assertions passed");

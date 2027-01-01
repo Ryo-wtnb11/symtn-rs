@@ -11,7 +11,6 @@
 //! select(space(tsrc), p)` comes before it. The device variants run with
 //! `--features cuda -- --ignored`.
 
-use crate::report;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use symtn::{Dest, Engine};
 
@@ -19,23 +18,20 @@ use std::sync::Arc;
 
 #[cfg(feature = "cgc-gen")]
 use crate::common::su_irrep;
-use report::cause;
-use symtn::error::OperationError;
 use symtn::{Complex64, GradedSpace, Tensor};
 
-/// The misuse class an error reports, read from its typed operation cause
-/// (both fusion modes' facade errors carry the same one).
-fn class(error: impl std::error::Error + 'static) -> &'static str {
-    match cause::<OperationError>(&error) {
-        Some(OperationError::InvalidAxisSet {
-            tensor: "trace pairs",
-            ..
-        }) => "pair list",
-        Some(OperationError::SpaceMismatch { message }) if message.contains("mutually dual") => {
-            "non-dual pair"
-        }
-        Some(OperationError::SpaceMismatch { .. }) => "destination space",
-        _ => panic!("unclassified trace error: {error:?}"),
+/// The misuse class an error reports, read from its message: the cause's own
+/// in both fusion modes.
+fn class(error: impl std::error::Error) -> &'static str {
+    let text = error.to_string();
+    if text.starts_with("invalid trace pairs axis set") {
+        "pair list"
+    } else if text.starts_with("space mismatch") && text.contains("mutually dual") {
+        "non-dual pair"
+    } else if text.starts_with("space mismatch") {
+        "destination space"
+    } else {
+        panic!("unclassified trace error: {error:?}")
     }
 }
 

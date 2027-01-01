@@ -990,7 +990,7 @@ fn device_davidson_equals_the_host_solve() {
 }
 
 /// `?` from a solver: a vector error comes back as itself; any other solver
-/// error is `External`, with the krylov error as its source.
+/// error is `External`, holding the krylov error.
 #[test]
 fn solver_error_converts() {
     let _serial = crate::counting_alloc::serial();
@@ -998,10 +998,11 @@ fn solver_error_converts() {
     let vector = Error::from(krylov::Error::Vector(Error::RuleMismatch));
     assert_eq!(vector, Error::RuleMismatch);
     let solver = Error::from(krylov::Error::<Error>::ZeroStartVector);
-    assert!(matches!(solver, Error::External(_)));
-    let source = std::error::Error::source(&solver).unwrap();
+    let Error::External(cause) = solver else {
+        panic!("{solver:?}")
+    };
     assert!(matches!(
-        source.downcast_ref::<krylov::Error<Error>>(),
+        cause.downcast_ref::<krylov::Error<Error>>(),
         Some(krylov::Error::ZeroStartVector)
     ));
 }

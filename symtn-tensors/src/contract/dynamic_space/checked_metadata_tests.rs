@@ -523,7 +523,7 @@ fn metadata_error_maps_to_the_exact_codec_cause() {
 #[test]
 fn algebra_error_maps_to_exact_operation_cause() {
     // What: the operation boundary owns the exact lowered U1 closure
-    // cause and exposes it through the standard error source chain.
+    // cause.
     let overflow = FusionTreeHomSpace::new(
         FusionProductSpace::new([
             SectorLeg::new([(U1Irrep::new(i32::MAX).unwrap(), 1)], false),
@@ -536,15 +536,7 @@ fn algebra_error_maps_to_exact_operation_cause() {
         right: u1(1),
     };
     let error = checked_layout_primer(&U1, &overflow).unwrap_err();
-    assert_eq!(
-        error,
-        OperationError::FusionAlgebra(Box::new(expected.clone()))
-    );
-    assert_eq!(
-        std::error::Error::source(&error)
-            .and_then(|source| source.downcast_ref::<FusionAlgebraError>()),
-        Some(&expected)
-    );
+    assert_eq!(error, OperationError::FusionAlgebra(Box::new(expected)));
 }
 
 fn assert_lowered_root_failure<R>(

@@ -84,6 +84,26 @@
 //! process-wide store and the idle step results of a network call in the engine
 //! that ran it.
 //!
+//! One call holds the engine, so a call cannot be an argument of another one
+//! (`a.scale(engine, 1.0 / a.norm(engine)?)` is the borrow error E0499): bind
+//! the inner result first.
+//!
+//! ```
+//! # use symtn::sector::{charge, U1};
+//! # let engine = &mut symtn::CpuEngine::serial();
+//! # let v = symtn::GradedSpace::new(U1, [(charge(0), 2)])?;
+//! # let a: symtn::Tensor<_, f64> = symtn::Tensor::rand_with_seed(engine, [&v], [&v], 1)?;
+//! let norm = a.norm(engine)?;
+//! let unit = a.scale(engine, 1.0 / norm)?;
+//! # assert!((unit.norm(engine)? - 1.0).abs() < 1e-12);
+//! # Ok::<(), symtn::Error>(())
+//! ```
+//!
+//! **Which contraction.** [`Tensor::contract`] takes any legs and needs a
+//! symmetric braiding (bosonic or fermionic). For anyons, and for any category
+//! without a braiding, use [`Tensor::planar_contract`], which takes the same
+//! [`ContractSpec`] as long as no legs cross, or [`Tensor::compose`].
+//!
 //! **Parallelism.** One engine runs one operation at a time; to run
 //! operations concurrently, hold one engine per thread and share the
 //! tensors; the structure caches and the plan store are shared by every
@@ -102,15 +122,15 @@
 //! invariants. Run a Host example with `cargo run -p symtn --example NAME`;
 //! the network example belongs to `symtn-network`.
 //!
-//! - [spaces](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
+//! - [spaces](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces, and Fibonacci anyons; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
 //! - [tensors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, plain arrays in the physical basis (no symmetry, and the SU(2) Heisenberg operator).
 //! - [rearrange](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
-//! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
+//! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms; `planar_contract` for anyons.
 //! - [factorize](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
-//! - [truncate](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
+//! - [truncate](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`; a complex tensor and its real `s`.
 //! - [matrix_functions](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.
 //! - [threads](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/threads.rs): a `CpuEngine` over a `Pool` with a `ProcBind` and a `CpuBatchPolicy`, and one engine per thread.
-//! - [errors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/errors.rs): matching typed errors, including `Unsupported` with `Alternative::Materialize`.
+//! - [errors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/errors.rs): matching typed errors, a cause recovered by its type, and `Unsupported` with `Alternative::Materialize`.
 //! - [autodiff](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/autodiff.rs) (feature `autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
 //! - [krylov](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/krylov.rs) (feature `krylov`): `eigsolve` and `linsolve` with a closure map.
 //! - [cuda](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/cuda.rs) (feature `cuda`, needs a device): `place`, device `compose` and `svd_trunc`, compared with Host.

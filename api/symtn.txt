@@ -399,6 +399,9 @@ impl core::cmp::PartialEq for symtn::error::ExternalError
 pub fn symtn::error::ExternalError::eq(&self, &Self) -> bool
 impl core::fmt::Debug for symtn::error::ExternalError
 pub fn symtn::error::ExternalError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::ops::deref::Deref for symtn::error::ExternalError
+pub type symtn::error::ExternalError::Target = (dyn core::error::Error + core::marker::Send + core::marker::Sync)
+pub fn symtn::error::ExternalError::deref(&self) -> &Self::Target
 impl<E: core::error::Error + core::marker::Send + core::marker::Sync + 'static> core::convert::From<E> for symtn::error::ExternalError
 pub fn symtn::error::ExternalError::from(E) -> Self
 pub mod symtn::expert

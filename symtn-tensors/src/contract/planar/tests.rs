@@ -58,20 +58,24 @@ fn composition_shapes_are_identity_transposes() {
 
 #[test]
 fn non_planar_specs_are_rejected_by_condition() {
+    let not_planar = |orders: Result<_, OperationError>, condition: &str| {
+        matches!(orders, Err(OperationError::InvalidArgument { message })
+            if message.contains("not planar") && message.contains(condition))
+    };
     // Same orientation: walking A's arc forward walks B's forward too.
-    assert!(matches!(
+    assert!(not_planar(
         orders((2, 4), (2, 4), &[0, 2], &[0, 2], &[0, 1], &[2, 3]),
-        Err(OperationError::InvalidAxisSet { tensor: "rhs", .. })
+        "legs of the right tensor"
     ));
     // A's contracted axes a, d are not adjacent on (a b d c).
-    assert!(matches!(
+    assert!(not_planar(
         orders((2, 4), (2, 4), &[0, 3], &[1, 0], &[0, 1], &[2, 3]),
-        Err(OperationError::InvalidAxisSet { tensor: "lhs", .. })
+        "legs of the left tensor"
     ));
     // The output swaps two of A's open legs: not a rotation.
-    assert!(matches!(
+    assert!(not_planar(
         orders((2, 4), (2, 4), &[0, 2], &[2, 0], &[1, 0], &[3, 2]),
-        Err(OperationError::InvalidPermutation { .. })
+        "output legs"
     ));
     // Malformed specs keep the ordinary contraction's errors.
     assert!(matches!(

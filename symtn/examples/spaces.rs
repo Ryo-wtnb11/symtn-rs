@@ -1,12 +1,13 @@
 //! Graded spaces under each built-in symmetry: none (`ℂ^n`), U(1), Z_3,
-//! fermion parity, SU(2), CU(1) and a product, with `dual`, `fuse`, `oplus`, `unitspace`,
-//! `dim`, `degeneracy` and `sectors`.
+//! fermion parity, SU(2), CU(1), a product and Fibonacci anyons, with `dual`,
+//! `fuse`, `oplus`, `unitspace`, `dim`, `degeneracy` and `sectors`.
 //!
 //! Run with `cargo run -p symtn --example spaces`.
 
 use symtn::sector::{
-    charge, spin, FermionParity, FermionParityIrrep, Lie, Product, Trivial, TrivialIrrep, CU1, U1,
-    ZN,
+    charge, spin, CategoryRule, EnumeratedCodec, FermionParity, FermionParityIrrep, Lie,
+    MultiplicityFreeFusion, Product, SectorCodec, SectorId, TableCategory, Trivial, TrivialIrrep,
+    CU1, U1, ZN,
 };
 use symtn::{Error, GradedSpace};
 
@@ -47,6 +48,15 @@ fn main() -> Result<(), Error> {
     let p = GradedSpace::new(rule, [((FermionParityIrrep::ODD, charge(1)), 1)])?;
     let pp = p.fuse(&p)?;
     assert_eq!(pp.degeneracy((FermionParityIrrep::EVEN, charge(2)))?, 1);
+
+    // Fibonacci anyons: a category from a table becomes a rule through
+    // `CategoryRule`. Ids number its objects: 0 is the unit, 1 is tau.
+    let codec = EnumeratedCodec::<MultiplicityFreeFusion>::new();
+    let fib = CategoryRule::try_new(TableCategory::fibonacci(), codec)?;
+    let tau = fib.decode_sector(SectorId::new(1))?;
+    let t = GradedSpace::new(fib, [(tau, 1)])?;
+    assert!((t.dim()? - (1.0 + 5f64.sqrt()) / 2.0).abs() < 1e-12); // golden ratio
+    assert_eq!(t.fuse(&t)?.sectors()?.len(), 2); // tau x tau = 1 + tau
 
     println!("U(1) sectors {:?}, dim {}", v.sectors()?, v.dim()?);
     println!("SU(2) sectors {:?}, dim {}", s.sectors()?, s.dim()?);

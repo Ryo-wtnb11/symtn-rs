@@ -23,6 +23,8 @@ mod solve;
 mod tensor;
 mod triangular_solve;
 mod view;
+#[path = "../../../tests/support/error_chain.rs"]
+mod wrapped;
 
 /// The CUDA engine on device 0.
 #[cfg(feature = "cuda")]

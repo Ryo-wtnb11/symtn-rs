@@ -789,10 +789,9 @@ impl std::fmt::Display for BatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MemberRejected { members } => write!(f, "batch members rejected: {members:?}"),
-            Self::Solver { block, .. } => {
-                write!(f, "solver failed on coupled-sector block {block}")
+            Self::Solver { block, source } => {
+                write!(f, "solver failed on coupled-sector block {block}: {source}")
             }
-            // Transparent: the eager operation's own error, reported as is.
             Self::Operation(error) => error.fmt(f),
         }
     }
@@ -802,7 +801,7 @@ impl std::error::Error for BatchError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::MemberRejected { .. } => None,
-            Self::Solver { source, .. } => Some(source),
+            Self::Solver { source, .. } => std::error::Error::source(source),
             Self::Operation(error) => std::error::Error::source(error),
         }
     }

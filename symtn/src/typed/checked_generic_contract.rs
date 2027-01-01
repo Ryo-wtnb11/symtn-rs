@@ -720,7 +720,7 @@ where
     /// for an out-of-range or repeated axis, then `SpaceMismatch` for legs
     /// that are not mutually dual, in both admission modes. Trace execution failures return their
     /// corresponding [`Error`] variant. If required pivotal data is unavailable, the original
-    /// provider error is available as the source. On CUDA storage,
+    /// provider error is held by the variant. On CUDA storage,
     /// [`Error::PlacementMismatch`] last. A failed trace returns no output
     /// tensor.
     ///
