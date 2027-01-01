@@ -301,7 +301,7 @@ impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::Entry
 pub struct symtn_dense::machine_profile::MachineProfile
 impl symtn_dense::machine_profile::MachineProfile
 pub fn symtn_dense::machine_profile::MachineProfile::entries(&self) -> impl core::iter::traits::iterator::Iterator<Item = &symtn_dense::machine_profile::Entry>
-pub fn symtn_dense::machine_profile::MachineProfile::find(&self, &str, u32, &[(&str, alloc::string::String)]) -> core::result::Result<&symtn_dense::machine_profile::Entry, core::option::Option<alloc::string::String>>
+pub fn symtn_dense::machine_profile::MachineProfile::find<'k>(&self, &str, u32, impl core::ops::function::FnOnce() -> alloc::vec::Vec<(&'k str, alloc::string::String)>) -> core::result::Result<&symtn_dense::machine_profile::Entry, core::option::Option<alloc::string::String>>
 pub fn symtn_dense::machine_profile::MachineProfile::parse(impl core::convert::Into<std::path::PathBuf>, &str) -> Self
 pub fn symtn_dense::machine_profile::MachineProfile::process() -> &'static Self
 pub fn symtn_dense::machine_profile::MachineProfile::read(&std::path::Path) -> Self

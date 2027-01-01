@@ -1362,7 +1362,10 @@ version: a GPU's name, compute capability, SM count, shared memory per SM
 and driver version (tenferro exposes no cuSOLVER version), or a host's
 kernel class, CPU brand (Linux with a cpuinfo `model name`, so not most ARM
 Linux systems), logical CPU count and thread budget; thread pinning is not
-part of it and only affects how well the widths are priced.
+part of it and only affects how well the widths are priced. The host's
+identity is read, once per process, only when the file has a well-formed
+movement entry of the current model version: some Linux kernels sleep 10 ms in
+a read of `/proc/cpuinfo`.
 Each engine resolves its entries once into its extension store. An entry
 that does not match or does not parse is ignored, never an error, since
 these tables change only speed and rounding;
