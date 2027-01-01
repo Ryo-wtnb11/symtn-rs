@@ -285,7 +285,7 @@ impl TensorContractBackend<f64, f64> for FailingBackend {
         strides: [usize; 3],
         ops: [symtn_operations::fusion_replay::MatrixOp; 2],
         alpha: f64,
-        beta: f64,
+        init: symtn_operations::ContractDestinationInit<f64>,
     ) -> Result<(), OperationError> {
         use symtn_operations::fusion_replay::MatrixOp;
         let identity = ops == [MatrixOp::Identity; 2];
@@ -319,7 +319,7 @@ impl TensorContractBackend<f64, f64> for FailingBackend {
                 strides,
                 ops,
                 alpha,
-                beta,
+                init,
             )?;
         }
         Ok(())

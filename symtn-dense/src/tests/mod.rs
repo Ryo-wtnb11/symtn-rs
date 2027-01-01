@@ -455,7 +455,10 @@ fn assert_values_only_for_compiled_cpu_provider() {
         assert_f64_close(*actual, expected, 1.0e-12);
     }
 }
-fn batch_job(shape: (usize, usize, usize), offsets: (usize, usize, usize)) -> DenseGemmBatchJob {
+pub(crate) fn batch_job(
+    shape: (usize, usize, usize),
+    offsets: (usize, usize, usize),
+) -> DenseGemmBatchJob {
     DenseGemmBatchJob {
         rows: shape.0,
         contracted: shape.1,
@@ -464,6 +467,19 @@ fn batch_job(shape: (usize, usize, usize), offsets: (usize, usize, usize)) -> De
         lhs_offset: offsets.1,
         rhs_offset: offsets.2,
     }
+}
+
+/// Blocks of the given extents filling a member, with the member strides.
+pub(crate) fn packed_jobs(
+    blocks: &[(usize, usize, usize)],
+) -> (Vec<DenseGemmBatchJob>, [usize; 3]) {
+    let mut ends = [0; 3];
+    let jobs = blocks.iter().map(|&(m, k, n)| {
+        let [dst, lhs, rhs] = ends;
+        ends = [dst + m * n, lhs + m * k, rhs + k * n];
+        batch_job((m, k, n), (dst, lhs, rhs))
+    });
+    (jobs.collect(), ends)
 }
 // ---------------------------------------------------------------------------
 // Identity batch dispatch: one strided rank-3 dot iff the batch is one

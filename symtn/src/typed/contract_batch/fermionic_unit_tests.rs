@@ -30,9 +30,9 @@ impl Rank2Gemm<f64> for Count {
         _: [usize; 3],
         _: [MatrixOp; 2],
         alpha: f64,
-        beta: f64,
+        init: symtn_tensors::ContractDestinationInit<f64>,
     ) -> Result<(), OperationError> {
-        assert_eq!(beta, 0.0);
+        assert_eq!(init.active_beta(), 0.0);
         self.calls += 1;
         self.members = members;
         self.jobs += jobs.len();
@@ -469,9 +469,8 @@ fn check_signed_classes<R>(
                     .unwrap(),
                 &StackedStorageView::new::<f64>(&lhs, lhs_len, members, lhs_len).unwrap(),
                 &StackedStorageView::new::<f64>(&rhs, rhs_len, members, rhs_len).unwrap(),
-                true,
                 1.0,
-                0.0,
+                symtn_tensors::ContractDestinationInit::Axpby(0.0),
             )
             .unwrap();
         // The first class also zero-fills the inactive destination ranges.
@@ -493,9 +492,8 @@ fn check_signed_classes<R>(
                         .unwrap(),
                     &StackedStorageView::new::<f64>(&lhs, lhs_len, members, lhs_len).unwrap(),
                     &StackedStorageView::new::<f64>(&rhs, rhs_len, members, rhs_len).unwrap(),
-                    true,
                     1.0,
-                    0.0,
+                    symtn_tensors::ContractDestinationInit::Axpby(0.0),
                 )
                 .unwrap_err();
             assert!(matches!(

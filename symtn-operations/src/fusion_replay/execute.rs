@@ -98,7 +98,6 @@ where
         G: Rank2Gemm<D>,
         D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     {
-        let beta = init.active_beta();
         self.validate_replay_inputs(
             dst_structure,
             dst_data.len(),
@@ -116,7 +115,7 @@ where
         }
 
         if !self.direct_batch.is_empty() {
-            self.execute_direct_batches(engine, gemm, dst_data, lhs_data, rhs_data, alpha, beta)?;
+            self.execute_direct_batches(engine, gemm, dst_data, lhs_data, rhs_data, alpha, init)?;
         }
 
         Ok(())
@@ -125,7 +124,7 @@ where
     /// `direct_batch` as one batch per job coefficient: the jobs of one
     /// coefficient are contiguous and its runs end at the next coefficient
     /// (plan-time invariant), so an unscaled plan is exactly one batch. The
-    /// batches write disjoint destination blocks, so `beta` reaches each
+    /// batches write disjoint destination blocks, so `init` reaches each
     /// written element once.
     #[allow(clippy::too_many_arguments)]
     fn execute_direct_batches<G, D>(
@@ -136,7 +135,7 @@ where
         lhs: &[D],
         rhs: &[D],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
         G: Rank2Gemm<D>,
@@ -158,7 +157,7 @@ where
                 &self.direct_batch[call.jobs.clone()],
                 &self.direct_batch_runs[call.runs.clone()],
                 job_alpha,
-                beta,
+                init,
             )?;
         }
         Ok(())
@@ -175,7 +174,7 @@ where
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
         G: Rank2Gemm<D>,
@@ -185,6 +184,7 @@ where
         // `A * B`, as TensorKit's `mul!` reaches it; a backend that multiplies
         // through (faer) would turn `0 * Inf` into NaN.
         if alpha.is_zero() {
+            let beta = init.active_beta();
             for job in jobs {
                 let block = direct_slice_mut(dst, job.dst_offset, job.rows, job.cols)?;
                 if beta.is_zero() {
@@ -206,7 +206,7 @@ where
             [0; 3],
             [self.lhs_op, self.rhs_op],
             alpha,
-            beta,
+            init,
         )
     }
 

@@ -7,7 +7,8 @@
 //! concurrent misses build once).
 
 use super::*;
-use tcontract_exec::{BatchPolicy, BatchStrategy};
+use crate::block_kernel::gemm::{erased_grant, erased_plan, Geometry};
+use tcontract_exec::{BatchPolicy, BatchStrategy, WorkModel};
 use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
 
 trait Scalar: Copy + PartialEq + std::fmt::Debug + 'static {
@@ -271,7 +272,7 @@ impl<T: Scalar> Stack<T> {
             T::read(DenseView::new(&self.lhs, &lens[1..2], &[1], 0).unwrap()),
             T::read(DenseView::new(&self.rhs, &lens[2..], &[1], 0).unwrap()),
             &self.jobs,
-            &[],
+            &strided_batch_runs(&self.jobs),
             self.members,
             self.strides,
             ops,
@@ -338,17 +339,6 @@ fn repeated_jobs(
     let scaled = (0..r).map(|i| batch_job((3, 0, 1), (4 + i * steps[0], 0, 0)));
     let strides = steps.map(|step| r * step + slack);
     (products.chain(scaled).collect(), strides)
-}
-
-/// Blocks of the given extents filling a member, with the member strides.
-fn packed_jobs(blocks: &[(usize, usize, usize)]) -> (Vec<DenseGemmBatchJob>, [usize; 3]) {
-    let mut ends = [0; 3];
-    let jobs = blocks.iter().map(|&(m, k, n)| {
-        let [dst, lhs, rhs] = ends;
-        ends = [dst + m * n, lhs + m * k, rhs + k * n];
-        batch_job((m, k, n), (dst, lhs, rhs))
-    });
-    (jobs.collect(), ends)
 }
 
 /// What: a member batch is every member's own batch, whatever the kernel
@@ -444,6 +434,165 @@ fn members_match_the_dense_oracle() {
                 &label,
             );
         }
+    }
+}
+
+/// The serial time of a block of `mkn`, as the lanes estimate it.
+fn serial_time<T: Scalar + tcontract::api::Scalar>(
+    mkn: (usize, usize, usize),
+) -> std::time::Duration {
+    let job = batch_job(mkn, (0, 0, 0));
+    let flops = 2.0 * crate::block_kernel::gemm::work::<T>(&job);
+    std::time::Duration::from_secs_f64(flops * tcontract::ns_per_flop() * 1e-9)
+}
+
+/// `threads` threads whose dispatch costs `dispatch` on any host.
+fn threaded(threads: usize, dispatch: std::time::Duration) -> CpuEngine {
+    let row = WidthCosts::flat(dispatch);
+    let pool = crate::Pool::builder()
+        .threads(threads)
+        .dispatch_costs(DispatchCosts::new(row, row, row))
+        .build()
+        .unwrap();
+    CpuEngine::new(pool)
+}
+
+/// Rows of an `n`-column block just larger than one cache tile.
+fn rows_past_a_tile<T>(n: usize) -> usize {
+    crate::LaneGemm::tile_bytes() / (n * size_of::<T>()) + 1
+}
+
+/// What: four equal blocks of a tensor, each larger than a cache tile and kept
+/// on one thread by its provider, run on more lanes than there are blocks and
+/// match the dense oracle, for every pair of ops, with `beta` complex and with
+/// zero overwriting NaN; also where the work model fans out only from more
+/// items than there are blocks.
+#[test]
+fn a_tensors_large_blocks_run_on_more_lanes_than_blocks() {
+    let mkn = (rows_past_a_tile::<Complex64>(9), 2, 9);
+    let jobs = packed_jobs(&[mkn; 4]);
+    let ops = [MatrixOp::Identity, MatrixOp::Transpose, MatrixOp::Adjoint];
+    // A block below one dispatch and a half is not worth dividing to its
+    // provider, while the four together are worth the lanes.
+    let dispatch = serial_time::<Complex64>(mkn) * 3 / 4;
+    for min_items in [2, 8] {
+        let policy =
+            BatchPolicy::default().with_model(WorkModel::default().with_min_items(min_items));
+        let mut engine = threaded(8, dispatch).with_batch_policy(policy);
+        for (ops, beta) in ops
+            .into_iter()
+            .flat_map(|a| ops.map(|b| [a, b]))
+            .flat_map(|ops| [c64(0.0, 0.0), c64(-0.25, 0.125)].map(|beta| (ops, beta)))
+        {
+            let label = format!("from {min_items} items {ops:?} beta={beta}");
+            let recording = crate::probe::record();
+            Stack::<Complex64>::new(jobs.clone(), 1, beta == c64(0.0, 0.0)).check(
+                &mut DefaultDenseExecutor::new(),
+                &mut engine,
+                ops,
+                [c64(0.75, -0.5), beta],
+                &label,
+            );
+            let lanes = recording.get(crate::probe::Event::BlockLanes);
+            // Why asked: tcontract may decide the width from times fitted to
+            // the host's CPU, and a block it widens on its lane stays whole.
+            // A lane's share is the placement's choice, so only an answer
+            // common to every share above one slot decides.
+            let plan = erased_plan::<Complex64>(Geometry::new(&jobs.0[0], ops).unwrap()).unwrap();
+            let widths: Vec<usize> = engine
+                .with_contraction_exec(|exec, _, _| {
+                    let width = |budget| erased_grant(&*plan, exec, budget, c64(0.75, -0.5));
+                    Ok((2..=exec.budget()).map(width).collect())
+                })
+                .unwrap();
+            let more = lanes > jobs.0.len();
+            if widths.iter().all(|&width| width == 1) {
+                assert!(more, "{label}: {lanes} lanes, provider widths {widths:?}");
+            } else if widths.iter().all(|&width| width > 1) {
+                assert!(!more, "{label}: {lanes} lanes, provider widths {widths:?}");
+            }
+        }
+    }
+}
+
+/// What: on eight threads, equal blocks above a cache tile, some over several
+/// 2 MiB pages, give the same bits in new memory and in memory in use, with
+/// values whose sums round. New memory gathers the pieces by block and page:
+/// blocks of one page take a lane each at most, blocks of several pages more
+/// lanes than there are blocks, and small blocks within one page several.
+#[test]
+fn a_new_destination_changes_no_bit() {
+    let page = (2 << 20) / size_of::<f64>();
+    let serve = |blocks: &[(usize, usize, usize)], new_memory: bool| {
+        let (jobs, [dst, lhs, rhs]) = packed_jobs(blocks);
+        let wave = |len: usize, salt: f64| -> Vec<f64> {
+            (0..len).map(|i| (i as f64 * 0.7 + salt).sin()).collect()
+        };
+        let (left, right) = (wave(lhs, 1.0), wave(rhs, 5.0));
+        // The destination starts at a page.
+        let mut out = vec![0.0_f64; dst + page];
+        let start = (page - out.as_ptr() as usize / size_of::<f64>() % page) % page;
+        let lens = [dst, lhs, rhs];
+        let mut output = DenseViewMut::new(&mut out, &lens[..1], &[1], start).unwrap();
+        if new_memory {
+            output = output.in_new_memory();
+        }
+        let recording = crate::probe::record();
+        DefaultDenseExecutor::new()
+            .matmul_batch_axpby_into(
+                &mut threaded(8, serial_time::<f64>(blocks[0]) * 3 / 4),
+                DenseWrite::F64(output),
+                DenseRead::F64(DenseView::new(&left, &lens[1..2], &[1], 0).unwrap()),
+                DenseRead::F64(DenseView::new(&right, &lens[2..], &[1], 0).unwrap()),
+                &jobs,
+                &strided_batch_runs(&jobs),
+                1,
+                [0; 3],
+                [MatrixOp::Identity; 2],
+                DenseScalar::F64(1.0),
+                DenseScalar::F64(0.0),
+            )
+            .unwrap();
+        let lanes = recording.get(crate::probe::Event::BlockLanes);
+        let written = out[start..start + dst].iter();
+        let bits: Vec<u64> = written.map(|x| x.to_bits()).collect();
+        (bits, lanes)
+    };
+    // Both memory states: the bits agree, and each state's lanes.
+    let lanes = |blocks: &[(usize, usize, usize)]| {
+        let ((kept, used), (new, first)) = (serve(blocks, false), serve(blocks, true));
+        assert!(kept == new, "{blocks:?}: the bits differ");
+        assert!(kept.iter().any(|&x| x != 0));
+        (used, first)
+    };
+    // One block of each has a row less, so that they are no strided run.
+    let several = |count: usize, (rows, k, n): (usize, usize, usize)| {
+        let mut blocks = vec![(rows, k, n); count];
+        blocks[count - 1].0 -= 1;
+        blocks
+    };
+    for rows in [rows_past_a_tile::<f64>(9), page / 2] {
+        // At two contracted elements a cut elsewhere rounds otherwise on
+        // AArch64: this fails there for pieces of another size.
+        lanes(&several(3, (rows, 2, 9)));
+    }
+    let (_, first) = lanes(&several(4, (page / 64, 2, 64)));
+    assert!(first <= 4, "{first} lanes for four pages");
+    // Why "if": only blocks that are cut use that many lanes in memory in use,
+    // and a block that its provider widens on its lane stays whole.
+    //
+    // One gathering per block would leave four lanes, and one per 64 MiB five,
+    // where these 32 MiB cross such a boundary.
+    let (used, first) = lanes(&several(4, (page / 16, 2, 64)));
+    if used > 5 {
+        assert!(first > 5, "{first} lanes for four blocks of four pages");
+    }
+    // Eight blocks within one page, each as heavy as one of four pages.
+    let mut blocks = vec![(64, page / 512, 64); 8];
+    blocks.push((page / 16, 2, 64));
+    let (used, first) = lanes(&blocks);
+    if used > 5 {
+        assert!(first > 5, "{first} lanes for eight blocks in one page");
     }
 }
 

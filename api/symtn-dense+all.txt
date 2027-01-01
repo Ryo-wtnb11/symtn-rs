@@ -1233,6 +1233,8 @@ pub struct symtn_dense::DenseViewMut<'a, T>
 impl<'a, T> symtn_dense::DenseViewMut<'a, T>
 pub fn symtn_dense::DenseViewMut<'a, T>::data(&self) -> &[T]
 pub fn symtn_dense::DenseViewMut<'a, T>::data_mut(&mut self) -> &mut [T]
+pub fn symtn_dense::DenseViewMut<'a, T>::in_new_memory(self) -> Self
+pub fn symtn_dense::DenseViewMut<'a, T>::is_in_new_memory(&self) -> bool
 pub fn symtn_dense::DenseViewMut<'a, T>::new(&'a mut [T], &'a [usize], &'a [usize], usize) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::DenseViewMut<'a, T>::new_trusted(&'a mut [T], &'a [usize], &'a [usize], usize) -> Self
 pub fn symtn_dense::DenseViewMut<'a, T>::offset(&self) -> usize

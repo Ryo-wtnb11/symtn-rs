@@ -121,10 +121,11 @@ fn default_executor_matmul_dot_matches_tensorkit_recoupling_view_for_all_gemm_dt
 }
 #[test]
 fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
-    let engine = &mut CpuEngine::serial();
     // Four same-shape constant-stride jobs form one affine run, so the batch
     // routes through the strided-batch seam as a single dispatch rather than
-    // one call per job.
+    // one call per job; also on a threaded engine, since each output fits one
+    // cache tile.
+    let engine = &mut CpuEngine::new(crate::Pool::builder().threads(2).build().unwrap());
     let mut lhs = Vec::new();
     let mut rhs = Vec::new();
     for block in 0..4 {

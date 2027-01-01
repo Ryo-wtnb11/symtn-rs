@@ -24,6 +24,7 @@ pub(super) struct PlaceScratch {
     /// Per lane: the baseline's modeled load, then the compaction's counts.
     lane_load: Vec<Duration>,
     count: Vec<usize>,
+    groups: Vec<Group>,
     columns: Columns,
     moldable: Moldable,
 }
@@ -44,6 +45,7 @@ impl PlaceScratch {
                     .capacity()
                     .saturating_mul(size_of::<Duration>()),
             )
+            .saturating_add(self.groups.capacity().saturating_mul(size_of::<Group>()))
             .saturating_add(self.columns.retained_bytes())
             .saturating_add(self.moldable.retained_bytes())
     }
@@ -1258,11 +1260,72 @@ fn equal_shares(
     score
 }
 
+/// Jobs that [`LaneTables::gather`] keeps on one lane: their serial time and
+/// their range of the scratch order.
+type Group = (Reverse<Duration>, usize, usize);
+
+impl LaneTables {
+    /// Moves the placed jobs so that those of one `stretch` run on one lane, in
+    /// ascending order. Each stretch, longest first by the serial `times`, goes
+    /// to the least loaded of the lanes that its own jobs were placed on:
+    /// `O(J log J)` steps, on kept tables.
+    ///
+    /// A job only moves between lanes of equal shares, so its provider gets the
+    /// slots, and takes the width, that the placement gave it; a stretch whose
+    /// jobs were placed on lanes of several shares is one group per share. A
+    /// lane left empty keeps its slots, so every other lane keeps its threads.
+    ///
+    /// Why not any lane of the share: memory that a stretch writes first lies
+    /// near the threads that write it, and a later call with the placement
+    /// itself has each job on its own lane again.
+    ///
+    /// Why not place the stretches instead of the jobs: fewer items get other
+    /// lane counts and wider lanes, on which a provider may split a job that
+    /// it would otherwise keep on one thread.
+    pub(crate) fn gather<K: Ord>(&mut self, times: &[Duration], stretch: impl Fn(usize) -> K) {
+        let LaneTables {
+            placement, scratch, ..
+        } = self;
+        let PlaceScratch {
+            order,
+            groups,
+            lane_load,
+            ..
+        } = scratch;
+        order.clear();
+        order.extend(0..placement.lane_of.len());
+        let key = |&j: &usize| (placement.share_of(j), stretch(j));
+        order.sort_unstable_by_key(|j| (key(j), *j));
+        groups.clear();
+        let mut end = 0;
+        for jobs in order.chunk_by(|a, b| key(a) == key(b)) {
+            let total = jobs
+                .iter()
+                .fold(Duration::ZERO, |sum, &j| sum.saturating_add(times[j]));
+            groups.push((Reverse(total), end, end + jobs.len()));
+            end += jobs.len();
+        }
+        groups.sort_unstable();
+        lane_load.clear();
+        lane_load.resize(placement.lanes(), Duration::ZERO);
+        for &(Reverse(total), start, end) in groups.iter() {
+            let jobs = &order[start..end];
+            let own = jobs.iter().map(|&j| placement.lane_of[j]);
+            let Some(lane) = own.min_by_key(|&lane| lane_load[lane]) else {
+                continue;
+            };
+            lane_load[lane] = lane_load[lane].saturating_add(total);
+            for &j in jobs {
+                placement.lane_of[j] = lane;
+            }
+        }
+        list_jobs(placement);
+    }
+}
+
 /// Drops the empty lanes of `placement.shares`, renumbering the others in
-/// order, and builds each lane's ascending job list from
-/// `placement.lane_of`, with `count` as scratch.
+/// order, and lists each lane's jobs, with `count` as scratch.
 fn compact(placement: &mut Placement, count: &mut Vec<usize>) {
-    let jobs = placement.lane_of.len();
     count.clear();
     count.resize(placement.shares.len(), 0);
     for &l in &placement.lane_of {
@@ -1270,33 +1333,43 @@ fn compact(placement: &mut Placement, count: &mut Vec<usize>) {
     }
     // `count` becomes each kept lane's new index.
     let mut kept = 0;
-    placement.lane_starts.clear();
     for (l, size) in count.iter_mut().enumerate() {
         if *size > 0 {
             placement.shares[kept] = placement.shares[l];
-            placement.lane_starts.push(*size);
             *size = kept;
             kept += 1;
         }
     }
     placement.shares.truncate(kept);
-    // Lane sizes to starts, then a source-order fill.
-    let mut start = 0;
-    for size in placement.lane_starts.iter_mut() {
-        (*size, start) = (start, start + *size);
+    for l in &mut placement.lane_of {
+        *l = count[*l];
     }
-    placement.lane_starts.push(start);
-    placement.lane_jobs.clear();
-    placement.lane_jobs.resize(jobs, 0);
-    for j in 0..jobs {
-        let l = count[placement.lane_of[j]];
-        placement.lane_of[j] = l;
-        placement.lane_jobs[placement.lane_starts[l]] = j;
-        placement.lane_starts[l] += 1;
+    list_jobs(placement);
+}
+
+/// Builds each lane's ascending job list from `placement.lane_of`.
+fn list_jobs(placement: &mut Placement) {
+    let Placement {
+        shares,
+        lane_starts,
+        lane_jobs,
+        lane_of,
+    } = placement;
+    // Counted one lane late, so that the sums are the starts and the
+    // source-order fill advances each to the next lane's.
+    lane_starts.clear();
+    lane_starts.resize(shares.len() + 2, 0);
+    for &l in lane_of.iter() {
+        lane_starts[l + 2] += 1;
     }
-    // The fill advanced each start to the next lane's.
-    for l in (1..kept).rev() {
-        placement.lane_starts[l] = placement.lane_starts[l - 1];
+    for l in 2..lane_starts.len() {
+        lane_starts[l] += lane_starts[l - 1];
     }
-    placement.lane_starts[0] = 0;
+    lane_jobs.clear();
+    lane_jobs.resize(lane_of.len(), 0);
+    for (j, &l) in lane_of.iter().enumerate() {
+        lane_jobs[lane_starts[l + 1]] = j;
+        lane_starts[l + 1] += 1;
+    }
+    lane_starts.pop();
 }

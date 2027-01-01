@@ -82,6 +82,7 @@ pub struct DenseViewMut<'a, T> {
     pub(crate) shape: &'a [usize],
     pub(crate) strides: &'a [usize],
     pub(crate) offset: usize,
+    pub(crate) new_memory: bool,
 }
 
 impl<'a, T> DenseViewMut<'a, T> {
@@ -92,12 +93,7 @@ impl<'a, T> DenseViewMut<'a, T> {
         offset: usize,
     ) -> Result<Self, DenseError> {
         validate_dense_layout(data.len(), offset, shape, strides)?;
-        Ok(Self {
-            data,
-            shape,
-            strides,
-            offset,
-        })
+        Ok(Self::new_trusted(data, shape, strides, offset))
     }
 
     /// Trusted constructor; see [`DenseView::new_trusted`].
@@ -114,7 +110,27 @@ impl<'a, T> DenseViewMut<'a, T> {
             shape,
             strides,
             offset,
+            new_memory: false,
         }
+    }
+
+    /// Says that what is written through this view is the first write to its
+    /// memory, as after a zeroed allocation: the pages may not be present
+    /// yet. An executor may place the writes on other threads for it; the
+    /// results are those of an ordinary view. A view does not say so unless
+    /// told.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn in_new_memory(mut self) -> Self {
+        self.new_memory = true;
+        self
+    }
+
+    /// Whether [`in_new_memory`](Self::in_new_memory) was said of this view.
+    #[doc(hidden)]
+    #[inline]
+    pub fn is_in_new_memory(&self) -> bool {
+        self.new_memory
     }
 
     #[inline]
@@ -248,6 +264,7 @@ impl DenseWrite<'_> {
                 shape: view.shape,
                 strides: view.strides,
                 offset: view.offset,
+                new_memory: view.new_memory,
             }
         }
         match self {

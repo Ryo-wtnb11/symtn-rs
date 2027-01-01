@@ -4,7 +4,7 @@ use std::mem::MaybeUninit;
 use symtn_core::Placement;
 use symtn_dense::Engine;
 use symtn_dense::{DenseExecutor, DenseView, DenseViewMut};
-use symtn_operations::fusion_replay::{MatrixOp, Rank2GemmBatchJob};
+use symtn_operations::fusion_replay::{ContractDestinationInit, MatrixOp, Rank2GemmBatchJob};
 
 use symtn_operations::fusion_replay::Rank2Gemm;
 
@@ -30,19 +30,19 @@ where
     /// shared column-major buffers (see [`Rank2GemmBatchJob`]): each job's
     /// destination block receives
     /// `alpha * ops[0](lhs_block) * ops[1](rhs_block) + beta * dst_block`
-    /// (BLAS semantics), for each of `members` stacked members, member `i` of
-    /// the destination, `lhs` and `rhs` lying `i * strides` elements after
-    /// member 0 (`strides` is not read for one member). The caller guarantees
-    /// that every job stays inside one member and a member's destination
-    /// ranges are pairwise disjoint, so implementations may run jobs and
-    /// members in any order or concurrently. One GEMM is a one-job batch of
-    /// one member.
+    /// (BLAS semantics) with the `beta` of `init`, for each of `members`
+    /// stacked members, member `i` of the destination, `lhs` and `rhs` lying
+    /// `i * strides` elements after member 0 (`strides` is not read for one
+    /// member). The caller guarantees that every job stays inside one member
+    /// and a member's destination ranges are pairwise disjoint, so
+    /// implementations may run jobs and members in any order or concurrently.
+    /// One GEMM is a one-job batch of one member.
     ///
     /// `runs` is the batch's plan-time run partition, a routing hint for
     /// backends that route runs.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the raw backend trait keeps shared buffers, jobs, run partition, members, operand ops and alpha/beta explicit"
+        reason = "the raw backend trait keeps shared buffers, jobs, run partition, members, operand ops, alpha and the destination's state explicit"
     )]
     fn matmul_rank2_batch_axpby_into_raw(
         &mut self,
@@ -57,7 +57,7 @@ where
         strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>;
 
     /// Batched overwrite GEMM into uninitialized job segments, reporting
@@ -126,15 +126,22 @@ where
         strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         let dense = self.dense_mut();
-        with_flat_batch_views(dst_data, lhs_data, rhs_data, |output, lhs, rhs| {
-            let (alpha, beta) = (alpha.dense_scalar(), beta.dense_scalar());
-            dense.matmul_batch_axpby_into(
-                engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
-            )
-        })
+        let new_memory = matches!(init, ContractDestinationInit::Zeroed);
+        with_flat_batch_views(
+            dst_data,
+            new_memory,
+            lhs_data,
+            rhs_data,
+            |output, lhs, rhs| {
+                let (alpha, beta) = (alpha.dense_scalar(), init.active_beta().dense_scalar());
+                dense.matmul_batch_axpby_into(
+                    engine, output, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+                )
+            },
+        )
     }
 
     fn matmul_rank2_batch_fresh_raw<'a>(
@@ -182,6 +189,7 @@ where
 /// views use the trusted constructors (debug builds re-validate).
 pub(super) fn with_flat_batch_views<D: DenseBlockScalar>(
     dst_data: &mut [D],
+    new_memory: bool,
     lhs_data: &[D],
     rhs_data: &[D],
     batch: impl FnOnce(
@@ -206,12 +214,11 @@ pub(super) fn with_flat_batch_views<D: DenseBlockScalar>(
         &flat_strides,
         0,
     ));
-    let output = D::dense_write(DenseViewMut::new_trusted(
-        dst_data,
-        &dst_shape,
-        &flat_strides,
-        0,
-    ));
+    let mut output = DenseViewMut::new_trusted(dst_data, &dst_shape, &flat_strides, 0);
+    if new_memory {
+        output = output.in_new_memory();
+    }
+    let output = D::dense_write(output);
     batch(output, lhs, rhs).map_err(OperationError::Dense)
 }
 

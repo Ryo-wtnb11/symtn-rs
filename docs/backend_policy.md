@@ -14,21 +14,24 @@ Operators describe spaces, axes, conjugation and output order; backend adapters
 choose dense kernels. Do not put raw BLAS calls or threshold-selected numerical
 kernels in operator code.
 
-The CPU provider is Tenferro's faer-backed stack (`cpu-faer`); Tenferro
-links no vendor BLAS/LAPACK provider. It is not a runtime or per-operation
+The CPU provider is Tenferro's colmat-backed stack (feature `cpu-faer`);
+Tenferro links no vendor BLAS/LAPACK provider. It is not a runtime or per-operation
 switch; see [`symtn/Cargo.toml`](../symtn/Cargo.toml).
 With feature `cuda`, a device operation runs on the caller's `CudaEngine`
 (`CudaEngine::open(CudaDeviceId::from_ordinal(n))`), passed like any other
 engine.
 
 On the native provider an initialized Host GEMM batch that is neither one job
-nor one affine run, with or without transposed or adjoint operands, runs on symtn's
-block GEMM kernel: one `tcontract::Plan` per distinct block geometry (scalar
+nor one affine run, or whose blocks a threaded engine may cut by columns (see
+below), with or without transposed or adjoint operands, runs on symtn's block
+GEMM kernel: one `tcontract::Plan` per distinct block geometry (scalar
 type, extents, effective strides, conjugation). The plans live in the
 process-global structure cache `StructureCacheKind::GemmPlans`, shared by
 every call and engine: a warm call, of one tensor or of a stack of any
 member count, looks each geometry up once per member axis and prepares no
-plan. A stack submits one member's J jobs once, with the member count B and
+plan. A block cut by columns also looks up its pieces' geometries, at most two,
+for itself, so equal cut blocks repeat that lookup.
+A stack submits one member's J jobs once, with the member count B and
 the three member strides; a tensor is the case of one member. On the L lanes of
 the batch rule below, a lane takes a contiguous range of the members' blocks.
 The lanes hold whole members while the longest is at most one dispatch of the
@@ -61,21 +64,21 @@ policy are execute-time inputs, not part of the key. Each entry is charged
 the plan's own retained bytes as tcontract reports them, plus its key and
 the entry overhead; with a budget of zero,
 or for an entry the budget rejects, every call prepares its plans as before
-with the same results. For initialized destinations this holds for the faer
+with the same results. For initialized destinations this holds for the colmat
 provider and the four payload scalars only; CUDA builds prepare as
-before, and initialized single-job or affine batches use Tenferro's binary-plan
-cache, outside this cache.
+before, and initialized single-job or affine batches that do not go to the
+block kernel use Tenferro's binary-plan cache, outside this cache.
 
 The dense executor also has a hidden fresh entry that writes a batch into
 uninitialized destination memory, for owned Host outputs. Every batch on the
-faer provider, including one job and gapless affine runs, uses the block
+colmat provider, including one job and gapless affine runs, uses the block
 kernel's geometry-plan cache and tcontract's `execute_uninit_slices` entry.
 Identical geometries share one plan per scalar type. A single job stages its
 plan handle and destination on the stack; larger batches reuse the executor's
 staging. The same lane driver distributes independent blocks across lanes,
 with each lane's share available for the provider's inner threads. No symtn
 caller-side output fill precedes the GEMM: the computing workers first-write
-their destinations. tcontract's faer fresh entry uses an overwrite-only
+their destinations. tcontract's colmat fresh entry uses an overwrite-only
 uninitialized kernel, which skips its initialization pass on x86_64 with AVX2
 or AVX-512. Other architectures may initialize inside the provider. The trait's
 default implementation for custom executors still zero-fills each block through
@@ -638,6 +641,40 @@ values-only forms and the general eigendecomposition of one tensor) have no dest
 divide, so there tlinalg splits an input's items over the threads its lane
 holds.
 
+A block product that is placed on its own (a tensor's, or a stack's placed
+blocks) is divisible along its output columns, by the same rule: a column range
+is contiguous in the destination, and an item is as many columns as fill one
+cache tile. The tile is a quarter of one core's share of the L2 cache, read from
+the host once per process, so hosts with other caches cut a product elsewhere.
+A product of one item is not cut, and neither is one that tcontract would split
+over its lane's slots, since its own split shares the packed operands.
+The whole blocks' times count the width their provider takes on their lane. The
+pieces of one block hold near-equal work and destination bytes (their widths
+differ by at most one column), so the lanes balance even where the estimate,
+which counts multiply-adds only, misprices a product bound by its destination.
+A product of fewer columns than lanes gives at most one piece per column. On a
+threaded engine a batch of one job, or one affine run, whose jobs each write
+more than one item therefore goes to the block kernel. Rows are not cut, since
+a range of them is not contiguous, and products into an uninitialized
+destination stay whole. The pieces agree with the uncut product to rounding,
+and the cut is fixed for a given engine on a given host.
+
+In memory that nothing has written yet, such as a contraction's newly allocated
+core destination, the pieces of one block that start in the same 2 MiB huge page
+and are placed on lanes of equally many slots run on one of those lanes, the
+least loaded, one after the other: threads that first write into the same huge
+page each clear all of it, and fewer lanes start fewer threads at once on their
+first product. A lane left without pieces keeps its slots and idles, so every
+lane has the threads of the later calls, and a page, placed near the thread that
+writes it first, is near one that also writes it then. The pieces are the same,
+and none changes its number of slots, so every provider call and its width are
+those of a destination in use, and so are the results. This holds where a width
+costs the same on every lane of equally many slots. A pool with a multi-node
+dispatch term (`WidthCosts::with_multi_node`), which symtn never installs,
+prices a width by the nodes of the lane's threads, so there a moved piece may
+take another width. Only a caller that allocated the destination says that it is
+new; any other is taken as in use.
+
 Every block runs up to the first one refused before the engine is entered
 (an unsupported dtype or a malformed view), and keeps its own outcome; the
 outcomes, then that refusal, reach the operation in block order, where the
@@ -750,7 +787,7 @@ squaring with the [13/13] Padé approximant: each block is balanced as LAPACK's
 `gebal` does, then costs six products, the LU solve above and one product per
 squaring, all on its lane's context, in `6 n^2 + n` elements of the lane's
 typed scratch, reused from block to block.
-The products inside a factorization job run faer at every volume on a serial
+The products inside a factorization job run colmat at every volume on a serial
 engine; on a wider engine a `c64` product above `2^17` multiply-adds takes
 tcontract's packed driver, on a one-thread lane too. The engine's thread count
 decides here, the token's thread budget in Tenferro's own contractions.
@@ -1131,7 +1168,7 @@ the bounded store evicts them, or when a failed calibration later succeeds.
 To make them repeat, fix the constants with a machine profile that has a
 matching entry (`SYMTN_MACHINE_PROFILE`, described below). No promise is made
 across widths or providers: a provider GEMM may reduce in another order at
-another width (faer's matrix-vector route splits the contraction over its
+another width (colmat's matrix-vector route splits the contraction over its
 threads), so results agree within rounding.
 
 Factorizations build execution scratch for the call and drop it on return; a

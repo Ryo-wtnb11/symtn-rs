@@ -80,9 +80,9 @@ where
 {
     /// Replays a whole route over uniform member-major Host stacks, in this
     /// lane's scratch: `dst = alpha · contract(lhs, rhs) + init(dst)` per
-    /// member. `init` is [`ContractDestinationInit::Zeroed`] only when
-    /// `dst`'s inactive blocks are already zero. The core is admitted alike
-    /// at every member count: fully direct, untransformed operands, job
+    /// member. `init` is [`ContractDestinationInit::Zeroed`] only for a `dst`
+    /// that is a zeroed allocation nothing has written. The core is admitted
+    /// alike at every member count: fully direct, untransformed operands, job
     /// coefficients exactly +1 or -1.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]

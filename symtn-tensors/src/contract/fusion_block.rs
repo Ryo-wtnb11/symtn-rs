@@ -25,8 +25,8 @@ use symtn_operations::TensorContractSpec;
 pub(crate) use symtn_operations::fusion_replay::StorageGemm;
 use symtn_operations::fusion_replay::{
     direct_group_matrix_offset_generic, fusion_scale_block_layouts_excluding,
-    FusionBlockContractGroupPlan, FusionBlockMatrixGroup, FusionStridedBlockLayout,
-    FusionSubblockMatrixLayout, MatrixOp, Rank2GemmBatchJob,
+    ContractDestinationInit, FusionBlockContractGroupPlan, FusionBlockMatrixGroup,
+    FusionStridedBlockLayout, FusionSubblockMatrixLayout, MatrixOp, Rank2GemmBatchJob,
 };
 pub(crate) use symtn_operations::fusion_replay::{
     FusionBlockContractPlan, FusionBlockContractWorkspace, Rank2Gemm,
@@ -389,7 +389,7 @@ where
         strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         self.backend.matmul_rank2_batch_axpby_into_raw(
             engine,
@@ -403,7 +403,7 @@ where
             strides,
             ops,
             alpha,
-            beta,
+            init,
         )
     }
 
@@ -453,10 +453,10 @@ impl<D, G: Rank2Gemm<D>> Rank2Gemm<D> for ZeroThenInto<G> {
         strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         self.0.matmul_rank2_batch_axpby_into(
-            engine, dst, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+            engine, dst, lhs, rhs, jobs, runs, members, strides, ops, alpha, init,
         )
     }
 }

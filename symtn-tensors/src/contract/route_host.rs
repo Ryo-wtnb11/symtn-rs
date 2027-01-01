@@ -113,8 +113,7 @@ where
     ) -> Result<StackedDirectReplay<C>, OperationError>;
 
     /// Replays a `B > 1` core over member-major stacks, `dst = alpha · core +
-    /// beta · dst`; with `scale_inactive` the inactive layouts become
-    /// `beta · dst`, else the caller proves them zero.
+    /// init(dst)`, the inactive layouts included.
     #[allow(clippy::too_many_arguments)]
     fn stacked_core<G: Rank2Gemm<D>>(
         &mut self,
@@ -124,9 +123,8 @@ where
         dst: &mut [D],
         left: &[D],
         right: &[D],
-        scale_inactive: bool,
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>;
 }
 
@@ -249,9 +247,8 @@ where
         _: &mut [D],
         _: &[D],
         _: &[D],
-        _: bool,
         _: D,
-        _: D,
+        _: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         Err(EAGER_IS_ONE_MEMBER)
     }
@@ -350,9 +347,8 @@ where
         dst: &mut [D],
         left: &[D],
         right: &[D],
-        scale_inactive: bool,
         alpha: D,
-        beta: D,
+        init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
         let members = replay.members();
         let [dst_len, left_len, right_len] = replay.member_lens();
@@ -361,16 +357,7 @@ where
         let right = StackedStorageView::new::<D>(&right, right_len, members, right_len)?;
         let mut dst = WriteSlice(dst);
         let mut dst = StackedStorageViewMut::new::<D>(&mut dst, dst_len, members, dst_len)?;
-        replay.execute_signed_host(
-            engine,
-            gemm,
-            &mut dst,
-            &left,
-            &right,
-            scale_inactive,
-            alpha,
-            beta,
-        )
+        replay.execute_signed_host(engine, gemm, &mut dst, &left, &right, alpha, init)
     }
 }
 
@@ -932,15 +919,7 @@ where
             return Err(EAGER_IS_ONE_MEMBER);
         };
         stage.stacked_core(
-            engine,
-            replay,
-            gemm,
-            core_out,
-            left,
-            right,
-            matches!(core_init, ContractDestinationInit::Axpby(_)),
-            core_alpha,
-            core_init.active_beta(),
+            engine, replay, gemm, core_out, left, right, core_alpha, core_init,
         )?;
     }
 

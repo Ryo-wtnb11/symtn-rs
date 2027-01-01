@@ -191,7 +191,11 @@ impl DefaultDenseExecutor {
     /// goes there as ONE submission built from `jobs` (never from `runs`, so a
     /// malformed partition cannot skip or over-index a job).
     ///
-    /// Why not send one job to the grouped kernel too: a grouped submission
+    /// On a threaded engine a run whose blocks each write more than one cache
+    /// tile goes to the grouped kernel as well: only that kernel can divide
+    /// such a block over the lanes.
+    ///
+    /// Why not send every single job to the grouped kernel: a grouped submission
     /// stages its job records and geometry index, so a recoupling replay
     /// that submits one GEMM per Multi
     /// block would pay that per block, and an eager operation's
@@ -242,7 +246,9 @@ impl DefaultDenseExecutor {
         // the views admit: its transposed rank-3 view is otherwise refused,
         // while the grouped kernel represents every such batch. The extents
         // are compared one by one, not multiplied: they are unvalidated here,
-        // and the checked layout and range helpers own size overflow.
+        // and the checked layout and range helpers own size overflow. The tile
+        // comes last: its first read in a process asks the system for the
+        // cache sizes, which only decide for a batch that could run strided.
         let strided = members == 1
             && crate::executor::single_strided_batch(jobs, runs)
             && (identity
@@ -258,7 +264,8 @@ impl DefaultDenseExecutor {
                                 rhs,
                                 &layout,
                             )
-                        }));
+                        }))
+            && !(cpu.num_threads() > 1 && crate::block_kernel::gemm::outgrows_tile::<T>(&jobs[0]));
         if strided {
             return self.matmul_strided_batch_run_typed(
                 cpu,
@@ -1011,6 +1018,7 @@ fn typed_tenferro_view_mut<'a, T: 'static>(
         shape,
         strides,
         offset,
+        ..
     } = view;
     let offset =
         isize::try_from(offset).map_err(|_| DenseError::OffsetOverflow { value: offset })?;

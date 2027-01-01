@@ -41,7 +41,7 @@ fn dense_tree_backend_executes_op_bearing_batch() {
             [0; 3],
             [MatrixOp::Adjoint, MatrixOp::Identity],
             1.0,
-            0.0,
+            symtn_operations::ContractDestinationInit::Axpby(0.0),
         )
         .unwrap();
     assert_eq!(dst, [6.0]);

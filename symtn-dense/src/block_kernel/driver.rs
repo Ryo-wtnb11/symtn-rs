@@ -96,10 +96,24 @@ pub(crate) trait BlockOp: Sync {
     /// [`parts`](Self::parts) counts and [`run_cut`](Self::run_cut) cuts.
     const DIVISIBLE: bool = false;
 
-    /// The independent parts of `job`, at least one: the most pieces it can
-    /// be cut into.
-    fn parts(&self, _job: &Self::Job) -> usize {
+    /// The independent parts of block `index`, at least one: the most pieces
+    /// it can be cut into, where its lane would hold `share` slots of `exec`
+    /// were it whole.
+    fn parts(&self, _index: usize, _job: &Self::Job, _exec: &Exec<'_>, _share: usize) -> usize {
         1
+    }
+
+    /// Block `index`'s time on a lane of `share` slots when it stays whole,
+    /// as [`cuts`] compares it with its pieces: by default its serial time.
+    fn whole(
+        &self,
+        _index: usize,
+        _job: &Self::Job,
+        _exec: &Exec<'_>,
+        _share: usize,
+        serial: Duration,
+    ) -> Duration {
+        serial
     }
 
     /// Runs `jobs` with block `j` cut into `pieces[j]` near-equal pieces,
@@ -113,6 +127,12 @@ pub(crate) trait BlockOp: Sync {
         _tables: &mut LaneTables,
     ) -> tenferro_tensor::Result<lanes::Outcome<DenseError>> {
         unreachable!("the kernel's blocks are not divisible")
+    }
+
+    /// What block `index` shares with the blocks that are to run on one lane
+    /// ([`LaneTables::gather`]). `None` for every block, or for none.
+    fn stretch(&self, _index: usize, _job: &Self::Job) -> Option<[usize; 2]> {
+        None
     }
 
     /// Whether [`grant`](Self::grant) models block `index`'s provider
@@ -298,8 +318,14 @@ pub(crate) fn place<B: BlockOp>(
 
 /// How many pieces each block of `jobs` is cut into, or `None` where every
 /// block stays whole: the batch runs on one lane, no block holds more than
-/// one part, or the whole blocks already balance. `longest` gives the serial
-/// time of the fullest lane of the whole blocks' placement.
+/// one part, or the whole blocks already balance. `longest` gives the time
+/// ([`BlockOp::whole`]) of the fullest lane of the whole blocks' placement,
+/// and `share` the slots of a block's lane in it.
+///
+/// Why the parts are counted at those shares although a cut places its pieces
+/// on other lanes: a block is worth keeping whole only if its provider splits
+/// it where it would run whole. The placement of the whole blocks is computed
+/// before any cut, so the shares are given and nothing is solved for.
 ///
 /// The lane count L is the one the placement would take were every part a
 /// block of its own ([`lanes::capacity`]), so it is known before the lanes
@@ -331,15 +357,17 @@ fn cuts<B: BlockOp>(
     jobs: &[B::Job],
     times: &[Duration],
     total_work: f64,
+    share: impl Fn(usize) -> usize,
     longest: impl FnOnce() -> Duration,
 ) -> Option<Vec<usize>> {
     if !B::DIVISIBLE || exec.budget() < 2 {
         return None;
     }
     let query = |items: usize| BatchQuery::new(items, total_work / items as f64);
+    let parts_of = |index: usize| op.parts(index, &jobs[index], exec, share(index));
     let mut parts = jobs.len();
     let (_, lanes) = lanes::capacity(exec, times, || {
-        parts = jobs.iter().map(|job| op.parts(job)).sum();
+        parts = (0..jobs.len()).map(parts_of).sum();
         query(parts)
     });
     if lanes < 2 || parts == jobs.len() {
@@ -347,14 +375,16 @@ fn cuts<B: BlockOp>(
     }
     let total: u128 = times.iter().map(Duration::as_nanos).sum();
     // One part of every block, rounded up to the estimates' nanoseconds.
-    let part: u128 = (times.iter().zip(jobs))
-        .map(|(time, job)| time.as_nanos().div_ceil(op.parts(job) as u128))
+    let part: u128 = (times.iter().enumerate())
+        .map(|(index, time)| time.as_nanos().div_ceil(parts_of(index) as u128))
         .sum();
     let wide = lanes as u128;
     if longest().as_nanos() * wide <= total + (total / wide).min((wide - 1) * part) {
         return None;
     }
-    let pieces: Vec<usize> = jobs.iter().map(|job| op.parts(job).min(lanes)).collect();
+    let pieces: Vec<usize> = (0..jobs.len())
+        .map(|index| parts_of(index).min(lanes))
+        .collect();
     let count = pieces.iter().sum::<usize>();
     // A work model that admits lanes only for more items than there are
     // pieces would run the pieces on one lane; the whole blocks keep their
@@ -437,12 +467,13 @@ pub(crate) fn on_lanes<B: BlockOp>(
         } else {
             cost(B::KIND, work, model)
         };
+        let (share, _) = lanes::capacity(exec, &[serial], || BatchQuery::new(1, work));
         let one = std::slice::from_ref(job);
-        let pieces = divide.then(|| cuts(exec, op, one, &[serial], work, || serial));
+        let longest = || op.whole(0, job, exec, share, serial);
+        let pieces = divide.then(|| cuts(exec, op, one, &[serial], work, |_| share, longest));
         if let Some(pieces) = pieces.flatten() {
             return op.run_cut(exec, jobs, &pieces, tables);
         }
-        let (share, _) = lanes::capacity(exec, &[serial], || BatchQuery::new(1, work));
         if share > exec.budget() {
             return Err(tenferro_tensor::Error::backend_source(
                 "Exec::fork_sized",
@@ -466,18 +497,33 @@ pub(crate) fn on_lanes<B: BlockOp>(
     let placement = tables.placement();
     let longest = || {
         (0..placement.lanes())
-            .map(|lane| placement.jobs(lane).iter().map(|&j| times[j]).sum())
+            .map(|lane| {
+                let share = placement.share(lane);
+                let whole = |&j: &usize| op.whole(j, &jobs[j], exec, share, times[j]);
+                placement.jobs(lane).iter().map(whole).sum()
+            })
             .max()
             .unwrap_or_default()
     };
-    let pieces = divide.then(|| cuts(exec, op, jobs, &times, total_work, longest));
-    tables.keep_times(times);
+    let share = |index| placement.share_of(index);
+    let pieces = divide.then(|| cuts(exec, op, jobs, &times, total_work, share, longest));
     if let Some(pieces) = pieces.flatten() {
+        tables.keep_times(times);
         return op.run_cut(exec, jobs, &pieces, tables);
     }
+    let stretch = |j: usize| op.stretch(j, &jobs[j]);
+    if !jobs.is_empty() && stretch(0).is_some() {
+        tables.gather(&times, stretch);
+    }
+    tables.keep_times(times);
     let placement = tables.placement();
     #[cfg(test)]
-    crate::probe::add(crate::probe::Event::BlockLanes, placement.lanes());
+    crate::probe::add(
+        crate::probe::Event::BlockLanes,
+        (0..placement.lanes())
+            .filter(|&lane| !placement.jobs(lane).is_empty())
+            .count(),
+    );
     let mut lane_states = Vec::with_capacity(placement.lanes());
     for l in 0..placement.lanes() {
         let lane_exec = exec.reborrow().limit(

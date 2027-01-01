@@ -47,10 +47,10 @@ impl Rank2Gemm<f64> for ScriptedGemm {
         strides: [usize; 3],
         ops: [MatrixOp; 2],
         alpha: f64,
-        beta: f64,
+        init: ContractDestinationInit<f64>,
     ) -> Result<(), OperationError> {
         NaiveGemm.matmul_rank2_batch_axpby_into(
-            engine, dst, lhs, rhs, jobs, runs, members, strides, ops, alpha, beta,
+            engine, dst, lhs, rhs, jobs, runs, members, strides, ops, alpha, init,
         )
     }
 
@@ -82,7 +82,7 @@ impl Rank2Gemm<f64> for ScriptedGemm {
                 [0; 3],
                 [MatrixOp::Identity; 2],
                 alpha,
-                0.0,
+                ContractDestinationInit::Axpby(0.0),
             )?;
             outputs.push(output);
             // Fail with the later jobs' pieces never written.

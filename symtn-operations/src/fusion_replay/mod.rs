@@ -81,11 +81,12 @@ pub enum ContractDestinationInit<D> {
     /// `β = false`, BLAS `beta == 0`), so NaN or Inf destination values do
     /// not leak into the output.
     Axpby(D),
-    /// The caller proves every destination element is already `D::zero()`
-    /// (an `alloc_zeroed` payload or a zero-filled member output; an owned
-    /// eager output uses `execute_owned` instead). Inactive blocks are not
-    /// touched at all: plan validation proves each destination block is
-    /// owned by exactly one GEMM job or the inactive
+    /// The destination is a zeroed allocation whose blocks written by this
+    /// call nothing has written (an owned eager output uses `execute_owned`
+    /// instead): every element is `D::zero()`, and the pages may not be
+    /// present yet, which a GEMM backend may consider when it places the
+    /// work. Inactive blocks are not touched at all: plan validation proves
+    /// each destination block is owned by exactly one GEMM job or the inactive
     /// list, so `Axpby(0)` would only rewrite zeros that are already there.
     Zeroed,
 }

@@ -359,12 +359,41 @@ fn plan_of<T: Scalar>(plans: &[Arc<ErasedPlan>], index: usize) -> &Plan<T> {
     downcast(&*plans[index])
 }
 
+/// A transparent huge page of x86-64, and of AArch64 with 4 KiB pages.
+const HUGE_PAGE_BYTES: usize = 2 << 20;
+
+/// The cache tiles `job`'s destination fills, rounded up.
+fn tiles<T>(job: &DenseGemmBatchJob) -> usize {
+    job.rows
+        .saturating_mul(job.cols)
+        .saturating_mul(std::mem::size_of::<T>())
+        .div_ceil(LaneGemm::tile_bytes().max(1))
+}
+
+/// Whether `job`'s destination is larger than one cache tile, so that the
+/// kernel may cut it along its columns.
+pub(crate) fn outgrows_tile<T>(job: &DenseGemmBatchJob) -> bool {
+    tiles::<T>(job) > 1
+}
+
+/// Columns `start..start + cols` of block `block`, run through plan `plan`.
+/// Its destination is contiguous, as a run of members' is.
+#[derive(Clone, Copy)]
+struct ColumnPiece {
+    block: usize,
+    start: usize,
+    cols: usize,
+    plan: usize,
+}
+
 /// One call's blocks: every job of every member, block `i` being job
-/// `i % jobs.len()` of member `i / jobs.len()`.
+/// `i % jobs.len()` of member `i / jobs.len()`, or `pieces` of them.
 struct GemmBlocks<'a, T> {
     jobs: &'a [DenseGemmBatchJob],
     /// Each job's index into `plans`.
     slots: &'a [usize],
+    /// The column pieces that are the blocks, where the jobs' blocks are cut.
+    pieces: Option<&'a [ColumnPiece]>,
     plans: &'a [Arc<ErasedPlan>],
     lhs: &'a [T],
     rhs: &'a [T],
@@ -373,32 +402,72 @@ struct GemmBlocks<'a, T> {
     ops: [MatrixOp; 2],
     alpha: T,
     beta: T,
+    /// Whether these blocks are the first write to the destination's memory.
+    new_memory: bool,
 }
 
 impl<T: Scalar + Default> GemmBlocks<'_, T> {
-    fn job(&self, block: usize) -> usize {
-        block % self.jobs.len()
+    /// Block `index`, whole blocks being all their columns.
+    fn piece(&self, index: usize) -> ColumnPiece {
+        match self.pieces {
+            Some(pieces) => pieces[index],
+            None => self.whole(index % self.jobs.len(), index / self.jobs.len()),
+        }
     }
 
-    /// Runs job `j` of the `count` members from `first` on as one provider
-    /// call through `plan`, into `destination`, which starts at the job's
-    /// block of member `first`.
+    fn whole(&self, j: usize, member: usize) -> ColumnPiece {
+        ColumnPiece {
+            block: member * self.jobs.len() + j,
+            start: 0,
+            cols: self.jobs[j].cols,
+            plan: self.slots[j],
+        }
+    }
+
+    /// The job of `piece`.
+    fn job(&self, piece: ColumnPiece) -> &DenseGemmBatchJob {
+        &self.jobs[piece.block % self.jobs.len()]
+    }
+
+    /// The width the provider takes for `piece` on `budget` slots of `exec`.
+    fn width(&self, piece: ColumnPiece, exec: &Exec<'_>, budget: usize) -> usize {
+        let plan = plan_of::<T>(self.plans, piece.plan);
+        grant(plan, exec, budget, self.alpha, OutputContract::Initialized)
+    }
+
+    /// Runs `piece` in `count` members, its own and the following ones, as
+    /// one provider call through `plan`, into `destination`, which starts at
+    /// the piece.
     fn product(
         &self,
         exec: &mut Exec<'_>,
         plan: &ErasedPlan,
-        j: usize,
-        (first, count): (usize, usize),
+        piece: ColumnPiece,
+        count: usize,
         destination: &mut [T],
     ) -> Result<(), DenseError> {
         #[cfg(test)]
         crate::probe::add(crate::probe::Event::GemmCall, 1);
-        let job = &self.jobs[j];
+        let job = self.job(piece);
+        let (j, first) = (piece.block % self.jobs.len(), piece.block / self.jobs.len());
         let [_, lhs_step, rhs_step] = self.strides;
         let source = if self.beta == T::default() {
             SliceAccumulationSource::Absent
         } else {
             SliceAccumulationSource::Output
+        };
+        // One column of `op(B)`, and the step to the next: `B` keeps the whole
+        // job's leading extent.
+        let (column, next) = match self.ops[1] {
+            MatrixOp::Identity => (job.contracted, job.contracted),
+            MatrixOp::Transpose | MatrixOp::Adjoint => {
+                ((job.contracted.max(1) - 1) * job.cols + 1, 1)
+            }
+        };
+        let rhs_len = if job.contracted * piece.cols == 0 {
+            0
+        } else {
+            (piece.cols - 1) * next + column
         };
         let operand = |data, offset, step, len: usize| {
             let span = if len == 0 {
@@ -420,9 +489,9 @@ impl<T: Scalar + Default> GemmBlocks<'_, T> {
                 ),
                 operand(
                     self.rhs,
-                    job.rhs_offset,
+                    job.rhs_offset + piece.start * next,
                     rhs_step,
-                    job.contracted * job.cols,
+                    rhs_len,
                 ),
                 self.beta,
                 source,
@@ -442,48 +511,162 @@ impl<'a, T: Scalar + Default> BlockOp for GemmBlocks<'a, T> {
 
     fn lane(&self, _: &mut LaneMembers<'_, Self::Job>, _: &Exec<'_>) {}
 
-    fn work(&self, block: usize, _: &Self::Job) -> f64 {
-        work::<T>(&self.jobs[self.job(block)])
+    fn work(&self, index: usize, _: &Self::Job) -> f64 {
+        let piece = self.piece(index);
+        work::<T>(&DenseGemmBatchJob {
+            cols: piece.cols,
+            ..*self.job(piece)
+        })
+    }
+
+    const DIVISIBLE: bool = true;
+
+    /// The columns are independent, and a part fills one cache tile. A block
+    /// the provider would split over its lane's `share` is one part: that
+    /// split shares the packed operands.
+    ///
+    /// Why the tile size is asked before the provider, although its first read
+    /// in a process asks the system: the provider prices every width of the
+    /// block, which each later call would pay for its small blocks too.
+    fn parts(&self, index: usize, _: &Self::Job, exec: &Exec<'_>, share: usize) -> usize {
+        let piece = self.piece(index);
+        if piece.cols < 2 {
+            return 1;
+        }
+        let parts = tiles::<T>(self.job(piece)).min(piece.cols).max(1);
+        if parts > 1 && self.width(piece, exec, share) > 1 {
+            return 1;
+        }
+        parts
+    }
+
+    /// In a destination that is new memory, a piece's block and the huge page
+    /// of its first element.
+    ///
+    /// Why the page: threads that write first into one huge page each clear all
+    /// of it, and all but one clear is discarded. Fewer lanes also start fewer
+    /// threads on their first product at once, and each of them grows its heap
+    /// for a packing buffer, which waits for the page faults in progress.
+    ///
+    /// Why the block too: many small blocks may share a page and hold most of
+    /// the work, and one lane for them would leave the others idle.
+    ///
+    /// Why not larger pieces there: a piece is a product of its own, whose
+    /// rounding follows its extents, so a later call into the same memory
+    /// would differ in the last bits.
+    ///
+    /// The piece keeps its slots, hence its provider's width, unless the pool's
+    /// dispatch costs have a multi-node term, by which two lanes of equally many
+    /// slots may price a width differently. symtn installs none.
+    fn stretch(&self, index: usize, job: &Self::Job) -> Option<[usize; 2]> {
+        let page = job.as_ptr() as usize / HUGE_PAGE_BYTES;
+        (self.new_memory && self.pieces.is_some()).then(|| [self.piece(index).block, page])
+    }
+
+    fn whole(
+        &self,
+        index: usize,
+        _: &Self::Job,
+        exec: &Exec<'_>,
+        share: usize,
+        serial: Duration,
+    ) -> Duration {
+        let width = self.width(self.piece(index), exec, share);
+        cost::item_time(cost::Place::Exec(exec), serial, width)
+    }
+
+    /// Block `j` in `pieces[j]` near-equal column ranges, the longer first.
+    fn run_cut(
+        &self,
+        exec: &mut Exec<'_>,
+        jobs: &mut [Self::Job],
+        pieces: &[usize],
+        tables: &mut LaneTables,
+    ) -> tenferro_tensor::Result<lanes::Outcome<DenseError>> {
+        let count = pieces.iter().sum();
+        let mut columns = Vec::with_capacity(count);
+        let mut destinations = Vec::with_capacity(count);
+        let mut plans = Vec::new();
+        for (index, (job, &count)) in jobs.iter_mut().zip(pieces).enumerate() {
+            let whole = self.piece(index);
+            let rows = self.job(whole).rows;
+            let (short, longer) = (whole.cols / count, whole.cols % count);
+            let mut rest = std::mem::take(job);
+            let mut start = whole.start;
+            for piece in 0..count {
+                let cols = short + usize::from(piece < longer);
+                // The first piece of each length brings its plan.
+                if piece == 0 || piece == longer {
+                    let mut geometry = match Geometry::new(self.job(whole), self.ops) {
+                        Ok(geometry) => geometry,
+                        Err(error) => return Ok(Err((index, error))),
+                    };
+                    geometry.mkn[2] = cols;
+                    if let Err(error) = lookup_plans::<T>(&mut plans, &[geometry], MemberAxis::ONE)
+                    {
+                        return Ok(Err((index, error)));
+                    }
+                }
+                let (own, after) = rest.split_at_mut(rows * cols);
+                rest = after;
+                destinations.push(own);
+                columns.push(ColumnPiece {
+                    block: whole.block,
+                    start,
+                    cols,
+                    plan: plans.len() - 1,
+                });
+                start += cols;
+            }
+        }
+        let cut = GemmBlocks {
+            pieces: Some(&columns),
+            plans: &plans,
+            ..*self
+        };
+        let ran = driver::on_lanes(exec, &cut, &mut destinations, tables, false)?;
+        Ok(ran.map_err(|(piece, error)| (columns[piece].block, error)))
     }
 
     fn grant(
         &self,
-        block: usize,
+        index: usize,
         _: &Self::Job,
         exec: &Exec<'_>,
         budget: usize,
         _: Duration,
     ) -> Grant {
-        let plan = plan_of::<T>(self.plans, self.slots[self.job(block)]);
-        cost::single(grant(
-            plan,
-            exec,
-            budget,
-            self.alpha,
-            OutputContract::Initialized,
-        ))
+        cost::single(self.width(self.piece(index), exec, budget))
     }
 
-    fn grant_key(&self, block: usize, _: &Self::Job) -> GrantKey {
-        grant_key(
-            &self.jobs[self.job(block)],
+    fn grant_key(&self, index: usize, _: &Self::Job) -> GrantKey {
+        let piece = self.piece(index);
+        let job = self.job(piece);
+        let mut key = grant_key(
+            &DenseGemmBatchJob {
+                cols: piece.cols,
+                ..*job
+            },
             self.ops,
             self.alpha,
             OutputContract::Initialized,
-        )
+        );
+        // A piece of a transposed `B` strides by the whole job's columns.
+        if piece.cols != job.cols {
+            key[0] |= (job.cols as u64) << 8;
+        }
+        key
     }
 
     fn run(
         &self,
-        block: usize,
+        index: usize,
         destination: &mut Self::Job,
         (): &mut (),
         mut exec: Exec<'_>,
     ) -> Result<(), DenseError> {
-        let j = self.job(block);
-        let plan = &*self.plans[self.slots[j]];
-        let member = (block / self.jobs.len(), 1);
-        self.product(&mut exec, plan, j, member, destination)
+        let piece = self.piece(index);
+        self.product(&mut exec, &*self.plans[piece.plan], piece, 1, destination)
     }
 }
 
@@ -693,7 +876,14 @@ impl<'d, T: Scalar + Default> Work for MemberRuns<'_, 'd, T> {
             for &j in &units.order[range] {
                 let start = members.0 * units.stride + blocks.jobs[j].dst_offset;
                 let destination = &mut destination[start - *base..];
-                blocks.product(&mut exec, &*plans[blocks.slots[j]], j, members, destination)?;
+                let piece = blocks.whole(j, members.0);
+                blocks.product(
+                    &mut exec,
+                    &*plans[piece.plan],
+                    piece,
+                    members.1,
+                    destination,
+                )?;
             }
             Ok(())
         })
@@ -784,9 +974,10 @@ impl<'a, T: Scalar + Default> BlockOp for FreshGemmBlocks<'_, 'a, T> {
 /// placed one by one are staged each, so nothing else grows with the members.
 /// An executor keeps one between its calls, so a warm submission reuses every
 /// capacity: on a serial engine it allocates nothing, and on a pooled engine
-/// the lane runner adds no allocation of its own. Holds no plan between
-/// calls: the handles are released when a call ends, and the geometry-plan
-/// cache alone retains plans.
+/// the lane runner adds no allocation of its own. Only a call that cuts blocks
+/// by columns allocates: the piece counts, and the pieces' records,
+/// destinations and plan handles. Holds no plan between calls: the handles are
+/// released when a call ends, and the geometry-plan cache alone retains plans.
 #[derive(Debug, Default)]
 pub(crate) struct GemmScratch {
     pub(crate) order: Vec<usize>,
@@ -935,11 +1126,12 @@ fn equal_parts(
 /// ([`LaneGemm::tile_bytes`]), each job as one provider call over a window's
 /// members, and the blocks of the at most two members it holds in part one by
 /// one. Every block is placed on its own by the scheduler for one member (a
-/// tensor) on several lanes, and where few coarse blocks, or one much heavier
-/// than the rest, leave the contiguous lanes so uneven that placing them pays.
-/// A block writes its own disjoint destination, so the order cannot change a
-/// result. After a failure the other lanes finish and the lowest failing
-/// member's or block's error is returned.
+/// tensor) on several threads, and where few coarse blocks, or one much
+/// heavier than the rest, leave the contiguous lanes so uneven that placing
+/// them pays; one whose destination outgrows a cache tile may be cut along its
+/// columns there ([`BlockOp::parts`]). A block writes its own disjoint
+/// destination, so the order cannot change a result. After a failure the other
+/// lanes finish and the lowest failing member's or block's error is returned.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gemm_batch_into<T: Scalar + Default>(
     cpu: &mut CpuEngine,
@@ -1017,6 +1209,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
     let mut blocks = GemmBlocks {
         jobs,
         slots,
+        pieces: None,
         plans: &[],
         lhs: &lhs.data()[lhs.offset()..lhs.offset() + lhs_len],
         rhs: &rhs.data()[rhs.offset()..rhs.offset() + rhs_len],
@@ -1024,6 +1217,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         ops,
         alpha,
         beta,
+        new_memory: output.is_in_new_memory(),
     };
     let offset = output.offset();
     let destination = &mut output.data_mut()[offset..offset + out_len];
@@ -1061,13 +1255,13 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
             stride: strides[0],
             member_bytes,
         };
-        let place = members == 1 && lanes > 1 || !units.divide(exec, total, lanes, cuts);
+        let place = members == 1 && width > 1 || !units.divide(exec, total, lanes, cuts);
         if place {
             lookup_plans::<T>(plans, distinct, MemberAxis::ONE).and_then(|()| {
                 blocks.plans = plans;
                 let mut staged = recycle(std::mem::take(kept_blocks));
                 stage_blocks(&mut staged, jobs, order, members, strides[0], destination);
-                let ran = driver::on_lanes(exec, &blocks, &mut staged, lane_tables, false);
+                let ran = driver::on_lanes(exec, &blocks, &mut staged, lane_tables, true);
                 *kept_blocks = recycle(staged);
                 outcome(ran)
             })
@@ -1306,6 +1500,7 @@ pub(crate) fn gemm_batch_fresh<'a, T: Scalar + Default>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{batch_job, packed_jobs};
 
     fn units<'a>(weights: &'a [u64], order: &'a [usize], members: usize) -> Units<'a> {
         Units {
@@ -1408,5 +1603,187 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    /// The destination slice of each block of [`packed_jobs`].
+    fn destinations<'a, T>(jobs: &[DenseGemmBatchJob], mut out: &'a mut [T]) -> Vec<&'a mut [T]> {
+        jobs.iter()
+            .map(|job| out.split_off_mut(..job.rows * job.cols).unwrap_or_default())
+            .collect()
+    }
+
+    /// What: blocks cut into uneven column pieces, fewer columns than pieces
+    /// asked for elsewhere, an empty block and a whole one among them, give
+    /// the scalar product for every pair of ops, without and with the
+    /// destination's own value.
+    #[test]
+    fn column_pieces_match_the_scalar_product() {
+        use num_complex::Complex64;
+        let value = |i: usize| Complex64::new((0.37 * i as f64).sin(), (0.11 * i as f64).cos());
+        let (jobs, ends) = packed_jobs(&[(5, 3, 7), (4, 2, 2), (0, 3, 4), (6, 1, 5)]);
+        let [lhs, rhs] = [ends[1], ends[2]].map(|len| (0..len).map(value).collect::<Vec<_>>());
+        let prior: Vec<_> = (100..100 + ends[0]).map(value).collect();
+        let alpha = Complex64::new(0.75, -0.5);
+        let entry =
+            |data: &[Complex64], op, rows: usize, cols: usize, (i, j): (usize, usize)| match op {
+                MatrixOp::Identity => data[i + j * rows],
+                MatrixOp::Transpose => data[j + i * cols],
+                MatrixOp::Adjoint => data[j + i * cols].conj(),
+            };
+        let mut engine = CpuEngine::new(crate::Pool::builder().threads(4).build().unwrap());
+        let ops = [MatrixOp::Identity, MatrixOp::Transpose, MatrixOp::Adjoint];
+        for (ops, beta) in ops
+            .into_iter()
+            .flat_map(|a| ops.map(|b| [a, b]))
+            .flat_map(|ops| [Complex64::default(), Complex64::new(-0.25, 0.5)].map(|b| (ops, b)))
+        {
+            let blocks = GemmBlocks {
+                jobs: &jobs,
+                slots: &[0; 4],
+                pieces: None,
+                plans: &[],
+                lhs: &lhs,
+                rhs: &rhs,
+                strides: [0; 3],
+                ops,
+                alpha,
+                beta,
+                new_memory: false,
+            };
+            let mut out = prior.clone();
+            let mut destinations = destinations(&jobs, &mut out);
+            engine
+                .with_contraction_exec(|exec, _, _| {
+                    blocks.run_cut(
+                        exec,
+                        &mut destinations,
+                        &[3, 2, 1, 1],
+                        &mut LaneTables::default(),
+                    )
+                })
+                .unwrap()
+                .unwrap();
+            for job in &jobs {
+                let (m, k, n) = (job.rows, job.contracted, job.cols);
+                for (i, j) in (0..n).flat_map(|j| (0..m).map(move |i| (i, j))) {
+                    let at = job.dst_offset + i + j * m;
+                    let sum: Complex64 = (0..k)
+                        .map(|l| {
+                            entry(&lhs[job.lhs_offset..], ops[0], m, k, (i, l))
+                                * entry(&rhs[job.rhs_offset..], ops[1], k, n, (l, j))
+                        })
+                        .sum();
+                    let want = alpha * sum + beta * prior[at];
+                    assert!(
+                        (out[at] - want).norm() < 1e-14,
+                        "{ops:?} {beta} {job:?} ({i}, {j}): {} for {want}",
+                        out[at]
+                    );
+                }
+            }
+        }
+    }
+
+    /// The plan of an inner product, whose route decides no width, so that a
+    /// block holding it is given its whole lane on every host.
+    ///
+    /// Why not the plan of the block itself: tcontract may decide its width
+    /// from times fitted to the host's CPU, so the width is no fixed input.
+    fn whole_lane_plan() -> Arc<ErasedPlan> {
+        let job = batch_job((1, 2, 1), (0, 0, 0));
+        erased_plan::<f64>(Geometry::new(&job, [MatrixOp::Identity; 2]).unwrap()).unwrap()
+    }
+
+    /// What: a block is cut into at most one piece per cache tile of its
+    /// destination and one per column; one within a tile, or one the provider
+    /// splits itself over its lane, stays whole.
+    #[test]
+    fn a_block_is_cut_by_its_destination_unless_the_provider_widens_it() {
+        let tile = LaneGemm::tile_bytes() / size_of::<f64>();
+        let parts = |exec: &Exec<'_>, (rows, cols): (usize, usize), share| {
+            let blocks = GemmBlocks::<f64> {
+                jobs: &[batch_job((rows, 1, cols), (0, 0, 0))],
+                slots: &[0],
+                pieces: None,
+                plans: &[whole_lane_plan()],
+                lhs: &[],
+                rhs: &[],
+                strides: [0; 3],
+                ops: [MatrixOp::Identity; 2],
+                alpha: 1.0,
+                beta: 0.0,
+                new_memory: false,
+            };
+            blocks.parts(0, &&mut [][..], exec, share)
+        };
+        let serial = Exec::serial();
+        assert_eq!(parts(&serial, (tile / 8, 8), 1), 1);
+        assert_eq!(parts(&serial, (tile / 8, 20), 1), 3);
+        assert_eq!(parts(&serial, (4 * tile, 3), 1), 3);
+        assert_eq!(parts(&serial, (4 * tile, 2), 1), 2);
+        CpuEngine::new(crate::Pool::builder().threads(8).build().unwrap())
+            .with_contraction_exec(|exec, _, _| {
+                assert_eq!(parts(exec, (4 * tile, 3), 8), 1);
+                assert_eq!(parts(exec, (4 * tile, 3), 1), 3);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// What: a block larger than a cache tile stays whole beside two heavy
+    /// ones that take their whole lanes, since the lanes are then even at
+    /// those widths: two lanes run, and no piece is planned.
+    #[test]
+    fn blocks_even_at_their_providers_widths_stay_whole() {
+        use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+        let light = (LaneGemm::tile_bytes() / (8 * size_of::<f64>()) + 1, 1, 8);
+        // 120 times the light block's work.
+        let heavy = (light.0, 30, 32);
+        let (jobs, ends) = packed_jobs(&[heavy, heavy, light]);
+        let [mut out, lhs, rhs] = ends.map(|len| vec![0.0_f64; len]);
+        let ops = [MatrixOp::Identity; 2];
+        // A lane's plan writes one element of its block, which nothing reads.
+        let blocks = GemmBlocks {
+            jobs: &jobs,
+            slots: &[0, 0, 1],
+            pieces: None,
+            plans: &[
+                whole_lane_plan(),
+                erased_plan::<f64>(Geometry::new(&jobs[2], ops).unwrap()).unwrap(),
+            ],
+            lhs: &lhs,
+            rhs: &rhs,
+            strides: [0; 3],
+            ops,
+            alpha: 1.0,
+            beta: 0.0,
+            new_memory: false,
+        };
+        // One dispatch costs what the light block does.
+        let flops = 2.0 * work::<f64>(&jobs[2]);
+        let row = WidthCosts::flat(Duration::from_secs_f64(
+            flops * tcontract::ns_per_flop() * 1e-9,
+        ));
+        let pool = crate::Pool::builder()
+            .threads(8)
+            .dispatch_costs(DispatchCosts::new(row, row, row))
+            .build()
+            .unwrap();
+        let mut destinations = destinations(&jobs, &mut out);
+        let recording = crate::probe::record();
+        CpuEngine::new(pool)
+            .with_contraction_exec(|exec, _, _| {
+                driver::on_lanes(
+                    exec,
+                    &blocks,
+                    &mut destinations,
+                    &mut LaneTables::default(),
+                    true,
+                )
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(recording.get(crate::probe::Event::GemmPlanLookup), 0);
+        assert_eq!(recording.get(crate::probe::Event::BlockLanes), 2);
     }
 }
