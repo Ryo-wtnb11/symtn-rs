@@ -482,48 +482,74 @@ impl FactorInto for Eigh {
     }
 }
 
-// Why the destination forms of the values-only ops and of `Eig` copy: tlinalg
-// has only `MaybeUninit` destinations for them, and lending an initialized
-// slab as one would need `unsafe`. The copy is one pass over the outputs; the
-// owned form publishes the same `Vec`s.
-
 impl FactorInto for EighVals {
+    fn workspace<T: Scalar>(
+        [n, _]: [usize; 2],
+        batch: usize,
+        exec: &Exec<'_>,
+    ) -> tlinalg::Result<usize> {
+        tlinalg::eigh::eigh_values_workspace::<T>(n, batch, exec)
+    }
+
     fn factor_into<T: Scalar>(
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
         dest: &mut FactorDest<'_>,
-        _: &mut [MaybeUninit<u8>],
+        workspace: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
         _: &mut Vec<T>,
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let values = Self::solve::<T>(raw, exec)?;
-        spectrum::<T>(&mut dest.outputs[0]).copy_from_slice(&values);
-        Ok(())
+        let values = spectrum::<T>(&mut dest.outputs[0]);
+        Ok(tlinalg::eigh::eigh_values_into_init(
+            Self::OP,
+            raw,
+            values,
+            workspace,
+            exec,
+        )?)
     }
 }
 
 impl FactorInto for SvdVals {
+    fn workspace<T: Scalar>(
+        [m, n]: [usize; 2],
+        batch: usize,
+        exec: &Exec<'_>,
+    ) -> tlinalg::Result<usize> {
+        tlinalg::svd::svd_values_workspace::<T>(m, n, batch, exec)
+    }
+
     fn factor_into<T: Scalar>(
         raw: RawStridedRef<'_, T>,
         _: [usize; 2],
         _: usize,
         dest: &mut FactorDest<'_>,
-        _: &mut [MaybeUninit<u8>],
+        workspace: &mut [MaybeUninit<u8>],
         _: &mut [T],
         _: &mut [<T as Element>::Spectrum],
         _: &mut Vec<T>,
         _: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError> {
-        let values = Self::solve::<T>(raw, exec)?;
-        spectrum::<T>(&mut dest.outputs[0]).copy_from_slice(&values);
-        Ok(())
+        let values = spectrum::<T>(&mut dest.outputs[0]);
+        Ok(tlinalg::svd::svd_values_into_init(
+            Self::OP,
+            raw,
+            values,
+            workspace,
+            exec,
+        )?)
     }
 }
+
+// Why the destination forms of `EigVals` and `Eig` copy: tlinalg has only
+// `MaybeUninit` destinations for them, and lending an initialized slab as one
+// would need `unsafe`. The copy is one pass over the outputs; the owned form
+// publishes the same `Vec`s.
 
 impl FactorInto for EigVals {
     fn factor_into<T: Scalar>(

@@ -17,8 +17,8 @@
 //! carries no recycled-buffer history (its capacity is the provider's
 //! reservation, not necessarily the length). The destination batch
 //! ([`factorize_into`], compact QR, LQ, full QR, the QR null basis, compact
-//! and full SVD, Hermitian eigh, the polar decompositions, the
-//! exponentials, the inverse and the left solve) writes
+//! and full SVD, Hermitian eigh, the values-only SVD and eigh, the polar
+//! decompositions, the exponentials, the inverse and the left solve) writes
 //! each block's factors into its caller-owned destination through the
 //! provider's initialized-destination entry (`*_into_init`), with one
 //! workspace and one typed scratch per lane, sized before the lane's first

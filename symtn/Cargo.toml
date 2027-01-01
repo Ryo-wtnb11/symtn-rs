@@ -62,15 +62,15 @@ required-features = ["krylov"]
 # Why 0.5.1: krylov 0.5.0 pins an older colmat, whose t4a-gemm exports the same
 # assembly symbols as the one tenferro links.
 krylov = { version = "0.5.1", optional = true, default-features = false }
-tenferro-cpu = { version = "0.19.0", optional = true, features = ["ledger"] }
+tenferro-cpu = { version = "0.19.1", optional = true, features = ["ledger"] }
 # The eager AD engine of the `autodiff` feature; only the dtypes symtn tracks.
-tenferro-ad = { version = "0.19.0", optional = true, default-features = false, features = ["autodiff", "dtype-f32", "dtype-f64", "dtype-c32", "dtype-c64"] }
+tenferro-ad = { version = "0.19.1", optional = true, default-features = false, features = ["autodiff", "dtype-f32", "dtype-f64", "dtype-c32", "dtype-c64"] }
 # Why direct dependencies: tenferro-ad's derivative-rule traits take
 # `tenferro_runtime::program` values, and `define_extension_runtime!` expands
 # to `tenferro_runtime::`/`tenferro_tensor::` paths; the versions symtn-dense
 # already links.
-tenferro-runtime = { version = "=0.19.0", optional = true }
-tenferro-tensor = { version = "0.19.0", optional = true, default-features = false }
+tenferro-runtime = { version = "=0.19.1", optional = true }
+tenferro-tensor = { version = "0.19.1", optional = true, default-features = false }
 num-complex = "0.4"
 smallvec = { version = "1", features = ["const_generics", "union"] }
 symtn-core = { version = "0.1.1", path = "../symtn-core" }
@@ -81,8 +81,8 @@ symtn-tensors = { version = "0.1.1", path = "../symtn-tensors", default-features
 
 [dev-dependencies]
 # The CPU engine's extension-store limits, set by the engine-scratch tests and
-# the `symtn::scratch` example; the version tenferro-cpu 0.19.0 resolves.
-tenferro-runtime = "=0.19.0"
+# the `symtn::scratch` example; the version tenferro-cpu 0.19.1 resolves.
+tenferro-runtime = "=0.19.1"
 # External categories of the typed-facade extension tests.
 fusion-symbols = { version = "0.15.1", default-features = false }
 rayon = "1.10"

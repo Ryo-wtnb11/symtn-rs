@@ -694,19 +694,6 @@ impl Factor for Eigh {
 /// Hermitian eigenvalues only: `[values]` of shape `[n, b..]`, real.
 pub(crate) struct EighVals;
 
-impl EighVals {
-    /// The provider's eigenvalues of every item, for the owned and the destination
-    /// form.
-    pub(super) fn solve<T: Scalar>(
-        raw: RawStridedRef<'_, T>,
-        exec: &mut Exec<'_>,
-    ) -> tlinalg::Result<Vec<<T as TensorScalar>::Real>> {
-        let mut values = Vec::new();
-        tlinalg::eigh::eigh_values(Self::OP, raw, &mut values, exec)?;
-        Ok(values)
-    }
-}
-
 impl Factor for EighVals {
     const ENTRY: &'static str = "eigh_values";
     const OP: tlinalg::Op = tlinalg::Op::EighValues;
@@ -723,11 +710,11 @@ impl Factor for EighVals {
         batch: &[usize],
         exec: &mut Exec<'_>,
     ) -> Result<Vec<DenseTensor>, DenseError> {
-        let values = match raw {
-            Some(raw) => Self::solve::<T>(raw, exec)
-                .map_err(|err| tenferro_error(Self::ENTRY, provider_error(Self::OP, err)))?,
-            None => Vec::new(),
-        };
+        let mut values = Vec::new();
+        if let Some(raw) = raw {
+            tlinalg::eigh::eigh_values(Self::OP, raw, &mut values, exec)
+                .map_err(|err| tenferro_error(Self::ENTRY, provider_error(Self::OP, err)))?;
+        }
         Ok(vec![output::<Self, <T as TensorScalar>::Real>(
             &[n],
             batch,
@@ -738,19 +725,6 @@ impl Factor for EighVals {
 
 /// Singular values only: `[S]` of shape `[k, b..]` with `k = min(m, n)`, real.
 pub(crate) struct SvdVals;
-
-impl SvdVals {
-    /// The provider's singular values of every item, for the owned and the destination
-    /// form.
-    pub(super) fn solve<T: Scalar>(
-        raw: RawStridedRef<'_, T>,
-        exec: &mut Exec<'_>,
-    ) -> tlinalg::Result<Vec<<T as TensorScalar>::Real>> {
-        let mut values = Vec::new();
-        tlinalg::svd::svd_values(Self::OP, raw, &mut values, exec)?;
-        Ok(values)
-    }
-}
 
 impl Factor for SvdVals {
     const ENTRY: &'static str = "svd_values";
@@ -767,11 +741,11 @@ impl Factor for SvdVals {
         batch: &[usize],
         exec: &mut Exec<'_>,
     ) -> Result<Vec<DenseTensor>, DenseError> {
-        let values = match raw {
-            Some(raw) => Self::solve::<T>(raw, exec)
-                .map_err(|err| tenferro_error(Self::ENTRY, provider_error(Self::OP, err)))?,
-            None => Vec::new(),
-        };
+        let mut values = Vec::new();
+        if let Some(raw) = raw {
+            tlinalg::svd::svd_values(Self::OP, raw, &mut values, exec)
+                .map_err(|err| tenferro_error(Self::ENTRY, provider_error(Self::OP, err)))?;
+        }
         Ok(vec![output::<Self, <T as TensorScalar>::Real>(
             &[m.min(n)],
             batch,

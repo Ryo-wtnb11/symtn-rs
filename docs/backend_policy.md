@@ -840,10 +840,12 @@ The products inside a factorization job run colmat at every volume on a serial
 engine; on a wider engine a `c64` product above `2^17` multiply-adds takes
 tcontract's packed driver, on a one-thread lane too. The engine's thread count
 decides here, the token's thread budget in Tenferro's own contractions.
-Values-only SVD and EIGH and the general eigendecomposition (values only or
-with vectors) keep one provider workspace and fresh outputs per block (tlinalg
-has no initialized destination form for them; a stack's destinations take a
-copy of these outputs); the full one normalizes each block's eigenvector
+Values-only SVD and EIGH of one tensor keep one provider workspace and fresh
+outputs per block; a stack's are written straight into its destinations, with
+the lane's workspace. The general eigendecomposition (values only or with
+vectors) keeps one provider workspace and fresh outputs per block for both
+(tlinalg has no initialized destination form for it; a stack's destinations
+take a copy of these outputs); the full one normalizes each block's eigenvector
 columns in place with Tenferro's exported `normalize_eig_vectors`, the gauge
 and failure tenferro's per-matrix `eig` reports. The
 pseudo-inverse's SVD keeps the owned batch, one provider workspace and
