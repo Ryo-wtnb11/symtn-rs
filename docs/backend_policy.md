@@ -536,6 +536,21 @@ so measure `Auto` and `Close` on your host. An operand's pages live on the node 
 that first touched them, so a tensor built by one thread sits on one node,
 which matters most at high thread counts.
 
+With automatic NUMA balancing (`/proc/sys/kernel/numa_balancing` is 1) Linux
+can also move pages that are already placed. When one thread passes over a
+large tensor for long, as with a slow function in `from_subblock_fn`, its pages
+can gather on that thread's node, and wide operations on the tensor are slower
+from then on. On such a 96-core host all pages of a
+128 MiB `f64` tensor moved to one node during a 0.8 s fill, and `inner` at 96
+threads took 2.5 ms instead of 0.36 ms. Starting the program with
+`numactl --localalloc` prevented the move.
+
+Starting an engine has a cost too. A serial engine takes about 0.1 ms. A pooled
+one starts its threads first, and the time grows with the width: pool and
+engine together took about 6, 10, 22 and 40 ms at 8, 24, 48 and 96 threads on
+the same type of host. Keep one engine for the whole program, and use
+`CpuEngine::serial()` in a small program.
+
 The lane placement below prices blocks through one internal interface,
 `symtn_dense::cost`: a `Place` describes where work runs (a lane context,
 a bare token, or an engine before a token exists), and a `CostModel` gives
