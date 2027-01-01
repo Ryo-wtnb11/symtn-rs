@@ -929,6 +929,7 @@ fn contract_into_applies_every_dest_mode_per_member_on_device() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn stacked_host_empty_product_accumulate_refuses_a_cuda_engine() {
+    let _serial = crate::counting_alloc::serial();
     let good = &mut symtn::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let (q0, q1) = (u1(&[(0, 2)]), u1(&[(1, 2)]));

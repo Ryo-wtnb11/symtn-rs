@@ -818,6 +818,7 @@ fn stale_engine_scratch_never_reaches_the_output() {
 /// overwritten, and goes with `trim`.
 #[test]
 fn large_result_block_reused() {
+    let _serial = crate::counting_alloc::serial();
     let (m, n) = (2100, 2050);
     let leg = |d| GradedSpace::new(U1, [(charge(0), d)]).unwrap();
     let (rows, cols, one) = (leg(m), leg(n), leg(1));
@@ -865,6 +866,7 @@ fn large_result_block_reused() {
 /// only the room that the scratch of the same contraction leaves.
 #[test]
 fn large_results_leave_room_for_scratch() {
+    let _serial = crate::counting_alloc::serial();
     let engine = &mut CpuEngine::serial();
     let (c, p, q, r, s) = (u1(1), u1(49), u1(50), u1(51), u1(2));
     let a = Tensor::<_, f64>::rand_with_seed(engine, [&p, &q], [&c, &r], 1).unwrap();

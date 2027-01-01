@@ -472,6 +472,7 @@ fn typed_insert_unit_round_trips_at_every_position_and_shares_the_payload() {
 /// dimension 1, at every position of both sides of `2 ⊗ 3 <- 4 ⊗ 5`.
 #[test]
 fn insert_unit_position_counts_one_side() {
+    let _serial = crate::counting_alloc::serial();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let leg = |n| GradedSpace::new(symtn::sector::Trivial, n).unwrap();
     let t = Tensor::<_, f64>::zeros(engine, [&leg(2), &leg(3)], [&leg(4), &leg(5)]).unwrap();

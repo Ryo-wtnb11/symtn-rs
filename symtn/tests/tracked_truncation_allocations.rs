@@ -15,6 +15,7 @@ const ORDER: usize = 96;
 /// spectrum as a dense payload, less than two full payloads in all.
 #[test]
 fn truncation_keeps_computed_factors() {
+    let _serial = crate::counting_alloc::serial();
     let engine = &mut CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), ORDER)]).unwrap();
     let x: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&leg], [&leg], 7).unwrap();

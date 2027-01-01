@@ -336,6 +336,7 @@ fn a_stack_over_the_store_limit_sheds_its_buffers_and_stays_correct() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_store_limit_never_raised() {
+    let _serial = crate::counting_alloc::serial();
     let cuda = &mut engine();
     let store = cuda.take_extension_caches();
     let limits = store.limits();

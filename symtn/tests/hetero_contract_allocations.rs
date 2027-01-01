@@ -69,6 +69,7 @@ fn warm_device_allocs(mut run: impl FnMut()) -> u64 {
 #[test]
 #[ignore = "needs CUDA"]
 fn folded_no_device_temporary() {
+    let _serial = crate::counting_alloc::serial();
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     let [v, w, u, _] = zigzag_u1_legs();

@@ -21,6 +21,7 @@ fn labels(sectors: &[TableObject]) -> Vec<u16> {
 /// engine id, to its degeneracy, in stored order.
 #[test]
 fn space_debug_shows_labels() {
+    let _serial = crate::counting_alloc::serial();
     let rule = Arc::new(symtn::sector::U1);
     let charge = |q| symtn::sector::U1Irrep::new(q).unwrap();
     let space = GradedSpace::new(rule, [(charge(-1), 1), (charge(0), 2)]).unwrap();
@@ -889,6 +890,7 @@ fn graded_space_reports_labels_in_provider_sector_id_order() {
 /// next to the typed label it names.
 #[test]
 fn plain_labels_reach_every_label_entry() {
+    let _serial = crate::counting_alloc::serial();
     use symtn::sector::{charge, U1};
     use symtn::{CpuEngine, LegSelection};
 
@@ -919,6 +921,7 @@ fn plain_labels_reach_every_label_entry() {
 /// rule's label error, which names the value.
 #[test]
 fn rejected_plain_label_is_the_rule_error() {
+    let _serial = crate::counting_alloc::serial();
     use symtn::sector::U1;
 
     let rejected = |result: Result<_, symtn::Error>| match result {
