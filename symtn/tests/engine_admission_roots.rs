@@ -48,27 +48,25 @@ fn roots_of<R>(engine: &mut CpuEngine, op: impl FnOnce(&mut CpuEngine) -> R) -> 
     engine.take_ledger_roots()
 }
 
-/// Calls of an operation over which [`forks_on_one_root`] looks for a fork.
-const ROUNDS: usize = 8;
-
-/// Whether `op` forks: every call creates exactly one root on `engine`, and
-/// in one of [`ROUNDS`] calls two of that root's tasks are live at once.
+/// Whether `root` made an entry of two or more participants. The engine mints
+/// its token from the exclusive borrow of its team, which the first such entry
+/// sets up; inline work leaves it untouched.
 ///
-/// Why several calls: `max_live > 1` needs a member's task to overlap
-/// another's, and a member a busy or oversubscribed host (more participants
-/// than CPUs, whose members park at once) schedules late finds a short
-/// operation's other tasks already done. An operation that never forks
-/// fails every call.
+/// Why not the number of tasks live at once: a member that a busy host
+/// schedules late finds the other tasks already done.
+fn forked(root: u64) -> bool {
+    ledger::team_activations(root) > 0
+}
+
+/// Whether `op` forks on `engine`, on the one root it must create.
 fn forks_on_one_root<R>(
     engine: &mut CpuEngine,
     what: &str,
-    mut op: impl FnMut(&mut CpuEngine) -> R,
+    op: impl FnOnce(&mut CpuEngine) -> R,
 ) -> bool {
-    (0..ROUNDS).any(|_| {
-        let roots = roots_of(engine, &mut op);
-        assert_eq!(roots.len(), 1, "{what}: one root");
-        ledger::max_live(roots[0]) > 1
-    })
+    let roots = roots_of(engine, op);
+    assert_eq!(roots.len(), 1, "{what}: one root");
+    forked(roots[0])
 }
 
 macro_rules! no_decision_ops_create_no_root {
@@ -185,24 +183,12 @@ macro_rules! vector_ops_fork_on_one_root_or_mint_none {
                     ),
                 ]
             };
-            // `ROUNDS` rounds for the reason `forks_on_one_root` gives; one
-            // round runs every operation, as the engines below do.
             let mut team = team_engine();
-            let mut forked = std::collections::BTreeSet::new();
             let mut unforked = Vec::new();
-            for _ in 0..ROUNDS {
-                unforked.clear();
-                for (what, roots) in run(&mut team) {
-                    assert_eq!(roots.len(), 1, "{what}: one root on the zero-cost engine");
-                    if ledger::max_live(roots[0]) > 1 {
-                        forked.insert(what);
-                    }
-                    if !forked.contains(what) {
-                        unforked.push(what);
-                    }
-                }
-                if unforked.is_empty() {
-                    break;
+            for (what, roots) in run(&mut team) {
+                assert_eq!(roots.len(), 1, "{what}: one root on the zero-cost engine");
+                if !forked(roots[0]) {
+                    unforked.push(what);
                 }
             }
             assert!(unforked.is_empty(), "never forked: {unforked:?}");
@@ -238,6 +224,9 @@ vector_ops_fork_on_one_root_or_mint_none!(vector_ops_fork_on_one_root_or_mint_no
 // Why one root at either beta: every destination block of a block-diagonal
 // product is written by a GEMM, so neither beta leaves an inactive block to
 // initialize, and the GEMMs' dependency calls run on the root they forked.
+//
+// Why the fork is checked under `Outer` and not `Auto`: a team scope for the
+// dependency's GEMM sets the root up whether or not that GEMM then forks.
 #[test]
 fn forking_contraction_creates_one_root() {
     let v = u1_leg(&[(-1, 40), (0, 48), (1, 32)]);
@@ -252,13 +241,18 @@ fn forking_contraction_creates_one_root() {
         x.permute(e, &[1], &[0]).unwrap();
     });
     for beta in [0.0, 1.0] {
+        let mut contract = |e: &mut CpuEngine| {
+            x.planar_contract_into(e, &y, COMPOSE, Dest::scaled(&mut out, 1.0, beta))
+                .unwrap()
+        };
+        let roots = roots_of(&mut engine, &mut contract);
+        assert_eq!(roots.len(), 1, "Auto at beta = {beta}: one root");
+        let auto = engine.set_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Outer));
         assert!(
-            forks_on_one_root(&mut engine, "planar_contract_into", |e| {
-                x.planar_contract_into(e, &y, COMPOSE, Dest::scaled(&mut out, 1.0, beta))
-                    .unwrap()
-            }),
+            forks_on_one_root(&mut engine, "Outer", contract),
             "the GEMMs fork at beta = {beta}"
         );
+        engine.set_batch_policy(auto);
     }
 }
 
@@ -278,7 +272,7 @@ fn unreachable_bond() -> (GradedSpace<U1>, GradedSpace<U1>) {
 /// 1, so one inactive range starts at 0 and the other past the GEMM's block,
 /// and each must be written at its own offset.
 #[test]
-fn inactive_ranges_around_a_product_fork_on_one_root_with_the_serial_values() {
+fn inactive_ranges_fork_on_one_root() {
     let v = u1_leg(&[(-1, 5), (0, 6), (1, 4)]);
     let bond = u1_leg(&[(-1, 3)]);
     let setup = &mut CpuEngine::serial();
@@ -305,21 +299,18 @@ fn inactive_ranges_around_a_product_fork_on_one_root_with_the_serial_values() {
         };
         let (want, _) = contracted(setup);
         assert_eq!(want.len(), 36 + 25 + 16);
-        let fill_forks = (0..ROUNDS).any(|_| {
-            let (data, roots) = contracted(&mut engine);
-            for range in [0..36, 61..77] {
-                for values in [&want[range.clone()], &data[range]] {
-                    assert!(
-                        values.iter().all(|x| x.to_bits() == inactive.to_bits()),
-                        "beta = {beta:?}: {values:?}"
-                    );
-                }
+        let (data, roots) = contracted(&mut engine);
+        for range in [0..36, 61..77] {
+            for values in [&want[range.clone()], &data[range]] {
+                assert!(
+                    values.iter().all(|x| x.to_bits() == inactive.to_bits()),
+                    "beta = {beta:?}: {values:?}"
+                );
             }
-            crate::numerics::assert_slices_close("product", &data[36..61], &want[36..61], 16);
-            assert_eq!(roots.len(), 2, "beta = {beta:?}: the fill, then the GEMMs");
-            ledger::max_live(roots[0]) > 1
-        });
-        assert!(fill_forks, "beta = {beta:?}: a range is split");
+        }
+        crate::numerics::assert_slices_close("product", &data[36..61], &want[36..61], 16);
+        assert_eq!(roots.len(), 2, "beta = {beta:?}: the fill, then the GEMMs");
+        assert!(forked(roots[0]), "beta = {beta:?}: a range is split");
     }
 }
 
@@ -371,12 +362,12 @@ macro_rules! non_forking_ops_create_no_root {
         // copy run on the calling thread. Both a real-cost and a zero-cost
         // engine must take no token for them. On the real-cost engine the
         // inactive range of a one-member contraction is too short to pay for
-        // a section (`inactive_ranges_around_a_product_fork_on_one_root_with_the_serial_values`
-        // is the zero-cost control), and a permute of a one-block tensor (one
-        // destination run of 8 elements), accumulating or overwriting, has
-        // no split to choose and a role too small to pay for a plan's
-        // fan-out, so it takes none either; a larger one on the zero-cost
-        // engine forks (the control in `no_decision_ops_create_no_root`).
+        // a section (`inactive_ranges_fork_on_one_root` is the zero-cost
+        // control), and a permute of a one-block tensor (one destination run of
+        // 8 elements), accumulating or overwriting, has no split to choose and
+        // a role too small to pay for a plan's fan-out, so it takes none
+        // either; a larger one on the zero-cost engine forks (the control in
+        // `no_decision_ops_create_no_root`).
         //
         // Why one run: whether a tensor of several runs splits compares the
         // calibration's measured dispatch with the modeled saving, and for a
