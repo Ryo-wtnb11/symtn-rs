@@ -26,7 +26,7 @@ use std::any::Any;
 use std::hash::Hasher;
 use std::sync::Mutex;
 
-use tenferro_ad::extension::{apply_eager, ExtensionOp};
+use tenferro_ad::extension::{apply_eager, record_eager_in_session, ExtensionOp};
 use tenferro_ad::semantic_extension::{
     AdValue, ResidualSpec, SemanticAdError, SemanticAdRuleRole, SemanticExtensionRegistryError,
     SemanticExtensionRuleSet, SemanticLinearTransposeRequest, SemanticLinearTransposeRule,
@@ -1841,11 +1841,11 @@ macro_rules! extension_op {
 }
 
 /// [`ExtensionOp`] for an op that runs a rule-typed `map` (`key`, `same`,
-/// `output_lens`) under the tolerances `tol`, in family `$family` with
-/// `$inputs` inputs, an expression in the map `$map`; one output per map
-/// output, each a flat payload of the first input's dtype.
+/// `output_lens`) of one input under the tolerances `tol`, in family
+/// `$family`; one output per map output, each a flat payload of the input's
+/// dtype.
 macro_rules! map_extension_op {
-    ($op:ty, $family:expr, |$map:ident| $inputs:expr) => {
+    ($op:ty, $family:expr) => {
         impl ExtensionOp for $op {
             fn family_id(&self) -> &'static str {
                 $family
@@ -1872,8 +1872,7 @@ macro_rules! map_extension_op {
             }
 
             fn input_count(&self) -> usize {
-                let $map = &self.map;
-                $inputs
+                1
             }
 
             fn output_count(&self) -> usize {

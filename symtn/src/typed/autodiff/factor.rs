@@ -73,8 +73,8 @@ where
     {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let tol = session_tol(engines)?;
-            // The compact SVD of `t`'s value, which the recorded op takes as
-            // constants: the op differentiates it from `t` itself.
+            // The compact SVD of `t`'s value, which becomes the recorded op's
+            // outputs: the op differentiates it from `t` itself.
             let compact = with_payload(t, |data| {
                 let space = t.logical_space();
                 let source = FactorSource::Dense(BoundDynamicTensorRef::try_new(space, data)?);
@@ -119,8 +119,8 @@ where
     {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
             let tol = session_tol(engines)?;
-            // As for the truncated SVD: the op takes the decomposition of
-            // `t`'s value as constants and differentiates it from `t`.
+            // As for the truncated SVD: the decomposition of `t`'s value
+            // becomes the op's outputs, differentiated from `t`.
             let full = with_payload(t, |data| {
                 let space = t.logical_space();
                 let source = FactorSource::Dense(BoundDynamicTensorRef::try_new(space, data)?);
@@ -755,7 +755,7 @@ pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     }
 }
 
-map_extension_op!(FactorOp, FACTOR_FAMILY, |_map| 1);
+map_extension_op!(FactorOp, FACTOR_FAMILY);
 
 /// The executor of [`FactorOp`]: the untracked factorization, which leases
 /// its context from the engine's store.

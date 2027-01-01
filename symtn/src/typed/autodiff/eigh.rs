@@ -81,8 +81,8 @@ where
 }
 
 /// `eigh_full` under `hermitian_tol`: outputs `d` (dense) and `v`.
-struct EighKind {
-    hermitian_tol: HermitianTol,
+pub(super) struct EighKind {
+    pub(super) hermitian_tol: HermitianTol,
 }
 
 impl<R, D> FactorKind<R, D> for EighKind

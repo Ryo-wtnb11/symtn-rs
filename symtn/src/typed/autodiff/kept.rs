@@ -101,11 +101,47 @@ where
         .map_err(|_| Error::Internal("the complement of a bond selection is a selection"))
 }
 
-/// Records the truncated factorization `kind` of `t`: [`KeptOp`] on `t` and
-/// the untracked full factors `full` of its value (which enter as
-/// constants), cut to `selection` of the bond, under the session's
-/// tolerances `tol`. Returns the kept factors, the spectrum at the payload
-/// dtype.
+/// The truncated factorization `kind` of a source on `source`, whose full
+/// factors live on `spaces`, cut to `selection` of the bond, under the
+/// tolerances `tol`; and the spaces of its kept factors.
+pub(super) fn kept_op<R, D, K>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    spaces: Vec<BoundDynamicFusionMapSpace<R>>,
+    kind: K,
+    selection: &LegSelection<R>,
+    tol: FactorizationAdTol,
+) -> Result<(KeptOp, Vec<BoundDynamicFusionMapSpace<R>>), Error>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorRootDispatch<R>,
+    D: TensorScalar,
+    K: KeptKind<R, D>,
+{
+    let kept = if selection.is_full() {
+        None
+    } else {
+        let legs = K::bond_legs(source.space().nout(), selection);
+        Some(Kept {
+            selection: selection.clone(),
+            complement: complement(selection)?,
+            factors: (spaces.iter().zip(&legs))
+                .map(|(space, legs)| crate::typed::space::restricted_space(space, legs))
+                .collect::<Result<_, _>>()?,
+        })
+    };
+    let factors = kept.as_ref().map_or(&spaces, |kept| &kept.factors).clone();
+    let map = KeptMap::<R, D, K> {
+        full: FactorMap::new(source.clone(), spaces, kind),
+        kept,
+    };
+    let map = Arc::new(map);
+    Ok((KeptOp { map, tol }, factors))
+}
+
+/// Records the truncated factorization `kind` of `t`: [`KeptOp`] on `t`
+/// with the outputs made of the untracked full factors `full` of its value,
+/// cut to `selection` of the bond, under the session's tolerances `tol`.
+/// Returns the kept factors, the spectrum at the payload dtype.
 pub(super) fn record_kept<R, D, K, const N: usize>(
     engines: &mut Engines<'_>,
     t: &Tensor<R, D, Tracked>,
@@ -120,44 +156,21 @@ where
     D: TensorScalar,
     K: KeptKind<R, D>,
 {
-    let source = t.logical_space();
-    let spaces: Vec<_> = full.iter().map(|f| f.logical_space().clone()).collect();
-    let kept = if selection.is_full() {
-        None
-    } else {
-        let legs = K::bond_legs(source.space().nout(), selection);
-        Some(Kept {
-            selection: selection.clone(),
-            complement: complement(selection)?,
-            factors: (spaces.iter().zip(&legs))
-                .map(|(space, legs)| crate::typed::space::restricted_space(space, legs))
-                .collect::<Result<_, _>>()?,
-        })
-    };
-    let factors = kept.as_ref().map_or(&spaces, |kept| &kept.factors).clone();
-    let value = payload(t)?;
-    let mut inputs = vec![value.clone()];
-    // The owned full factors move into the constants, uncopied.
+    let spaces = full.iter().map(|f| f.logical_space().clone()).collect();
+    let (op, factors) = kept_op(t.logical_space(), spaces, kind, selection, tol)?;
+    admit_host_engine(engines)?;
+    // The owned full factors move into the outputs, uncopied.
+    let mut outputs = Vec::with_capacity(2 * N);
     for factor in full {
-        let data = into_dense_payload(factor)?;
-        let tensor = tenferro_tensor::Tensor::from_vec_col_major(vec![data.len()], data)
-            .map_err(ad_error)?;
-        inputs.push(
-            Arc::clone(value.runtime())
-                .with_eager_session(ad_engine(engines)?, |session| session.constant_from(tensor))
-                .map_err(ad_error)?,
-        );
+        outputs.extend(payload_output(into_dense_payload(factor)?).map_err(ad_error)?);
     }
-    let map = KeptMap::<R, D, K> {
-        full: FactorMap::new(source.clone(), spaces, kind),
-        kept,
-    };
-    let op = KeptOp {
-        map: Arc::new(map),
-        tol,
-    };
-    let inputs: Vec<&EagerTensor> = inputs.iter().collect();
-    let values = record_all(engines, Arc::new(op), &inputs)?;
+    let outputs = op.map.with_kept(outputs).map_err(ad_error)?;
+    let value = payload(t)?;
+    let values = Arc::clone(value.runtime())
+        .with_eager_session(ad_engine(engines)?, |session| {
+            record_eager_in_session(session, Arc::new(op), &[value], outputs)
+        })
+        .map_err(ad_error)?;
     factors
         .into_iter()
         .zip(values)
@@ -167,15 +180,17 @@ where
         .map_err(|_| Error::Internal("a truncated factorization returns each kept factor"))
 }
 
-/// `[A, F…] → [F_W…, F…]`: the full factors `F` of `A` (computed from `A`'s
-/// value and entering as constants) cut to a static kept set `W` of the
-/// bond, the full factors returned too, erased over the rule and payload
-/// dtype it was recorded with. When `W` is the whole bond the kept factors
-/// are the full ones: `[A, F…] → [F…]`. The op is the truncated
-/// factorization of `A` as a function of `A` alone: its rules differentiate
-/// the full factors as the full factorization's do, so the tangent and the
-/// cotangent rules are each other's transpose, and only the kept factors are
-/// returned to the caller.
+/// `A → [F_W…, F…]`: the full factors `F` of `A` cut to a static kept set
+/// `W` of the bond, the full factors returned too, erased over the rule and
+/// payload dtype it was recorded with. When `W` is the whole bond the kept
+/// factors are the full ones: `A → [F…]`. Its rules differentiate the full
+/// factors as the full factorization's do, so the tangent and the cotangent
+/// rules are each other's transpose, and only the kept factors are returned
+/// to the caller.
+///
+/// It is recorded with the factors `W` was decided on, which are its outputs
+/// ([`record_kept`]); only a derivative program that replays it factorizes
+/// `A` again.
 #[derive(Clone, Debug)]
 pub(super) struct KeptOp {
     map: Arc<dyn KeptPayload>,
@@ -188,9 +203,6 @@ pub(super) struct KeptOp {
 trait KeptPayload: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
-    /// How many factors the factorization has.
-    fn factor_count(&self) -> usize;
-
     /// The payload length of every output.
     fn output_lens(&self) -> Vec<usize>;
 
@@ -198,12 +210,18 @@ trait KeptPayload: std::fmt::Debug + Send + Sync {
 
     fn same(&self, other: &dyn KeptPayload) -> bool;
 
-    /// The outputs from the `full` factors: the kept ones cut on the spaces
-    /// the recording staged, and copies of the full ones.
+    /// The outputs from the payloads of the `full` factors: the kept ones
+    /// cut on the spaces the recording staged, then the full ones themselves.
+    fn with_kept(
+        &self,
+        full: Vec<tenferro_tensor::Tensor>,
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>>;
+
+    /// The outputs from the source's payload.
     fn execute(
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
-        full: &[TensorRead<'_>],
+        source: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>>;
 
     /// The tangent of each output (absent where `active` is false) from
@@ -282,10 +300,6 @@ where
         self
     }
 
-    fn factor_count(&self) -> usize {
-        self.full.outputs.len()
-    }
-
     fn output_lens(&self) -> Vec<usize> {
         let kept = self.kept.iter().flat_map(|kept| &kept.factors);
         kept.chain(&self.full.outputs)
@@ -312,30 +326,34 @@ where
         })
     }
 
-    fn execute(
+    fn with_kept(
         &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        full: &[TensorRead<'_>],
+        full: Vec<tenferro_tensor::Tensor>,
     ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
         let fail = failure(KEPT_FAMILY);
-        admit_host_engine(&mut Engines::single(&mut *engine)).map_err(|error| fail(&error))?;
         let mut outputs = Vec::with_capacity(2 * full.len());
         if let Some(kept) = &self.kept {
             let spaces = self.full.outputs.iter().zip(&kept.factors);
-            for ((input, (space, cut)), legs) in full.iter().zip(spaces).zip(&self.legs(kept)) {
+            for ((factor, (space, cut)), legs) in full.iter().zip(spaces).zip(&self.legs(kept)) {
                 let runs = restriction_runs(space.space().rank(), legs);
                 let operand = symtn_tensors::FusionOperand::direct(space.space());
-                let data = restrict_payload(cut, operand, input.as_slice::<D>()?, &runs)
+                let data = restrict_payload(cut, operand, factor.as_slice::<D>()?, &runs)
                     .map_err(|error| fail(&error))?;
                 outputs.extend(payload_output(data)?);
             }
         }
-        for input in full {
-            outputs.extend(payload_output(input.as_slice::<D>()?.to_vec())?);
-        }
+        outputs.extend(full);
         #[cfg(test)]
         crate::typed::probe::add(crate::typed::probe::Event::KeptFactorOutput, outputs.len());
         Ok(outputs)
+    }
+
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        source: &TensorRead<'_>,
+    ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
+        self.with_kept(PayloadFactor::execute(&self.full, engine, source)?)
     }
 
     /// The full pushforward from `δA`, restricted for the kept factors when
@@ -420,27 +438,19 @@ where
     }
 }
 
-// `A` and the full factors in.
-map_extension_op!(KeptOp, KEPT_FAMILY, |map| 1 + map.factor_count());
+map_extension_op!(KeptOp, KEPT_FAMILY);
 
-/// The executor of [`KeptOp`]: the untracked restriction of the full
-/// factors and fresh copies of them, which may lease its context from the
-/// engine's store.
+/// The executor of [`KeptOp`]: the untracked factorization, which leases its
+/// context from the engine's store, and its cut.
 pub(super) fn execute_kept(
     op: &KeptOp,
     engine: &mut dyn tenferro_tensor::Engine,
     store: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<tenferro_tensor::Tensor>> {
-    if inputs.len() != op.input_count() {
-        return Err(tenferro_tensor::Error::invalid_argument(
-            KEPT_FAMILY,
-            "inputs",
-            "the source and its full factors",
-        ));
-    }
+    let [source] = exact(KEPT_FAMILY, inputs)?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
-        op.map.execute(engine, &inputs[1..])
+        op.map.execute(engine, source)
     })
 }
 
@@ -488,7 +498,7 @@ impl SemanticPrimalVjpRule for KeptRule {
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
         let op = payload_of::<KeptOp>(request.op(), KEPT_FAMILY, SemanticAdRuleRole::PrimalVjp)?;
-        let mut result = vec![AdValue::Absent; op.input_count()];
+        let mut source = AdValue::Absent;
         let cotangents = request.cotangent_outputs();
         if request.active_inputs()[0]
             && cotangents
@@ -498,8 +508,8 @@ impl SemanticPrimalVjpRule for KeptRule {
             let outputs = (0..cotangents.len())
                 .map(|index| request.primal_output_value(index))
                 .collect::<Result<Vec<_>, _>>()?;
-            result[0] = AdValue::Value(op.map.vjp(builder, &outputs, cotangents, op.tol)?);
+            source = AdValue::Value(op.map.vjp(builder, &outputs, cotangents, op.tol)?);
         }
-        Ok(result.into_boxed_slice())
+        Ok(Box::new([source]))
     }
 }
