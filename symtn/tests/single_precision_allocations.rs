@@ -202,7 +202,6 @@ macro_rules! measure_factorization {
 macro_rules! assert_factorization_allocates_like_double {
     ($op:tt) => {{
         let engine = &mut symtn::CpuEngine::serial();
-        let _serial = crate::counting_alloc::serial();
         let space = u1_space();
 
         let (f64_payload, f64_sectors, f64_calls, f64_bytes) =
@@ -286,6 +285,7 @@ macro_rules! assert_factorization_allocates_like_double {
 /// double-precision allocation route — no hidden widening or copy.
 #[test]
 fn single_precision_svd_allocates_like_double() {
+    let _serial = crate::counting_alloc::serial();
     assert_factorization_allocates_like_double!(svd);
 }
 
@@ -293,5 +293,6 @@ fn single_precision_svd_allocates_like_double() {
 /// allocation route — no hidden widening or copy.
 #[test]
 fn single_precision_qr_allocates_like_double() {
+    let _serial = crate::counting_alloc::serial();
     assert_factorization_allocates_like_double!(qr);
 }

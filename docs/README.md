@@ -53,7 +53,9 @@ observed state belong to `serial`, as do files whose tests run GEMMs on many
 pool threads at once: each such thread can retain a large per-thread GEMM
 buffer on Linux x86_64, and overlapping those tests exceeds the CI memory cap.
 Its root installs the counting allocator once, and every test takes
-[the shared serial guard](../tests/support/counting_alloc.rs) first. Cold-cache tests establish their preconditions through public clear/reset
+[the shared serial guard](../tests/support/counting_alloc.rs) first;
+`python3 scripts/check-serial-guard.py`, which CI runs, names a test without it.
+Cold-cache tests establish their preconditions through public clear/reset
 APIs. Engine-owned caches and thread-local CUDA transfer counters do not require
 serialization. Tests requiring set-once process state keep separate targets:
 `intermediate_allocations`. Run a member with a module filter, for example

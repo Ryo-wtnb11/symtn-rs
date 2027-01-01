@@ -993,6 +993,7 @@ fn device_davidson_equals_the_host_solve() {
 /// error is `External`, with the krylov error as its source.
 #[test]
 fn solver_error_converts() {
+    let _serial = crate::counting_alloc::serial();
     use symtn::Error;
     let vector = Error::from(krylov::Error::Vector(Error::RuleMismatch));
     assert_eq!(vector, Error::RuleMismatch);

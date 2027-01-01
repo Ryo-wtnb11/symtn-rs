@@ -78,6 +78,7 @@ fn warm_pinv_calls_do_not_grow_with_members() {
 
 #[test]
 fn an_engine_limit_below_the_scratch_sheds_it() {
+    let _serial = crate::counting_alloc::serial();
     let free = &mut CpuEngine::serial();
     let stack = stack(8);
     let expected = factors(free, &stack);
@@ -112,6 +113,7 @@ fn an_engine_limit_below_the_scratch_sheds_it() {
 /// scratch in use.
 #[test]
 fn a_rejected_call_keeps_the_scratch() {
+    let _serial = crate::counting_alloc::serial();
     let engine = &mut CpuEngine::serial();
     let leg = GradedSpace::new(U1, [(charge(0), 2)]).unwrap();
     let mut stack = |x: f64| {
