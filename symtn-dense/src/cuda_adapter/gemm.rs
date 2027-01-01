@@ -9,8 +9,8 @@
 //! hands out device addresses, so the seam addresses the blocks in place.
 //!
 //! The cuBLAS handle is symtn's own, one per engine in tenferro's
-//! vendor-resource store (`Session::resource`): tenferro-gpu 0.14 keeps its
-//! own `Cublas` crate-private. The batched LU (`batched_lu.rs`) shares it.
+//! vendor-resource store (`Session::resource`): tenferro's own `Cublas` is
+//! doc-hidden and takes no operand offset. The batched LU (`batched_lu.rs`) shares it.
 //! The handle's internal workspace is
 //! cuBLAS-owned, outside tenferro's pool, and fixed per engine. cuBLAS is
 //! reached only through tenferro's re-export

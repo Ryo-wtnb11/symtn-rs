@@ -45,11 +45,10 @@ fn runtime_error<K: KernelSource>(message: String) -> tenferro_tensor::Error {
 
 /// A kernel's PTX per architecture, compiled once per process.
 ///
-/// Why not tenferro's persistent artifact cache: tenferro-gpu 0.13 compiles
-/// through it only for its own kernel catalogue (`KernelModules` takes catalogue
-/// entries, and the runtime's compile call is crate-private), so a foreign
-/// source cannot reach it through the public raw window. A process pays one
-/// NVRTC compile per kernel and architecture; the driver's own JIT cache
+/// Why not tenferro's `Session::module`: it keeps loaded modules per runtime,
+/// so every engine would look its image up on disk or compile it again when
+/// the persistent artifact cache is off. A process pays one NVRTC compile per
+/// kernel and architecture here; the driver's own JIT cache
 /// persists the PTX → SASS step across processes.
 // ponytail: one entry per kernel source and device architecture this process
 // launches on, scanned linearly; bounded by symtn's kernels times the

@@ -9,15 +9,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/Ryo-wtnb11/symtn-rs"
 
 [workspace.dependencies]
-strided-kernel = { version = "0.18.0", features = ["parallel"] }
-
-# Why: threadteam's two-level wide sections (threadteam-rs#99) are released
-# only in 0.7.0, while tenferro, tcontract, tlinalg, strided and
-# fusion-symbols all require threadteam ^0.6. This 0.6-line revision carries
-# them, and one revision keeps one threadteam crate (so one `Exec` type) in the
-# graph. Drop it when the ecosystem moves to threadteam 0.7.
-[patch.crates-io]
-threadteam = { git = "https://github.com/tensor4all/threadteam-rs", rev = "218dfad62f7d3758676693671eb28cc51f7e215c" }
+strided-kernel = { version = "0.19.5", features = ["parallel"] }
 
 [profile.dev]
 debug = "line-tables-only"

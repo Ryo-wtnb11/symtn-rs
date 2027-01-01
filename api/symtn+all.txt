@@ -15,9 +15,9 @@ pub use symtn::HermitianTol
 pub use symtn::LeftPolar
 pub use symtn::Lq
 pub use symtn::MultiplicityIndex
-pub use symtn::PinStrategy
 pub use symtn::Placement
 pub use symtn::Pool
+pub use symtn::ProcBind
 pub use symtn::Qr
 pub use symtn::RightPolar
 pub use symtn::Svd

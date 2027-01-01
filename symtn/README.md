@@ -68,7 +68,7 @@ invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 - [factorize](examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
 - [truncate](examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
 - [matrix_functions](examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.
-- [threads](examples/threads.rs): a `CpuEngine` over a `Pool` with a `PinStrategy` and a `CpuBatchPolicy`, and one engine per thread.
+- [threads](examples/threads.rs): a `CpuEngine` over a `Pool` with a `ProcBind` and a `CpuBatchPolicy`, and one engine per thread.
 - [errors](examples/errors.rs): matching typed errors, including `Unsupported` with `Alternative::Materialize`.
 - [autodiff](examples/autodiff.rs) (`--features autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
 - [krylov](examples/krylov.rs) (`--features krylov`): `eigsolve` and `linsolve` with a closure map.

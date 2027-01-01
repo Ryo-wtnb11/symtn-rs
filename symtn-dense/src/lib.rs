@@ -135,7 +135,7 @@ pub use tenferro_adapter::DefaultDenseExecutor;
 pub use tenferro_tensor::Engine;
 
 pub use tenferro_cpu::{
-    threadteam::{Error as PoolError, PinStrategy},
+    threadteam::{Error as PoolError, ProcBind},
     CpuBatchPolicy, CpuBatchStrategy, CpuEngine, Pool,
 };
 

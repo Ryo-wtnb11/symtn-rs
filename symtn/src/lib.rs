@@ -44,7 +44,7 @@
 //! | For | Items |
 //! |---|---|
 //! | Spaces and tensors | [`GradedSpace`], [`Tensor`], [`PhysicalDense`] |
-//! | Engines | [`CpuEngine`] over a [`Pool`] placed by a [`PinStrategy`], its [`CpuBatchPolicy`] and [`CpuBatchStrategy`]; [`Engine`], [`ExecContext`] and [`Engines`] in a function that takes any engine; [`Placement`], where a tensor's payload lies, and [`Device`], where one of its blocks lies |
+//! | Engines | [`CpuEngine`] over a [`Pool`] placed by a [`ProcBind`], its [`CpuBatchPolicy`] and [`CpuBatchStrategy`]; [`Engine`], [`ExecContext`] and [`Engines`] in a function that takes any engine; [`Placement`], where a tensor's payload lies, and [`Device`], where one of its blocks lies |
 //! | Scalars | [`Complex32`], [`Complex64`] beside `f32` and `f64` |
 //! | Call arguments | [`ContractSpec`], [`Dest`], [`Side`], [`Duality`], [`Direction`], [`Truncation`], [`TruncationSpace`], [`LegSelection`], [`HermitianTol`], [`DecodeLimits`] |
 //! | Factorization results | [`Svd`], [`Qr`], [`Lq`], [`LeftPolar`], [`RightPolar`], [`Eigh`], [`Eig`], [`SectorSpectrum`], [`TruncatedSelection`] |
@@ -100,7 +100,7 @@
 //! - [factorize](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
 //! - [truncate](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
 //! - [matrix_functions](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.
-//! - [threads](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/threads.rs): a `CpuEngine` over a `Pool` with a `PinStrategy` and a `CpuBatchPolicy`, and one engine per thread.
+//! - [threads](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/threads.rs): a `CpuEngine` over a `Pool` with a `ProcBind` and a `CpuBatchPolicy`, and one engine per thread.
 //! - [errors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/errors.rs): matching typed errors, including `Unsupported` with `Alternative::Materialize`.
 //! - [autodiff](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/autodiff.rs) (feature `autodiff`): `grad`, `jvp`, a Hessian-vector product, and a gradient through `svd_trunc` and `diagonal_pow`.
 //! - [krylov](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/krylov.rs) (feature `krylov`): `eigsolve` and `linsolve` with a closure map.
@@ -140,7 +140,7 @@ pub use symtn_dense::CudaDeviceId;
 ///
 #[cfg(feature = "cuda")]
 pub use symtn_dense::CudaEngine;
-pub use symtn_dense::{CpuBatchStrategy, CpuEngine, Engine, PinStrategy, Pool};
+pub use symtn_dense::{CpuBatchStrategy, CpuEngine, Engine, Pool, ProcBind};
 pub use symtn_matrixalgebra::{
     Eig, Eigh, HermitianTol, LeftPolar, Lq, Qr, RightPolar, Svd, Truncation, TruncationSpace,
 };
