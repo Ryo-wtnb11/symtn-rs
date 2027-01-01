@@ -479,40 +479,32 @@ where
         let body = source.materialized_body_uncached(engines)?;
         let data_payload = body.materialized_dense_data();
         let data: &[D] = &data_payload;
-        let blocks = self.blocks;
-        let codomain = self.codomain;
-        let domain = self.domain;
-        let mut missing_block = false;
-        let built = Tensor::from_subblock_fn(
-            &mut *engines,
-            codomain.iter(),
-            domain.iter(),
-            |key, indices| {
-                let Some((offset, shape, strides)) = blocks.get(key) else {
-                    missing_block = true;
-                    return D::from_real(0.0);
-                };
-                if indices.len() != shape.len()
-                    || indices.iter().zip(shape).any(|(&index, &dim)| index >= dim)
-                {
-                    missing_block = true;
-                    return D::from_real(0.0);
+        Tensor::from_blocks(engines, &self.codomain, &self.domain, |structure, trees| {
+            let mut sources = Vec::with_capacity(trees.len());
+            for (index, key) in trees.iter().enumerate() {
+                let shape = structure.block(index)?.shape();
+                match self.blocks.get(key) {
+                    Some((offset, source_shape, strides)) if source_shape == shape => {
+                        sources.push((*offset, strides));
+                    }
+                    _ => {
+                        return Err(Error::InvalidArgument(
+                            "canonical-unit product embedding did not preserve a source block"
+                                .to_string(),
+                        ))
+                    }
                 }
-                let position = indices
-                    .iter()
-                    .zip(strides)
-                    .fold(*offset, |position, (&index, &stride)| {
-                        position + index * stride
-                    });
-                data[position]
-            },
-        )?;
-        if missing_block {
-            return Err(Error::InvalidArgument(
-                "canonical-unit product embedding did not preserve a source block".to_string(),
-            ));
-        }
-        Ok(built)
+            }
+            Ok(move |block: usize, indices: &[usize]| {
+                let (offset, strides) = sources[block];
+                data[offset
+                    + indices
+                        .iter()
+                        .zip(strides)
+                        .map(|(i, s)| i * s)
+                        .sum::<usize>()]
+            })
+        })
     }
 }
 

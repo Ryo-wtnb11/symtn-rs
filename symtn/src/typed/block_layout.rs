@@ -693,7 +693,8 @@ pub(crate) fn placed_zeros<D: ScalarOps>(
 pub(crate) enum Fill<'f, D> {
     Zeros,
     Rand(u64),
-    BlockFn(&'f mut dyn FnMut(&BlockKey, &[usize]) -> D),
+    /// The value at a block's index in the structure and an element's indices.
+    BlockFn(&'f mut dyn FnMut(usize, &[usize]) -> D),
 }
 
 /// Keeps checked unit-leg validation failures in the public error classes used
@@ -737,7 +738,7 @@ pub(crate) fn apply_fill<S: ScalarOps>(
 pub(super) fn fill_block_elements<D: ScalarOps>(
     structure: &symtn_core::BlockStructure,
     data: &mut [D],
-    fill: &mut dyn FnMut(&BlockKey, &[usize]) -> D,
+    fill: &mut dyn FnMut(usize, &[usize]) -> D,
 ) -> Result<(), Error> {
     for index in 0..structure.block_count() {
         let block = structure.block(index)?;
@@ -753,7 +754,7 @@ pub(super) fn fill_block_elements<D: ScalarOps>(
                     .zip(strides)
                     .map(|(&i, &s)| i * s)
                     .sum::<usize>();
-            data[position] = fill(block.key(), &indices);
+            data[position] = fill(index, &indices);
             for axis in 0..shape.len() {
                 indices[axis] += 1;
                 if indices[axis] < shape[axis] {
