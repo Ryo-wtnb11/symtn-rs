@@ -89,10 +89,7 @@ pub use host_scalar_kernels::{
     tensoradd_raw_strided_kernel,
 };
 #[doc(hidden)]
-pub use host_scalar_kernels::{
-    bilinear_raw_strided_kernel_mapped,
-    tensortrace_raw_strided_kernel_add_with_coefficient_trusted, validate_raw_strided_bounds,
-};
+pub use host_scalar_kernels::{bilinear_raw_strided_kernel_mapped, validate_raw_strided_bounds};
 pub use kernel_adapter::{BakedFusedLayout, HostKernelAdapter, StridedHostKernelAdapter};
 pub use placement::ReportsPlacement;
 #[cfg(any(test, feature = "testing"))]
@@ -142,7 +139,7 @@ mod probe;
 #[doc(hidden)]
 pub use owned_cat::{try_cat_owned_mixed_raw, try_cat_owned_raw, OwnedCatCopy, OwnedCatSide};
 #[doc(hidden)]
-pub use owned_trace::{try_tensortrace_owned_raw, OwnedTraceTerm};
+pub use owned_trace::{tensortrace_into_raw, try_tensortrace_owned_raw, OwnedTraceTerm};
 
 #[cfg(test)]
 #[allow(unsafe_code)]

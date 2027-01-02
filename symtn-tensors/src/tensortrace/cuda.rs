@@ -73,11 +73,17 @@ where
     structure.validate_replay_structures(dst_structure, src_structure)?;
     validate_trace_data_extents(dst_structure, dst.0.len(), src_structure, src.0.len())?;
     let descriptor = structure.descriptor();
+    let destination_region = |index| {
+        let block = dst_structure.block(index)?;
+        let (shape, strides) = (block.shape().to_vec(), block.strides().to_vec());
+        CudaRegion::new(shape, strides, block.offset()).map_err(OperationError::Dense)
+    };
 
     let mut moves = Vec::with_capacity(descriptor.terms().len());
     let mut largest_unit = 0usize;
     let mut largest_scaled = 0usize;
-    for (term, fusion_term) in structure.paired_terms() {
+    for index in 0..descriptor.terms().len() {
+        let (term, fusion_term) = structure.paired_term(index);
         let output_shape = descriptor.output_shape(term);
         let trace_shape = descriptor.trace_shape(term);
         let mut src_dims = Vec::with_capacity(output_shape.len() + trace_shape.len());
@@ -89,19 +95,9 @@ where
             .chain(descriptor.src_trace_strides(term))
             .map(|&stride| unsigned(stride))
             .collect::<Result<Vec<_>, _>>()?;
-        let dst_strides = descriptor
-            .dst_strides(term)
-            .iter()
-            .map(|&stride| unsigned(stride))
-            .collect::<Result<Vec<_>, _>>()?;
         let src_region = CudaRegion::new(src_dims, src_strides, unsigned(term.src_offset)?)
             .map_err(OperationError::Dense)?;
-        let dst_region = CudaRegion::new(
-            output_shape.to_vec(),
-            dst_strides,
-            unsigned(term.dst_offset)?,
-        )
-        .map_err(OperationError::Dense)?;
+        let dst_region = destination_region(term.dst_block)?;
         let trace_len = trace_shape
             .iter()
             .try_fold(1usize, |count, &dim| count.checked_mul(dim))
@@ -121,15 +117,8 @@ where
     let mut beta_regions = Vec::new();
     let mut largest_layout = 0usize;
     if beta != D::ONE {
-        for layout in descriptor.destination_layouts() {
-            let shape = descriptor.destination_shape(layout);
-            let strides = descriptor
-                .destination_strides(layout)
-                .iter()
-                .map(|&stride| unsigned(stride))
-                .collect::<Result<Vec<_>, _>>()?;
-            let region = CudaRegion::new(shape.to_vec(), strides, unsigned(layout.offset)?)
-                .map_err(OperationError::Dense)?;
+        for index in 0..dst_structure.block_count() {
+            let region = destination_region(index)?;
             largest_layout =
                 largest_layout.max(region.element_count().map_err(OperationError::Dense)?);
             beta_regions.push(region);

@@ -358,16 +358,16 @@ macro_rules! non_forking_ops_create_no_root {
     ($name:ident, $d:ty) => {
         // Why each case cannot fork: a `beta = 1` scatter, the inactive-block
         // fill or scale of a stacked replay without a product, a Sequential
-        // replay at width one, and every axpby or trace action but a plain
-        // copy run on the calling thread. Both a real-cost and a zero-cost
-        // engine must take no token for them. On the real-cost engine the
-        // inactive range of a one-member contraction is too short to pay for
-        // a section (`inactive_ranges_fork_on_one_root` is the zero-cost
-        // control), and a permute of a one-block tensor (one destination run of
-        // 8 elements), accumulating or overwriting, has no split to choose and
-        // a role too small to pay for a plan's fan-out, so it takes none
-        // either; a larger one on the zero-cost engine forks (the control in
-        // `no_decision_ops_create_no_root`).
+        // replay at width one, every axpby action but a plain copy, and a
+        // trace at any `beta` run on the calling thread. Both a real-cost and
+        // a zero-cost engine must take no token for them. On the real-cost
+        // engine the inactive range of a one-member contraction is too short
+        // to pay for a section (`inactive_ranges_fork_on_one_root` is the
+        // zero-cost control), and a permute of a one-block tensor (one
+        // destination run of 8 elements), accumulating or overwriting, has no
+        // split to choose and a role too small to pay for a plan's fan-out, so
+        // it takes none either; a larger one on the zero-cost engine forks
+        // (the control in `no_decision_ops_create_no_root`).
         //
         // Why one run: whether a tensor of several runs splits compares the
         // calibration's measured dispatch with the modeled saving, and for a
@@ -439,7 +439,7 @@ macro_rules! non_forking_ops_create_no_root {
                         "trace_pairs_into",
                         roots_of(&mut engine, |e| {
                             square
-                                .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, one, half))
+                                .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, one, zero))
                                 .unwrap()
                         }),
                     ),
@@ -511,21 +511,17 @@ macro_rules! non_forking_ops_create_no_root {
 non_forking_ops_create_no_root!(non_forking_ops_create_no_root_f64, f64);
 non_forking_ops_create_no_root!(non_forking_ops_create_no_root_c64, Complex64);
 
-// Why these two still take a token: a plain copy (`alpha = 1, beta = 0`)
-// runs Strided's copy plan, which forks whenever its estimate pays the
-// team's dispatch cost. On the zero-cost engine that is every nonempty
-// block (`estimate >= PAYS * 0`), and the widest width wins, so each
-// operation must create its one root and fork on it.
+// Why it still takes a token: a plain copy (`alpha = 1, beta = 0`) runs
+// Strided's copy plan, which forks whenever its estimate pays the team's
+// dispatch cost. On the zero-cost engine that is every nonempty block
+// (`estimate >= PAYS * 0`), and the widest width wins, so the operation must
+// create its one root and fork on it.
 #[test]
-fn plain_copy_actions_take_one_forking_root() {
+fn a_plain_adjoint_copy_takes_one_forking_root() {
     let v = u1_leg(&[(-1, 40), (0, 48), (1, 32)]);
-    let w = u1_leg(&[(0, 2)]);
     let setup = &mut CpuEngine::serial();
     let x: Tensor<U1, f64> = Tensor::rand_with_seed(setup, [&v], [&v], 41).unwrap();
     let mut x_dst = Tensor::rand_with_seed(setup, [&v], [&v], 42).unwrap();
-    let square: Tensor<U1, f64> = Tensor::rand_with_seed(setup, [&v, &w], [&v, &w], 43).unwrap();
-    let pairs = [(1, 3)];
-    let mut traced = square.trace_pairs(setup, &pairs).unwrap();
 
     let mut engine = team_engine();
     settle_movement_calibration(&mut engine, |e| {
@@ -538,13 +534,5 @@ fn plain_copy_actions_take_one_forking_root() {
                 .unwrap()
         }),
         "adjoint copy: the copy forks"
-    );
-    assert!(
-        forks_on_one_root(&mut engine, "trace_pairs_into at beta = 0", |e| {
-            square
-                .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, 1.0, 0.0))
-                .unwrap()
-        }),
-        "trace_pairs_into at beta = 0: the copy forks"
     );
 }

@@ -910,10 +910,9 @@ no token from it. So does a stage whose kernels cannot fork, which runs on
 a serial token: a sector scatter (`embed_leg`, which stores the kept
 positions, and a sliced-network `beta = 1` accumulation), the inactive-block fill of a
 contraction's new core scratch or of a stack without a product, a transform's
-destination zero fill and scales, and a lazy-adjoint axpby or a
-`trace_pairs_into` whose action is not a plain copy (`alpha = 1, beta = 0`
-for the axpby, `beta = 0` for the trace's destination fill), the one
-action whose strided copy plan can fork. A lazy-adjoint plain copy keeps
+destination zero fill and scales, a trace, and a lazy-adjoint axpby whose
+action is not a plain copy (`alpha = 1, beta = 0`), the one action whose
+strided copy plan can fork. A lazy-adjoint plain copy keeps
 its token at every size: its permuted copy plan prices itself above the
 `Copy` row by its runs, a rate only Strided computes, so the vector rule
 above cannot decide for it. A tree-transform region whose width

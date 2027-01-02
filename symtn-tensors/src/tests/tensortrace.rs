@@ -168,7 +168,6 @@ where
     crate::tensortrace_checked_generic_with(stage, read, |structure, value, nout| match value {
         Some(value) => Ok(vec![value * alpha]),
         None => tensortrace_fusion_structure_owned_host(
-            strided_kernel::Exec::serial(),
             structure,
             nout,
             src.space().structure(),
@@ -216,65 +215,196 @@ fn checked_generic_trace_preflight_gates_non_symmetric_braiding_first() {
     }
 }
 
-fn assert_owned_trace_matches_initialized_for_real_and_complex<R>(
+/// `alpha · trace(src) + beta · start` element by element: every compiled
+/// term in order, every traced coordinate in order, no coefficient zero.
+fn scalar_trace_sum<D>(
+    structure: &TensorTraceFusionStructure<f64>,
+    src_structure: &BlockStructure,
+    src: &[D],
+    axes: TensorTraceAxisSpec<'_>,
+    alpha: D,
+    beta: D,
+    start: &[D],
+) -> Vec<D>
+where
+    D: Copy
+        + Add<D, Output = D>
+        + Mul<D, Output = D>
+        + PartialEq
+        + Zero
+        + One
+        + ConjugateValue
+        + RecouplingCoefficientAction<f64>,
+{
+    let coordinates = |shape: &[usize]| {
+        let mut all = vec![vec![]];
+        for &extent in shape.iter().rev() {
+            all = (0..extent)
+                .flat_map(|first| all.iter().map(move |rest| (first, rest)))
+                .map(|(first, rest)| [&[first], rest.as_slice()].concat())
+                .collect();
+        }
+        // Axis 0 fastest.
+        all.sort_by(|a: &Vec<usize>, b| a.iter().rev().cmp(b.iter().rev()));
+        all
+    };
+    // The axes name the stored source, also when it is conjugated.
+    let mut out = start.to_vec();
+    let dst_structure = structure.dst_structure();
+    for index in 0..dst_structure.block_count() {
+        let block = dst_structure.block(index).unwrap();
+        for output in coordinates(block.shape()) {
+            let at = |strides: &[usize], x: &[usize]| -> usize {
+                strides.iter().zip(x).map(|(s, x)| s * x).sum()
+            };
+            let slot = &mut out[block.offset() + at(block.strides(), &output)];
+            *slot = if beta.is_zero() {
+                D::zero()
+            } else if beta.is_one() {
+                *slot
+            } else {
+                beta * *slot
+            };
+            for term in structure.terms().iter().filter(|t| t.dst_block() == index) {
+                let source = src_structure.block(term.src_block()).unwrap();
+                let traced: Vec<usize> = axes
+                    .trace_lhs_axes()
+                    .iter()
+                    .map(|&axis| source.shape()[axis])
+                    .collect();
+                for diagonal in coordinates(&traced) {
+                    let mut x = vec![0; src_structure.rank()];
+                    for (&axis, &value) in axes.output_axes().iter().zip(&output) {
+                        x[axis] = value;
+                    }
+                    for (k, &value) in diagonal.iter().enumerate() {
+                        x[axes.trace_lhs_axes()[k]] = value;
+                        x[axes.trace_rhs_axes()[k]] = value;
+                    }
+                    let value = src[source.offset() + at(source.strides(), &x)]
+                        .maybe_conj(axes.source_conjugate());
+                    // `1` does not multiply; another `alpha` takes the
+                    // coefficient into the payload type first.
+                    let scaled = match (alpha.is_one(), *term.coefficient() == 1.0) {
+                        (true, true) => value,
+                        (true, false) => value.scale_by_coefficient(*term.coefficient()),
+                        _ => alpha.scale_by_coefficient(*term.coefficient()) * value,
+                    };
+                    *slot = *slot + scaled;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn assert_trace_matches_scalar_sum_for_real_and_complex<R>(
     dst: &BoundDynamicFusionMapSpace<R>,
     src: &BoundDynamicFusionMapSpace<R>,
     axes: TensorTraceAxisSpec<'_>,
 ) where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
 {
-    let src_len = src.space().required_len();
-    let dst_len = dst.space().required_len();
-    let nout = dst.space().nout();
-    let real_source = (0..src_len)
-        .map(|index| index as f64 + 0.25)
-        .collect::<Vec<_>>();
-    let mut expected_real = vec![0.0; dst_len];
-    staged_trace_into(
-        src,
-        &real_source,
-        axes,
-        dst.space(),
-        &mut expected_real,
-        1.0,
-        0.0,
-    )
-    .unwrap();
-    let actual_real = staged_trace_owned(src, &real_source, axes, nout, 1.0).unwrap();
-    // The owned writer and the initialized writer are two paths whose
-    // agreement is the contract; each destination entry sums at most
-    // `src_len` recoupled source entries.
-    crate::test_numerics::numerics::assert_slices_close(
-        "owned vs initialized real trace",
-        &actual_real,
-        &expected_real,
-        src_len,
-    );
+    fn check<R, D>(
+        dst: &BoundDynamicFusionMapSpace<R>,
+        src: &BoundDynamicFusionMapSpace<R>,
+        axes: TensorTraceAxisSpec<'_>,
+        value: impl Fn(f64, f64) -> D,
+        bits: impl Fn(D) -> [u64; 2],
+    ) where
+        R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+        D: Copy
+            + Add<D, Output = D>
+            + Mul<D, Output = D>
+            + PartialEq
+            + Zero
+            + One
+            + ConjugateValue
+            + RecouplingCoefficientAction<f64>
+            + Send
+            + Sync,
+    {
+        let nout = dst.space().nout();
+        let (_, structure) = staged_trace_structure(src, axes, nout).unwrap();
+        let source: Vec<D> = (0..src.space().required_len())
+            .map(|k| value(1.0 / (k as f64 + 0.7) - 0.3, k as f64 / 7.0 - 1.1))
+            .collect();
+        let bits = |values: &[D]| values.iter().map(|&x| bits(x)).collect::<Vec<_>>();
+        let want = |alpha, beta, start: &[D]| {
+            scalar_trace_sum(
+                &structure,
+                src.space().structure(),
+                &source,
+                axes,
+                alpha,
+                beta,
+                start,
+            )
+        };
+        for alpha in [value(1.0, 0.0), value(0.3, -1.7)] {
+            let zeros = vec![D::zero(); dst.space().required_len()];
+            let owned = staged_trace_owned(src, &source, axes, nout, alpha).unwrap();
+            assert_eq!(bits(&owned), bits(&want(alpha, D::zero(), &zeros)), "owned");
+            for (beta, start) in [
+                (D::zero(), value(f64::NAN, f64::NAN)),
+                (D::one(), value(0.1, -0.0)),
+                (value(-0.7, 0.2), value(0.1, 3.0)),
+            ] {
+                let start = vec![start; zeros.len()];
+                let mut got = start.clone();
+                staged_trace_into(src, &source, axes, dst.space(), &mut got, alpha, beta).unwrap();
+                assert_eq!(bits(&got), bits(&want(alpha, beta, &start)), "into");
+            }
+        }
+    }
+    check(dst, src, axes, |re, _| re, |x: f64| [x.to_bits(), 0]);
+    check(dst, src, axes, Complex64::new, |x| {
+        [x.re.to_bits(), x.im.to_bits()]
+    });
+}
 
-    let complex_source = real_source
-        .iter()
-        .enumerate()
-        .map(|(index, &real)| Complex64::new(real, index as f64 + 0.5))
-        .collect::<Vec<_>>();
-    let mut expected_complex = vec![Complex64::new(0.0, 0.0); dst_len];
-    staged_trace_into(
-        src,
-        &complex_source,
-        axes,
-        dst.space(),
-        &mut expected_complex,
-        Complex64::new(1.0, 0.0),
-        Complex64::new(0.0, 0.0),
-    )
-    .unwrap();
-    let actual_complex =
-        staged_trace_owned(src, &complex_source, axes, nout, Complex64::new(1.0, 0.0)).unwrap();
-    crate::test_numerics::numerics::assert_slices_close(
-        "owned vs initialized complex trace",
-        &actual_complex,
-        &expected_complex,
-        src_len,
+/// What: a trace with open legs over sectors of unequal and of zero
+/// degeneracy, direct and conjugated, is the scalar sum over its terms.
+#[test]
+fn open_trace_is_scalar_sum_over_terms() {
+    fn check<R>(rule: R, sectors: Vec<(SectorId, usize)>)
+    where
+        R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    {
+        let provider = std::sync::Arc::new(rule);
+        let bound = |legs: usize| {
+            let side = || {
+                FusionProductSpace::new(vec![SectorLeg::new(sectors.iter().copied(), false); legs])
+            };
+            BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
+                std::sync::Arc::clone(&provider),
+                FusionTreeHomSpace::new(side(), side()),
+            )
+            .unwrap()
+        };
+        let (dst, src) = (bound(1), bound(2));
+        // The adjoint's codomain is the stored domain.
+        for (open, lhs, rhs, conjugate) in [
+            ([0, 2], [1], [3], false),
+            ([1, 3], [0], [2], false),
+            ([2, 0], [1], [3], true),
+            ([3, 1], [0], [2], true),
+        ] {
+            assert_trace_matches_scalar_sum_for_real_and_complex(
+                &dst,
+                &src,
+                TensorTraceAxisSpec::new_with_conjugation(&open, &lhs, &rhs, conjugate),
+            );
+        }
+    }
+    let u1 = |charge| SectorId::from(U1Irrep::new(charge).unwrap());
+    check(U1, vec![(u1(-1), 2), (u1(0), 3), (u1(1), 0)]);
+    let sector = SectorId::new;
+    check(
+        su2_rule(),
+        vec![(sector(0), 2), (sector(1), 3), (sector(2), 1)],
     );
+    check(FermionParity, vec![(sector(0), 3), (sector(1), 2)]);
 }
 
 #[test]
@@ -373,9 +503,9 @@ fn public_dynamic_fz2_trace_validates_exact_extents_before_mutation() {
 }
 
 #[test]
-fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
-    // What: the owned writer preserves the initialized trace oracle for both
-    // storage dtypes across U1, SU2, fermionic, and product coefficient paths.
+fn full_trace_is_scalar_sum_over_terms() {
+    // What: both trace entries give the scalar sum over the compiled terms for
+    // both dtypes across U1, SU2, fermionic, and product coefficient paths.
     fn scalar_destination<R>(provider: std::sync::Arc<R>) -> BoundDynamicFusionMapSpace<R>
     where
         R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
@@ -398,7 +528,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
     )
     .unwrap();
     let u1_dst = scalar_destination(u1_provider);
-    assert_owned_trace_matches_initialized_for_real_and_complex(
+    assert_trace_matches_scalar_sum_for_real_and_complex(
         &u1_dst,
         &u1_src,
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
@@ -415,7 +545,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
     )
     .unwrap();
     let su2_dst = scalar_destination(su2_provider);
-    assert_owned_trace_matches_initialized_for_real_and_complex(
+    assert_trace_matches_scalar_sum_for_real_and_complex(
         &su2_dst,
         &su2_src,
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
@@ -433,7 +563,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
     )
     .unwrap();
     let fz2_dst = scalar_destination(fz2_provider);
-    assert_owned_trace_matches_initialized_for_real_and_complex(
+    assert_trace_matches_scalar_sum_for_real_and_complex(
         &fz2_dst,
         &fz2_src,
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
@@ -457,7 +587,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
     )
     .unwrap();
     let product_dst = scalar_destination(product_provider);
-    assert_owned_trace_matches_initialized_for_real_and_complex(
+    assert_trace_matches_scalar_sum_for_real_and_complex(
         &product_dst,
         &product_src,
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
@@ -1246,7 +1376,7 @@ fn tensortrace_fusion_recouples_once_per_simple_fusion_group() {
         provider,
     )
     .unwrap();
-    assert_owned_trace_matches_initialized_for_real_and_complex(
+    assert_trace_matches_scalar_sum_for_real_and_complex(
         &dynamic_dst,
         &dynamic_src,
         TensorTraceAxisSpec::new(&[1, 3], &[0], &[2]),
@@ -1402,7 +1532,7 @@ fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
         provider,
     )
     .unwrap();
-    assert_owned_trace_matches_initialized_for_real_and_complex(
+    assert_trace_matches_scalar_sum_for_real_and_complex(
         &dynamic_dst,
         &dynamic_src,
         conjugate_axes,
@@ -1458,7 +1588,6 @@ fn structure_executors_reject_terms_compiled_for_other_spaces() {
 
     assert_eq!(
         tensortrace_fusion_structure_owned_host(
-            strided_kernel::Exec::serial(),
             &structure,
             0,
             other.space().structure(),
@@ -1470,7 +1599,6 @@ fn structure_executors_reject_terms_compiled_for_other_spaces() {
     let mut out = vec![0.0];
     assert_eq!(
         tensortrace_fusion_structure_into_host(
-            strided_kernel::Exec::serial(),
             &structure,
             &mut out,
             other.space().structure(),
@@ -1481,7 +1609,6 @@ fn structure_executors_reject_terms_compiled_for_other_spaces() {
         Err(OperationError::StructureMismatch { tensor: "src" })
     );
     assert!(tensortrace_fusion_structure_owned_host(
-        strided_kernel::Exec::serial(),
         &structure,
         0,
         compiled_for.space().structure(),
