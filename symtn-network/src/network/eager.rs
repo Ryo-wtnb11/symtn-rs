@@ -1,5 +1,5 @@
 use super::*;
-use symtn::ExecContext;
+use symtn::{Dest, ExecContext};
 
 mod network_operand_sealed {
     use super::*;
@@ -24,6 +24,28 @@ mod network_operand_sealed {
         ) -> Result<Self, Self::Error>
         where
             Self: NetworkOperand;
+
+        fn contract_network_into(
+            engines: &mut symtn::Engines<'_>,
+            network: &Network,
+            tensors: &[&Self],
+            destination: Dest<'_, Self, <Self as Payload>::Scalar>,
+        ) -> Result<(), Self::Error>
+        where
+            Self: NetworkOperand + Payload;
+    }
+
+    /// The scalar of a tensor type.
+    ///
+    /// Why not an associated type of [`NetworkOperand`]: a function generic
+    /// over `R, D, S` under `Tensor<R, D, S>: NetworkOperand<Error = Error>`
+    /// would have to name it in that bound too.
+    pub(super) trait Payload {
+        type Scalar;
+    }
+
+    impl<R, D, S> Payload for Tensor<R, D, S> {
+        type Scalar = D;
     }
 }
 
@@ -34,17 +56,11 @@ mod network_operand_sealed {
 /// tracked `contract` rules. Every operand of one call has the same
 /// provider, scalar and storage, which Rust checks.
 #[allow(private_bounds)]
-pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
+pub trait NetworkOperand:
+    network_operand_sealed::Sealed + crate::__macros::Operand + Sized
+{
     /// The error [`Network::contract`] returns for this operand type.
     type Error;
-
-    /// [`contract!`](crate::contract)'s operand: method auto-deref takes
-    /// both a tensor and a reference to one (`(w.get(0)?)[i; j]`) to
-    /// `&Self`, which `&(expr)` cannot.
-    #[doc(hidden)]
-    fn __contract_operand(&self) -> &Self {
-        self
-    }
 }
 
 impl Network {
@@ -83,6 +99,125 @@ impl Network {
         tensors: &[&T],
     ) -> Result<T, T::Error> {
         T::contract_network(&mut cx.engines(), self, tensors)
+    }
+
+    /// [`Self::contract`] into an existing tensor:
+    /// `destination = alpha * result + beta * destination`, with the
+    /// coefficients of [`Dest`].
+    ///
+    /// The last contraction writes into the destination
+    /// ([`Tensor::contract_into`]; a network of one operand writes that operand
+    /// in the output's order), so no tensor is made for the result. Everything else,
+    /// the cached plan and the kept step results included, is that of
+    /// [`Self::contract`]. The destination needs the space of the result:
+    /// the output labels, split at the output's `;`.
+    ///
+    /// A generic caller is written over `R, D, S` with the bound
+    /// `Tensor<R, D, S>: NetworkOperand<Error = Error>`, as in the table of
+    /// [`TensorStore`](symtn::bounds::TensorStore); one over
+    /// `T: NetworkOperand` can only use [`Self::contract`], which is `:=` in
+    /// [`contract!`](crate::contract).
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{CpuEngine, Dest, GradedSpace, Tensor};
+    /// use symtn_network::network;
+    ///
+    /// # fn main() -> Result<(), symtn::Error> {
+    /// let mut engine = CpuEngine::serial();
+    /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
+    /// let a = Tensor::<_, f64>::rand_with_seed(&mut engine, [&v], [&v], 1)?;
+    /// let b = Tensor::<_, f64>::rand_with_seed(&mut engine, [&v], [&v], 2)?;
+    /// let mut c = a.zeros_like(&mut engine)?;
+    /// let (network, operands) = network!([i; k] := a[i; j] * b[j; k]);
+    /// network.contract_into(&mut engine, &operands, Dest::overwrite(&mut c))?; // c = a b
+    /// network.contract_into(&mut engine, &operands, Dest::scaled(&mut c, 2.0, 1.0))?; // c += 2 a b
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Before the plan lookup, as for [`Self::contract`]; then also a
+    /// destination whose rank or `;` split is not the output's
+    /// ([`Error::InvalidArgument`]), and tracked operands
+    /// (`Error::UnsupportedAutodiff`: a tracked value is immutable).
+    ///
+    /// By the last contraction, after the earlier ones ran: a destination of
+    /// another space, one that is a lazy adjoint or a compact diagonal, one
+    /// that shares its storage with a clone, or one on another device, with
+    /// the errors of [`Tensor::contract_into`]. The plan is already cached
+    /// then.
+    ///
+    /// # Failure
+    ///
+    /// All of these errors leave the destination bit-identical. After a
+    /// backend failure inside the last contraction its contents are
+    /// unspecified, while its space and block structure stay intact.
+    pub fn contract_into<R, D, S>(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        tensors: &[&Tensor<R, D, S>],
+        destination: Dest<'_, Tensor<R, D, S>, D>,
+    ) -> Result<(), Error>
+    where
+        Tensor<R, D, S>: NetworkOperand<Error = Error>,
+    {
+        network_operand_sealed::Sealed::contract_network_into(
+            &mut cx.engines(),
+            self,
+            tensors,
+            destination,
+        )
+    }
+
+    /// The body of [`Self::contract`] and [`Self::contract_into`]; `None`
+    /// when the result went into `destination`.
+    fn contract_typed<R, D, S>(
+        &self,
+        engines: &mut symtn::Engines<'_>,
+        tensors: &[&Tensor<R, D, S>],
+        destination: Option<Dest<'_, Tensor<R, D, S>, D>>,
+    ) -> Result<Option<Tensor<R, D, S>>, Error>
+    where
+        R: TypedSectorAdmission + Send + Sync,
+        R::Mode: NetworkModeDispatch<R, D>,
+        D: TensorScalar + Send + Sync + 'static,
+        S: NetworkOperandStorage<R, D>,
+    {
+        self.validate_operand_count(tensors.len())?;
+        S::admit_operands(engines, tensors, tensors.len() > 1)?;
+        if let Some(destination) = &destination {
+            self.admit_destination(destination)?;
+        }
+        self.contract_preflight(tensors)?;
+        crate::plancache::get_or_plan_network(self, tensors)?.execute(engines, tensors, destination)
+    }
+
+    /// What can be decided of a destination before the plan lookup.
+    fn admit_destination<R, D, S>(
+        &self,
+        destination: &Dest<'_, Tensor<R, D, S>, D>,
+    ) -> Result<(), Error>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: NetworkModeDispatch<R, D>,
+        D: TensorScalar,
+        S: NetworkOperandStorage<R, D>,
+    {
+        #[cfg(feature = "autodiff")]
+        if !S::KEEPS_STEP_RESULTS {
+            return Err(Error::UnsupportedAutodiff {
+                operation: "Network::contract_into",
+            });
+        }
+        let labels = self.output.len();
+        let split = self.output_codomain_rank.unwrap_or(labels);
+        check_written_legs(
+            "the destination",
+            __network::destination(destination),
+            (split, labels),
+        )
     }
 
     pub(super) fn validate_operand_count(&self, operands: usize) -> Result<(), Error> {
@@ -286,10 +421,20 @@ where
         network: &Network,
         tensors: &[&Self],
     ) -> Result<Self, <Self as NetworkOperand>::Error> {
-        network.validate_operand_count(tensors.len())?;
-        S::admit_operands(engines, tensors, tensors.len() > 1)?;
-        network.contract_preflight(tensors)?;
-        crate::plancache::get_or_plan_network(network, tensors)?.execute(engines, tensors)
+        network
+            .contract_typed(engines, tensors, None)
+            .map(owned_output)
+    }
+
+    fn contract_network_into(
+        engines: &mut symtn::Engines<'_>,
+        network: &Network,
+        tensors: &[&Self],
+        destination: Dest<'_, Self, <Self as network_operand_sealed::Payload>::Scalar>,
+    ) -> Result<(), <Self as NetworkOperand>::Error> {
+        network
+            .contract_typed(engines, tensors, Some(destination))
+            .map(drop)
     }
 }
 

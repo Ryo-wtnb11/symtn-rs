@@ -8,34 +8,11 @@ use symtn::__network::{
 };
 use symtn::bounds::TensorScalar;
 use symtn::sector::TypedSectorAdmission;
-use symtn::{Error, ExecContext, Tensor};
+use symtn::{Dest, Error, ExecContext, Tensor};
 
 use crate::network::check_written_legs;
 
-pub use symtn::{ContractSpec, Dest};
-
-/// A tensor written in [`planar!`](crate::planar): method auto-deref takes
-/// both a tensor and a reference to one to `&Self` or `&mut Self`.
-///
-/// Why not [`NetworkOperand`](crate::NetworkOperand): a `Network` needs a
-/// symmetric braiding and real symbols, and tensors over anyonic table rules
-/// do not implement it.
-pub trait Operand {
-    fn __planar_operand(&self) -> &Self {
-        self
-    }
-
-    fn __planar_destination(&mut self) -> &mut Self {
-        self
-    }
-}
-
-impl<R, D, S> Operand for Tensor<R, D, S> {}
-
-/// The destination of `-=`.
-pub fn subtract<T, D: TensorScalar>(out: &mut T) -> Dest<'_, T, D> {
-    Dest::scaled(out, D::from_real(-1.0), D::one())
-}
+pub use symtn::ContractSpec;
 
 /// One operation of the written product. An input below the operand count is
 /// that operand; input `operands + k` is the result of step `k`.

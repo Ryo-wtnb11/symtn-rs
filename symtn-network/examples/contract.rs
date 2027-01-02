@@ -1,8 +1,8 @@
 //! Network contraction: one MPS environment update, `E' = A^dagger (E (x) O) A`,
-//! written with `contract!` (including a `conj` operand), as a `Network` from
-//! `network!`, as a `Network::plan` with a chosen optimizer, and as a plan
-//! `Sliced` over one bond label. Then a gate on two Fibonacci anyons, written
-//! with `planar!`.
+//! written with `contract!` (including a `conj` operand and an existing tensor
+//! to write into), as a `Network` from `network!`, as a `Network::plan` with a
+//! chosen optimizer, and as a plan `Sliced` over one bond label. Then a gate on
+//! two Fibonacci anyons, written with `planar!`.
 //!
 //! Run with `cargo run -p symtn-network --example contract`.
 
@@ -30,6 +30,12 @@ fn main() -> Result<(), Error> {
     let pairwise = ad.compose(engine, &eo)?.compose(engine, &a)?;
     let scale = pairwise.norm(engine)?;
     assert!(next.sub(engine, &pairwise)?.norm(engine)? < 1e-12 * scale);
+
+    // `=`, `+=` and `-=` write into an existing tensor. Scaling by one copies
+    // `next`; a clone would share its data and be refused.
+    let mut change = next.scale(engine, 1.0)?;
+    contract!(engine, change[b; c] -= conj(a)[x, p; b] * e[x; y] * o[p; s] * a[y, s; c])?;
+    assert!(change.norm(engine)? < 1e-12 * scale);
 
     // The same notation as a reusable Network and its operands, in written order.
     let (network, operands) = network!([b; c] := conj(a)[x, p; b] * e[x; y] * o[p; s] * a[y, s; c]);
@@ -79,7 +85,6 @@ fn fibonacci(engine: &mut CpuEngine) -> Result<(), Error> {
     assert!(back.sub(engine, &theta)?.norm(engine)? < 1e-12 * norm);
 
     // Accumulate the gate into an existing tensor, without one for the product.
-    // Scaling by one copies `back`; a clone would share its data and be refused.
     let mut sum = back.scale(engine, Complex64::new(1.0, 0.0))?;
     planar!(engine, sum[l, a; r, b] += gate[a, b; c, d] * theta[l, c; r, d])?;
     let expected = back.add(engine, &next)?;

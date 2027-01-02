@@ -148,37 +148,6 @@ fn operand_names() {
     assert_same(&product, &__SYMTN_STEPS.compose(engine, &contract).unwrap());
 }
 
-/// Writes a product with `=` over NaN, and with `+=` and `-=` onto random
-/// values, in place, and compares with its new tensor and `axpby`.
-macro_rules! check_destinations {
-    ($engine:expr, $d:ty, [$($labels:tt)*], $($product:tt)*) => {{
-        let what = stringify!($($product)*);
-        let new = planar!($engine, [$($labels)*] := $($product)*).unwrap();
-        let new = new.materialize($engine).unwrap();
-        let (codomain, domain) = (new.codomain(), new.domain());
-        let nan = |_: &_, _: &[usize]| <$d>::from(f64::NAN);
-        let mut out = Tensor::<_, $d>::from_subblock_fn($engine, &codomain, &domain, nan).unwrap();
-        planar!($engine, out[$($labels)*] = $($product)*).unwrap();
-        assert_nonzero_slices_close(what, out.dense_data().unwrap(), new.dense_data().unwrap(), 8);
-
-        let old = Tensor::<_, $d>::rand_with_seed($engine, &codomain, &domain, 9).unwrap();
-        let one = <$d>::from(1.0);
-        for alpha in [one, -one] {
-            let mut out = old.scale($engine, one).unwrap();
-            let payload = out.dense_data().unwrap().as_ptr();
-            if alpha == one {
-                planar!($engine, out[$($labels)*] += $($product)*).unwrap();
-            } else {
-                planar!($engine, out[$($labels)*] -= $($product)*).unwrap();
-            }
-            assert_eq!(out.dense_data().unwrap().as_ptr(), payload);
-            let want = new.axpby($engine, alpha, &old, one).unwrap();
-            let (got, want) = (out.dense_data().unwrap(), want.dense_data().unwrap());
-            assert_nonzero_slices_close(what, got, want, 8);
-        }
-    }};
-}
-
 /// One, two and three factors, with parentheses and `conj`, on the leg `$leg`.
 macro_rules! destination_test {
     ($name:ident, $d:ty, $leg:expr) => {
@@ -190,18 +159,19 @@ macro_rules! destination_test {
             let h = Tensor::<_, $d>::rand_with_seed(engine, [v, v], [v, v], 2).unwrap();
             let y = Tensor::<_, $d>::rand_with_seed(engine, [v], [v], 3).unwrap();
             let id = Tensor::<_, $d>::isomorphism(engine, [v], [v]).unwrap();
-            check_destinations!(engine, $d, [b; a, r], x[a, b; r]);
-            check_destinations!(engine, $d, [r; a, b], conj(x)[a, b; r]);
-            check_destinations!(engine, $d, [b; a, r], (x[a, b; r]));
-            check_destinations!(engine, $d, [a, b, d; l, i], h[a, b; c, d] * x[l, c; i]);
-            check_destinations!(engine, $d, [l, p; r, q], y[l; r] * id[p; q]);
+            check_destinations!(planar, engine, $d, [b; a, r], x[a, b; r]);
+            check_destinations!(planar, engine, $d, [r; a, b], conj(x)[a, b; r]);
+            check_destinations!(planar, engine, $d, [b; a, r], (x[a, b; r]));
+            check_destinations!(planar, engine, $d, [a, b, d; l, i], h[a, b; c, d] * x[l, c; i]);
+            check_destinations!(planar, engine, $d, [l, p; r, q], y[l; r] * id[p; q]);
             check_destinations!(
+                planar,
                 engine,
                 $d,
                 [ip, b; i, d],
                 h[a, b; c, d] * x[l, c; i] * conj(x)[l, a; ip]
             );
-            check_destinations!(engine, $d, [d; l, p], conj(x)[l, p; a] * (y[b; a] * y[d; b]));
+            check_destinations!(planar, engine, $d, [d; l, p], conj(x)[l, p; a] * (y[b; a] * y[d; b]));
         }
     };
 }

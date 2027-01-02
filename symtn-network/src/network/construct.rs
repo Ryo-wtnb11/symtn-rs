@@ -482,9 +482,11 @@ impl Network {
                     engines,
                     &refs,
                     &mut workspace,
+                    None,
                     Some(&mut meter),
                     false,
                 )
+                .map(owned_output)
                 .map_err(map_metered_network_error)?;
             #[cfg(test)]
             crate::probe::hit(crate::probe::Event::SliceJobCompleted);

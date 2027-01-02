@@ -61,15 +61,36 @@ fn operands_are_identifiers_field_chains_or_parenthesized_expressions() {
             .to_string()
             .replace(' ', "");
     assert!(expanded.contains(
-        ".contract(__symtn_engine,&[(svd.u).__contract_operand(),\
-         (w.get(0)?).__contract_operand(),(x.0.y).__contract_operand()])"
+        ".contract(__symtn_engine,&[(svd.u).__operand(),\
+         (w.get(0)?).__operand(),(x.0.y).__operand()],)"
     ));
     assert!(network_args(quote!(&mut engine, [r#in] := r#type[r#in])).contains("\"in\""));
     let nested = expand(quote!(&mut engine, [i, k] := tup.0.0[i; j] * pair.1.2.u[j; k]))
         .unwrap()
         .to_string()
         .replace(' ', "");
-    assert!(nested.contains("(tup.0.0).__contract_operand(),(pair.1.2.u).__contract_operand()"));
+    assert!(nested.contains("(tup.0.0).__operand(),(pair.1.2.u).__operand()"));
+}
+
+/// A destination builds the network of a new tensor.
+#[test]
+fn destination_forms() {
+    let product = quote!(a[i; j] * b[j; k]);
+    let new = network_args(quote!(&mut engine, [i; k] := #product));
+    for (operator, dest) in [
+        (quote!(=), "Dest::overwrite"),
+        (quote!(+=), "Dest::accumulate"),
+        (quote!(-=), "subtract"),
+    ] {
+        let input = quote!(&mut engine, (site.out)[i; k] #operator #product);
+        assert_eq!(network_args(input.clone()), new);
+        let expanded = expand(input).unwrap().to_string().replace(' ', "");
+        let call = format!(
+            ".contract_into(__symtn_engine,&[(a).__operand(),(b).__operand()],\
+             ::symtn_network::__macros::{dest}((site.out).__destination()),)}}"
+        );
+        assert!(expanded.ends_with(&call), "{expanded}");
+    }
 }
 
 #[test]
@@ -87,8 +108,8 @@ fn rejected_forms_name_their_hint() {
         (quote!(&mut engine, [i] := alpha * a[i]), "scale"),
         (quote!(&mut engine, [i] := -a[i]), "scale"),
         (quote!(&mut engine, [i] := (s)), "scale"),
-        (quote!(&mut engine, [i] = a[i]), "destination"),
-        (quote!(&mut engine, [i] += a[i]), "destination"),
+        (quote!(&mut engine, [i] = a[i]), "`c[i; k] = …`"),
+        (quote!(&mut engine, [i] += a[i]), "`c[i; k] += …`"),
         (quote!(&mut engine, [i] := a.f(0)[i]), "parentheses"),
         (quote!(&mut engine, [i, i] := a[i] * b[j, j]), "trace_pairs"),
         (
@@ -113,10 +134,6 @@ fn rejected_forms_name_their_hint() {
         (
             quote!(&mut engine, c[i; k] := a[i; j] * b[j; k]),
             "`let c = contract!(&mut engine, [i; k] := …)?`",
-        ),
-        (
-            quote!(&mut engine, c[i; k] = a[i; j] * b[j; k]),
-            "has no name",
         ),
         (
             quote!([i; k] := a[i; j] * b[j; k]),
@@ -153,9 +170,7 @@ fn network_lowers_like_contract() {
         .unwrap()
         .to_string()
         .replace(' ', "");
-    assert!(
-        operands.ends_with(",[(svd.u).__contract_operand(),(w.get(0)?).__contract_operand()])}")
-    );
+    assert!(operands.ends_with(",[(svd.u).__operand(),(w.get(0)?).__operand()])}"));
 }
 
 #[test]
@@ -176,7 +191,8 @@ fn network_rejected_forms_name_network() {
             "network! does not take scalar factors",
         ),
         (quote!(a[i, j] * b[j]), "network! without a left-hand side"),
-        (quote!([i] += a[i]), "destination"),
+        (quote!([i] += a[i]), "`Network::contract_into`"),
+        (quote!(c[i] = a[i]), "`Network::contract_into`"),
         (
             quote!(c[i; k] := a[i; j] * b[j; k]),
             "`let (network, operands) = network!([i; k] := …)`",

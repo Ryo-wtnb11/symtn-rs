@@ -6,7 +6,16 @@ through the process-wide plan cache and runs on the caller's engine.
 `contract!(&mut engine, [i; k] := a[i; j] * b[j; k])` writes the same network
 in index notation, and `let (network, operands) = network!([i; k] := a[i; j] * b[j; k]);`
 returns that network with its operands, for `Network::plan` and
-`PlannedNetwork::execute`. `NetworkIR`, `PlannedNetwork`,
+`PlannedNetwork::execute`. To write into an existing tensor `c`:
+
+```rust
+contract!(&mut engine, c[i; k] = a[i; j] * b[j; k])?;  // c = a b
+contract!(&mut engine, c[i; k] += a[i; j] * b[j; k])?; // c = c + a b
+contract!(&mut engine, c[i; k] -= a[i; j] * b[j; k])?; // c = c - a b
+```
+
+These make no tensor for the result; `Network::contract_into` is the same as a
+method. `NetworkIR`, `PlannedNetwork`,
 `ContractionPlan`, `Network::plan`,
 optimizer traits, and slicing types let expert users inspect or reuse structural plans;
 symtn executes the resulting plan locally.
@@ -26,8 +35,7 @@ let bond = planar!(&mut engine, [ip, b; i, d] := h[a, b; c, d] * x[l, c; i] * co
 let energy = planar!(&mut engine, h[a, b; c, d] * theta[l, c; r, d] * conj(theta)[l, a; r, b])?;
 ```
 
-`=`, `+=` and `-=` write the last contraction into an existing tensor, without
-a new one for the product:
+`=`, `+=` and `-=` write into an existing tensor here too:
 
 ```rust
 planar!(&mut engine, c[l, p; r, q] += d[l; r] * id[p; q])?;

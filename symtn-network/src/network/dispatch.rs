@@ -1,4 +1,5 @@
 use super::*;
+use symtn::Dest;
 
 mod mode_sealed {
     pub trait Sealed {}
@@ -33,50 +34,23 @@ where
     fn leg_dims<B: TensorStorage<D>>(tensor: &Tensor<R, D, B>) -> Result<Vec<usize>, Error>;
 }
 
-pub(super) enum StepOutput<T> {
-    Returned(T),
-    Overwritten,
-}
-
-impl<T> StepOutput<T> {
-    pub(super) fn get<'a>(&'a self, destination: &'a Option<T>) -> &'a T {
-        match self {
-            Self::Returned(value) => value,
-            Self::Overwritten => destination
-                .as_ref()
-                .expect("successful overwrite retains its destination"),
-        }
-    }
-
-    pub(super) fn take(self, destination: &mut Option<T>) -> T {
-        match self {
-            Self::Returned(value) => value,
-            Self::Overwritten => destination
-                .take()
-                .expect("successful overwrite retains its destination"),
-        }
-    }
-}
-
-/// The step of every mode and storage: a retained destination is overwritten
-/// through the typed general-axes `contract_into` (`beta = 0`), otherwise the
-/// step returns the eager `contract` result (the Host-compiled DynamicTree or
-/// core route, fermionic twist included), in the step's own output
-/// orientation. Every step but the
-/// last overwrites a destination the workspace kept from the previous call
-/// (the device overwrite needs no reset of it); the final schedule slot
-/// leaves the workspace and therefore always allocates a fresh returning
-/// output. Slots, producers, input snapshots and parking are the same on
-/// every storage, which is what lets one pool serve both placements. Device
-/// admission is decided before the first step by
+/// The step of every mode and storage: written into `destination` through the
+/// typed general-axes `contract_into`, or without one returned by the eager
+/// `contract` (the Host-compiled DynamicTree or core route, fermionic twist
+/// included), in the step's own output orientation. Every step but the last
+/// overwrites a destination the workspace kept from the previous call (the
+/// device overwrite needs no reset of it); the last one returns its output or
+/// writes the caller's destination. Slots, producers, input snapshots and
+/// parking are the same on every storage, which is what lets one pool serve
+/// both placements. Device admission is decided before the first step by
 /// `PlannedNetwork::execute` (`cuda_operand_admission`).
 pub(super) fn contract_step<R, D, S>(
     engines: &mut symtn::Engines<'_>,
     lhs: &Tensor<R, D, S>,
     rhs: &Tensor<R, D, S>,
-    destination: &mut Option<Tensor<R, D, S>>,
+    destination: Option<Dest<'_, Tensor<R, D, S>, D>>,
     spec: ContractSpec<'_>,
-) -> Result<StepOutput<Tensor<R, D, S>>, Error>
+) -> Result<Option<Tensor<R, D, S>>, Error>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorContractDispatch<R, D>,
@@ -88,10 +62,10 @@ where
     if let Some(destination) = destination {
         #[cfg(test)]
         crate::probe::hit(crate::probe::Event::DestinationOverwritten);
-        lhs.contract_into(engines, rhs, spec, symtn::Dest::overwrite(destination))?;
-        Ok(StepOutput::Overwritten)
+        lhs.contract_into(engines, rhs, spec, destination)?;
+        Ok(None)
     } else {
-        Ok(StepOutput::Returned(lhs.contract(engines, rhs, spec)?))
+        lhs.contract(engines, rhs, spec).map(Some)
     }
 }
 

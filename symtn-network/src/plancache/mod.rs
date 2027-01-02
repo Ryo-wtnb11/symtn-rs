@@ -259,7 +259,8 @@ impl CachedPlan {
         &self,
         engines: &mut symtn::Engines<'_>,
         tensors: &[&Tensor<R, D, S>],
-    ) -> Result<Tensor<R, D, S>, Error>
+        destination: Option<symtn::Dest<'_, Tensor<R, D, S>, D>>,
+    ) -> Result<Option<Tensor<R, D, S>>, Error>
     where
         R: TypedSectorAdmission + Send + Sync + 'static,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -267,7 +268,7 @@ impl CachedPlan {
         S: crate::network::NetworkOperandStorage<R, D> + 'static,
     {
         self.execute_leased(engines, tensors, |planned, engines, tensors, workspace| {
-            planned.execute_admitted(engines, tensors, workspace)
+            planned.execute_admitted(engines, tensors, workspace, destination)
         })
     }
 
@@ -286,8 +287,8 @@ impl CachedPlan {
             &mut symtn::Engines<'_>,
             &[&Tensor<R, D, S>],
             &mut NetworkExecutionWorkspace<R, D, S>,
-        ) -> Result<Tensor<R, D, S>, Error>,
-    ) -> Result<Tensor<R, D, S>, Error>
+        ) -> Result<Option<Tensor<R, D, S>>, Error>,
+    ) -> Result<Option<Tensor<R, D, S>>, Error>
     where
         R: TypedSectorAdmission + Send + Sync + 'static,
         R::Mode: NetworkModeDispatch<R, D>,

@@ -6,8 +6,8 @@ MatrixAlgebraKit API name and the behavioral claim); the exact `file:line`
 provenance lives here, against the pinned revisions below, so the docs never
 carry coordinates that can silently rot.
 
-Scope: public items of `symtn`, and the `planar!` macro of `symtn-network`,
-whose rustdoc carries an upstream semantic claim. Private and `pub(crate)` rustdoc keeps its inline
+Scope: public items of `symtn`, and the `contract!` and `planar!` macros of
+`symtn-network`, whose rustdoc carries an upstream semantic claim. Private and `pub(crate)` rustdoc keeps its inline
 coordinates (implementation-facing, reviewed with the code).
 
 ## Pinned upstream revisions
@@ -116,6 +116,7 @@ upstream location (the note says why).
 | `Tensor::norm`, `Tensor::norm_with` | TensorKit | 0.17.0 | `tensors/linalg.jl:257-275` | `norm(t)` and `norm(t, p)` and the `_norm` block reduction: `p = 2` is the quantum-dimension-weighted Frobenius norm, `p == Inf` (`linalg.jl:262-265`) the unweighted maximum absolute stored entry |
 | `Tensor::permute` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:242-259` | |
 | `Tensor::pinv` | TensorKit | 0.17.0 | `tensors/linalg.jl:388-396` | |
+| `symtn_network::contract!` | TensorOperations | 5.5.2 (`~/.julia/packages/TensorOperations/v3RvJ`) | `indexnotation/parser.jl:103-110` and `indexnotation/instantiators.jl:200-297` (`instantiate_contraction`) | `=`, `+=`, `-=`: only the last contraction of a product writes into the existing tensor, with `(α, β)` equal to `(1, 0)`, `(1, 1)`, `(-1, 1)` |
 | `symtn_network::planar!` | TensorKit | 0.17.5 (`~/.julia/packages/TensorKit/rw92F`) | `planar/macros.jl:2` (`@planar`), `:102` (`@plansor`); `planar/analyzers.jl:5` (`get_possible_planar_indices`), `:77` (`possible_planar_complements`); `planar/preprocessors.jl:5` (`_conj_to_adjoint`), `:437` (`_check_planarity`) | the boundary of a tensor, the joining of two boundaries and the rotation of the left-hand side; the axis numbers of the contraction are fixed at expansion, as by `canonicalizeplanarindices` (`planar/postprocessors.jl:104`) |
 | `symtn_network::planar!` | TensorOperations | 5.5.2 (`~/.julia/packages/TensorOperations/v3RvJ`) | `indexnotation/contractiontrees.jl:217` (`defaulttreebuilder`), `:61` (`insertcontractiontrees!`) | the order of a product: its branch for labels that are not integers, left to right, and a product in parentheses first; difference: no NCON order |
 | `Tensor::qr_compact` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:22-44` | TK diagonal fast-path divergence on the TensorKit `qr_compact` row below |

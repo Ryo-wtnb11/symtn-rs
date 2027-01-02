@@ -2130,7 +2130,7 @@ fn parked_follows_operands() {
 #[cfg(feature = "cuda")]
 mod mixed_host {
     use super::*;
-    use symtn::{CpuEngine, Device, HeteroEngine, Mixed};
+    use symtn::{CpuEngine, Dest, Device, HeteroEngine, Mixed};
 
     type Host = Tensor<U1, f64>;
 
@@ -2198,6 +2198,31 @@ mod mixed_host {
         let want = relabel.contract(cpu, &[&host[1]]).unwrap();
         let got = relabel.contract(&mut hx, &[&mixed[1]]).unwrap();
         assert_close(cpu, &got, &want);
+    }
+
+    /// A `Mixed` destination takes the last step and a single operand.
+    #[test]
+    fn host_mixed_destination_matches_host() {
+        let cpu = &mut CpuEngine::serial();
+        let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
+        let host = operands(cpu);
+        let mixed = host.each_ref().map(|tensor| on_host(&mut hx, tensor));
+        let relabel = Network::new([["k", "b"]], [false], [1], ["b", "k"], Some(1)).unwrap();
+        let copy = Network::new([["k", "b"]], [false], [1], ["k", "b"], Some(1)).unwrap();
+        let [q, n, p] = &host;
+        let [mq, mn, mp] = &mixed;
+        for (network, refs, mixed) in [
+            (chain(), &[q, n, p][..], &[mq, mn, mp][..]),
+            (relabel, &[n], &[mn]),
+            (copy, &[n], &[mn]),
+        ] {
+            let want = network.contract(cpu, refs).unwrap();
+            let mut got = on_host(&mut hx, &want);
+            network
+                .contract_into(&mut hx, mixed, Dest::scaled(&mut got, 2.0, -1.0))
+                .unwrap();
+            assert_close(cpu, &got, &want);
+        }
     }
 
     /// `[a; d] = conj(Q)[k; a] · N[k; b] · P[b; c] · Y[c; d]` with `Y: X ← V`,

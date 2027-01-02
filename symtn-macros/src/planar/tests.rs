@@ -156,7 +156,7 @@ fn destination_forms() {
             "{expanded}"
         );
         let tail = format!(
-            "]}},(::symtn_network::__planar::{dest}((site.out).__planar_destination()),\
+            "]}},(::symtn_network::__macros::{dest}((site.out).__destination()),\
              (1usize,2usize),\"site.out\"),&mut*(cx),)}}"
         );
         assert!(expanded.ends_with(&tail), "{expanded}");
@@ -193,7 +193,7 @@ fn operands_then_engine() {
     .replace(' ', "");
     assert!(
         expanded.contains(
-            "contract([(svd.u).__planar_operand(),(w.get(0)?).__planar_operand()],[false,true],\
+            "contract([(svd.u).__operand(),(w.get(0)?).__operand()],[false,true],\
              [(1usize,2usize),(1usize,2usize)],[\"svd.u\",\"conj(w.get(0)?)\"],const{&["
         ) && expanded.ends_with("]},&mut*(&mutengine),)}"),
         "{expanded}"
