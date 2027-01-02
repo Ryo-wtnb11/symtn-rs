@@ -8,10 +8,10 @@
 //! serial engine, which runs the unchanged calling-thread loops.
 
 use num_complex::{Complex32, Complex64};
-use symtn::{CpuEngine, Dest, GradedSpace, Tensor};
+use symtn::{CpuEngine, Dest, GradedSpace, Side, Tensor};
 use symtn_operations::host_pool::eager_test_engine;
 
-use crate::legs::{su2_dim, su2_leg, u1_leg};
+use crate::legs::{fz2_leg, su2_dim, su2_leg, u1_leg};
 
 const THREADS: usize = 4;
 
@@ -487,4 +487,68 @@ vector_matrix!(
     su2_dim,
     |re: f64, im: f64| Complex32::new(re as f32, im as f32),
     |v: Complex32| Complex64::new(v.re as f64, v.im as f64)
+);
+
+/// Both sides of `cat` on a `$d` payload over the legs `$v` and `$w`, with
+/// dense, lazy-adjoint and compact-diagonal operands, at several widths.
+macro_rules! cat_matrix {
+    ($name:ident, $d:ty, $v:expr, $w:expr, $wide:expr) => {
+        #[test]
+        fn $name() {
+            let (v, w) = ($v, $w);
+            let run = |engine: &mut CpuEngine| -> Vec<Vec<u64>> {
+                let setup = &mut CpuEngine::serial();
+                macro_rules! dense {
+                    ($codomain:expr, $domain:expr, $seed:expr) => {
+                        Tensor::<_, $d>::rand_with_seed(setup, $codomain, $domain, $seed).unwrap()
+                    };
+                }
+                let wide = [dense!([&v, &w], [&v], 1), dense!([&v, &w], [&w], 2)];
+                let tall = [dense!([&v], [&v, &w], 3), dense!([&w], [&v, &w], 4)];
+                let square = dense!([&v], [&v], 5);
+                let adjoint = wide.each_ref().map(|t| t.adjoint(setup).unwrap());
+                let s = square.svd_compact(setup, &[0], &[1]).unwrap().s;
+                let mut out = Vec::new();
+                for (lhs, rhs, side) in [
+                    (&wide[0], &wide[1], Side::Domain),
+                    (&tall[0], &tall[1], Side::Codomain),
+                    (&adjoint[0], &adjoint[1], Side::Codomain),
+                ] {
+                    let cat = lhs.cat(engine, rhs, side).unwrap();
+                    out.push(bits(cat.dense_data().unwrap(), $wide));
+                }
+                for side in [Side::Domain, Side::Codomain] {
+                    let cat = s.cat(engine, &s, side).unwrap();
+                    out.push(bits(cat.dense_data().unwrap(), |v| Complex64::new(v, 0.0)));
+                }
+                out
+            };
+            let serial = run(&mut CpuEngine::serial());
+            for threads in [2, 3, 7, 96] {
+                assert_eq!(run(&mut eager_test_engine(threads)), serial, "{threads}");
+            }
+        }
+    };
+}
+
+cat_matrix!(
+    u1_cat_is_bitwise_independent_of_width,
+    f64,
+    u1(),
+    u1_leg(&[(-1, 2), (0, 9), (2, 3)]),
+    |v: f64| Complex64::new(v, 0.0)
+);
+cat_matrix!(
+    su2_cat_is_bitwise_independent_of_width,
+    Complex64,
+    su2(),
+    su2_leg(&[(0, 2), (2, 5)]),
+    |v| v
+);
+cat_matrix!(
+    fermionic_cat_is_bitwise_independent_of_width,
+    Complex64,
+    fz2_leg(&[(false, 3), (true, 4)]),
+    fz2_leg(&[(true, 7)]),
+    |v| v
 );

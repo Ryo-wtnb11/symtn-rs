@@ -63,7 +63,9 @@ where
     ///
     /// One output admission and allocation plus
     /// `O(len(self) + len(other))` work over the compiled per-sector slab plan.
-    /// The compact path also initializes structural zeros in the output.
+    /// The compact path also initializes structural zeros in the output. A
+    /// large output is written on the engine's threads, in the chunks
+    /// [`Self::axpby`] uses; the values do not depend on the thread count.
     ///
     /// # Errors
     ///
