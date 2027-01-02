@@ -117,6 +117,7 @@ upstream location (the note says why).
 | `Tensor::permute` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:242-259` | |
 | `Tensor::pinv` | TensorKit | 0.17.0 | `tensors/linalg.jl:388-396` | |
 | `symtn_network::planar!` | TensorKit | 0.17.5 (`~/.julia/packages/TensorKit/rw92F`) | `planar/macros.jl:2` (`@planar`), `:102` (`@plansor`); `planar/analyzers.jl:5` (`get_possible_planar_indices`), `:77` (`possible_planar_complements`); `planar/preprocessors.jl:5` (`_conj_to_adjoint`), `:437` (`_check_planarity`) | the boundary of a tensor, the joining of two boundaries and the rotation of the left-hand side; the axis numbers of the contraction are fixed at expansion, as by `canonicalizeplanarindices` (`planar/postprocessors.jl:104`) |
+| `symtn_network::planar!` | TensorOperations | 5.5.2 (`~/.julia/packages/TensorOperations/v3RvJ`) | `indexnotation/contractiontrees.jl:217` (`defaulttreebuilder`), `:61` (`insertcontractiontrees!`) | the order of a product: its branch for labels that are not integers, left to right, and a product in parentheses first; difference: no NCON order |
 | `Tensor::qr_compact` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:22-44` | TK diagonal fast-path divergence on the TensorKit `qr_compact` row below |
 | `Tensor::qr_full` | MatrixAlgebraKit | 0.6.9 | `interface/qr.jl:3-20` | see also the TensorKit `qr_full` row below |
 | `Tensor::repartition` | TensorKit | 0.17.0 | `tensors/indexmanipulations.jl:464-474` | |

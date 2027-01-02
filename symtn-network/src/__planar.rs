@@ -99,3 +99,21 @@ where
         .flatten()
         .ok_or_else(|| Error::InvalidArgument("planar! contracts at least two operands".into()))
 }
+
+/// [`contract`] of a product without open legs, read as its single element.
+/// Only Host tensors: no other storage runs a planar contraction.
+pub fn scalar<R, D, const N: usize>(
+    operands: [&Tensor<R, D>; N],
+    conj: [bool; N],
+    written: [(usize, usize); N],
+    names: [&str; N],
+    steps: &[Step],
+    cx: &mut (impl ExecContext + ?Sized),
+) -> Result<D, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorContractDispatch<R, D> + TypedAdjointSpace<R>,
+    D: TensorScalar,
+{
+    contract(operands, conj, written, names, steps, cx)?.scalar(cx)
+}

@@ -10,7 +10,7 @@ use quote::quote;
 use syn::ext::IdentExt;
 use syn::{Error, Ident, Result};
 
-use super::{Contraction, Labels, Macro, Notation, Operand};
+use super::{Contraction, Labels, Macro, Notation, Operand, Product};
 
 pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let Contraction { engine, notation } = syn::parse::Parser::parse2(
@@ -26,12 +26,18 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
         quote!((#split, #labels))
     });
     let names = operands.iter().map(Operand::name);
+    // No left-hand side: the rank-0 result's single element.
+    let call = if notation.output.is_some() {
+        quote!(contract)
+    } else {
+        quote!(scalar)
+    };
     Ok(quote! {
         {
             use ::symtn_network::__planar::Operand as _;
             // No name is introduced here: the operand expressions see this scope.
             // The engine comes last, so an operand expression may use it.
-            ::symtn_network::__planar::contract(
+            ::symtn_network::__planar::#call(
                 [#((#tensors).__planar_operand()),*],
                 [#(#conj),*],
                 [#(#written),*],
@@ -45,6 +51,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
 
 /// A tensor's legs in boundary order, cut where its codomain ends: the domain
 /// is `right` reversed.
+#[derive(Clone, Default)]
 struct Legs {
     left: Vec<String>,
     right: Vec<String>,
@@ -109,14 +116,13 @@ enum Side {
     Right,
 }
 
-/// `cycle` read from `start`.
-fn rotated(cycle: &[String], start: usize) -> Vec<String> {
-    [&cycle[start..], &cycle[..start]].concat()
+/// `cycle` read from each of its labels.
+fn rotations(cycle: &[String]) -> impl Iterator<Item = Vec<String>> + '_ {
+    (0..cycle.len().max(1)).map(|start| [&cycle[start..], &cycle[..start]].concat())
 }
 
 fn is_rotation(cycle: &[String], sequence: &[String]) -> bool {
-    cycle.len() == sequence.len()
-        && (cycle.is_empty() || (0..cycle.len()).any(|start| rotated(cycle, start) == sequence))
+    rotations(cycle).any(|rotation| rotation == sequence)
 }
 
 /// The labels of `x` that `y` has too, in `x`'s boundary order.
@@ -131,20 +137,30 @@ fn shared(x: &[String], y: &[String]) -> Vec<String> {
 /// `None` when the shared labels are not one arc.
 fn arc(boundary: &[String], other: &[String]) -> Option<(Vec<String>, Vec<String>)> {
     let shared = shared(boundary, other).len();
-    (0..boundary.len()).find_map(|start| {
-        let mut cycle = rotated(boundary, start);
+    rotations(boundary).find_map(|mut cycle| {
         let open = cycle.split_off(shared);
-        cycle
-            .iter()
-            .all(|label| other.contains(label))
-            .then_some((cycle, open))
+        let met = cycle.iter().all(|label| other.contains(label));
+        met.then_some((cycle, open))
     })
 }
 
-/// Joins two boundaries over the labels they share, TensorKit
-/// `possible_planar_complements`: the shared labels are one arc of each, met
-/// in opposite order. What stays open is `x`'s rest, then `y`'s.
-fn join(x: &[String], y: &[String]) -> std::result::Result<Legs, Refusal> {
+/// The boundaries that two boundaries can join to without crossing legs,
+/// TensorKit `possible_planar_complements`. What stays open is `x`'s rest and
+/// then `y`'s.
+///
+/// Shared labels must be one arc of each, met in opposite order, and the join
+/// is unique. Without one, the two may turn against each other freely.
+fn join(x: &[String], y: &[String]) -> std::result::Result<Vec<Legs>, Refusal> {
+    if shared(x, y).is_empty() {
+        return Ok(rotations(x)
+            .flat_map(|left| {
+                rotations(y).map(move |right| Legs {
+                    left: left.clone(),
+                    right,
+                })
+            })
+            .collect());
+    }
     let (x_arc, left) = arc(x, y).ok_or(Refusal::Split(Side::Left))?;
     let (mut y_arc, right) = arc(y, x).ok_or(Refusal::Split(Side::Right))?;
     y_arc.reverse();
@@ -155,7 +171,7 @@ fn join(x: &[String], y: &[String]) -> std::result::Result<Legs, Refusal> {
         x_arc == y_arc
     };
     if opposite {
-        Ok(Legs { left, right })
+        Ok(vec![Legs { left, right }])
     } else {
         Err(Refusal::Order)
     }
@@ -183,104 +199,180 @@ fn contract_spec(x: &Legs, y: &Legs, output: &Legs) -> TokenStream {
     }
 }
 
-fn list(labels: &[String]) -> String {
-    labels.join(", ")
-}
-
-fn quoted(labels: &[String]) -> String {
-    let labels: Vec<_> = labels.iter().map(|label| format!("`{label}`")).collect();
-    labels.join(", ")
-}
-
-/// Where `label` is written on `operand`.
-fn span_of(operand: &Operand, label: &str) -> Span {
-    (operand.labels.labels.iter())
-        .find(|written| written.unraw() == label)
-        .map_or_else(Span::call_site, Ident::span)
-}
-
 const BOUNDARY_HINT: &str = "hint: the boundary of a tensor is its codomain labels, then its \
      domain labels in reverse, read as a circle; rotate an operand with `Tensor::transpose`, \
      or cross two legs explicitly with `Tensor::braid`";
 
-fn steps(notation: &Notation) -> Result<Vec<TokenStream>> {
-    let (Some(output), [x, y]) = (&notation.output, &notation.operands[..]) else {
-        return Err(Error::new_spanned(
-            (notation.operands.get(2).or(notation.operands.first())).map(|operand| &operand.tensor),
-            match notation.operands.len() {
-                1 => {
-                    "planar! contracts two tensors; hint: `Tensor::transpose` rotates the legs \
-                     of one"
-                }
-                _ => {
-                    "planar! takes exactly two tensors for now; hint: contract two of them \
-                     first with their own `planar!`"
-                }
-            },
-        ));
-    };
-    let (x_legs, y_legs) = (Legs::of_operand(x), Legs::of_operand(y));
-    let (x_boundary, y_boundary) = (x_legs.boundary(), y_legs.boundary());
-    let (x_name, y_name) = (x.name(), y.name());
-    let met = shared(&x_boundary, &y_boundary);
-    let Some(first) = met.first() else {
-        return Err(Error::new_spanned(
-            &y.tensor,
-            format!(
-                "`{x_name}` and `{y_name}` share no label, and planar! does not take an outer \
-                 product yet; hint: `Tensor::otimes` is the product of two tensors"
-            ),
-        ));
-    };
-    let open = join(&x_boundary, &y_boundary).map_err(|refusal| {
-        let message = match refusal {
-            Refusal::Order => format!(
-                "planar! cannot contract `{x_name}` with `{y_name}` without crossing legs: \
-                 `{x_name}` meets {} in this order, so `{y_name}` must meet them in reverse, \
-                 but its boundary is ({})",
-                quoted(&met),
-                list(&y_boundary)
-            ),
-            Refusal::Split(side) => {
-                let (name, boundary) = match side {
-                    Side::Left => (&x_name, &x_boundary),
-                    Side::Right => (&y_name, &y_boundary),
-                };
-                format!(
-                    "the labels {} shared by `{x_name}` and `{y_name}` are not next to each \
-                     other on the boundary of `{name}` ({}), so the contraction crosses legs",
-                    quoted(&met),
-                    list(boundary)
-                )
-            }
-        };
-        Error::new(span_of(y, first), format!("{message}\n{BOUNDARY_HINT}"))
-    })?;
-    let requested = Legs::of_labels(output);
-    if !is_rotation(&open.boundary(), &requested.boundary()) {
-        return Err(output_refusal(output, &open.boundary()));
-    }
-    let spec = contract_spec(&x_legs, &y_legs, &requested);
-    Ok(vec![
-        quote!(::symtn_network::__planar::Step::new(0usize, 1usize, #spec)),
-    ])
+/// A product with every boundary its tensor can have: one, unless a step
+/// without a shared label leaves a choice that a later step or the left-hand
+/// side makes.
+struct Node {
+    factors: Factors,
+    candidates: Vec<Legs>,
+    /// As written, for messages.
+    name: String,
 }
 
-fn output_refusal(output: &Labels, open: &[String]) -> Error {
-    Error::new_spanned(
-        // `validate` paired every open label, so a mismatch has one to show.
-        &output.labels[0],
+enum Factors {
+    Operand(usize),
+    Pair(Box<[Node; 2]>),
+}
+
+impl Node {
+    fn new(product: &Product, operands: &[Operand]) -> Result<Self> {
+        let (x, y) = match product {
+            Product::Operand(index) => {
+                let operand = &operands[*index];
+                return Ok(Self {
+                    factors: Factors::Operand(*index),
+                    candidates: vec![Legs::of_operand(operand)],
+                    name: operand.name(),
+                });
+            }
+            Product::Pair(x, y) => (Self::new(x, operands)?, Self::new(y, operands)?),
+        };
+        let mut candidates = Vec::new();
+        let mut refusal = Refusal::Order;
+        for x_legs in &x.candidates {
+            for y_legs in &y.candidates {
+                match join(&x_legs.boundary(), &y_legs.boundary()) {
+                    Ok(joined) => candidates.extend(joined),
+                    Err(reason) => refusal = reason,
+                }
+            }
+        }
+        if candidates.is_empty() {
+            return Err(crossing(&x, &y, refusal, operands));
+        }
+        let name = match y.factors {
+            Factors::Operand(_) => format!("{} * {}", x.name, y.name),
+            Factors::Pair(_) => format!("{} * ({})", x.name, y.name),
+        };
+        Ok(Self {
+            factors: Factors::Pair(Box::new([x, y])),
+            candidates,
+            name,
+        })
+    }
+
+    /// Appends the steps that compute this product with its legs laid out as
+    /// `layout`, one of its boundaries, and returns the product's place among
+    /// the inputs of later steps (`__planar::Step`).
+    fn lower(&self, layout: &Legs, operands: usize, steps: &mut Vec<TokenStream>) -> usize {
+        let [x, y] = match &self.factors {
+            Factors::Operand(index) => return *index,
+            Factors::Pair(pair) => &**pair,
+        };
+        let layout_boundary = layout.boundary();
+        let reaches = |x_legs: &Legs, y_legs: &Legs| {
+            join(&x_legs.boundary(), &y_legs.boundary()).is_ok_and(|joined| {
+                (joined.iter()).any(|legs| is_rotation(&legs.boundary(), &layout_boundary))
+            })
+        };
+        let (x_legs, y_legs) = (x.candidates.iter())
+            .flat_map(|x_legs| y.candidates.iter().map(move |y_legs| (x_legs, y_legs)))
+            .find(|(x_legs, y_legs)| reaches(x_legs, y_legs))
+            .expect("`layout` is a rotation of a candidate, which a pair of candidates joined to");
+        let lhs = x.lower(x_legs, operands, steps);
+        let rhs = y.lower(y_legs, operands, steps);
+        let spec = contract_spec(x_legs, y_legs, layout);
+        steps.push(quote!(::symtn_network::__planar::Step::new(#lhs, #rhs, #spec)));
+        operands + steps.len() - 1
+    }
+
+    fn boundaries(&self) -> String {
+        boundaries(&self.candidates)
+    }
+}
+
+fn boundaries(candidates: &[Legs]) -> String {
+    let lists: Vec<_> = (candidates.iter())
+        .map(|legs| format!("({})", legs.boundary().join(", ")))
+        .collect();
+    lists.join(" or ")
+}
+
+fn steps(notation: &Notation) -> Result<Vec<TokenStream>> {
+    let product = Node::new(&notation.product, &notation.operands)?;
+    if matches!(product.factors, Factors::Operand(_)) {
+        return Err(Error::new_spanned(
+            &notation.operands[0].tensor,
+            "planar! contracts two or more tensors; hint: `Tensor::transpose` rotates the legs \
+             of one",
+        ));
+    }
+    let output = notation.output.as_ref();
+    let layout = output.map(Legs::of_labels).unwrap_or_default();
+    let boundary = layout.boundary();
+    if !(product.candidates.iter()).any(|legs| is_rotation(&legs.boundary(), &boundary)) {
+        return Err(Error::new_spanned(
+            // Without labels there is nothing to rotate.
+            output.and_then(|output| output.labels.first()),
+            format!(
+                "the left-hand side cannot be reached without crossing legs\n\
+                 boundary of the open legs: {}\n\
+                 boundary of the left-hand side: ({})\n\
+                 hint: a boundary is the codomain labels, then the domain labels in reverse, \
+                 read as a circle; write the labels in the order of the open legs, starting \
+                 anywhere, with `;` anywhere",
+                product.boundaries(),
+                boundary.join(", ")
+            ),
+        ));
+    }
+    let mut steps = Vec::new();
+    product.lower(&layout, notation.operands.len(), &mut steps);
+    Ok(steps)
+}
+
+/// The refusal of the step `x * y`, shown where `y` names the first shared
+/// label.
+fn crossing(x: &Node, y: &Node, refusal: Refusal, operands: &[Operand]) -> Error {
+    let (x_boundary, y_boundary) = (x.candidates[0].boundary(), y.candidates[0].boundary());
+    let met = shared(&x_boundary, &y_boundary);
+    let quoted: Vec<_> = met.iter().map(|label| format!("`{label}`")).collect();
+    let (x_name, y_name, met_list) = (&x.name, &y.name, quoted.join(", "));
+    let reason = if x.candidates.len() * y.candidates.len() > 1 {
         format!(
-            "the left-hand side cannot be reached without crossing legs\n\
-             boundary of the open legs: ({})\n\
-             boundary of the left-hand side: ({})\n\
-             hint: a boundary is the codomain labels, then the domain labels in reverse, read \
-             as a circle; write the labels in the order of the open legs, starting anywhere, \
-             with `;` anywhere",
-            list(open),
-            list(&Legs::of_labels(output).boundary())
-        ),
-    )
+            "planar! cannot contract `{x_name}` with `{y_name}` over {met_list} without crossing \
+             legs: the boundary of `{x_name}` is {}, and that of `{y_name}` is {}",
+            x.boundaries(),
+            y.boundaries()
+        )
+    } else {
+        match refusal {
+            Refusal::Order => format!(
+                "planar! cannot contract `{x_name}` with `{y_name}` without crossing legs: \
+                 `{x_name}` meets {met_list} in this order, so `{y_name}` must meet them in \
+                 reverse, but its boundary is {}",
+                y.boundaries()
+            ),
+            Refusal::Split(side) => {
+                let split = match side {
+                    Side::Left => x,
+                    Side::Right => y,
+                };
+                format!(
+                    "the labels {met_list} shared by `{x_name}` and `{y_name}` are not next to \
+                     each other on the boundary of `{}` {}, so the contraction crosses legs",
+                    split.name,
+                    split.boundaries()
+                )
+            }
+        }
+    };
+    let order_hint = if operands.len() > 2 {
+        "\nhint: tensors are contracted from left to right; write them in another order, or \
+         contract some of them first with ( )"
+    } else {
+        ""
+    };
+    // `x` is written before `y`, so the later occurrence is `y`'s.
+    let span = (operands.iter().rev())
+        .flat_map(|operand| &operand.labels.labels)
+        .find(|label| label.unraw() == met[0])
+        .map_or_else(Span::call_site, Ident::span);
+    Error::new(span, format!("{reason}\n{BOUNDARY_HINT}{order_hint}"))
 }
 
 #[cfg(test)]

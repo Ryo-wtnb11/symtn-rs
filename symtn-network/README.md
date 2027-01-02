@@ -12,11 +12,19 @@ optimizer traits, and slicing types let expert users inspect or reuse structural
 symtn executes the resulting plan locally.
 
 `planar!(&mut engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, c; r, d])`
-contracts two tensors in the same notation without crossing legs, like
+contracts tensors in the same notation without crossing legs, like
 TensorKit's `@planar`. It is the macro for anyonic rules such as Fibonacci,
 which `contract!` does not take; an expression that would cross legs is a
 compile error. On a Fermionic rule it is the composition, without the
 supertrace sign of `contract!`. Host tensors only.
+
+Longer products run in written order, a product in parentheses first, and
+without a left-hand side the result is the scalar:
+
+```rust
+let bond = planar!(&mut engine, [ip, b; i, d] := h[a, b; c, d] * x[l, c; i] * conj(x)[l, a; ip])?;
+let energy = planar!(&mut engine, h[a, b; c, d] * theta[l, c; r, d] * conj(theta)[l, a; r, b])?;
+```
 
 The default host backend is `cpu-faer`; enable at least one host backend.
 `omeco` adds omeco's exact and TreeSA order search

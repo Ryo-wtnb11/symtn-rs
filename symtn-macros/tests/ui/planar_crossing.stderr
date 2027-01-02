@@ -20,3 +20,28 @@ error: the left-hand side cannot be reached without crossing legs
   |
 6 |     let _ = planar!(&mut engine, [a, d; c] := x[a, b, c, d] * conj(y)[b;]);
   |                                   ^
+
+error: the labels `q`, `r` shared by `x * gr` and `o` are not next to each other on the boundary of `x * gr` (a, q, n, r), so the contraction crosses legs
+       hint: the boundary of a tensor is its codomain labels, then its domain labels in reverse, read as a circle; rotate an operand with `Tensor::transpose`, or cross two legs explicitly with `Tensor::braid`
+       hint: tensors are contracted from left to right; write them in another order, or contract some of them first with ( )
+ --> tests/ui/planar_crossing.rs:7:76
+  |
+7 |     let _ = planar!(&mut engine, [a; n] := x[a, q; b] * gr[b, n; r] * o[r; q]);
+  |                                                                            ^
+
+error: planar! cannot contract `x * y` with `z` over `b`, `c`, `d` without crossing legs: the boundary of `x * y` is (a, b, c, d) or (a, b, d, c) or (b, a, c, d) or (b, a, d, c), and that of `z` is (c, b, d, e)
+       hint: the boundary of a tensor is its codomain labels, then its domain labels in reverse, read as a circle; rotate an operand with `Tensor::transpose`, or cross two legs explicitly with `Tensor::braid`
+       hint: tensors are contracted from left to right; write them in another order, or contract some of them first with ( )
+ --> tests/ui/planar_crossing.rs:8:69
+  |
+8 |     let _ = planar!(&mut engine, [a; e] := x[a; b] * y[c; d] * z[c, b, d; e]);
+  |                                                                     ^
+
+error: the left-hand side cannot be reached without crossing legs
+       boundary of the open legs: (a, b, c, d) or (a, b, d, c) or (b, a, c, d) or (b, a, d, c)
+       boundary of the left-hand side: (a, c, b, d)
+       hint: a boundary is the codomain labels, then the domain labels in reverse, read as a circle; write the labels in the order of the open legs, starting anywhere, with `;` anywhere
+ --> tests/ui/planar_crossing.rs:9:35
+  |
+9 |     let _ = planar!(&mut engine, [a, c; d, b] := x[a; b] * y[c; d]);
+  |                                   ^

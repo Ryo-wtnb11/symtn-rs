@@ -77,5 +77,10 @@ fn fibonacci(engine: &mut CpuEngine) -> Result<(), Error> {
     // The adjoint gate undoes it.
     let back = planar!(engine, [l, c; r, d] := conj(gate)[a, b; c, d] * next[l, a; r, b])?;
     assert!(back.sub(engine, &theta)?.norm(engine)? < 1e-12 * norm);
+
+    // Three factors, contracted from left to right, without open legs: the
+    // overlap of `next` with the gate applied to `theta`, its norm squared.
+    let overlap = planar!(engine, gate[a, b; c, d] * theta[l, c; r, d] * conj(next)[l, a; r, b])?;
+    assert!((overlap.re - norm * norm).abs() < 1e-12 * norm * norm);
     Ok(())
 }
