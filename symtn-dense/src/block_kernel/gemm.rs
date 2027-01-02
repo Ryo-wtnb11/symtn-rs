@@ -29,7 +29,7 @@ use super::lane_gemm::LaneGemm;
 use crate::cost::{self, Grant};
 use crate::executor::strided_batch_run_len;
 use crate::fresh::{split_fresh_segments, split_single_fresh_segment, FreshParts};
-use crate::lanes::{self, recycle, Cut, GrantKey, LaneTables, Split, SplitTables, Work};
+use crate::lanes::{self, recycle, GrantKey, LaneTables, Split, SplitTables, Work};
 use crate::tenferro_adapter::{
     grouped_error, grouped_lens, grouped_operand_lens, grouped_validate_jobs, tenferro_error,
 };
@@ -850,10 +850,22 @@ struct MemberRuns<'a, 'd, T> {
     destination: PhantomData<&'d mut [T]>,
 }
 
+impl<T> MemberRuns<'_, '_, T> {
+    /// Where lane `lane`'s destination starts: the first lane's holds what
+    /// lies before the first unit.
+    fn start(&self, lane: usize) -> usize {
+        if lane == 0 {
+            0
+        } else {
+            self.units.start(self.cuts[lane])
+        }
+    }
+}
+
 impl<'d, T: Scalar + Default> Work for MemberRuns<'_, 'd, T> {
-    type Job = ();
-    /// The destination from the lane's first unit on, and where that starts.
-    type Lane = (usize, &'d mut [T]);
+    /// The lane's destination, from its first unit on.
+    type Job = &'d mut [T];
+    type Lane = ();
     type Error = DenseError;
 
     fn count(&self) -> usize {
@@ -863,11 +875,12 @@ impl<'d, T: Scalar + Default> Work for MemberRuns<'_, 'd, T> {
     fn run(
         &self,
         lane: usize,
+        destination: &mut Self::Job,
         (): &mut (),
-        (base, destination): &mut Self::Lane,
         mut exec: Exec<'_>,
     ) -> Result<(), DenseError> {
         let (blocks, units) = (&self.blocks, &self.units);
+        let base = self.start(lane);
         let distinct = blocks.plans.len() / self.counts.len();
         units.calls(self.cuts[lane]..self.cuts[lane + 1], |members, range| {
             let axis = self.counts.iter().position(|&count| count == members.1);
@@ -875,7 +888,7 @@ impl<'d, T: Scalar + Default> Work for MemberRuns<'_, 'd, T> {
             let plans = &blocks.plans[axis * distinct..][..distinct];
             for &j in &units.order[range] {
                 let start = members.0 * units.stride + blocks.jobs[j].dst_offset;
-                let destination = &mut destination[start - *base..];
+                let destination = &mut destination[start - base..];
                 let piece = blocks.whole(j, members.0);
                 blocks.product(
                     &mut exec,
@@ -1294,7 +1307,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
                         cuts,
                         destination: PhantomData,
                     };
-                    run_members(exec, work, destination, split)
+                    run_members(exec, work, destination, kept_blocks, split)
                 })
         }
     };
@@ -1345,27 +1358,27 @@ fn stage_blocks<'d, T>(
 fn run_members<'d, T: Scalar + Default>(
     exec: Exec<'_>,
     work: MemberRuns<'_, 'd, T>,
-    destination: &'d mut [T],
+    mut destination: &'d mut [T],
+    kept: &mut Vec<&'static mut [u8]>,
     tables: &mut SplitTables,
 ) -> Result<(), DenseError> {
     let lanes = work.count();
     #[cfg(test)]
     crate::probe::add(crate::probe::Event::BlockLanes, lanes);
-    let split = |(base, lane): &mut (usize, &'d mut [T]), cut: Cut| {
-        let start = work.units.start(work.cuts[cut.job]);
-        let (left, right) = std::mem::take(lane).split_at_mut(start - *base);
-        *lane = left;
-        Ok((start, right))
-    };
+    let mut states = recycle(std::mem::take(kept));
+    for lane in 1..lanes {
+        let len = work.start(lane) - work.start(lane - 1);
+        let (left, right) = std::mem::take(&mut destination).split_at_mut(len);
+        states.push(left);
+        destination = right;
+    }
+    states.push(destination);
     let split = Split {
         threads: lanes,
-        split,
         tables,
     };
-    // A lane carries no state beside its destination: a list of units, which
-    // allocates nothing.
-    let mut states = vec![(); lanes];
-    let ran = lanes::run_native(exec, &work, split, &mut states, &mut [(0, destination)]);
+    let ran = lanes::run_native(exec, &work, split, &mut states, &mut []);
+    *kept = recycle(states);
     outcome(
         ran.map_err(|refused| tenferro_tensor::Error::backend_source("Exec::fork_sized", refused)),
     )

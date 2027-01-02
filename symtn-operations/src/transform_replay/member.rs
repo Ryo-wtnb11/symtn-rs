@@ -726,6 +726,7 @@ where
         member_scratch,
         movement_memo,
         split_tables,
+        member_lanes,
         ..
     } = &mut *workspace;
     let lens = MemberLens {
@@ -750,6 +751,7 @@ where
         &structure.parallel_schedule().member_scatter_movement,
         movement_memo,
         split_tables,
+        member_lanes,
         task.admission_identity(),
     )?;
     if !workspace.member_jobs.is_empty() {
@@ -770,6 +772,7 @@ where
         member_scratch,
         movement_memo,
         split_tables,
+        member_lanes,
         ..
     } = &mut *workspace;
     member_moves(
@@ -790,6 +793,7 @@ where
         &structure.parallel_schedule().member_pack_movement,
         movement_memo,
         split_tables,
+        member_lanes,
         task.admission_identity(),
     )?;
     Ok(())
@@ -821,6 +825,7 @@ fn member_moves<A, D, C>(
     other_summary: &crate::movement_counts::Summary,
     memo: &mut super::movement_width::WidthMemo,
     split_tables: &mut symtn_dense::lanes::SplitTables,
+    kept: &mut MemberLanes,
     identity: Weak<()>,
 ) -> Result<usize, OperationError>
 where
@@ -886,29 +891,34 @@ where
         let work = MemberPhase {
             moves,
             packed_dst,
-            lens,
             members,
             ranges,
             scatter,
             kernels: &*kernels,
             lane: core::marker::PhantomData,
         };
-        let mut lane = MemberLane {
-            dst,
-            packed: packed_src,
-            first: 0,
-            kernels: kernels.clone(),
-            scratch: &mut scratch[..width],
+        let mut states: Vec<MemberLane<'_, D>> = lanes::recycle(core::mem::take(&mut kept.0));
+        let (mut dst, mut packed) = (&mut *dst, &mut *packed_src);
+        for (range, scratch) in scratch[..width].iter_mut().enumerate() {
+            let members = work.start(range + 1) - work.start(range);
+            let packed_len = if scatter {
+                0
+            } else {
+                members * lens.packed_src
+            };
+            states.push(MemberLane {
+                dst: split_front(&mut dst, members * lens.dst),
+                packed: split_front(&mut packed, packed_len),
+                scratch,
+            });
+        }
+        let split = lanes::Split {
+            threads: width,
+            tables: &mut *split_tables,
         };
-        let mut states = vec![(); ranges];
-        super::lanes::outcome(lanes::run_native(
-            exec,
-            &work,
-            super::lanes::split(width, |lane, cut| work.cut(lane, cut), split_tables),
-            &mut states,
-            core::slice::from_mut(&mut lane),
-        ))
-        .map(|()| width)
+        let ran = lanes::run_native(exec, &work, split, &mut states, &mut []);
+        kept.0 = lanes::recycle(states);
+        super::lanes::outcome(ran).map(|()| width)
     };
     if scatter {
         let width = memo.current().widths[1];
@@ -955,7 +965,6 @@ where
 struct MemberPhase<'a, 'm, 'd, D, C, A> {
     moves: &'a MemberMoves<'m, D, C>,
     packed_dst: &'a [D],
-    lens: MemberLens,
     members: usize,
     ranges: usize,
     scatter: bool,
@@ -963,18 +972,33 @@ struct MemberPhase<'a, 'm, 'd, D, C, A> {
     lane: core::marker::PhantomData<fn(&'d mut [D])>,
 }
 
-/// One worker of a member phase: its members' destination and packed
-/// source (the pack phase only) from member `first`, its kernels and its
-/// scratch (one per logical thread of its part; it uses the first).
-struct MemberLane<'d, D, A> {
+/// One member range of a phase: its destination, its packed source (the
+/// pack phase only) and its scratch.
+#[derive(Debug)]
+struct MemberLane<'d, D> {
     dst: &'d mut [D],
     packed: &'d mut [D],
-    first: usize,
-    kernels: A,
-    scratch: &'d mut [MemberScratch],
+    scratch: &'d mut MemberScratch,
 }
 
-impl<'d, D, C, A: Clone> MemberPhase<'_, '_, 'd, D, C, A> {
+/// The ranges of one phase; between calls only the allocation is kept.
+#[derive(Debug, Default)]
+pub(super) struct MemberLanes(Vec<MemberLane<'static, ()>>);
+
+/// A clone starts empty: the list holds no state between calls.
+impl Clone for MemberLanes {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl MemberLanes {
+    pub(super) fn retained_bytes(&self) -> usize {
+        self.0.capacity() * core::mem::size_of::<MemberLane<'_, ()>>()
+    }
+}
+
+impl<D, C, A> MemberPhase<'_, '_, '_, D, C, A> {
     /// The first member of range `job`: `floor(job N / ranges)`.
     ///
     /// Why the quotient-remainder form: `job N` can exceed `usize` for an
@@ -984,39 +1008,6 @@ impl<'d, D, C, A: Clone> MemberPhase<'_, '_, 'd, D, C, A> {
         let (quotient, remainder) = (self.members / self.ranges, self.members % self.ranges);
         job * quotient + job * remainder / self.ranges
     }
-
-    /// Cuts `lane` before range `cut.job`: `lane` keeps the members before
-    /// it and its first `cut.left` scratch entries.
-    fn cut(
-        &self,
-        lane: &mut MemberLane<'d, D, A>,
-        cut: symtn_dense::lanes::Cut,
-    ) -> Result<MemberLane<'d, D, A>, OperationError> {
-        let first = self.start(cut.job);
-        let members = first
-            .checked_sub(lane.first)
-            .ok_or(OperationError::ElementCountOverflow)?;
-        let (dst_left, dst_right) =
-            core::mem::take(&mut lane.dst).split_at_mut(members * self.lens.dst);
-        lane.dst = dst_left;
-        let packed_at = if self.scatter {
-            0
-        } else {
-            members * self.lens.packed_src
-        };
-        let (packed_left, packed_right) = core::mem::take(&mut lane.packed).split_at_mut(packed_at);
-        lane.packed = packed_left;
-        let (scratch_left, scratch_right) =
-            core::mem::take(&mut lane.scratch).split_at_mut(cut.left);
-        lane.scratch = scratch_left;
-        Ok(MemberLane {
-            dst: dst_right,
-            packed: packed_right,
-            first,
-            kernels: self.kernels.clone(),
-            scratch: scratch_right,
-        })
-    }
 }
 
 impl<'d, D, C, A> symtn_dense::lanes::Work for MemberPhase<'_, '_, 'd, D, C, A>
@@ -1025,8 +1016,8 @@ where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
     C: Copy + Sync,
 {
-    type Job = ();
-    type Lane = MemberLane<'d, D, A>;
+    type Job = MemberLane<'d, D>;
+    type Lane = ();
     type Error = OperationError;
 
     fn count(&self) -> usize {
@@ -1036,33 +1027,29 @@ where
     fn run(
         &self,
         job: usize,
-        _: &mut (),
-        lane: &mut Self::Lane,
+        lane: &mut Self::Job,
+        (): &mut (),
         exec: symtn_dense::lanes::Exec<'_>,
     ) -> Result<(), OperationError> {
         let (first, end) = (self.start(job), self.start(job + 1));
-        let skip = first - lane.first;
-        let dst = &mut lane.dst[skip * self.lens.dst..(end - lane.first) * self.lens.dst];
-        let scratch = &mut lane.scratch[0];
+        let kernels = &mut self.kernels.clone();
         if self.scatter {
             self.moves.scatter(
                 exec.into_token(),
-                &mut lane.kernels,
-                scratch,
-                dst,
+                kernels,
+                lane.scratch,
+                lane.dst,
                 self.packed_dst,
                 first,
                 end - first,
             )
         } else {
-            let packed = &mut lane.packed
-                [skip * self.lens.packed_src..(end - lane.first) * self.lens.packed_src];
             self.moves.pack(
                 exec.into_token(),
-                &mut lane.kernels,
-                scratch,
-                dst,
-                packed,
+                kernels,
+                lane.scratch,
+                lane.dst,
+                lane.packed,
                 first,
                 end - first,
             )

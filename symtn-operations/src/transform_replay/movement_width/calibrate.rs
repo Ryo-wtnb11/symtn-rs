@@ -245,15 +245,17 @@ fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) 
     for q in dispatch_ladder(exec.budget()) {
         let mut states = vec![(); q];
         let measured = median_ns(|| {
-            let split =
-                super::super::lanes::split(q, |_: &mut (), _| Ok::<(), ()>(()), &mut tables);
+            let split = lanes::Split {
+                threads: q,
+                tables: &mut tables,
+            };
             matches!(
                 lanes::run_native(
                     exec.reborrow(),
                     &EmptyLeaves(q),
                     split,
                     &mut states,
-                    &mut [()]
+                    &mut []
                 ),
                 Ok(Ok(()))
             )
@@ -267,8 +269,8 @@ fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) 
 }
 
 /// The bandwidth fixture's leaves: leaf `job` copies source part `job` into
-/// its lane's destination part, serially, and leaves the copy's own time in
-/// ns in its job state.
+/// its destination part, serially, and leaves the copy's own time in ns
+/// beside it.
 struct CopyLeaves<'f> {
     fixture: &'f Fixture,
     source: &'f [f64],
@@ -276,23 +278,9 @@ struct CopyLeaves<'f> {
     parts: usize,
 }
 
-impl<'f> CopyLeaves<'f> {
-    /// Cuts `lane`'s destination before job `cut.job`.
-    fn cut(
-        &self,
-        lane: &mut (usize, &'f mut [MaybeUninit<f64>]),
-        cut: lanes::Cut,
-    ) -> Result<(usize, &'f mut [MaybeUninit<f64>]), ()> {
-        let at = (cut.job - lane.0) * self.part;
-        let (left, right) = core::mem::take(&mut lane.1).split_at_mut(at);
-        lane.1 = left;
-        Ok((cut.job, right))
-    }
-}
-
 impl<'f> lanes::Work for CopyLeaves<'f> {
-    type Job = f64;
-    type Lane = (usize, &'f mut [MaybeUninit<f64>]);
+    type Job = (&'f mut f64, &'f mut [MaybeUninit<f64>]);
+    type Lane = ();
     type Error = ();
 
     fn count(&self) -> usize {
@@ -302,12 +290,10 @@ impl<'f> lanes::Work for CopyLeaves<'f> {
     fn run(
         &self,
         job: usize,
-        time: &mut f64,
-        lane: &mut Self::Lane,
+        (time, destination): &mut Self::Job,
+        (): &mut (),
         exec: lanes::Exec<'_>,
     ) -> Result<(), ()> {
-        let at = (job - lane.0) * self.part;
-        let destination = lane.1.get_mut(at..at + self.part).ok_or(())?;
         let source = self
             .source
             .get(job * self.part..(job + 1) * self.part)
@@ -316,9 +302,9 @@ impl<'f> lanes::Work for CopyLeaves<'f> {
         self.fixture
             .run(exec.limit(NonZeroUsize::MIN), source, destination)
             .map_err(|_| ())?;
-        // The states of several leaves share a cache line: written only here,
+        // The times of several leaves share a cache line: written only here,
         // after the timed copy.
-        *time = start.elapsed().as_secs_f64() * 1e9;
+        **time = start.elapsed().as_secs_f64() * 1e9;
         Ok(())
     }
 }
@@ -376,15 +362,15 @@ fn measure_bandwidth(
                 part,
                 parts: q,
             };
-            let mut lane = (0, parts);
-            let split = super::super::lanes::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
-            let ran = lanes::run_native(
-                exec.reborrow(),
-                &work,
-                split,
-                times,
-                core::slice::from_mut(&mut lane),
-            );
+            let mut states: Vec<_> = times
+                .iter_mut()
+                .zip(parts.chunks_mut(part.max(1)))
+                .collect();
+            let split = lanes::Split {
+                threads: q,
+                tables: &mut tables,
+            };
+            let ran = lanes::run_native(exec.reborrow(), &work, split, &mut states, &mut []);
             if !matches!(ran, Ok(Ok(()))) {
                 return false;
             }

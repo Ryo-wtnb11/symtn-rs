@@ -187,21 +187,6 @@ pub fn symtn_dense::lanes::Refusal<R>::fmt(&self, &mut core::fmt::Formatter<'_>)
 impl<R: core::fmt::Display> core::fmt::Display for symtn_dense::lanes::Refusal<R>
 pub fn symtn_dense::lanes::Refusal<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<R: core::marker::Copy> core::marker::Copy for symtn_dense::lanes::Refusal<R>
-pub struct symtn_dense::lanes::Cut
-pub symtn_dense::lanes::Cut::job: usize
-pub symtn_dense::lanes::Cut::left: usize
-pub symtn_dense::lanes::Cut::threads: usize
-impl core::clone::Clone for symtn_dense::lanes::Cut
-pub fn symtn_dense::lanes::Cut::clone(&self) -> symtn_dense::lanes::Cut
-impl core::clone::TrivialClone for symtn_dense::lanes::Cut
-impl core::cmp::Eq for symtn_dense::lanes::Cut
-pub fn symtn_dense::lanes::Cut::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_dense::lanes::Cut
-pub fn symtn_dense::lanes::Cut::eq(&self, &symtn_dense::lanes::Cut) -> bool
-impl core::fmt::Debug for symtn_dense::lanes::Cut
-pub fn symtn_dense::lanes::Cut::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for symtn_dense::lanes::Cut
-impl core::marker::StructuralPartialEq for symtn_dense::lanes::Cut
 pub struct symtn_dense::lanes::Each
 impl core::clone::Clone for symtn_dense::lanes::Each
 pub fn symtn_dense::lanes::Each::clone(&self) -> symtn_dense::lanes::Each
@@ -209,12 +194,11 @@ impl core::clone::TrivialClone for symtn_dense::lanes::Each
 impl core::fmt::Debug for symtn_dense::lanes::Each
 pub fn symtn_dense::lanes::Each::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_dense::lanes::Each
-pub struct symtn_dense::lanes::Split<'t, F>
-pub symtn_dense::lanes::Split::split: F
+pub struct symtn_dense::lanes::Split<'t>
 pub symtn_dense::lanes::Split::tables: &'t mut symtn_dense::lanes::SplitTables
 pub symtn_dense::lanes::Split::threads: usize
-impl<'t, F: core::fmt::Debug> core::fmt::Debug for symtn_dense::lanes::Split<'t, F>
-pub fn symtn_dense::lanes::Split<'t, F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'t> core::fmt::Debug for symtn_dense::lanes::Split<'t>
+pub fn symtn_dense::lanes::Split<'t>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::lanes::SplitTables
 impl symtn_dense::lanes::SplitTables
 pub fn symtn_dense::lanes::SplitTables::retained_bytes(&self) -> usize

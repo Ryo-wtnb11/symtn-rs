@@ -188,12 +188,14 @@ pub struct TreeTransformWorkspace<T> {
     box_dims: smallvec::SmallVec<[usize; INLINE_FUSED_RANK]>,
     // One member-axis move scratch per worker of a member batch.
     member_scratch: Vec<member::MemberScratch>,
+    // The member ranges' slices of one phase.
+    member_lanes: member::MemberLanes,
     // A member batch's destination scale per Single and scatter column,
     // resolved once per call before any member range forks.
     member_alpha: Vec<T>,
     member_ranges: Vec<(usize, usize)>,
-    // The lane-sliced replay's per-call destination table, kept for its
-    // allocation only.
+    // The lane-sliced replay's per-call destination table and lanes, kept for
+    // their allocations only.
     lane_pieces: lanes::LanePieces,
     // One tile scratch per lane of the lane-sliced replay, each at most
     // `LaneGemm::tile_bytes` (or one row of its widest group), grown and first
@@ -219,6 +221,7 @@ impl<T> Default for TreeTransformWorkspace<T> {
             fused_indices: smallvec::SmallVec::new(),
             box_dims: smallvec::SmallVec::new(),
             member_scratch: Vec::new(),
+            member_lanes: member::MemberLanes::default(),
             member_alpha: Vec::new(),
             member_ranges: Vec::new(),
             lane_pieces: lanes::LanePieces::default(),
@@ -263,6 +266,7 @@ impl<T> TreeTransformWorkspace<T> {
                 self.member_ranges.capacity(),
                 std::mem::size_of::<(usize, usize)>(),
             )
+            + self.member_lanes.retained_bytes()
             + self.lane_pieces.retained_bytes()
             + bytes(self.lane_scratch.capacity(), std::mem::size_of::<Vec<T>>())
             + bytes(
@@ -359,7 +363,7 @@ const INLINE_FUSED_RANK: usize = 8;
 /// workspace is per call, and that buffer outgrows its inline capacity as
 /// soon as the engine is wider than one, so every parallel call allocated on
 /// the caller thread what the serial call does not. Up to the inline rank a
-/// forked lane keeps its index on its own stack instead ([`LaneIndex`]);
+/// forked lane keeps its index on its own stack instead;
 /// above it the index spills anyway, and one shared buffer keeps a warm
 /// replay allocation-free.
 fn fused_index_lanes(threads: usize, max_fused_rank: usize) -> usize {
@@ -370,36 +374,11 @@ fn fused_index_lanes(threads: usize, max_fused_rank: usize) -> usize {
     }
 }
 
-/// The fused indices, or the box dims, of one lane of a replay split: a slice
-/// of the shared buffer when it holds every lane of the part, or the lane's
-/// own inline scratch.
-enum LaneIndex<'a> {
-    Shared(&'a mut [usize]),
-    Own(smallvec::SmallVec<[usize; INLINE_FUSED_RANK]>),
-}
-
-impl LaneIndex<'_> {
-    fn get(&mut self) -> &mut [usize] {
-        match self {
-            Self::Shared(indices) => indices,
-            Self::Own(indices) => indices,
-        }
-    }
-
-    /// Splits one fork's scratch: the first `left_threads` lanes
-    /// keep the front of `self`; the rest take the back when it holds every
-    /// lane, and their own inline scratch otherwise.
-    fn split_off(&mut self, left_threads: usize, threads: usize, max_fused_rank: usize) -> Self {
-        match self {
-            Self::Shared(indices) if indices.len() >= threads * max_fused_rank => {
-                let (left, right) =
-                    core::mem::take(indices).split_at_mut(left_threads * max_fused_rank);
-                *indices = left;
-                Self::Shared(right)
-            }
-            _ => Self::Own(smallvec::SmallVec::from_elem(0, max_fused_rank)),
-        }
-    }
+/// The first `at` entries of `slice`, which keeps the rest.
+fn split_front<'t, T>(slice: &mut &'t mut [T], at: usize) -> &'t mut [T] {
+    let (front, rest) = core::mem::take(slice).split_at_mut(at);
+    *slice = rest;
+    front
 }
 
 /// Sizes one pack buffer to `len` zero-initialised elements.

@@ -99,7 +99,7 @@ pub use runner::recycle;
 use runner::Arena;
 pub(crate) use runner::Placed;
 pub use runner::{
-    run_native, split_leaves, Assignment, Cut, Each, Outcome, Refusal, Split, SplitTables, Work,
+    run_native, split_leaves, Assignment, Each, Outcome, Refusal, Split, SplitTables, Work,
 };
 
 /// What a job's model depends on besides its serial time, the execution
