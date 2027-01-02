@@ -1,18 +1,20 @@
 use super::*;
 
-/// The steps of an expansion as `(lhs, rhs, [contracted lhs, contracted rhs,
-/// codomain, domain])`, written `lhs,rhs:[..][..][..][..]`.
+/// The steps of an expansion: a contraction as `(lhs, rhs, [contracted lhs,
+/// contracted rhs, codomain, domain])`, written `lhs,rhs:[..][..][..][..]`,
+/// and a transpose as `Transpose(input,[codomain][domain]`.
 fn steps_of(input: TokenStream) -> Vec<String> {
     let expanded = expand(input).unwrap().to_string().replace(' ', "");
     let (_, steps) = expanded
         .split_once("const{&[")
         .unwrap_or_else(|| panic!("{expanded}"));
-    let (steps, _) = steps.split_once("]},&mut").unwrap();
+    let (steps, _) = steps.split_once("]},").unwrap();
     steps
-        .split("::symtn_network::__planar::Step::new(")
+        .split("::symtn_network::__planar::Step::")
         .skip(1)
         .map(|step| {
-            step.replace(",::symtn_network::__planar::ContractSpec::new(", ":")
+            step.replace("Contract(", "")
+                .replace(",::symtn_network::__planar::ContractSpec::new(", ":")
                 .replace("usize", "")
                 .replace([')', '&'], "")
                 .replace("],", "]")
@@ -113,6 +115,51 @@ fn products_to_steps() {
     ];
     for (input, steps) in cases {
         assert_eq!(steps_of(input.clone()), steps, "{input}");
+    }
+}
+
+/// A `conj` operand is numbered as its adjoint.
+#[test]
+fn one_operand_is_transposed() {
+    for (input, step) in [
+        (quote!(cx, [a; b] := x[a; b]), "Transpose(0,[0][1]"),
+        (
+            quote!(cx, [b, d; a, c] := x[a, b; c, d]),
+            "Transpose(0,[1,3][0,2]",
+        ),
+        (
+            quote!(cx, [a; c, b] := conj(x)[c, b; a]),
+            "Transpose(0,[0][1,2]",
+        ),
+        (quote!(cx, out[b; a] += x[a, b]), "Transpose(0,[1][0]"),
+    ] {
+        assert_eq!(steps_of(input.clone()), [step], "{input}");
+    }
+    assert!(expand(quote!(cx, [b, a; c] := x[a, b; c])).is_err());
+}
+
+/// A destination has the steps of a new tensor.
+#[test]
+fn destination_forms() {
+    let product = quote!(a[i; j] * b[j; k] * conj(c)[l; k]);
+    let new = steps_of(quote!(cx, [i; l] := #product));
+    for (operator, dest) in [
+        (quote!(=), "Dest::overwrite"),
+        (quote!(+=), "Dest::accumulate"),
+        (quote!(-=), "subtract"),
+    ] {
+        let input = quote!(cx, (site.out)[i; l] #operator #product);
+        assert_eq!(steps_of(input.clone()), new);
+        let expanded = expand(input).unwrap().to_string().replace(' ', "");
+        assert!(
+            expanded.contains("::__planar::contract_into("),
+            "{expanded}"
+        );
+        let tail = format!(
+            "]}},(::symtn_network::__planar::{dest}((site.out).__planar_destination()),\
+             (1usize,2usize),\"site.out\"),&mut*(cx),)}}"
+        );
+        assert!(expanded.ends_with(&tail), "{expanded}");
     }
 }
 

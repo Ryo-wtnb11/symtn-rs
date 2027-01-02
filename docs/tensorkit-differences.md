@@ -129,9 +129,11 @@ this page records intentional differences.
     `planar!` calls is the same.
   - The engine expression is evaluated after the operands, so that an operand
     may be computed with the same engine.
-  - It contracts two or more Host tensors into a new one. `=`, `+=`, `-=`, a
-    single factor, scalar factors, sums, `τ` and the planar trace are compile
-    errors that name another way to write them.
+  - The destination of `=`, `+=` and `-=` cannot also be a factor. Why: Rust
+    has no mutable and shared borrow of one tensor at the same time. Contract
+    into a new tensor with `:=` first, then add or subtract it.
+  - Scalar factors, sums, `τ` and the planar trace are compile errors that
+    name another way to write them.
 
 ## Execution and errors
 

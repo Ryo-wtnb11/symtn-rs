@@ -26,6 +26,13 @@ let bond = planar!(&mut engine, [ip, b; i, d] := h[a, b; c, d] * x[l, c; i] * co
 let energy = planar!(&mut engine, h[a, b; c, d] * theta[l, c; r, d] * conj(theta)[l, a; r, b])?;
 ```
 
+`=`, `+=` and `-=` write the last contraction into an existing tensor, without
+a new one for the product:
+
+```rust
+planar!(&mut engine, c[l, p; r, q] += d[l; r] * id[p; q])?;
+```
+
 The default host backend is `cpu-faer`; enable at least one host backend.
 `omeco` adds omeco's exact and TreeSA order search
 ([contraction order](../docs/contraction_order.md)). `cuda` still requires a host backend.

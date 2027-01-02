@@ -69,16 +69,19 @@ impl Macro {
         match self {
             Self::Contract => format!("`let {name} = contract!(&mut engine, [i; k] := …)?`"),
             Self::Network => "`let (network, operands) = network!([i; k] := …)`".to_owned(),
-            Self::Planar => format!("`let {name} = planar!(&mut engine, [i; k] := …)?`"),
+            Self::Planar => format!(
+                "`let {name} = planar!(&mut engine, [i; k] := …)?` for a new tensor, or \
+                 `{name}[i; k] = …` to write into an existing one"
+            ),
         }
     }
 
-    /// The refusal of writing into an existing tensor.
+    /// The refusal of `operator` after labels without a tensor.
     fn no_destination(self, operator: &str) -> String {
         match self {
             Self::Planar => format!(
-                "planar! cannot write into an existing tensor with `{operator}` yet; hint: \
-                 create a new tensor with `:=`, or call `Tensor::planar_contract_into`"
+                "`{operator}` writes into an existing tensor, whose name goes before its labels: \
+                 `c[i; k] {operator} …`; hint: create a new tensor with `:=`"
             ),
             Self::Contract | Self::Network => format!(
                 "`{operator}` is not supported: a Network has no destination API; \
@@ -89,6 +92,7 @@ impl Macro {
 }
 
 /// A written label list: every label, and the `;` position if one was written.
+#[derive(Clone)]
 struct Labels {
     labels: Vec<Ident>,
     split: Option<usize>,
@@ -99,6 +103,13 @@ impl Labels {
     fn codomain_rank(&self) -> usize {
         self.split.unwrap_or(self.labels.len())
     }
+
+    /// The codomain rank and the label count, as the run-time check takes
+    /// them.
+    fn legs(&self) -> TokenStream {
+        let (split, labels) = (self.codomain_rank(), self.labels.len());
+        quote!((#split, #labels))
+    }
 }
 
 struct Operand {
@@ -107,10 +118,51 @@ struct Operand {
     labels: Labels,
 }
 
+/// How `planar!` writes into an existing tensor.
+#[derive(Clone, Copy)]
+enum Assign {
+    Overwrite,
+    Add,
+    Subtract,
+}
+
+impl Assign {
+    fn peek(input: ParseStream) -> Option<Self> {
+        if input.peek(Token![=]) {
+            Some(Self::Overwrite)
+        } else if input.peek(Token![+=]) {
+            Some(Self::Add)
+        } else if input.peek(Token![-=]) {
+            Some(Self::Subtract)
+        } else {
+            None
+        }
+    }
+
+    fn operator(self) -> &'static str {
+        match self {
+            Self::Overwrite => "=",
+            Self::Add => "+=",
+            Self::Subtract => "-=",
+        }
+    }
+
+    fn parse(self, input: ParseStream) -> Result<()> {
+        match self {
+            Self::Overwrite => input.parse::<Token![=]>().map(drop),
+            Self::Add => input.parse::<Token![+=]>().map(drop),
+            Self::Subtract => input.parse::<Token![-=]>().map(drop),
+        }
+    }
+}
+
 /// The index-notation expression every macro takes: an optional left-hand
 /// side and the product of operands.
 struct Notation {
     output: Option<Labels>,
+    /// The existing tensor to write into, whose labels are `output`; only in
+    /// `planar!`.
+    destination: Option<(Operand, Assign)>,
     operands: Vec<Operand>,
     product: Product,
 }
@@ -304,6 +356,17 @@ impl Operand {
             return Err(input.error("expected an operand such as `a[i; j]`"));
         };
         if !input.peek(token::Bracket) {
+            if let (Macro::Planar, Some(assign)) = (which, Assign::peek(input)) {
+                let operator = assign.operator();
+                return Err(Error::new(
+                    start,
+                    format!(
+                        "`{operator}` in planar! writes into a tensor with its labels, \
+                         `c[i; k] {operator} …`; hint: for a scalar write \
+                         `x {operator} planar!(&mut engine, …)?`"
+                    ),
+                ));
+            }
             return Err(scalar_factor(start, which));
         }
         if matches!(which, Macro::Planar) && !parenthesized && tensor.to_string() == "tau" {
@@ -368,18 +431,16 @@ impl Notation {
                 ));
             }
         }
-        let output = if input.peek(token::Bracket) {
+        let mut output = if input.peek(token::Bracket) {
             let content;
             bracketed!(content in input);
             let output: Labels = content.parse()?;
-            if input.peek(Token![+=]) {
-                return Err(input.error(which.no_destination("+=")));
+            if let Some(assign) = Assign::peek(input) {
+                return Err(input.error(which.no_destination(assign.operator())));
             }
             if input.peek(Token![:]) && input.peek2(Token![=]) {
                 input.parse::<Token![:]>()?;
                 input.parse::<Token![=]>()?;
-            } else if input.peek(Token![=]) {
-                return Err(input.error(which.no_destination("=")));
             } else {
                 return Err(input.error("expected `:=` after the left-hand side"));
             }
@@ -388,17 +449,27 @@ impl Notation {
             None
         };
         let mut operands = Vec::new();
-        let first = Product::factor(input, which, &mut operands)?;
-        if matches!(which, Macro::Planar) && output.is_none() {
-            for (operator, written) in [
-                ("=", input.peek(Token![=])),
-                ("+=", input.peek(Token![+=])),
-                ("-=", input.peek(Token![-=])),
-            ] {
-                if written {
-                    return Err(input.error(which.no_destination(operator)));
-                }
+        let mut first = Product::factor(input, which, &mut operands)?;
+        let mut destination = None;
+        if let (Macro::Planar, None, Some(assign)) = (which, &output, Assign::peek(input)) {
+            // What was read as the first operand is the left-hand side.
+            let Some(written) = operands.pop().filter(|_| operands.is_empty()) else {
+                return Err(input.error(format!(
+                    "the left-hand side of `{}` is one tensor, such as `c[i; k]`",
+                    assign.operator()
+                )));
+            };
+            if written.conj {
+                return Err(Error::new_spanned(
+                    &written.tensor,
+                    "planar! cannot write into `conj(..)`; hint: write into the tensor itself, \
+                     and take `conj` of the operands",
+                ));
             }
+            assign.parse(input)?;
+            output = Some(written.labels.clone());
+            destination = Some((written, assign));
+            first = Product::factor(input, which, &mut operands)?;
         }
         if output.is_none()
             && (input.peek(Token![:]) || input.peek(Token![=]) || input.peek(Token![+=]))
@@ -412,6 +483,7 @@ impl Notation {
         let product = first.times_rest(input, which, &mut operands)?;
         let notation = Self {
             output,
+            destination,
             operands,
             product,
         };
