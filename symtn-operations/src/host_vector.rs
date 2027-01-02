@@ -6,7 +6,7 @@
 //! flat `Copy` rule gives the token. Element maps go through
 //! strided's fused raw replay, which hands its workers exactly those ranges
 //! (`Exec::for_ranges(n, 1)`); the kernels symtn writes itself
-//! ([`zip_owned`], [`reduce_chunks`]) fork the same chunks with
+//! (`initialize_chunks`, [`reduce_chunks`]) fork the same chunks with
 //! `fork_sized_slots`, whose child `k` runs on the member `for_ranges` gives
 //! task `k`. So on one engine at one width every vector operation touches a
 //! payload with the same thread per chunk, and the pages its workers wrote
@@ -159,8 +159,43 @@ where
     })
 }
 
-/// A fresh payload `[f(a[i], b[i])]` in one pass, chunk `k` written by the
-/// worker that runs chunk `k` of every other vector kernel.
+/// A fresh payload of `n` elements, chunk `r` of `0..n` initialized by
+/// `write(r, out)` on the worker that runs the same chunk of every
+/// other vector kernel. One chunk runs on the caller, without a fork.
+///
+/// `write` must initialize every element of `out`, which is as long as `r`.
+pub(crate) fn initialize_chunks<D>(
+    n: usize,
+    exec: Exec<'_>,
+    write: impl Fn(Range<usize>, &mut [MaybeUninit<D>]) + Sync,
+) -> Result<Vec<D>, OperationError>
+where
+    D: Copy + Send,
+{
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let w = width(&exec, n);
+    initialize_owned(n, |spare| {
+        if w.get() == 1 {
+            write(0..n, spare);
+            return Ok(());
+        }
+        let chunk = chunk_len(n, w);
+        let mut slots: Vec<&mut [MaybeUninit<D>]> = spare.chunks_mut(chunk).collect();
+        let shares = vec![1; slots.len()];
+        exec.limit(w)
+            .fork_sized_slots(&shares, &mut slots, |k, out, _| {
+                let start = k * chunk;
+                write(start..start + out.len(), out);
+            })
+            .map_err(|_| OperationError::Internal {
+                message: "one unit share per chunk fits the limited token",
+            })
+    })
+}
+
+/// A fresh payload `[f(a[i], b[i])]` in one pass.
 ///
 /// Why not strided: its fused raw replay takes one source, and two replays
 /// (`d = g(a)`, then `d = h(d, b)`) would move 5n instead of 3n elements.
@@ -174,25 +209,10 @@ where
     D: Copy + Send + Sync,
 {
     check_len(a.len(), b.len())?;
-    let n = a.len();
-    if n == 0 {
-        return Ok(Vec::new());
-    }
-    let w = width(&exec, n);
-    let chunk = chunk_len(n, w);
-    initialize_owned(n, |spare| {
-        let mut pieces: Vec<&mut [MaybeUninit<D>]> = spare.chunks_mut(chunk).collect();
-        let shares = vec![1; pieces.len()];
-        exec.limit(w)
-            .fork_sized_slots(&shares, &mut pieces, |k, out, _| {
-                let start = k * chunk;
-                for ((slot, &x), &y) in out.iter_mut().zip(&a[start..]).zip(&b[start..]) {
-                    slot.write(f(x, y));
-                }
-            })
-            .map_err(|_| OperationError::Internal {
-                message: "one unit share per chunk fits the limited token",
-            })
+    initialize_chunks(a.len(), exec, |r, out| {
+        for ((slot, &x), &y) in out.iter_mut().zip(&a[r.start..]).zip(&b[r.start..]) {
+            slot.write(f(x, y));
+        }
     })
 }
 
@@ -215,29 +235,14 @@ where
         total += piece.len();
     }
     check_len(a.len(), total)?;
-    let n = a.len();
-    if n == 0 {
-        return Ok(Vec::new());
-    }
-    let w = width(&exec, n);
-    let chunk = chunk_len(n, w);
-    initialize_owned(n, |spare| {
-        let mut slots: Vec<&mut [MaybeUninit<D>]> = spare.chunks_mut(chunk).collect();
-        let shares = vec![1; slots.len()];
-        exec.limit(w)
-            .fork_sized_slots(&shares, &mut slots, |k, out, _| {
-                let start = k * chunk;
-                let mut piece = starts.partition_point(|&s| s <= start) - 1;
-                for (i, slot) in (start..).zip(out.iter_mut()) {
-                    while i >= starts[piece] + b[piece].len() {
-                        piece += 1;
-                    }
-                    slot.write(f(a[i], b[piece][i - starts[piece]]));
-                }
-            })
-            .map_err(|_| OperationError::Internal {
-                message: "one unit share per chunk fits the limited token",
-            })
+    initialize_chunks(a.len(), exec, |r, out| {
+        let mut piece = starts.partition_point(|&s| s <= r.start) - 1;
+        for (i, slot) in r.zip(out.iter_mut()) {
+            while i >= starts[piece] + b[piece].len() {
+                piece += 1;
+            }
+            slot.write(f(a[i], b[piece][i - starts[piece]]));
+        }
     })
 }
 
@@ -303,6 +308,26 @@ mod tests {
                 assert_eq!(handed, ours, "n = {n}, w = {w}");
             }
         }
+    }
+
+    #[test]
+    fn a_payload_below_the_copy_rule_is_initialized_on_the_caller() {
+        // Purpose: a payload too small for a second thread is one chunk on
+        // the calling thread, whatever the engine's width.
+        let calls = std::sync::Mutex::new(Vec::new());
+        let data = test_pool(4)
+            .with_exec(|exec| {
+                initialize_chunks(16, exec, |r, out| {
+                    calls.lock().unwrap().push((r, std::thread::current().id()));
+                    out.fill(MaybeUninit::new(1u8));
+                })
+            })
+            .unwrap();
+        assert_eq!(data, [1; 16]);
+        assert_eq!(
+            calls.into_inner().unwrap(),
+            [(0..16, std::thread::current().id())]
+        );
     }
 
     #[test]

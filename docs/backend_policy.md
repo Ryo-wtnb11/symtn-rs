@@ -877,7 +877,8 @@ A forked call splits the flat payload into the chunks `[k c, (k+1) c)`,
 element maps run Strided's fused raw replay with the arm's own per-element
 closure, so their bits do not depend on the width (the two-source owned
 `axpby` runs symtn's one-pass writer over the same chunks, since the replay
-takes one source), and reductions add one
+takes one source; `cat` takes the same chunks, each copying the parts of the
+blocks that lie in it), and reductions add one
 partial per chunk (coupled-region weights read on the calling thread
 first) in chunk order, so a forked result is bitwise reproducible for fixed
 inputs, width and build. On one engine at one width chunk k of every

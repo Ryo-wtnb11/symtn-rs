@@ -1,14 +1,10 @@
-use core::convert::Infallible;
 use core::mem::MaybeUninit;
 use core::ops::Range;
 
-#[cfg(test)]
-use num_complex::Complex64;
 use num_traits::Zero;
-use strided_kernel::{CopyPlan, RawStridedMut, RawStridedRef, StridedError};
 
-use crate::owned_overwrite_buffer::initialize_owned;
-use crate::ConjugateValue;
+use crate::host_vector::initialize_chunks;
+use crate::{ConjugateValue, OperationError};
 
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -101,49 +97,104 @@ impl OwnedCatCopy {
     pub fn conjugate(&self) -> bool {
         self.conjugate
     }
+
+    /// This copy restricted to `rows` and `cols` of its block.
+    fn part(&self, rows: Range<usize>, cols: Range<usize>) -> Self {
+        Self {
+            source_offset: self.source_offset
+                + rows.start * self.source_row_stride
+                + cols.start * self.source_column_stride,
+            destination_offset: self.destination_offset
+                + rows.start
+                + cols.start * self.destination_leading_dimension,
+            rows: rows.len(),
+            cols: cols.len(),
+            ..self.clone()
+        }
+    }
+
+    /// Calls `write(part, row, column)` with disjoint parts that cover what
+    /// this copy writes at the destination addresses `range`: at most a piece
+    /// of a column at each end and the whole columns between them. `row` and
+    /// `column` are the part's first ones in this copy, and the part's
+    /// destination offset counts from `range.start`.
+    fn for_parts_in(&self, range: &Range<usize>, mut write: impl FnMut(&Self, usize, usize)) {
+        let mut emit = |rows: Range<usize>, cols: Range<usize>| {
+            let (row, column) = (rows.start, cols.start);
+            let mut part = self.part(rows, cols);
+            part.destination_offset -= range.start;
+            write(&part, row, column);
+        };
+        if range.start <= self.destination_region_start && self.destination_region_end <= range.end
+        {
+            return emit(0..self.rows, 0..self.cols);
+        }
+        if self.rows == 0 || self.cols == 0 {
+            return;
+        }
+        let (offset, stride) = (self.destination_offset, self.destination_leading_dimension);
+        // The columns that end after the range's start and begin before its end.
+        let mut first = (range.start + stride).saturating_sub(offset + self.rows) / stride;
+        let mut end = (range.end.saturating_sub(offset).div_ceil(stride)).min(self.cols);
+        if first >= end {
+            return;
+        }
+        let top = range.start.saturating_sub(offset + first * stride);
+        let bottom = (range.end - offset - (end - 1) * stride).min(self.rows);
+        if end - first == 1 {
+            return emit(top..bottom, first..end);
+        }
+        if top > 0 {
+            emit(top..self.rows, first..first + 1);
+            first += 1;
+        }
+        if bottom < self.rows {
+            end -= 1;
+            emit(0..bottom, end..end + 1);
+        }
+        if first < end {
+            emit(0..self.rows, first..end);
+        }
+    }
 }
 
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(crate) enum OwnedCatC64Source<'a> {
-    F64(&'a [f64]),
-    C64(&'a [Complex64]),
-}
-
-/// Returns `None` unless the compiled copies prove a complete physical overwrite.
+/// The concatenation of `sources`, its elements written by the workers that
+/// run the same chunks of every flat vector operation. `None` unless the
+/// compiled copies prove a complete physical overwrite.
 #[doc(hidden)]
 pub fn try_cat_owned_raw<D: ConjugateValue + Send + Sync>(
-    mut exec: crate::host_pool::Exec<'_>,
+    exec: crate::host_pool::Exec<'_>,
     required_len: usize,
     side: OwnedCatSide,
     copies: &[OwnedCatCopy],
     sources: [&[D]; 2],
-) -> Option<Vec<D>> {
-    validate_owned_cat(
-        required_len,
-        side,
-        copies,
-        [sources[0].len(), sources[1].len()],
-    )?;
-    Some(initialize_infallible(required_len, |destination| {
-        for copy in copies {
-            write_same(exec.reborrow(), destination, sources[copy.source], copy);
+) -> Result<Option<Vec<D>>, OperationError> {
+    if validate_owned_cat(required_len, side, copies, sources.map(<[D]>::len)).is_none() {
+        return Ok(None);
+    }
+    initialize_chunks(required_len, exec, |range, out| {
+        for (_, copy) in copies_in(copies, &range) {
+            copy.for_parts_in(&range, |part, _, _| {
+                write_same(out, sources[copy.source], part)
+            });
         }
-    }))
+    })
+    .map(Some)
 }
 
-/// Validates the complete copy plan, then uses the existing dense copy kernel
-/// and initializes each compact slab column before writing its stored diagonal.
+/// [`try_cat_owned_raw`] with a source given as `None` where it is the compact
+/// diagonal `compact_diagonals[i]` of each of its copies `i`, whose other
+/// elements are zero.
 #[doc(hidden)]
 pub fn try_cat_owned_mixed_raw<D>(
-    mut exec: crate::host_pool::Exec<'_>,
+    exec: crate::host_pool::Exec<'_>,
     required_len: usize,
     side: OwnedCatSide,
     copies: &[OwnedCatCopy],
     sources: [Option<&[D]>; 2],
     source_lengths: [usize; 2],
     compact_diagonals: &[Option<&[D]>],
-) -> Option<Vec<D>>
+) -> Result<Option<Vec<D>>, OperationError>
 where
     D: ConjugateValue + Send + Sync + Zero,
 {
@@ -159,40 +210,60 @@ where
                     .is_some_and(|values| copy.rows == copy.cols && values.len() == copy.rows)
         })
     {
-        return None;
+        return Ok(None);
     }
-    Some(initialize_infallible(required_len, |destination| {
-        for (copy_index, copy) in copies.iter().enumerate() {
-            if let Some(source) = sources[copy.source] {
-                write_same(exec.reborrow(), destination, source, copy);
-            } else {
-                let values = compact_diagonals[copy_index]
-                    .expect("compact cat diagonal was admitted before output allocation");
-                for column in 0..copy.cols {
-                    let start =
-                        copy.destination_offset + column * copy.destination_leading_dimension;
-                    let cells = &mut destination[start..start + copy.rows];
-                    cells[..column].fill(MaybeUninit::new(D::zero()));
-                    cells[column].write(values[column]);
-                    cells[column + 1..].fill(MaybeUninit::new(D::zero()));
-                    #[cfg(test)]
-                    observe_writes(start..start + copy.rows);
+    initialize_chunks(required_len, exec, |range, out| {
+        for (index, copy) in copies_in(copies, &range) {
+            copy.for_parts_in(&range, |part, row, column| {
+                if let Some(source) = sources[copy.source] {
+                    write_same(out, source, part);
+                } else {
+                    let values = compact_diagonals[index]
+                        .expect("compact cat diagonal was admitted before output allocation");
+                    write_diagonal(out, values, part, row, column);
                 }
-            }
+            });
         }
-    }))
+    })
+    .map(Some)
 }
 
-fn initialize_infallible<D: Copy>(
-    required_len: usize,
-    write: impl FnOnce(&mut [MaybeUninit<D>]),
-) -> Vec<D> {
-    match initialize_owned(required_len, |destination| -> Result<(), Infallible> {
-        write(destination);
-        Ok(())
-    }) {
-        Ok(values) => values,
-        Err(error) => match error {},
+/// The copies, with their indices, whose regions meet the destination
+/// addresses `range`: regions are in address order.
+fn copies_in<'a>(
+    copies: &'a [OwnedCatCopy],
+    range: &Range<usize>,
+) -> impl Iterator<Item = (usize, &'a OwnedCatCopy)> {
+    let first = copies.partition_point(|copy| copy.destination_region_end <= range.start);
+    let end = range.end;
+    (first..)
+        .zip(&copies[first..])
+        .take_while(move |(_, copy)| copy.destination_region_start < end)
+}
+
+/// Writes the part that starts at `row` and `column` of the square block with
+/// `values` on its diagonal and zero elsewhere.
+fn write_diagonal<D: Copy + Zero>(
+    destination: &mut [MaybeUninit<D>],
+    values: &[D],
+    part: &OwnedCatCopy,
+    row: usize,
+    column: usize,
+) {
+    for offset in 0..part.cols {
+        let start = part.destination_offset + offset * part.destination_leading_dimension;
+        #[cfg(test)]
+        observe_writes(start..start + part.rows);
+        let cells = &mut destination[start..start + part.rows];
+        let (above, rest) =
+            cells.split_at_mut((column + offset).saturating_sub(row).min(part.rows));
+        above.fill(MaybeUninit::new(D::zero()));
+        if column + offset < row {
+            rest.fill(MaybeUninit::new(D::zero()));
+        } else if let Some((on, below)) = rest.split_first_mut() {
+            on.write(values[column + offset]);
+            below.fill(MaybeUninit::new(D::zero()));
+        }
     }
 }
 
@@ -294,29 +365,12 @@ fn source_bounds_hold(copy: &OwnedCatCopy, source_len: usize) -> bool {
         .is_some_and(|last| last < source_len)
 }
 
-fn write_same<D: ConjugateValue + Send + Sync>(
-    exec: crate::host_pool::Exec<'_>,
+fn write_same<D: ConjugateValue>(
     destination: &mut [MaybeUninit<D>],
     source: &[D],
     copy: &OwnedCatCopy,
 ) {
     if copy.rows == 0 || copy.cols == 0 {
-        return;
-    }
-    if !copy.conjugate && copy.source_row_stride != 1 {
-        // `validate_owned_cat` proved every source and destination slot in
-        // bounds and `rows <= leading_dimension`, so strided's bounds and
-        // injectivity checks cannot reject this layout. On `Ok`, strided
-        // initializes every logical destination slot, which is the coverage
-        // `initialize_owned` relies on; a panic here unwinds before its
-        // `set_len`, as with the indexing panics of the loops below.
-        copy_strided_rows(exec, destination, source, copy)
-            .expect("owned cat geometry was validated");
-        #[cfg(test)]
-        for column in 0..copy.cols {
-            let start = copy.destination_offset + column * copy.destination_leading_dimension;
-            observe_writes(start..start + copy.rows);
-        }
         return;
     }
     if !copy.conjugate
@@ -335,81 +389,24 @@ fn write_same<D: ConjugateValue + Send + Sync>(
         let source_start = copy.source_offset + column * copy.source_column_stride;
         let destination_start =
             copy.destination_offset + column * copy.destination_leading_dimension;
+        #[cfg(test)]
+        observe_writes(destination_start..destination_start + copy.rows);
+        let cells = &mut destination[destination_start..destination_start + copy.rows];
         if !copy.conjugate && copy.source_row_stride == 1 {
-            #[cfg(test)]
-            observe_writes(destination_start..destination_start + copy.rows);
-            destination[destination_start..destination_start + copy.rows]
-                .write_copy_of_slice(&source[source_start..source_start + copy.rows]);
+            cells.write_copy_of_slice(&source[source_start..source_start + copy.rows]);
         } else {
-            for row in 0..copy.rows {
-                #[cfg(test)]
-                observe_write(destination_start + row);
-                destination[destination_start + row].write(
-                    source[source_start + row * copy.source_row_stride].maybe_conj(copy.conjugate),
-                );
+            for (row, cell) in cells.iter_mut().enumerate() {
+                let value = source[source_start + row * copy.source_row_stride];
+                cell.write(value.maybe_conj(copy.conjugate));
             }
         }
     }
 }
 
-/// One compiled rank-2 strided copy into the uninitialized destination; the
-/// replay allocates nothing at rank 2 (`RAW_FUSED_RANK_LIMIT` is 8).
-fn copy_strided_rows<D: Copy + Send + Sync>(
-    exec: crate::host_pool::Exec<'_>,
-    destination: &mut [MaybeUninit<D>],
-    source: &[D],
-    copy: &OwnedCatCopy,
-) -> strided_kernel::Result<()> {
-    let signed = |value: usize| isize::try_from(value).map_err(|_| StridedError::OffsetOverflow);
-    // A unit extent never advances its axis, and validation leaves its stride
-    // unbounded, so it is zeroed rather than converted.
-    let stride = |extent: usize, value: usize| if extent > 1 { signed(value) } else { Ok(0) };
-    let dims = [copy.rows, copy.cols];
-    let source_strides = [
-        stride(copy.rows, copy.source_row_stride)?,
-        stride(copy.cols, copy.source_column_stride)?,
-    ];
-    let destination_strides = [1, stride(copy.cols, copy.destination_leading_dimension)?];
-    let source = RawStridedRef::new(source, &dims, &source_strides, signed(copy.source_offset)?)?;
-    let mut destination = RawStridedMut::new(
-        destination,
-        &dims,
-        &destination_strides,
-        signed(copy.destination_offset)?,
-    )?;
-    let plan = CopyPlan::compile(&dims, &destination_strides, &source_strides)?;
-    plan.execute_uninit(&mut destination, &source, exec)
-}
-
-#[cfg(test)]
-fn write_widened(destination: &mut [MaybeUninit<Complex64>], source: &[f64], copy: &OwnedCatCopy) {
-    if copy.rows == 0 || copy.cols == 0 {
-        return;
-    }
-    for column in 0..copy.cols {
-        let source_start = copy.source_offset + column * copy.source_column_stride;
-        let destination_start =
-            copy.destination_offset + column * copy.destination_leading_dimension;
-        for row in 0..copy.rows {
-            #[cfg(test)]
-            observe_write(destination_start + row);
-            destination[destination_start + row].write(Complex64::new(
-                source[source_start + row * copy.source_row_stride],
-                0.0,
-            ));
-        }
-    }
-}
-
-#[cfg(test)]
-fn observe_write(index: usize) {
-    crate::probe::observe_write(crate::probe::Writer::Cat, index);
-}
-
 #[cfg(test)]
 fn observe_writes(range: Range<usize>) {
     for index in range {
-        observe_write(index);
+        crate::probe::observe_write(crate::probe::Writer::Cat, index);
     }
 }
 

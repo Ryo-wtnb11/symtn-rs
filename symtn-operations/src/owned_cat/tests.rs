@@ -1,3 +1,5 @@
+use num_complex::Complex64;
+
 use super::*;
 
 #[test]
@@ -19,6 +21,7 @@ fn mixed_compact_and_dense_cat_initializes_each_cell_once() {
         [4, dense.len()],
         &[Some(&diagonal), None],
     )
+    .unwrap()
     .unwrap();
     let writes = crate::probe::take_writes(crate::probe::Writer::Cat);
     assert_eq!(writes, [1; 8]);
@@ -80,6 +83,7 @@ fn domain_writer_covers_both_sides_and_one_sided_regions_once() {
             [&[1., 2., 7., 8.], &[3., 4., 5., 6., 9., 10., 11., 12.]],
         )
         .unwrap()
+        .unwrap()
     });
     assert_eq!(output, [1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11., 12.]);
     assert_eq!(bitmap, [1; 12]);
@@ -102,6 +106,7 @@ fn codomain_writer_covers_interleaved_row_slabs_once() {
             &copies,
             [&[1., 4.], &[2., 3., 5., 6., 7., 8., 9., 10.]],
         )
+        .unwrap()
         .unwrap()
     });
     assert_eq!(output, [1., 2., 3., 4., 5., 6., 7., 8., 9., 10.]);
@@ -128,6 +133,7 @@ fn mapped_writer_transposes_and_conjugates_each_value_once() {
             [&source, &[]],
         )
         .unwrap()
+        .unwrap()
     });
     assert_eq!(
         output,
@@ -142,7 +148,7 @@ fn mapped_writer_transposes_and_conjugates_each_value_once() {
 }
 
 #[test]
-fn strided_row_writer_copies_transposed_sources_bit_exactly() {
+fn row_strided_copies_are_bit_exact() {
     // What: non-conjugating copies whose source rows are strided (a real
     // or unconjugated adjoint) land in column-major order bit-exactly and
     // overwrite every address once, on both sides and next to a
@@ -161,6 +167,7 @@ fn strided_row_writer_copies_transposed_sources_bit_exactly() {
             &copies,
             [&lhs, &rhs[..3]],
         )
+        .unwrap()
         .unwrap()
     });
     let expected = [1., 2., 3., 4., 5., 6., -0.0, f64::NAN, 7.5];
@@ -185,6 +192,7 @@ fn strided_row_writer_copies_transposed_sources_bit_exactly() {
             [&lhs, &rhs[2..]],
         )
         .unwrap()
+        .unwrap()
     });
     let expected = [4., 5., 7.5, 2., 3., f64::INFINITY];
     assert_eq!(
@@ -195,74 +203,18 @@ fn strided_row_writer_copies_transposed_sources_bit_exactly() {
 }
 
 #[test]
-fn strided_row_writer_does_not_conjugate_complex_values() {
-    // What: the non-conjugating strided path moves complex values
-    // unchanged (the conjugating one is covered by the mapped writer).
-    let source = [
-        Complex64::new(1., 1.),
-        Complex64::new(2., 2.),
-        Complex64::new(3., 3.),
-        Complex64::new(4., 4.),
-    ];
-    let copies = [copy(0, 0, 0, [2, 2], [2, 1], 2, 0..4, false)];
-    let output = try_cat_owned_raw(
-        strided_kernel::Exec::serial(),
-        4,
-        OwnedCatSide::Domain,
-        &copies,
-        [&source, &[]],
-    )
-    .unwrap();
-    assert_eq!(output, [source[0], source[2], source[1], source[3]]);
-}
-
-#[test]
-fn mixed_writer_widens_and_conjugates_without_staging() {
-    // What: mixed real/complex slabs write directly into the final complex
-    // payload and complex conjugation is applied exactly once.
-    let copies = [
-        copy(0, 0, 0, [2, 1], [1, 2], 2, 0..4, false),
-        copy(1, 0, 2, [2, 1], [1, 2], 2, 0..4, true),
-    ];
-    let complex = [Complex64::new(3., 4.), Complex64::new(5., 6.)];
-    let (output, bitmap) = with_bitmap(4, || {
-        try_cat_owned_c64_raw(
-            strided_kernel::Exec::serial(),
-            4,
-            OwnedCatSide::Domain,
-            &copies,
-            [
-                OwnedCatC64Source::F64(&[1., 2.]),
-                OwnedCatC64Source::C64(&complex),
-            ],
-        )
-        .unwrap()
-    });
-    assert_eq!(
-        output,
-        [
-            Complex64::new(1., 0.),
-            Complex64::new(2., 0.),
-            Complex64::new(3., -4.),
-            Complex64::new(5., -6.),
-        ]
-    );
-    assert_eq!(bitmap, [1; 4]);
-}
-
-#[test]
 fn empty_and_zero_extent_outputs_are_completed() {
     let mut exec = strided_kernel::Exec::serial();
     // What: empty canonical storage and explicit zero-extent copy geometry
     // complete without manufacturing a nonempty payload.
     assert_eq!(
         try_cat_owned_raw::<f64>(exec.reborrow(), 0, OwnedCatSide::Domain, &[], [&[], &[]]),
-        Some(vec![])
+        Ok(Some(vec![]))
     );
     let zero = [copy(0, 0, 0, [0, 1], [1, 0], 0, 0..0, false)];
     assert_eq!(
         try_cat_owned_raw::<f64>(exec.reborrow(), 0, OwnedCatSide::Domain, &zero, [&[], &[]]),
-        Some(vec![])
+        Ok(Some(vec![]))
     );
 }
 
@@ -325,6 +277,7 @@ fn invalid_geometry_declines_before_opening_the_transaction() {
             &copies,
             valid_sources
         )
+        .unwrap()
         .is_none());
         assert!(!crate::probe::writes_armed(crate::probe::Writer::Cat));
     }
@@ -348,7 +301,7 @@ fn codomain_overlapping_row_slabs_decline_before_writing() {
         [&[1., 2., 3., 4.], &[5., 6.]],
     );
 
-    assert!(output.is_none());
+    assert!(output.unwrap().is_none());
     let bitmap = crate::probe::take_writes(crate::probe::Writer::Cat);
     assert_eq!(bitmap, [0; 6]);
 }
@@ -381,27 +334,184 @@ fn panic_after_a_partial_mapped_write_cannot_return_a_vector() {
     assert!(result.is_err());
 }
 
-/// Returns `None` unless the compiled mixed-dtype copies prove a complete overwrite.
-pub(crate) fn try_cat_owned_c64_raw(
-    mut exec: crate::host_pool::Exec<'_>,
-    required_len: usize,
-    side: OwnedCatSide,
-    copies: &[OwnedCatCopy],
-    sources: [OwnedCatC64Source<'_>; 2],
-) -> Option<Vec<Complex64>> {
-    let source_lengths = sources.map(|source| match source {
-        OwnedCatC64Source::F64(values) => values.len(),
-        OwnedCatC64Source::C64(values) => values.len(),
-    });
-    validate_owned_cat(required_len, side, copies, source_lengths)?;
-    Some(initialize_infallible(required_len, |destination| {
-        for copy in copies {
-            match sources[copy.source] {
-                OwnedCatC64Source::F64(source) => write_widened(destination, source, copy),
-                OwnedCatC64Source::C64(source) => {
-                    write_same(exec.reborrow(), destination, source, copy)
-                }
+/// Each domain or codomain copy list tiles 47 elements: a column taller than
+/// a chunk, copies of several columns, and empty copies and regions.
+fn chunked_cases() -> [(OwnedCatSide, Vec<OwnedCatCopy>); 2] {
+    [
+        (
+            OwnedCatSide::Domain,
+            vec![
+                copy(0, 0, 0, [13, 1], [1, 13], 13, 0..13, false),
+                copy(0, 0, 13, [0, 2], [1, 0], 0, 13..13, false),
+                copy(0, 13, 13, [3, 3], [3, 1], 3, 13..28, false),
+                copy(1, 0, 22, [3, 2], [1, 3], 3, 13..28, false),
+                copy(0, 22, 28, [1, 0], [1, 1], 1, 28..31, false),
+                copy(1, 6, 28, [1, 3], [1, 1], 1, 28..31, false),
+                copy(0, 22, 31, [4, 2], [2, 1], 4, 31..47, true),
+                copy(1, 9, 39, [4, 2], [1, 5], 4, 31..47, false),
+            ],
+        ),
+        (
+            OwnedCatSide::Codomain,
+            vec![
+                copy(0, 0, 0, [11, 1], [1, 11], 13, 0..13, false),
+                copy(1, 0, 11, [2, 1], [1, 2], 13, 0..13, false),
+                copy(0, 11, 13, [3, 3], [1, 3], 5, 13..28, false),
+                copy(1, 2, 16, [2, 3], [3, 1], 5, 13..28, false),
+                copy(0, 20, 28, [0, 1], [1, 0], 3, 28..31, false),
+                copy(1, 8, 28, [3, 1], [1, 3], 3, 28..31, false),
+                copy(0, 20, 31, [1, 4], [1, 1], 4, 31..47, false),
+                copy(1, 11, 32, [3, 4], [4, 1], 4, 31..47, true),
+            ],
+        ),
+    ]
+}
+
+/// `(copy, row, column)` of each element `copies` write, by address.
+fn origins(copies: &[OwnedCatCopy], len: usize) -> Vec<(usize, usize, usize)> {
+    let mut origins = vec![None; len];
+    for (index, copy) in copies.iter().enumerate() {
+        for column in 0..copy.cols {
+            for row in 0..copy.rows {
+                let address =
+                    copy.destination_offset + column * copy.destination_leading_dimension + row;
+                assert_eq!(origins[address].replace((index, row, column)), None);
             }
         }
-    }))
+    }
+    origins.into_iter().map(Option::unwrap).collect()
+}
+
+#[test]
+fn parts_of_every_chunk_write_each_element_once_from_its_own_origin() {
+    for (side, copies) in chunked_cases() {
+        let origins = origins(&copies, 47);
+        for chunk in 1..=47 {
+            for start in (0..47).step_by(chunk) {
+                let range = start..(start + chunk).min(47);
+                let mut seen = vec![None; range.len()];
+                for (index, copy) in copies_in(&copies, &range) {
+                    copy.for_parts_in(&range, |part, row, column| {
+                        for c in 0..part.cols {
+                            for r in 0..part.rows {
+                                let source = part.source_offset
+                                    + r * part.source_row_stride
+                                    + c * part.source_column_stride;
+                                let from = copy.source_offset
+                                    + (row + r) * copy.source_row_stride
+                                    + (column + c) * copy.source_column_stride;
+                                assert_eq!(source, from);
+                                let address = part.destination_offset
+                                    + c * part.destination_leading_dimension
+                                    + r;
+                                let origin = (index, row + r, column + c);
+                                assert_eq!(seen[address].replace(origin), None);
+                            }
+                        }
+                    });
+                }
+                let seen: Vec<_> = seen.into_iter().map(Option::unwrap).collect();
+                assert_eq!(seen, origins[range.clone()], "{side:?} {range:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn concatenation_is_bitwise_the_same_at_every_width() {
+    let value = |k: usize| {
+        Complex64::new(
+            k as f64 - 7.0,
+            if k.is_multiple_of(3) { -0.0 } else { k as f64 },
+        )
+    };
+    let sources = [0, 100].map(|from| (from..from + 40).map(value).collect::<Vec<_>>());
+    let bits = |data: &[Complex64]| -> Vec<_> {
+        data.iter()
+            .map(|z| (z.re.to_bits(), z.im.to_bits()))
+            .collect()
+    };
+    for (side, copies) in chunked_cases() {
+        let expected: Vec<_> = origins(&copies, 47)
+            .into_iter()
+            .map(|(index, row, column)| {
+                let copy = &copies[index];
+                let z = sources[copy.source][copy.source_offset
+                    + row * copy.source_row_stride
+                    + column * copy.source_column_stride];
+                if copy.conjugate {
+                    z.conj()
+                } else {
+                    z
+                }
+            })
+            .collect();
+        for threads in [1, 2, 3, 7, 96] {
+            let output = crate::host_pool::eager_test_pool(threads)
+                .with_exec(|exec| {
+                    try_cat_owned_raw(exec, 47, side, &copies, [&sources[0], &sources[1]])
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(bits(&output), bits(&expected), "{side:?} at {threads}");
+        }
+    }
+}
+
+#[test]
+fn compact_diagonal_is_bitwise_the_same_at_every_width() {
+    // A 5x5 diagonal beside a dense 5x2 block, then below a dense 2x5 block.
+    let diagonal = [-0.0, 2.0, 3.0, 4.0, 5.0];
+    let dense: [f64; 10] = core::array::from_fn(|k| 10.0 + k as f64);
+    let on = |row: usize, column: usize| if row == column { diagonal[row] } else { 0.0 };
+    let domain = [
+        copy(0, 0, 0, [5, 5], [1, 5], 5, 0..35, false),
+        copy(1, 0, 25, [5, 2], [1, 5], 5, 0..35, false),
+    ];
+    let codomain = [
+        copy(0, 0, 0, [2, 5], [1, 2], 7, 0..35, false),
+        copy(1, 0, 2, [5, 5], [1, 5], 7, 0..35, false),
+    ];
+    let beside: Vec<f64> = (0..35)
+        .map(|k| {
+            if k < 25 {
+                on(k % 5, k / 5)
+            } else {
+                dense[k - 25]
+            }
+        })
+        .collect();
+    let below: Vec<f64> = (0..35)
+        .map(|k| match k % 7 {
+            row @ 0..2 => dense[row + k / 7 * 2],
+            row => on(row - 2, k / 7),
+        })
+        .collect();
+    let bits = |data: &[f64]| data.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    for threads in [1, 2, 3, 7, 96] {
+        let mut pool = crate::host_pool::eager_test_pool(threads);
+        let mut cat = |side, copies: &[OwnedCatCopy], sources, lengths, diagonals: [_; 2]| {
+            pool.with_exec(|exec| {
+                try_cat_owned_mixed_raw(exec, 35, side, copies, sources, lengths, &diagonals)
+            })
+            .unwrap()
+            .unwrap()
+        };
+        let output = cat(
+            OwnedCatSide::Domain,
+            &domain,
+            [None, Some(&dense[..])],
+            [25, 10],
+            [Some(&diagonal[..]), None],
+        );
+        assert_eq!(bits(&output), bits(&beside), "beside at {threads}");
+        let output = cat(
+            OwnedCatSide::Codomain,
+            &codomain,
+            [Some(&dense[..]), None],
+            [10, 25],
+            [None, Some(&diagonal[..])],
+        );
+        assert_eq!(bits(&output), bits(&below), "below at {threads}");
+    }
 }

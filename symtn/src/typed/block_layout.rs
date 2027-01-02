@@ -151,7 +151,7 @@ impl CatCopyPlan {
                         [lhs, rhs],
                     )
                 },
-            )?
+            )??
             .ok_or_else(|| {
                 internal_layout_error(
                     "cat copy plan declined by the fast-path prover; no known geometry reaches \
@@ -253,7 +253,7 @@ impl CatCopyPlan {
                     &compact_entries,
                 )
             },
-        )?
+        )??
         .ok_or_else(|| internal_layout_error("cat copy plan declined by the fast-path prover"))
     }
 }
