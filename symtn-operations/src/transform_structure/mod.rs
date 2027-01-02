@@ -489,7 +489,7 @@ impl<T: Copy> TreeTransformStructure<T> {
         let geometry = TreeTransformLaneGeometry::compile(
             &self.dst_structure,
             &core.blocks,
-            &core.inactive_dst_layouts,
+            &core.parallel_schedule,
             &core.layouts,
             &core.recoupling_plan,
         )?;
