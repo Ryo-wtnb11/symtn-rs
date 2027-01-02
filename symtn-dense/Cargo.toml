@@ -38,15 +38,15 @@ symtn-core = { version = "0.1.1", path = "../symtn-core" }
 # so `Exec`, `Plan` and the batch vocabulary are the engine's own types;
 # tlinalg is the version tenferro-linalg links.
 tcontract = "=0.23.0"
-tcontract-exec = "=0.18.0"
+tcontract-exec = "=0.18.1"
 # The cache hierarchy tcontract's kernel probes once per process for its
 # own blocking, which also bounds a lane's recoupling tile; the version
 # tcontract 0.23.0 resolves, with tcontract's feature set.
-tcontract-kernel = { version = "=0.18.1", default-features = false, features = ["std"] }
+tcontract-kernel = { version = "=0.18.2", default-features = false, features = ["std"] }
 tlinalg = "=0.17.2"
 # The operand descriptor tlinalg's entries take (`RawStridedRef`); the version
 # tlinalg resolves, so it is tlinalg's own type.
-strided-view = "=0.19.6"
+strided-view = "=0.19.7"
 tenferro-cpu = "0.19.1"
 # Only the dtypes symtn factorizes; without a `dtype-*` feature
 # tenferro-linalg refuses to build.
