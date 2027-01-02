@@ -11,7 +11,7 @@ mod planar;
 
 use std::collections::HashMap;
 
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
 use quote::{quote, ToTokens};
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
@@ -112,6 +112,73 @@ struct Operand {
 struct Notation {
     output: Option<Labels>,
     operands: Vec<Operand>,
+    product: Product,
+}
+
+/// The written order of the operands: left to right, a product in parentheses
+/// first. Only `planar!` takes parentheses, and a `Network` has no order.
+enum Product {
+    Operand(usize),
+    Pair(Box<Product>, Box<Product>),
+}
+
+impl Product {
+    /// A group followed by `[` is an operand. A group that writes labels is a
+    /// product of its own. Every other factor without labels, in parentheses
+    /// or not, is a scalar factor.
+    fn factor(input: ParseStream, which: Macro, operands: &mut Vec<Operand>) -> Result<Self> {
+        if matches!(which, Macro::Planar) && input.peek(token::Paren) {
+            let ahead = input.fork();
+            let content;
+            parenthesized!(content in ahead);
+            if !ahead.peek(token::Bracket) && writes_labels(content.parse()?) {
+                let content;
+                parenthesized!(content in input);
+                let first = Self::factor(&content, which, operands)?;
+                return first.times_rest(&content, which, operands);
+            }
+        }
+        operands.push(Operand::parse(input, which)?);
+        Ok(Self::Operand(operands.len() - 1))
+    }
+
+    /// Multiplies `self` by the factors that follow it in `input`.
+    fn times_rest(
+        mut self,
+        input: ParseStream,
+        which: Macro,
+        operands: &mut Vec<Operand>,
+    ) -> Result<Self> {
+        while !input.is_empty() {
+            if input.peek(Token![*]) {
+                input.parse::<Token![*]>()?;
+                let factor = Self::factor(input, which, operands)?;
+                self = Self::Pair(Box::new(self), Box::new(factor));
+            } else if input.peek(Token![+]) || input.peek(Token![-]) {
+                return Err(input.error(format!(
+                    "{} contracts one product, not a sum; \
+                     hint: contract each term and add them with `Tensor::axpby`",
+                    which.name()
+                )));
+            } else {
+                return Err(input.error("expected `*` between operands"));
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// Whether `tokens` has a label list, at any depth of parentheses. An index
+/// such as `v[0]` is not one.
+fn writes_labels(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Group(group) => match group.delimiter() {
+            Delimiter::Bracket => syn::parse2::<Labels>(group.stream()).is_ok(),
+            Delimiter::Parenthesis => writes_labels(group.stream()),
+            _ => false,
+        },
+        _ => false,
+    })
 }
 
 struct Contraction {
@@ -183,18 +250,6 @@ impl Operand {
         }
         let start = input.span();
         let parenthesized = input.peek(token::Paren);
-        if parenthesized && matches!(which, Macro::Planar) {
-            let ahead = input.fork();
-            let content;
-            parenthesized!(content in ahead);
-            if !ahead.peek(token::Bracket) && Self::parse(&content, which).is_ok() {
-                return Err(Error::new(
-                    start,
-                    "planar! does not take a product in parentheses yet; hint: contract it \
-                     first with its own `planar!`",
-                ));
-            }
-        }
         let (tensor, conj) = if input.peek(Ident) && input.peek2(token::Paren) && {
             let fork = input.fork();
             fork.parse::<Ident>()? == "conj"
@@ -332,7 +387,8 @@ impl Notation {
         } else {
             None
         };
-        let mut operands = vec![Operand::parse(input, which)?];
+        let mut operands = Vec::new();
+        let first = Product::factor(input, which, &mut operands)?;
         if matches!(which, Macro::Planar) && output.is_none() {
             for (operator, written) in [
                 ("=", input.peek(Token![=])),
@@ -342,13 +398,6 @@ impl Notation {
                 if written {
                     return Err(input.error(which.no_destination(operator)));
                 }
-            }
-            if !input.peek(Token![:]) {
-                return Err(Error::new_spanned(
-                    &operands[0].tensor,
-                    "planar! does not return a scalar yet; hint: write `[] := …` and read the \
-                     result with `Tensor::scalar`",
-                ));
             }
         }
         if output.is_none()
@@ -360,21 +409,12 @@ impl Notation {
                 which.binding_hint(&operands[0].tensor)
             )));
         }
-        while !input.is_empty() {
-            if input.peek(Token![*]) {
-                input.parse::<Token![*]>()?;
-                operands.push(Operand::parse(input, which)?);
-            } else if input.peek(Token![+]) || input.peek(Token![-]) {
-                return Err(input.error(format!(
-                    "{} contracts one product, not a sum; \
-                     hint: contract each term and add them with `Tensor::axpby`",
-                    which.name()
-                )));
-            } else {
-                return Err(input.error("expected `*` between operands"));
-            }
-        }
-        let notation = Self { output, operands };
+        let product = first.times_rest(input, which, &mut operands)?;
+        let notation = Self {
+            output,
+            operands,
+            product,
+        };
         validate(&notation, which)?;
         Ok(notation)
     }

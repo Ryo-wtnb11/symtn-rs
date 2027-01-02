@@ -7,6 +7,7 @@ use symtn::{Complex64, ContractSpec, Engine, GradedSpace, Tensor};
 use symtn_network::planar;
 
 use crate::errors::Rejection;
+use crate::numerics::assert_nonzero_slices_close;
 
 type T = Tensor<Anyon, Complex64>;
 
@@ -34,6 +35,54 @@ fn anyonic_contraction_runs_planar_contract() {
     let next = planar!(engine, [l, a; r, b] := h[a, b; c, d] * theta[l, c; r, d]).unwrap();
     let spec = ContractSpec::new(&[3, 2], &[3, 1], &[2, 0], &[3, 1]);
     assert_same(&next, &h.planar_contract(engine, &theta, spec).unwrap());
+}
+
+#[test]
+fn products_run_in_written_order() {
+    let engine = &mut symtn::CpuEngine::serial();
+    let (h, x) = (tensor(engine, 2, 2, 1), tensor(engine, 2, 1, 2));
+    let bond = planar!(
+        engine,
+        [ip, b; i, d] := h[a, b; c, d] * x[l, c; i] * conj(x)[l, a; ip]
+    );
+    let hx = ContractSpec::new(&[2], &[1], &[0, 1, 2], &[3, 4]);
+    let hx = h.planar_contract(engine, &x, hx).unwrap();
+    let spec = ContractSpec::new(&[3, 0], &[1, 2], &[3, 0], &[2, 1]);
+    let adjoint = x.adjoint(engine).unwrap();
+    let expected = hx.planar_contract(engine, &adjoint, spec).unwrap();
+    assert_same(&bond.unwrap(), &expected);
+}
+
+/// `x` and `y` share no label; `z` joins them. Contracting `y` with `z` first
+/// has no such step.
+#[test]
+fn outer_product_step() {
+    let engine = &mut symtn::CpuEngine::serial();
+    let (v, dual) = (leg(), leg().dual().unwrap());
+    let (x, y) = (tensor(engine, 1, 1, 1), tensor(engine, 1, 1, 2));
+    let z = T::rand_with_seed(engine, [&v, &dual], [&v, &dual], 3).unwrap();
+    let chain = planar!(engine, [a; e] := x[a; b] * y[c; d] * z[b, c; e, d]).unwrap();
+    let yz = ContractSpec::new(&[0, 1], &[1, 3], &[0], &[1]);
+    let yz = y.planar_contract(engine, &z, yz).unwrap();
+    let expected = x.compose(engine, &yz).unwrap();
+    let [got, want] = [&chain, &expected].map(|tensor| tensor.dense_data().unwrap());
+    // An entry is linear in each factor.
+    let terms = [&x, &y, &z].map(|tensor| tensor.dense_data().unwrap().len());
+    let terms = terms.iter().product();
+    assert_nonzero_slices_close("outer step", got, want, terms);
+}
+
+#[test]
+fn no_left_hand_side_returns_the_scalar() {
+    let engine = &mut symtn::CpuEngine::serial();
+    let (o, ac) = (tensor(engine, 1, 1, 1), tensor(engine, 2, 1, 2));
+    let value: Complex64 = planar!(engine, o[p; q] * ac[l, q; r] * conj(ac)[l, p; r]).unwrap();
+    let o_ac = ContractSpec::new(&[1], &[1], &[0], &[1, 2]);
+    let o_ac = o.planar_contract(engine, &ac, o_ac).unwrap();
+    let all = ContractSpec::new(&[0, 2, 1], &[2, 0, 1], &[], &[]);
+    let adjoint = ac.adjoint(engine).unwrap();
+    let rank0 = o_ac.planar_contract(engine, &adjoint, all).unwrap();
+    assert_eq!(value, rank0.scalar(engine).unwrap());
 }
 
 #[test]

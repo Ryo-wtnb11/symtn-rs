@@ -117,16 +117,21 @@ this page records intentional differences.
   rule equals `contract!`'s and on a Fermionic rule is the composition, without
   the supertrace sign. Why: `planar_contract` already costs what `contract`
   costs on a bosonic rule, so a second macro would choose nothing.
-  - Labels are identifiers, not integers, and there are no options (`order=`,
+  - Labels are identifiers, not integers, so there is no NCON order: factors
+    are contracted from left to right and a product in parentheses first, as
+    TensorOperations does for labels that are not integers. Why: an order
+    hidden in label values has to be decoded by the reader, and a step that
+    crosses legs is refused by name.
+  - There are no options (`order=`,
     `opt=`, `costcheck=`, `contractcheck=`, `backend=`, `allocator=`): the
     engine, the first argument, owns the backend and the scratch memory.
   - One statement per `planar!`, no `begin … end` block: a Rust block of
     `planar!` calls is the same.
   - The engine expression is evaluated after the operands, so that an operand
     may be computed with the same engine.
-  - It contracts two Host tensors into a new one. Longer products, outer
-    products, scalar results, `=`, `+=`, `-=`, scalar factors, sums, `τ` and
-    the planar trace are compile errors that name another way to write them.
+  - It contracts two or more Host tensors into a new one. `=`, `+=`, `-=`, a
+    single factor, scalar factors, sums, `τ` and the planar trace are compile
+    errors that name another way to write them.
 
 ## Execution and errors
 

@@ -15,3 +15,9 @@ error: label `j` appears 3 times (a hyperedge); a label joins exactly two legs: 
   |
 6 |     let _ = planar!(&mut engine, [i; j] := a[i; j] * b[j; k]);
   |                                      ^
+
+error: label `i` is open, but planar! without a left-hand side contracts every label to a scalar; hint: pair the label, or write the open labels as `[..] :=`
+ --> tests/ui/planar_labels.rs:7:36
+  |
+7 |     let _ = planar!(&mut engine, a[i; j] * b[j; k]);
+  |                                    ^

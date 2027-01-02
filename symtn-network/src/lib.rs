@@ -31,7 +31,7 @@
 //! identifier lists given to [`Network::new`] and lower directly to
 //! [`NetworkIR`]. [`network!`] writes the same network in index notation,
 //! checks its label structure at compile time, and returns it with its
-//! operands; [`contract!`] also contracts it. [`planar!`] contracts two tensors
+//! operands; [`contract!`] also contracts it. [`planar!`] contracts tensors
 //! in the same notation without crossing legs, which anyonic rules need.
 //!
 //! ## Path search and slicing
@@ -220,14 +220,15 @@ pub use tree::ContractionTree;
 /// ```
 pub use symtn_macros::contract;
 
-/// Contracts two tensors written in index notation without crossing legs,
+/// Contracts tensors written in index notation without crossing legs,
 /// like TensorKit's `@planar`:
 /// `planar!(&mut engine, [i; k] := a[i; j] * b[j; k])?`.
 ///
 /// It takes tensors over every rule, anyonic ones included, for which
 /// [`contract!`] has no meaning: it runs
-/// [`Tensor::planar_contract`](symtn::Tensor::planar_contract), and the axis
-/// numbers of its [`ContractSpec`](symtn::ContractSpec) come from the labels.
+/// [`Tensor::planar_contract`](symtn::Tensor::planar_contract) for each pair,
+/// and the axis numbers of each [`ContractSpec`](symtn::ContractSpec) come from
+/// the labels.
 /// An expression that would cross legs is a compile error.
 ///
 /// | Written | Meaning |
@@ -235,10 +236,18 @@ pub use symtn_macros::contract;
 /// | `[i; k] := …` | a new tensor, codomain `i`, domain `k` |
 /// | `[i, k] := …`, `[i k] := …` | a new tensor with every leg in the codomain |
 /// | `[] := …` | a rank-0 tensor |
+/// | no left-hand side | every label contracted; returns the scalar `D` of Host tensors |
 /// | `a[i, j; k]` | operand `a`, labels in its leg order; the `;` must sit at its codomain rank, checked at run time |
 /// | `conj(a)[i; j]` | the adjoint of `a`, labels in `a`'s own leg order |
 /// | `svd.u[i; s]`, `(expr)[i; s]` | a field chain, or any other expression in parentheses (`?` inside is the caller's) |
-/// | a label on both operands | contracted; on one operand and the left-hand side: open |
+/// | `a[..] * b[..] * c[..]` | contracted in this order, from left to right |
+/// | `a[..] * (b[..] * c[..])` | the product in parentheses first |
+/// | a label on two operands | contracted; on one operand and the left-hand side: open |
+///
+/// The written order is the order of execution, and there is no search for a
+/// better one: for a planar network it also decides whether every step is
+/// planar. At most one intermediate result per open parenthesis is alive
+/// beside the running product.
 ///
 /// # When legs do not cross
 ///
@@ -246,11 +255,13 @@ pub use symtn_macros::contract;
 /// its domain labels in reverse: `a[i, j; k, l]` has the boundary
 /// `i, j, l, k`. Two rules decide, and the compile error names the labels:
 ///
-/// - the contracted labels are next to each other on the boundary of each
-///   operand, and the second operand meets them in reverse order;
-/// - the boundary of the left-hand side is the boundary of what stays open,
-///   the rest of the first operand and then the rest of the second, read from
-///   any starting point. The `;` may sit anywhere.
+/// - In each contraction of two factors, the contracted labels are next to
+///   each other on both boundaries, and the second factor meets them in
+///   reverse order. The result has the boundary of what stays open: the rest
+///   of the first factor, then the rest of the second. Two factors without a
+///   common label may turn freely: their boundaries join at any two points.
+/// - The left-hand side has the boundary of the final result, read from any
+///   starting point. The `;` may sit anywhere.
 ///
 /// # Differences from `contract!`
 ///
@@ -258,13 +269,13 @@ pub use symtn_macros::contract;
 ///   `planar!` is the composition, without the supertrace sign.
 /// - Host tensors only: a device tensor is refused with
 ///   `Error::UnsupportedOnDevice`, and a tracked one with
-///   `Error::UnsupportedAutodiff`.
+///   `Error::UnsupportedAutodiff`. Without a left-hand side both are a type
+///   error at compile time.
 /// - No plan and no cache.
 ///
-/// Not available yet, each a compile error with a hint: three or more
-/// tensors, two tensors without a common label, a result without a left-hand
-/// side, writing into an existing tensor (`=`, `+=`, `-=`), scalar factors,
-/// sums, a trace within one operand, and the crossing `tau`.
+/// Not available yet, each a compile error with a hint: writing into
+/// an existing tensor (`=`, `+=`, `-=`), a single tensor, scalar factors, sums,
+/// a trace within one operand, and the crossing `tau`.
 ///
 /// An operand whose tensor does not match its written labels or `;` is a
 /// run-time [`Error::InvalidArgument`](symtn::Error::InvalidArgument), decided
@@ -289,6 +300,13 @@ pub use symtn_macros::contract;
 ///     Tensor::<_, Complex64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v.dual()?], 2)?;
 /// let next = planar!(&mut engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, c; r, d])?;
 /// assert_eq!((next.codomain_rank(), next.domain_rank()), (2, 2));
+/// // Its expectation value, a scalar.
+/// let value = planar!(
+///     &mut engine,
+///     gate[a, b; c, d] * theta[l, c; r, d] * conj(theta)[l, a; r, b]
+/// )?;
+/// let same = planar!(&mut engine, next[l, a; r, b] * conj(theta)[l, a; r, b])?;
+/// assert!((value - same).norm() <= 1e-12 * value.norm().max(1.0));
 /// # Ok(())
 /// # }
 /// ```
