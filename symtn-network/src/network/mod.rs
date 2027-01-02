@@ -73,6 +73,7 @@ use schedule::*;
 // is not a descendant of `network`, so it needs a crate-visible (not just
 // intra-`network`) path to it.
 pub(crate) use dispatch::NetworkModeDispatch;
+pub(crate) use preflight::check_written_legs;
 
 pub use eager::NetworkOperand;
 pub(crate) use eager::NetworkOperandStorage;

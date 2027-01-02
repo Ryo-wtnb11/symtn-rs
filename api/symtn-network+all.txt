@@ -4,9 +4,10 @@ pub use symtn_network::network
 pub use symtn_network::planar
 pub mod symtn_network::__planar
 pub use symtn_network::__planar::ContractSpec
-pub struct symtn_network::__planar::Step
-impl symtn_network::__planar::Step
-pub const fn symtn_network::__planar::Step::new(usize, usize, symtn::typed::contract_ops::ContractSpec<'static>) -> Self
+pub use symtn_network::__planar::Dest
+pub enum symtn_network::__planar::Step
+pub symtn_network::__planar::Step::Contract(usize, usize, symtn::typed::contract_ops::ContractSpec<'static>)
+pub symtn_network::__planar::Step::Transpose(usize, &'static [usize], &'static [usize])
 impl core::clone::Clone for symtn_network::__planar::Step
 pub fn symtn_network::__planar::Step::clone(&self) -> symtn_network::__planar::Step
 impl core::clone::TrivialClone for symtn_network::__planar::Step
@@ -14,11 +15,15 @@ impl core::fmt::Debug for symtn_network::__planar::Step
 pub fn symtn_network::__planar::Step::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_network::__planar::Step
 pub trait symtn_network::__planar::Operand
+pub fn symtn_network::__planar::Operand::__planar_destination(&mut self) -> &mut Self
 pub fn symtn_network::__planar::Operand::__planar_operand(&self) -> &Self
 impl<R, D, S> symtn_network::__planar::Operand for symtn::typed::tensor_repr::Tensor<R, D, S>
+pub fn symtn::typed::tensor_repr::Tensor<R, D, S>::__planar_destination(&mut self) -> &mut Self
 pub fn symtn::typed::tensor_repr::Tensor<R, D, S>::__planar_operand(&self) -> &Self
-pub fn symtn_network::__planar::contract<R, D, S, const N: usize>([&symtn::typed::tensor_repr::Tensor<R, D, S>; N], [bool; N], [(usize, usize); N], [&str; N], &[symtn_network::__planar::Step], &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::tensor_repr::Tensor<R, D, S>, symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::dispatch::TypedTensorContractDispatch<R, D> + symtn::typed::dispatch::TypedAdjointSpace<R>, D: symtn::typed::scalar::TensorScalar, S: symtn::typed::contract_ops::ContractExec<R, D>
+pub fn symtn_network::__planar::contract<R, D, S, const N: usize>([&symtn::typed::tensor_repr::Tensor<R, D, S>; N], [bool; N], [(usize, usize); N], [&str; N], &[symtn_network::__planar::Step], &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::tensor_repr::Tensor<R, D, S>, symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::dispatch::TypedTensorContractDispatch<R, D> + symtn::typed::dispatch::TypedAdjointSpace<R>, D: symtn::typed::scalar::TensorScalar, S: symtn::typed::contract_ops::ContractExec<R, D> + symtn::typed::transform_ops::replay::TransformExec<R, D>
+pub fn symtn_network::__planar::contract_into<R, D, S, const N: usize>([&symtn::typed::tensor_repr::Tensor<R, D, S>; N], [bool; N], [(usize, usize); N], [&str; N], &[symtn_network::__planar::Step], (symtn::typed::dest::Dest<'_, symtn::typed::tensor_repr::Tensor<R, D, S>, D>, (usize, usize), &'_ str), &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized) -> core::result::Result<(), symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::dispatch::TypedTensorContractDispatch<R, D> + symtn::typed::dispatch::TypedAdjointSpace<R>, D: symtn::typed::scalar::TensorScalar, S: symtn::typed::contract_ops::ContractExec<R, D> + symtn::typed::transform_ops::replay::TransformExec<R, D>
 pub fn symtn_network::__planar::scalar<R, D, const N: usize>([&symtn::typed::tensor_repr::Tensor<R, D>; N], [bool; N], [(usize, usize); N], [&str; N], &[symtn_network::__planar::Step], &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized) -> core::result::Result<D, symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::dispatch::TypedTensorContractDispatch<R, D> + symtn::typed::dispatch::TypedAdjointSpace<R>, D: symtn::typed::scalar::TensorScalar
+pub fn symtn_network::__planar::subtract<T, D: symtn::typed::scalar::TensorScalar>(&mut T) -> symtn::typed::dest::Dest<'_, T, D>
 pub mod symtn_network::omeco
 pub use symtn_network::omeco::DecompositionType
 pub use symtn_network::omeco::Initializer

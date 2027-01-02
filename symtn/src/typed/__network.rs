@@ -20,6 +20,13 @@ pub use symtn_tensors::admit_braiding;
 pub use super::network_seam::NetworkDegeneracyRestriction;
 pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, ProviderDetachedTensor};
 
+/// The tensor `destination` writes into.
+pub fn destination<'a, T, D>(destination: &'a Dest<'_, T, D>) -> &'a T {
+    match destination {
+        Dest::Overwrite(out) | Dest::Accumulate(out) | Dest::Scaled { out, .. } => out,
+    }
+}
+
 /// The engine that keeps the state of a network call on `tensors`
 /// ([`NetworkPayloadStorage::network_home`]). It depends only on the set and
 /// the operands, so a call's checkout and check-in meet the same engine.

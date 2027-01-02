@@ -228,7 +228,8 @@ pub use symtn_macros::contract;
 /// [`contract!`] has no meaning: it runs
 /// [`Tensor::planar_contract`](symtn::Tensor::planar_contract) for each pair,
 /// and the axis numbers of each [`ContractSpec`](symtn::ContractSpec) come from
-/// the labels.
+/// the labels. A single tensor is rotated with
+/// [`Tensor::transpose`](symtn::Tensor::transpose).
 /// An expression that would cross legs is a compile error.
 ///
 /// | Written | Meaning |
@@ -236,6 +237,8 @@ pub use symtn_macros::contract;
 /// | `[i; k] := …` | a new tensor, codomain `i`, domain `k` |
 /// | `[i, k] := …`, `[i k] := …` | a new tensor with every leg in the codomain |
 /// | `[] := …` | a rank-0 tensor |
+/// | `c[i; k] = …` | writes into the existing tensor `c`; returns `()` |
+/// | `c[i; k] += …`, `c[i; k] -= …` | adds to `c`, or subtracts from it |
 /// | no left-hand side | every label contracted; returns the scalar `D` of Host tensors |
 /// | `a[i, j; k]` | operand `a`, labels in its leg order; the `;` must sit at its codomain rank, checked at run time |
 /// | `conj(a)[i; j]` | the adjoint of `a`, labels in `a`'s own leg order |
@@ -248,6 +251,23 @@ pub use symtn_macros::contract;
 /// better one: for a planar network it also decides whether every step is
 /// planar. At most one intermediate result per open parenthesis is alive
 /// beside the running product.
+///
+/// # Writing into an existing tensor
+///
+/// `c` is written like an operand: a name, a field chain, or `(expr)` for
+/// another place such as `(sites[0])`, and may be a mutable reference. Its
+/// space must be that of the product with these labels. The last contraction
+/// writes into it directly, without a tensor for the product
+/// ([`Tensor::planar_contract_into`](symtn::Tensor::planar_contract_into), or
+/// [`Tensor::transpose_into`](symtn::Tensor::transpose_into) for one factor),
+/// and a call that these operations or the label check refuse leaves it
+/// unchanged. `c` cannot also be a factor: that is a borrow error.
+///
+/// `c` must own its data. A clone shares the data of the original, and so may
+/// the result of a single factor, `[a; b] := y[a; b]` (with `conj` it is a
+/// view of `y`); writing into such a tensor is refused. To get a tensor of
+/// your own, call `y.materialize(engine)?.scale(engine, one)?`: multiplying by
+/// one copies the data.
 ///
 /// # When legs do not cross
 ///
@@ -267,20 +287,20 @@ pub use symtn_macros::contract;
 ///
 /// - On a bosonic rule the two return the same tensor. On a Fermionic rule
 ///   `planar!` is the composition, without the supertrace sign.
-/// - Host tensors only: a device tensor is refused with
+/// - Contractions of Host tensors only: a device tensor is refused with
 ///   `Error::UnsupportedOnDevice`, and a tracked one with
 ///   `Error::UnsupportedAutodiff`. Without a left-hand side both are a type
 ///   error at compile time.
 /// - No plan and no cache.
 ///
-/// Not available yet, each a compile error with a hint: writing into
-/// an existing tensor (`=`, `+=`, `-=`), a single tensor, scalar factors, sums,
+/// Not available yet, each a compile error with a hint: scalar factors, sums,
 /// a trace within one operand, and the crossing `tau`.
 ///
 /// An operand whose tensor does not match its written labels or `;` is a
 /// run-time [`Error::InvalidArgument`](symtn::Error::InvalidArgument), decided
 /// before anything is computed. Operands are evaluated once, in written order,
-/// and the engine after them, so an operand expression may use the engine.
+/// then the destination, then the engine, so an operand expression may use the
+/// engine and read the destination.
 /// The calling crate must depend on `symtn-network` under that name.
 ///
 /// ```
@@ -307,6 +327,14 @@ pub use symtn_macros::contract;
 /// )?;
 /// let same = planar!(&mut engine, next[l, a; r, b] * conj(theta)[l, a; r, b])?;
 /// assert!((value - same).norm() <= 1e-12 * value.norm().max(1.0));
+///
+/// // `theta - gate * theta`, without a new tensor for the product. Scaling
+/// // by one copies `theta`; a clone would share its data and be refused.
+/// let mut change = theta.scale(&mut engine, Complex64::new(1.0, 0.0))?;
+/// planar!(&mut engine, change[l, a; r, b] -= gate[a, b; c, d] * theta[l, c; r, d])?;
+/// let expected = theta.sub(&mut engine, &next)?;
+/// let residual = change.sub(&mut engine, &expected)?.norm(&mut engine)?;
+/// assert!(residual <= 1e-12 * expected.norm(&mut engine)?);
 /// # Ok(())
 /// # }
 /// ```
@@ -317,6 +345,15 @@ pub use symtn_macros::contract;
 /// # use symtn::{Error, Tensor, sector::U1};
 /// # fn f(engine: &mut symtn::CpuEngine, gate: &Tensor<U1, f64>, theta: &Tensor<U1, f64>) {
 /// let _ = symtn_network::planar!(engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, d; r, c]);
+/// # }
+/// ```
+///
+/// Neither does a destination that is also a factor:
+///
+/// ```compile_fail,E0502
+/// # use symtn::{Tensor, sector::U1};
+/// # fn f(engine: &mut symtn::CpuEngine, c: &mut Tensor<U1, f64>, b: &Tensor<U1, f64>) {
+/// let _ = symtn_network::planar!(engine, c[i; k] += c[i; j] * b[j; k]);
 /// # }
 /// ```
 pub use symtn_macros::planar;

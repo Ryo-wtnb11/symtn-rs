@@ -216,6 +216,7 @@ pub fn symtn::__network::admit_tracked_engine(&mut impl symtn::ExecContext + ?co
 pub fn symtn::__network::checkin_engine_value<T: core::marker::Send + 'static, R, D, S>(&mut symtn::Engines<'_>, &[&symtn::Tensor<R, D, S>], T, fn(&T) -> usize, fn(&T) -> usize, fn(&mut T, usize)) where S: symtn::__network::NetworkPayloadStorage<D>
 pub fn symtn::__network::checkout_engine_value<T: core::marker::Send + 'static, R, D, S>(&mut symtn::Engines<'_>, &[&symtn::Tensor<R, D, S>]) -> core::option::Option<T> where S: symtn::__network::NetworkPayloadStorage<D>
 pub fn symtn::__network::cuda_engine_device<R, D: symtn::bounds::CudaPayload>(&mut impl symtn::ExecContext + ?core::marker::Sized, &[&symtn::Tensor<R, D, symtn_operations::cuda::CudaStorage<D>>]) -> core::result::Result<usize, symtn::Error>
+pub fn symtn::__network::destination<'a, T, D>(&'a symtn::Dest<'_, T, D>) -> &'a T
 pub fn symtn::__network::detach_provider<R, D, S>(symtn::Tensor<R, D, S>) -> core::option::Option<symtn::__network::ProviderDetachedTensor<D, S>>
 pub fn symtn::__network::network_block_residency<R, D, S>(&symtn::Tensor<R, D, S>) -> core::option::Option<<S as symtn::__network::NetworkPayloadStorage>::BlockResidency> where S: symtn::__network::NetworkPayloadStorage<D>
 pub fn symtn::__network::network_has_compact_payload<R, D>(&symtn::Tensor<R, D>) -> bool where D: symtn::bounds::TensorScalar

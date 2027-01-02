@@ -1,0 +1,50 @@
+error: `=` writes into an existing tensor, whose name goes before its labels: `c[i; k] = …`; hint: create a new tensor with `:=`
+ --> tests/ui/planar_destination.rs:4:41
+  |
+4 |     let _ = planar!(&mut engine, [i; k] = a[i; j] * b[j; k]);
+  |                                         ^
+
+error: `+=` writes into an existing tensor, whose name goes before its labels: `c[i; k] += …`; hint: create a new tensor with `:=`
+ --> tests/ui/planar_destination.rs:5:41
+  |
+5 |     let _ = planar!(&mut engine, [i; k] += a[i; j] * b[j; k]);
+  |                                         ^
+
+error: planar! cannot write into `conj(..)`; hint: write into the tensor itself, and take `conj` of the operands
+ --> tests/ui/planar_destination.rs:6:39
+  |
+6 |     let _ = planar!(&mut engine, conj(c)[k; i] = a[i; j] * b[j; k]);
+  |                                       ^
+
+error: `-=` in planar! writes into a tensor with its labels, `c[i; k] -= …`; hint: for a scalar write `x -= planar!(&mut engine, …)?`
+ --> tests/ui/planar_destination.rs:7:34
+  |
+7 |     let _ = planar!(&mut engine, x -= a[i; j] * b[j; i]);
+  |                                  ^
+
+error: the left-hand side of `=` is one tensor, such as `c[i; k]`
+ --> tests/ui/planar_destination.rs:8:54
+  |
+8 |     let _ = planar!(&mut engine, (c[i; j] * d[j; k]) = a[i; j] * b[j; k]);
+  |                                                      ^
+
+error: the left-hand side cannot be reached without crossing legs
+       boundary of the open legs: (i, l, r)
+       boundary of the left-hand side: (l, i, r)
+       hint: a boundary is the codomain labels, then the domain labels in reverse, read as a circle; write the labels in the order of the open legs, starting anywhere, with `;` anywhere
+ --> tests/ui/planar_destination.rs:9:36
+  |
+9 |     let _ = planar!(&mut engine, c[l, i; r] += x[i, l; r]);
+  |                                    ^
+
+error: label `j` appears 3 times (a hyperedge); a label joins exactly two legs: two operand legs (contracted) or one operand leg and the left-hand side (open); hint: give each contracted leg pair its own label
+  --> tests/ui/planar_destination.rs:10:39
+   |
+10 |     let _ = planar!(&mut engine, c[i; j] -= a[i; j] * b[j; k]);
+   |                                       ^
+
+error: planar! contracts one product, not a sum; hint: contract each term and add them with `Tensor::axpby`
+  --> tests/ui/planar_destination.rs:11:52
+   |
+11 |     let _ = planar!(&mut engine, c[i, k] = a[i; k] - b[i; k]);
+   |                                                    ^

@@ -78,6 +78,13 @@ fn fibonacci(engine: &mut CpuEngine) -> Result<(), Error> {
     let back = planar!(engine, [l, c; r, d] := conj(gate)[a, b; c, d] * next[l, a; r, b])?;
     assert!(back.sub(engine, &theta)?.norm(engine)? < 1e-12 * norm);
 
+    // Accumulate the gate into an existing tensor, without one for the product.
+    // Scaling by one copies `back`; a clone would share its data and be refused.
+    let mut sum = back.scale(engine, Complex64::new(1.0, 0.0))?;
+    planar!(engine, sum[l, a; r, b] += gate[a, b; c, d] * theta[l, c; r, d])?;
+    let expected = back.add(engine, &next)?;
+    assert!(sum.sub(engine, &expected)?.norm(engine)? < 1e-12 * norm);
+
     // Three factors, contracted from left to right, without open legs: the
     // overlap of `next` with the gate applied to `theta`, its norm squared.
     let overlap = planar!(engine, gate[a, b; c, d] * theta[l, c; r, d] * conj(next)[l, a; r, b])?;

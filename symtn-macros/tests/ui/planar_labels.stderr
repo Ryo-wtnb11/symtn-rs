@@ -4,7 +4,7 @@ error: planar! takes the caller's engine first; hint: write `planar!(&mut engine
 4 |     let _ = planar!([i; k] := a[i; j] * b[j; k]);
   |                     ^
 
-error: the output of planar! has no name; hint: write `let c = planar!(&mut engine, [i; k] := …)?`
+error: the output of planar! has no name; hint: write `let c = planar!(&mut engine, [i; k] := …)?` for a new tensor, or `c[i; k] = …` to write into an existing one
  --> tests/ui/planar_labels.rs:5:42
   |
 5 |     let _ = planar!(&mut engine, c[i; k] := a[i; j] * b[j; k]);

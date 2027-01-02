@@ -1,16 +1,18 @@
 //! `planar!`: decides from the written labels alone that a contraction
-//! crosses no legs, and lowers it to constant `planar_contract` steps.
+//! crosses no legs, and lowers it to constant `planar_contract` steps, or to
+//! one `transpose` for a single tensor.
 //!
 //! The boundary of a tensor is its codomain labels followed by its domain
 //! labels reversed, read as a cycle (TensorKit
 //! `src/planar/analyzers.jl:get_possible_planar_indices`).
 
 use proc_macro2::{Span, TokenStream};
-use quote::quote;
+use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
+use syn::spanned::Spanned;
 use syn::{Error, Ident, Result};
 
-use super::{Contraction, Labels, Macro, Notation, Operand, Product};
+use super::{Assign, Contraction, Labels, Macro, Notation, Operand, Product};
 
 pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let Contraction { engine, notation } = syn::parse::Parser::parse2(
@@ -21,16 +23,25 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let operands = &notation.operands;
     let tensors = operands.iter().map(|operand| &operand.tensor);
     let conj = operands.iter().map(|operand| operand.conj);
-    let written = operands.iter().map(|operand| {
-        let (split, labels) = (operand.labels.codomain_rank(), operand.labels.labels.len());
-        quote!((#split, #labels))
-    });
+    let written = operands.iter().map(|operand| operand.labels.legs());
     let names = operands.iter().map(Operand::name);
-    // No left-hand side: the rank-0 result's single element.
-    let call = if notation.output.is_some() {
-        quote!(contract)
-    } else {
-        quote!(scalar)
+    let (call, destination) = match &notation.destination {
+        Some((destination, assign)) => {
+            let dest = match assign {
+                Assign::Overwrite => quote!(Dest::overwrite),
+                Assign::Add => quote!(Dest::accumulate),
+                Assign::Subtract => quote!(subtract),
+            };
+            // A borrow error points at the tensor, not at the macro.
+            let tensor = &destination.tensor;
+            let out = quote_spanned!(tensor.span()=> (#tensor).__planar_destination());
+            let (legs, name) = (destination.labels.legs(), destination.name());
+            let dest = quote!((::symtn_network::__planar::#dest(#out), #legs, #name),);
+            (quote!(contract_into), dest)
+        }
+        None if notation.output.is_some() => (quote!(contract), quote!()),
+        // The rank-0 result's single element.
+        None => (quote!(scalar), quote!()),
     };
     Ok(quote! {
         {
@@ -43,6 +54,7 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
                 [#(#written),*],
                 [#(#names),*],
                 const { &[#(#steps),*] },
+                #destination
                 &mut *(#engine),
             )
         }
@@ -177,21 +189,26 @@ fn join(x: &[String], y: &[String]) -> std::result::Result<Vec<Legs>, Refusal> {
     }
 }
 
+/// The place of `label` in `axes`.
+fn axis(axes: &[&String], label: &String) -> usize {
+    (axes.iter().position(|&other| other == label))
+        .expect("the boundary checks leave no label without an axis")
+}
+
 /// The `ContractSpec` that contracts `x` with `y` onto `output`.
 fn contract_spec(x: &Legs, y: &Legs, output: &Legs) -> TokenStream {
     let (x_axes, y_axes) = (x.axes(), y.axes());
-    let axis = |axes: &[&String], label: &String| axes.iter().position(|&other| other == label);
     let (x_boundary, y_boundary) = (x.boundary(), y.boundary());
     let pairs = arc(&x_boundary, &y_boundary).map_or_else(Vec::new, |(pairs, _)| pairs);
-    let lhs = pairs.iter().filter_map(|label| axis(&x_axes, label));
-    let rhs = pairs.iter().filter_map(|label| axis(&y_axes, label));
+    let lhs = pairs.iter().map(|label| axis(&x_axes, label));
+    let rhs = pairs.iter().map(|label| axis(&y_axes, label));
     // Open legs are numbered over `x` and then `y`, in axis order.
     let open: Vec<&String> = (x_axes.iter().chain(&y_axes))
         .filter(|label| !pairs.contains(label))
         .copied()
         .collect();
-    let codomain = output.left.iter().filter_map(|label| axis(&open, label));
-    let domain = (output.right.iter().rev()).filter_map(|label| axis(&open, label));
+    let codomain = output.left.iter().map(|label| axis(&open, label));
+    let domain = (output.right.iter().rev()).map(|label| axis(&open, label));
     quote! {
         ::symtn_network::__planar::ContractSpec::new(
             &[#(#lhs),*], &[#(#rhs),*], &[#(#codomain),*], &[#(#domain),*],
@@ -276,7 +293,7 @@ impl Node {
         let lhs = x.lower(x_legs, operands, steps);
         let rhs = y.lower(y_legs, operands, steps);
         let spec = contract_spec(x_legs, y_legs, layout);
-        steps.push(quote!(::symtn_network::__planar::Step::new(#lhs, #rhs, #spec)));
+        steps.push(quote!(::symtn_network::__planar::Step::Contract(#lhs, #rhs, #spec)));
         operands + steps.len() - 1
     }
 
@@ -294,13 +311,6 @@ fn boundaries(candidates: &[Legs]) -> String {
 
 fn steps(notation: &Notation) -> Result<Vec<TokenStream>> {
     let product = Node::new(&notation.product, &notation.operands)?;
-    if matches!(product.factors, Factors::Operand(_)) {
-        return Err(Error::new_spanned(
-            &notation.operands[0].tensor,
-            "planar! contracts two or more tensors; hint: `Tensor::transpose` rotates the legs \
-             of one",
-        ));
-    }
     let output = notation.output.as_ref();
     let layout = output.map(Legs::of_labels).unwrap_or_default();
     let boundary = layout.boundary();
@@ -319,6 +329,14 @@ fn steps(notation: &Notation) -> Result<Vec<TokenStream>> {
                 boundary.join(", ")
             ),
         ));
+    }
+    if let Factors::Operand(index) = product.factors {
+        let axes = product.candidates[0].axes();
+        let codomain = layout.left.iter().map(|label| axis(&axes, label));
+        let domain = (layout.right.iter().rev()).map(|label| axis(&axes, label));
+        return Ok(vec![quote! {
+            ::symtn_network::__planar::Step::Transpose(#index, &[#(#codomain),*], &[#(#domain),*])
+        }]);
     }
     let mut steps = Vec::new();
     product.lower(&layout, notation.operands.len(), &mut steps);

@@ -37,6 +37,27 @@ where
     Ok(())
 }
 
+/// `what`'s written codomain rank and label count against `tensor`.
+pub(crate) fn check_written_legs<R, D, S>(
+    what: impl std::fmt::Display,
+    tensor: &Tensor<R, D, S>,
+    (split, labels): (usize, usize),
+) -> Result<(), Error> {
+    if labels != tensor.rank() {
+        return Err(invalid(format!(
+            "{what} has {labels} labels but tensor rank {}",
+            tensor.rank()
+        )));
+    }
+    if split != tensor.codomain_rank() {
+        return Err(invalid(format!(
+            "{what} puts {split} label(s) before `;` but the tensor's codomain rank is {}",
+            tensor.codomain_rank()
+        )));
+    }
+    Ok(())
+}
+
 /// The metadata preflight of a network, run by [`Network::contract`] before
 /// the plan lookup, lease or transfer and by every typed lowering: each
 /// operand's written rank and `;` split, then every contracted leg against the
@@ -72,21 +93,8 @@ where
 {
     let identity = typed_operand_identity(tensors)?;
     for (index, &tensor) in tensors.iter().enumerate() {
-        let labels = inputs[index].as_ref();
-        if labels.len() != tensor.rank() {
-            return Err(invalid(format!(
-                "operand {index} has {} labels but tensor rank {}",
-                labels.len(),
-                tensor.rank()
-            )));
-        }
-        let split = splits[index];
-        if split != tensor.codomain_rank() {
-            return Err(invalid(format!(
-                "operand {index} puts {split} label(s) before `;` but the tensor's codomain rank is {}",
-                tensor.codomain_rank()
-            )));
-        }
+        let written = (splits[index], inputs[index].as_ref().len());
+        check_written_legs(format_args!("operand {index}"), tensor, written)?;
     }
     let (Some(first), Some(identity)) = (tensors.first(), identity) else {
         return Ok(());
