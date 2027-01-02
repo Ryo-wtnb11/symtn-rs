@@ -209,7 +209,7 @@ fn a_failed_execution_quarantines_its_lease() {
     let tensors = [&o.a, &o.b];
     let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
     let engines = &mut symtn::ExecContext::engines(engine);
-    cached.execute(engines, &tensors).unwrap();
+    cached.execute(engines, &tensors, None).unwrap();
     let warm = super::workspace_stats(engines);
     assert_eq!(warm.idle_workspaces, 1, "a success recycles its lease");
 
@@ -220,7 +220,7 @@ fn a_failed_execution_quarantines_its_lease() {
     let after = super::workspace_stats(engines);
     assert_eq!(after.idle_workspaces, 0, "the failed lease is quarantined");
 
-    cached.execute(engines, &tensors).unwrap();
+    cached.execute(engines, &tensors, None).unwrap();
     let rebuilt = super::workspace_stats(engines);
     assert_eq!(
         rebuilt.workspaces_created,
@@ -238,7 +238,7 @@ fn a_panicking_execution_drops_the_engines_workspaces() {
     let tensors = [&o.a, &o.b];
     let cached = super::get_or_plan_network(&pair_network(1), &tensors).unwrap();
     let engines = &mut symtn::ExecContext::engines(engine);
-    cached.execute(engines, &tensors).unwrap();
+    cached.execute(engines, &tensors, None).unwrap();
     assert_eq!(super::workspace_stats(engines).idle_workspaces, 1);
 
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -252,7 +252,7 @@ fn a_panicking_execution_drops_the_engines_workspaces() {
         super::WorkspaceStats::default()
     );
 
-    cached.execute(engines, &tensors).unwrap();
+    cached.execute(engines, &tensors, None).unwrap();
     let cold = super::workspace_stats(engines);
     assert_eq!((cold.workspaces_created, cold.workspace_reuses), (1, 0));
 }

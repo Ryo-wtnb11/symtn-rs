@@ -27,7 +27,7 @@
 #![cfg(feature = "cuda")]
 
 use symtn::sector::U1;
-use symtn::{CpuEngine, Device, HeteroEngine, Mixed, Tensor};
+use symtn::{CpuEngine, Dest, Device, HeteroEngine, Mixed, Tensor};
 use symtn_network::{
     plan_cache, LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork,
     TemporaryLabel,
@@ -250,6 +250,49 @@ fn intermediates_deterministic() {
         assert_eq!(devices(&out), result);
         assert_close(cpu, &out, &want, chain_terms(&host));
     }
+}
+
+/// `Network::contract_into` on CUDA payloads and on split `Mixed` ones, whose
+/// destination keeps its residency.
+#[test]
+#[ignore = "needs CUDA"]
+fn destination_matches_host() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hetero();
+    let host = operands(cpu);
+    let want = chain()
+        .contract(cpu, &[&host[0], &host[1], &host[2]])
+        .unwrap();
+    let terms = chain_terms(&host);
+
+    let split = place(&mut hx, &host, SPLIT_P);
+    let mut out = want.place(&mut hx.by(at(SPLIT_P_RESULT))).unwrap();
+    chain()
+        .contract_into(
+            &mut hx,
+            &[&split[0], &split[1], &split[2]],
+            Dest::scaled(&mut out, 2.0, -1.0),
+        )
+        .unwrap();
+    assert_eq!(devices(&out), SPLIT_P_RESULT);
+    assert_close(cpu, &out, &want, terms);
+
+    let cuda = hx.cuda_mut(0).unwrap();
+    let device = host.each_ref().map(|tensor| tensor.place(cuda).unwrap());
+    let mut out = want.place(cuda).unwrap();
+    chain()
+        .contract_into(
+            cuda,
+            &[&device[0], &device[1], &device[2]],
+            Dest::scaled(&mut out, 2.0, -1.0),
+        )
+        .unwrap();
+    assert_slices_close(
+        "CUDA destination",
+        out.place(cpu).unwrap().dense_data().unwrap(),
+        want.dense_data().unwrap(),
+        terms,
+    );
 }
 
 /// A CUDA-payload call on a `HeteroEngine` keeps its workspace in the CUDA

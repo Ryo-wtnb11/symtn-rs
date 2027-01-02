@@ -7,6 +7,9 @@ use symtn_core as sector_types;
 
 #[path = "../../symtn/tests/braiding_probe/mod.rs"]
 mod braiding_probe;
+#[macro_use]
+#[path = "../../tests/support/destinations.rs"]
+mod destinations;
 #[path = "../../tests/support/errors.rs"]
 mod errors;
 #[path = "../../tests/support/fixtures.rs"]

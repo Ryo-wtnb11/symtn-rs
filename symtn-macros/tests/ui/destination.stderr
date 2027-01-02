@@ -1,0 +1,23 @@
+error: `=` writes into an existing tensor, whose name goes before its labels: `c[i; k] = …`; hint: create a new tensor with `:=`
+ --> tests/ui/destination.rs:4:43
+  |
+4 |     let _ = contract!(&mut engine, [i; k] = a[i; j] * b[j; k]);
+  |                                           ^
+
+error: contract! cannot write into `conj(..)`; hint: write into the tensor itself, and take `conj` of the operands
+ --> tests/ui/destination.rs:5:41
+  |
+5 |     let _ = contract!(&mut engine, conj(c)[k; i] += a[i; j] * b[j; k]);
+  |                                         ^
+
+error: `-=` in contract! writes into a tensor with its labels, `c[i; k] -= …`; hint: for a scalar write `x -= contract!(&mut engine, …)?`
+ --> tests/ui/destination.rs:6:36
+  |
+6 |     let _ = contract!(&mut engine, x -= a[i; j] * b[j; i]);
+  |                                    ^
+
+error: network! runs nothing, so it cannot write into a tensor with `=`; hint: write `:=` and pass the tensor to `Network::contract_into`, or use `contract!(&mut engine, c[i; k] = …)`
+ --> tests/ui/destination.rs:7:30
+  |
+7 |     let _ = network!(c[i; k] = a[i; j] * b[j; k]);
+  |                              ^

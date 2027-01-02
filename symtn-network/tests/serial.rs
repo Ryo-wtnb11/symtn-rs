@@ -10,6 +10,9 @@ use symtn_core as sector_types;
 mod braiding_probe;
 #[path = "../../tests/support/counting_alloc.rs"]
 mod counting_alloc;
+#[macro_use]
+#[path = "../../tests/support/destinations.rs"]
+mod destinations;
 #[path = "../../tests/support/errors.rs"]
 mod errors;
 #[path = "../../tests/support/fixtures.rs"]

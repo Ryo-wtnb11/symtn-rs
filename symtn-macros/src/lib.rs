@@ -12,9 +12,10 @@ mod planar;
 use std::collections::HashMap;
 
 use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
-use quote::{quote, ToTokens};
+use quote::{quote, quote_spanned, ToTokens};
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
+use syn::spanned::Spanned;
 use syn::{
     bracketed, parenthesized, token, Error, Expr, Ident, Index, Lit, LitFloat, Member, Result,
     Token,
@@ -67,25 +68,28 @@ impl Macro {
     /// How to bind the result instead of naming the left-hand side.
     fn binding_hint(self, name: &TokenStream) -> String {
         match self {
-            Self::Contract => format!("`let {name} = contract!(&mut engine, [i; k] := …)?`"),
             Self::Network => "`let (network, operands) = network!([i; k] := …)`".to_owned(),
-            Self::Planar => format!(
-                "`let {name} = planar!(&mut engine, [i; k] := …)?` for a new tensor, or \
-                 `{name}[i; k] = …` to write into an existing one"
+            Self::Contract | Self::Planar => format!(
+                "`let {name} = {}(&mut engine, [i; k] := …)?` for a new tensor, or \
+                 `{name}[i; k] = …` to write into an existing one",
+                self.name()
             ),
         }
     }
 
-    /// The refusal of `operator` after labels without a tensor.
-    fn no_destination(self, operator: &str) -> String {
+    /// The refusal of `assign` after labels without a tensor, and of any
+    /// destination in `network!`.
+    fn no_destination(self, assign: Assign) -> String {
+        let operator = assign.operator();
         match self {
-            Self::Planar => format!(
+            Self::Contract | Self::Planar => format!(
                 "`{operator}` writes into an existing tensor, whose name goes before its labels: \
                  `c[i; k] {operator} …`; hint: create a new tensor with `:=`"
             ),
-            Self::Contract | Self::Network => format!(
-                "`{operator}` is not supported: a Network has no destination API; \
-                 hint: create a new tensor with `:=`"
+            Self::Network => format!(
+                "network! runs nothing, so it cannot write into a tensor with `{operator}`; \
+                 hint: write `:=` and pass the tensor to `Network::contract_into`, or use \
+                 `contract!(&mut engine, c[i; k] {operator} …)`"
             ),
         }
     }
@@ -118,7 +122,7 @@ struct Operand {
     labels: Labels,
 }
 
-/// How `planar!` writes into an existing tensor.
+/// How `contract!` and `planar!` write into an existing tensor.
 #[derive(Clone, Copy)]
 enum Assign {
     Overwrite,
@@ -160,8 +164,8 @@ impl Assign {
 /// side and the product of operands.
 struct Notation {
     output: Option<Labels>,
-    /// The existing tensor to write into, whose labels are `output`; only in
-    /// `planar!`.
+    /// The existing tensor to write into, whose labels are `output`; not in
+    /// `network!`.
     destination: Option<(Operand, Assign)>,
     operands: Vec<Operand>,
     product: Product,
@@ -356,14 +360,15 @@ impl Operand {
             return Err(input.error("expected an operand such as `a[i; j]`"));
         };
         if !input.peek(token::Bracket) {
-            if let (Macro::Planar, Some(assign)) = (which, Assign::peek(input)) {
+            if let (Macro::Contract | Macro::Planar, Some(assign)) = (which, Assign::peek(input)) {
                 let operator = assign.operator();
                 return Err(Error::new(
                     start,
                     format!(
-                        "`{operator}` in planar! writes into a tensor with its labels, \
+                        "`{operator}` in {name} writes into a tensor with its labels, \
                          `c[i; k] {operator} …`; hint: for a scalar write \
-                         `x {operator} planar!(&mut engine, …)?`"
+                         `x {operator} {name}(&mut engine, …)?`",
+                        name = which.name()
                     ),
                 ));
             }
@@ -436,7 +441,7 @@ impl Notation {
             bracketed!(content in input);
             let output: Labels = content.parse()?;
             if let Some(assign) = Assign::peek(input) {
-                return Err(input.error(which.no_destination(assign.operator())));
+                return Err(input.error(which.no_destination(assign)));
             }
             if input.peek(Token![:]) && input.peek2(Token![=]) {
                 input.parse::<Token![:]>()?;
@@ -451,7 +456,10 @@ impl Notation {
         let mut operands = Vec::new();
         let mut first = Product::factor(input, which, &mut operands)?;
         let mut destination = None;
-        if let (Macro::Planar, None, Some(assign)) = (which, &output, Assign::peek(input)) {
+        if let (None, Some(assign)) = (&output, Assign::peek(input)) {
+            if matches!(which, Macro::Network) {
+                return Err(input.error(which.no_destination(assign)));
+            }
             // What was read as the first operand is the left-hand side.
             let Some(written) = operands.pop().filter(|_| operands.is_empty()) else {
                 return Err(input.error(format!(
@@ -462,8 +470,11 @@ impl Notation {
             if written.conj {
                 return Err(Error::new_spanned(
                     &written.tensor,
-                    "planar! cannot write into `conj(..)`; hint: write into the tensor itself, \
-                     and take `conj` of the operands",
+                    format!(
+                        "{} cannot write into `conj(..)`; hint: write into the tensor itself, \
+                         and take `conj` of the operands",
+                        which.name()
+                    ),
                 ));
             }
             assign.parse(input)?;
@@ -471,9 +482,7 @@ impl Notation {
             destination = Some((written, assign));
             first = Product::factor(input, which, &mut operands)?;
         }
-        if output.is_none()
-            && (input.peek(Token![:]) || input.peek(Token![=]) || input.peek(Token![+=]))
-        {
+        if output.is_none() && input.peek(Token![:]) {
             return Err(input.error(format!(
                 "the output of {} has no name; hint: write {}",
                 which.name(),
@@ -645,11 +654,25 @@ fn lower_network(notation: &Notation) -> TokenStream {
     }
 }
 
-/// The operands in written order, as `[&T; N]`; needs `NetworkOperand` in
+/// The operands in written order, as `[&T; N]`; needs `__macros::Operand` in
 /// scope.
 fn lower_operands(notation: &Notation) -> TokenStream {
     let tensors = notation.operands.iter().map(|operand| &operand.tensor);
-    quote!([#((#tensors).__contract_operand()),*])
+    quote!([#((#tensors).__operand()),*])
+}
+
+/// The `Dest` argument, if the left-hand side is an existing tensor; needs `__macros::Operand` in scope.
+fn lower_destination(notation: &Notation) -> Option<TokenStream> {
+    let (destination, assign) = notation.destination.as_ref()?;
+    let dest = match assign {
+        Assign::Overwrite => quote!(Dest::overwrite),
+        Assign::Add => quote!(Dest::accumulate),
+        Assign::Subtract => quote!(subtract),
+    };
+    // A borrow error points at the tensor, not at the macro.
+    let tensor = &destination.tensor;
+    let out = quote_spanned!(tensor.span()=> (#tensor).__destination());
+    Some(quote!(::symtn_network::__macros::#dest(#out)))
 }
 
 fn expand_network(input: TokenStream) -> Result<TokenStream> {
@@ -661,7 +684,7 @@ fn expand_network(input: TokenStream) -> Result<TokenStream> {
     let operands = lower_operands(&notation);
     Ok(quote! {
         {
-            use ::symtn_network::NetworkOperand as _;
+            use ::symtn_network::__macros::Operand as _;
             (#network, #operands)
         }
     })
@@ -674,6 +697,13 @@ fn expand(input: TokenStream) -> Result<TokenStream> {
     )?;
     let network = lower_network(&notation);
     let operands = lower_operands(&notation);
+    let destination = lower_destination(&notation);
+    let call = if destination.is_some() {
+        quote!(contract_into)
+    } else {
+        quote!(contract)
+    };
+    let destination = destination.map(|dest| quote!(#dest,));
     // No left-hand side: the rank-0 result's single element.
     let scalar = notation
         .output
@@ -681,12 +711,12 @@ fn expand(input: TokenStream) -> Result<TokenStream> {
         .then(|| quote!(.and_then(|scalar| scalar.scalar(__symtn_engine).map_err(::core::convert::Into::into))));
     Ok(quote! {
         {
-            use ::symtn_network::NetworkOperand as _;
+            use ::symtn_network::__macros::Operand as _;
             // Reborrowed, so a `&mut` engine or execution-context binding
             // stays usable after the call, and the scalar readback runs on the
             // same context (and its options) as the contraction.
             let __symtn_engine = &mut *(#engine);
-            (#network).contract(__symtn_engine, &#operands)
+            (#network).#call(__symtn_engine, &#operands, #destination)
                 #scalar
         }
     })

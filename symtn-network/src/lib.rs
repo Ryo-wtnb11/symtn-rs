@@ -26,6 +26,7 @@
 //! [`Network::contract`] runs the same pipeline eagerly through the
 //! process's topology-keyed plan cache ([`plan_cache`]); each engine keeps
 //! the step results of its calls for the next one.
+//! [`Network::contract_into`] does so into an existing tensor.
 //!
 //! There is **no einsum-string parser**: labels are per-operand
 //! identifier lists given to [`Network::new`] and lower directly to
@@ -69,6 +70,8 @@ mod braiding_probe;
 #[path = "../tests/support/injected_generic.rs"]
 mod injected_generic;
 
+#[doc(hidden)]
+pub mod __macros;
 #[doc(hidden)]
 pub mod __planar;
 mod cost;
@@ -172,6 +175,8 @@ pub use tree::ContractionTree;
 /// | `[i; k] := …` | a new tensor, codomain `i`, domain `k` (the output's `;` position) |
 /// | `[i, k] := …`, `[i k] := …` | a new tensor with every leg in the codomain |
 /// | `[] := …` | a rank-0 tensor |
+/// | `c[i; k] = …` | writes into the existing tensor `c`; returns `()` |
+/// | `c[i; k] += …`, `c[i; k] -= …` | adds to `c`, or subtracts from it |
 /// | no left-hand side | every label contracted; returns the scalar `D` through [`symtn::Tensor::scalar`] on the same engine, so it needs a Host tensor over multiplicity-free sectors (as does `[] :=` followed by `.scalar(engine)`); checked-generic operands (e.g. SU(N)) and CUDA operands write `[] :=` and keep the rank-0 tensor |
 /// | `a[i, j; k]` | operand `a`, labels in its leg order; the `;` must sit at its codomain rank, checked at run time |
 /// | `a[i, j]` (no `;`) | every leg of `a` in the codomain: `a` must have domain rank 0 |
@@ -184,8 +189,8 @@ pub use tree::ContractionTree;
 /// Labels are identifiers, separated by `,` or spaces. Compile errors, each
 /// with a hint: a label repeated within one operand (an intra-operand trace,
 /// use `Tensor::trace_pairs` first), a label on three legs (a
-/// hyperedge), a sum (`+`, `-`), a scalar factor, `=` and `+=` (a `Network`
-/// has no destination API), an unpaired or unknown label, an indexed
+/// hyperedge), a sum (`+`, `-`), a scalar factor, an unpaired or unknown
+/// label, an indexed
 /// operand such as `w[0][i; j]` (write `(w[0])[i; j]`), and a named output
 /// `c[i; k] := …` (write `let c = contract!(&mut engine, [i; k] := …)?`).
 ///
@@ -193,6 +198,29 @@ pub use tree::ContractionTree;
 /// `Result<D, T::Error>` without a left-hand side): an operand whose tensor
 /// does not match its written labels or `;` split is a run-time error,
 /// decided before the plan lookup.
+///
+/// On a Fermionic rule a contraction carries the supertrace sign, as in
+/// `@tensor`; [`planar!`] is the composition, without it.
+///
+/// # Writing into an existing tensor
+///
+/// `=`, `+=` and `-=` call [`Network::contract_into`]: the last contraction
+/// writes into `c`, without a tensor for the result. Use them where a loop
+/// writes or adds up results of one shape. `c` is a name, a field chain, or
+/// `(expr)` for another place such as `(sites[0])`, and may be a mutable
+/// reference. A call that is refused, for example because `c` has another
+/// space, leaves `c` unchanged. `c` cannot also be an operand: that is a
+/// borrow error. Tracked tensors are immutable, so they are refused.
+///
+/// `c` must own its data. A clone shares the data of the original, and so may
+/// the result of a single operand, `[i; j] := a[i; j]`; writing into such a
+/// tensor is refused. `a.scale(engine, one)?`, multiplying by one, copies the
+/// data instead (after `materialize` if it is a `conj`).
+///
+/// A generic function that writes into a tensor is written over `R, D, S` with
+/// the bound `Tensor<R, D, S>: NetworkOperand<Error = Error>`, as in the table
+/// of [`TensorStore`](symtn::bounds::TensorStore); one over
+/// `T: NetworkOperand` can only use `:=`.
 ///
 /// The expansion names `::symtn_network`, so the calling crate must depend
 /// on `symtn-network` under that name.
@@ -215,7 +243,23 @@ pub use tree::ContractionTree;
 /// let trace: f64 = contract!(&mut engine, a[i; j] * b[j; i])?;
 /// let rank0 = contract!(&mut engine, [] := a[i; j] * b[j; i])?;
 /// assert!((trace - rank0.scalar(&mut engine)?).abs() <= 1e-12 * trace.abs().max(1.0));
+///
+/// let mut sum = a.zeros_like(&mut engine)?;
+/// contract!(&mut engine, sum[i; k] += a[i; j] * b[j; k])?; // sum = a b
+/// contract!(&mut engine, sum[i; k] -= b[i; j] * a[j; k])?; // sum = a b - b a
+/// # let ba = contract!(&mut engine, [i; k] := b[i; j] * a[j; k])?;
+/// # let expected = c.sub(&mut engine, &ba)?;
+/// # assert!(sum.sub(&mut engine, &expected)?.norm(&mut engine)? <= 1e-12 * c.norm(&mut engine)?);
 /// # Ok(())
+/// # }
+/// ```
+///
+/// A destination that is also an operand does not compile:
+///
+/// ```compile_fail,E0502
+/// # use symtn::{Tensor, sector::U1};
+/// # fn f(engine: &mut symtn::CpuEngine, c: &mut Tensor<U1, f64>, b: &Tensor<U1, f64>) {
+/// let _ = symtn_network::contract!(engine, c[i; k] += c[i; j] * b[j; k]);
 /// # }
 /// ```
 pub use symtn_macros::contract;

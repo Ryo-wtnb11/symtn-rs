@@ -1,5 +1,5 @@
 use super::*;
-use symtn::ExecContext;
+use symtn::{Dest, ExecContext};
 
 /// A [`Network`] with a resolved contraction order for concrete operand
 /// shapes. Inspect the order via [`Self::plan`] and its slicing via
@@ -689,7 +689,8 @@ impl PlannedNetwork {
             )));
         }
         S::admit_operands(engines, tensors, !self.schedule.steps.is_empty())?;
-        self.execute_unmetered(engines, tensors, workspace, false)
+        self.execute_unmetered(engines, tensors, workspace, None, false)
+            .map(owned_output)
     }
 
     /// [`Self::execute`] after its operand count, admission and the
@@ -700,14 +701,15 @@ impl PlannedNetwork {
         engines: &mut symtn::Engines<'_>,
         tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
-    ) -> Result<Tensor<R, D, S>, Error>
+        destination: Option<Dest<'_, Tensor<R, D, S>, D>>,
+    ) -> Result<Option<Tensor<R, D, S>>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
-        self.execute_unmetered(engines, tensors, workspace, true)
+        self.execute_unmetered(engines, tensors, workspace, destination, true)
     }
 
     fn execute_unmetered<R, D, S>(
@@ -715,15 +717,23 @@ impl PlannedNetwork {
         engines: &mut symtn::Engines<'_>,
         tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
+        destination: Option<Dest<'_, Tensor<R, D, S>, D>>,
         preflighted: bool,
-    ) -> Result<Tensor<R, D, S>, Error>
+    ) -> Result<Option<Tensor<R, D, S>>, Error>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
-        match self.execute_with_workspace_meter(engines, tensors, workspace, None, preflighted) {
+        match self.execute_with_workspace_meter(
+            engines,
+            tensors,
+            workspace,
+            destination,
+            None,
+            preflighted,
+        ) {
             Ok(result) => Ok(result),
             Err(MeteredNetworkError::Tensor(error)) => Err(error),
             Err(MeteredNetworkError::Payload(_)) => {
@@ -732,14 +742,17 @@ impl PlannedNetwork {
         }
     }
 
+    /// Runs the schedule; the last operation writes into `destination` when
+    /// there is one, and the result is then `None`.
     pub(super) fn execute_with_workspace_meter<R, D, S>(
         &self,
         engines: &mut symtn::Engines<'_>,
         tensors: &[&Tensor<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
+        mut destination: Option<Dest<'_, Tensor<R, D, S>, D>>,
         mut meter: Option<&mut PayloadMeter>,
         preflighted: bool,
-    ) -> std::result::Result<Tensor<R, D, S>, MeteredNetworkError<Error>>
+    ) -> std::result::Result<Option<Tensor<R, D, S>>, MeteredNetworkError<Error>>
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D>,
@@ -905,23 +918,28 @@ impl PlannedNetwork {
                 &step.codomain,
                 &step.domain,
             );
-            let contracted = contract_step(engines, lhs, rhs, buffer, spec)?;
+            let last = step_index + 1 == self.schedule.steps.len();
+            let given = destination.take_if(|_| last);
+            let target = given.or_else(|| buffer.as_mut().map(Dest::overwrite));
+            let result = contract_step(engines, lhs, rhs, target, spec)?.or_else(|| buffer.take());
             if let Some(meter) = meter.as_deref_mut() {
                 let mut payloads =
                     retained_payloads.expect("meter requires retained payload snapshot");
-                payloads.push(__network::network_owned_payload(contracted.get(buffer)));
+                payloads.push(result.as_ref().and_then(__network::network_owned_payload));
                 meter
                     .observe(slots, producers, &payloads)
                     .map_err(MeteredNetworkError::Payload)?;
             }
-            let result = contracted.take(buffer);
             let lhs = scheduled(slots[step.lhs_slot].take());
             let lhs_producer = producers[step.lhs_slot].take();
             let rhs = scheduled(slots[step.rhs_slot].take());
             let rhs_producer = producers[step.rhs_slot].take();
             return_typed_intermediate(intermediates, lhs, lhs_producer, reuse_enabled);
             return_typed_intermediate(intermediates, rhs, rhs_producer, reuse_enabled);
-            slots[step.result_slot] = Some(result);
+            if result.is_none() {
+                return Ok(None); // in the caller's destination
+            }
+            slots[step.result_slot] = result;
             producers[step.result_slot] = Some(step_index);
             if let Some(meter) = meter.as_deref_mut() {
                 let payloads = intermediate_payloads(intermediates);
@@ -931,6 +949,17 @@ impl PlannedNetwork {
             }
         }
         let result = scheduled(slots[self.schedule.final_slot].as_ref());
+        // No step took it: the network is one operand.
+        if let Some(destination) = destination {
+            match &self.schedule.final_permutation {
+                Some((codomain, domain)) => {
+                    result.permute_into(engines, codomain, domain, destination)?
+                }
+                // Needs no braiding, as the operand returned unchanged below.
+                None => result.repartition_into(engines, destination)?,
+            }
+            return Ok(None);
+        }
         if let Some((codomain, domain)) = &self.schedule.final_permutation {
             let output = result.permute(engines, codomain, domain)?;
             if let Some(meter) = meter {
@@ -943,9 +972,9 @@ impl PlannedNetwork {
             let input = scheduled(slots[self.schedule.final_slot].take());
             let producer = producers[self.schedule.final_slot].take();
             return_typed_intermediate(intermediates, input, producer, reuse_enabled);
-            Ok(output)
+            Ok(Some(output))
         } else {
-            Ok(scheduled(slots[self.schedule.final_slot].take()))
+            Ok(Some(scheduled(slots[self.schedule.final_slot].take())))
         }
     }
 }
@@ -958,6 +987,11 @@ impl PlannedNetwork {
 /// succeeds; so every scheduled slot holds a tensor when it is read.
 fn scheduled<T>(slot: Option<T>) -> T {
     slot.expect("compile_schedule proves every scheduled slot is live")
+}
+
+/// The output of an execution without a destination, which always returns one.
+pub(super) fn owned_output<T>(output: Option<T>) -> T {
+    output.expect("only a destination takes the output")
 }
 
 fn return_typed_intermediate<R, D, S>(

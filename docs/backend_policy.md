@@ -256,12 +256,13 @@ output transform runs as a second stage from the core result, a temporary
 on the GEMM sites allocated per call, as the tree transforms do. alpha and
 beta ride the stage that writes the destination, as on one device. `planar_contract` stays Host only, and
 stacks have no `Mixed` implementation.
-`Network::contract`, `PlannedNetwork::execute` and `contract!` accept
-`Mixed` operands: each step is that eager contraction, so every
+`Network::contract`, `Network::contract_into`, `PlannedNetwork::execute` and
+`contract!` accept `Mixed` operands: each step is that eager contraction, so every
 intermediate and the result lie where the rule above puts them. A step
 destination kept from an earlier call is overwritten only when the step's
 operands have the residencies it was made from; otherwise the step runs
-owned, so no residency depends on the workspace's history. A sliced plan is
+owned, so no residency depends on the workspace's history. The destination of
+`Network::contract_into` keeps its residency. A sliced plan is
 `UnsupportedOnDevice` on `Mixed`, as on CUDA.
 Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block

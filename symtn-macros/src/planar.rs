@@ -7,12 +7,13 @@
 //! `src/planar/analyzers.jl:get_possible_planar_indices`).
 
 use proc_macro2::{Span, TokenStream};
-use quote::{quote, quote_spanned};
+use quote::quote;
 use syn::ext::IdentExt;
-use syn::spanned::Spanned;
 use syn::{Error, Ident, Result};
 
-use super::{Assign, Contraction, Labels, Macro, Notation, Operand, Product};
+use super::{
+    lower_destination, lower_operands, Contraction, Labels, Macro, Notation, Operand, Product,
+};
 
 pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     let Contraction { engine, notation } = syn::parse::Parser::parse2(
@@ -21,35 +22,30 @@ pub(super) fn expand(input: TokenStream) -> Result<TokenStream> {
     )?;
     let steps = steps(&notation)?;
     let operands = &notation.operands;
-    let tensors = operands.iter().map(|operand| &operand.tensor);
     let conj = operands.iter().map(|operand| operand.conj);
     let written = operands.iter().map(|operand| operand.labels.legs());
     let names = operands.iter().map(Operand::name);
-    let (call, destination) = match &notation.destination {
-        Some((destination, assign)) => {
-            let dest = match assign {
-                Assign::Overwrite => quote!(Dest::overwrite),
-                Assign::Add => quote!(Dest::accumulate),
-                Assign::Subtract => quote!(subtract),
-            };
-            // A borrow error points at the tensor, not at the macro.
-            let tensor = &destination.tensor;
-            let out = quote_spanned!(tensor.span()=> (#tensor).__planar_destination());
-            let (legs, name) = (destination.labels.legs(), destination.name());
-            let dest = quote!((::symtn_network::__planar::#dest(#out), #legs, #name),);
-            (quote!(contract_into), dest)
-        }
-        None if notation.output.is_some() => (quote!(contract), quote!()),
+    let destination = notation.destination.as_ref().map(|(destination, _)| {
+        let dest = lower_destination(&notation);
+        let (legs, name) = (destination.labels.legs(), destination.name());
+        quote!((#dest, #legs, #name),)
+    });
+    let call = if destination.is_some() {
+        quote!(contract_into)
+    } else if notation.output.is_some() {
+        quote!(contract)
+    } else {
         // The rank-0 result's single element.
-        None => (quote!(scalar), quote!()),
+        quote!(scalar)
     };
+    let tensors = lower_operands(&notation);
     Ok(quote! {
         {
-            use ::symtn_network::__planar::Operand as _;
+            use ::symtn_network::__macros::Operand as _;
             // No name is introduced here: the operand expressions see this scope.
             // The engine comes last, so an operand expression may use it.
             ::symtn_network::__planar::#call(
-                [#((#tensors).__planar_operand()),*],
+                #tensors,
                 [#(#conj),*],
                 [#(#written),*],
                 [#(#names),*],

@@ -109,9 +109,12 @@ this page records intentional differences.
 - **Narrow index macro.** `network!` builds a `Network` from index
   notation and `contract!` wraps it with `Network::contract`; traces,
   hyperedges, sums and scalar factors are compile errors. Why: the macro is
-  syntax for a `Network`, whose labels each join exactly two legs and which
-  has no destination API, so a structure `Network::new` would refuse is
-  refused at compile time instead.
+  syntax for a `Network`, whose labels each join exactly two legs, so a
+  structure `Network::new` would refuse is refused at compile time instead.
+  `=`, `+=` and `-=` write into an existing tensor through
+  `Network::contract_into`; that tensor cannot also be an operand, because
+  Rust has no mutable and shared borrow of one tensor at the same time.
+  Contract into a new tensor with `:=` first, then add or subtract it.
 - **One planar macro.** `planar!` is TensorKit's `@planar` and `@plansor` in
   one: the value of the planar contraction on every rule, which on a bosonic
   rule equals `contract!`'s and on a Fermionic rule is the composition, without
@@ -129,9 +132,8 @@ this page records intentional differences.
     `planar!` calls is the same.
   - The engine expression is evaluated after the operands, so that an operand
     may be computed with the same engine.
-  - The destination of `=`, `+=` and `-=` cannot also be a factor. Why: Rust
-    has no mutable and shared borrow of one tensor at the same time. Contract
-    into a new tensor with `:=` first, then add or subtract it.
+  - The destination of `=`, `+=` and `-=` cannot also be a factor, as in
+    `contract!`.
   - Scalar factors, sums, `τ` and the planar trace are compile errors that
     name another way to write them.
 

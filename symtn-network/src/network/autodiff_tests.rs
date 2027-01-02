@@ -615,6 +615,38 @@ fn tracked_sliced_execution_refused() {
     assert_eq!((after.hits, after.misses), (before.hits, before.misses));
 }
 
+/// A tracked destination is refused before the plan lookup, so no step is
+/// recorded.
+#[test]
+fn tracked_destination_refused() {
+    if crate::isolation::run_isolated_or_return(
+        "SYMTN_NETWORK_TRACKED_DESTINATION_REFUSED",
+        "network::autodiff_tests::tracked_destination_refused",
+    ) {
+        return;
+    }
+    let engine = &mut CpuEngine::serial();
+    let v = &u1_leg();
+    let x = Tensor::<U1, f64>::rand_with_seed(engine, [v], [v], 1).unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let s = &mut ad.session(engine).unwrap();
+    let (a, mut c) = (s.variable(&x).unwrap(), s.variable(&x).unwrap());
+    let before = plan_cache::stats();
+    let steps = crate::probe::record();
+    let refused = Error::UnsupportedAutodiff {
+        operation: "Network::contract_into",
+    };
+    assert_eq!(
+        contract!(s, c[i; k] += a[i; j] * a[j; k]).unwrap_err(),
+        refused
+    );
+    assert_eq!(contract!(s, c[i; j] = a[i; j]).unwrap_err(), refused);
+    assert_eq!(steps.get(crate::probe::Event::ContractStep), 0);
+    let after = plan_cache::stats();
+    assert_eq!((after.hits, after.misses), (before.hits, before.misses));
+    assert_eq!(s.value(&c).unwrap().dense_data(), x.dense_data());
+}
+
 /// The function set generic over the storage records on tracked tensors and
 /// gives the concrete Host values.
 #[test]
