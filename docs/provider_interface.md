@@ -506,9 +506,10 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
   braiding; an anyonic or fusion-only table is refused with
   `UnsupportedContractionBraiding`.
 - Ordinary arbitrary-axis `contract` requires symmetric braiding. For
-  anyonic rules use `planar_contract` with a crossing-free specification,
-  or explicit `transpose` followed by `compose` or `compose_into`. General table-rule network
-  execution and stacked contraction and composition are not supported.
+  anyonic rules use `planar_contract` with a crossing-free specification (or
+  `symtn-network`'s `planar!`, which writes it from labels), or explicit
+  `transpose` followed by `compose` or `compose_into`. General table-rule
+  network execution and stacked contraction and composition are not supported.
 - A fusion-only table reports `NoBraiding`. Operations needing R or twist
   return a typed error before querying the provider.
 - Uploading a complex-symbol payload with `place` provides storage only.

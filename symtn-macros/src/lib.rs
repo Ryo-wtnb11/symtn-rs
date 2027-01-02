@@ -1,10 +1,13 @@
 #![forbid(unsafe_code)]
 
-//! The `contract!` and `network!` index-notation macros. Use them through
-//! their re-exports `symtn_network::contract!` and `symtn_network::network!`,
-//! which document the notation; the expansions name `::symtn_network` by
-//! absolute path. Both share one parser and one lowering of the notation to
-//! its `Network`; `contract!` adds only the engine and the contraction call.
+//! The `contract!`, `network!` and `planar!` index-notation macros. Use them
+//! through their re-exports in `symtn_network`, which document the notation;
+//! the expansions name `::symtn_network` by absolute path. All share one
+//! parser. `contract!` and `network!` share one lowering of the notation to
+//! its `Network`, to which `contract!` adds only the engine and the
+//! contraction call; `planar!` lowers to pairwise planar contractions.
+
+mod planar;
 
 use std::collections::HashMap;
 
@@ -35,11 +38,21 @@ pub fn network(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
         .into()
 }
 
+/// Contracts tensors written in index notation without crossing legs; see
+/// `symtn_network::planar!`.
+#[proc_macro]
+pub fn planar(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    planar::expand(input.into())
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Which macro is parsing, for its error messages.
 #[derive(Clone, Copy)]
 enum Macro {
     Contract,
     Network,
+    Planar,
 }
 
 impl Macro {
@@ -47,6 +60,7 @@ impl Macro {
         match self {
             Self::Contract => "contract!",
             Self::Network => "network!",
+            Self::Planar => "planar!",
         }
     }
 
@@ -55,6 +69,21 @@ impl Macro {
         match self {
             Self::Contract => format!("`let {name} = contract!(&mut engine, [i; k] := …)?`"),
             Self::Network => "`let (network, operands) = network!([i; k] := …)`".to_owned(),
+            Self::Planar => format!("`let {name} = planar!(&mut engine, [i; k] := …)?`"),
+        }
+    }
+
+    /// The refusal of writing into an existing tensor.
+    fn no_destination(self, operator: &str) -> String {
+        match self {
+            Self::Planar => format!(
+                "planar! cannot write into an existing tensor with `{operator}` yet; hint: \
+                 create a new tensor with `:=`, or call `Tensor::planar_contract_into`"
+            ),
+            Self::Contract | Self::Network => format!(
+                "`{operator}` is not supported: a Network has no destination API; \
+                 hint: create a new tensor with `:=`"
+            ),
         }
     }
 }
@@ -65,13 +94,20 @@ struct Labels {
     split: Option<usize>,
 }
 
+impl Labels {
+    /// Without `;`, every leg is in the codomain.
+    fn codomain_rank(&self) -> usize {
+        self.split.unwrap_or(self.labels.len())
+    }
+}
+
 struct Operand {
     tensor: TokenStream,
     conj: bool,
     labels: Labels,
 }
 
-/// The index-notation expression both macros take: an optional left-hand
+/// The index-notation expression every macro takes: an optional left-hand
 /// side and the product of operands.
 struct Notation {
     output: Option<Labels>,
@@ -112,10 +148,15 @@ impl Parse for Labels {
 }
 
 fn scalar_factor(span: Span, which: Macro) -> Error {
+    let yet = if matches!(which, Macro::Planar) {
+        " yet"
+    } else {
+        ""
+    };
     Error::new(
         span,
         format!(
-            "{} does not take scalar factors; \
+            "{} does not take scalar factors{yet}; \
              hint: scale the result with `Tensor::scale`",
             which.name()
         ),
@@ -123,11 +164,37 @@ fn scalar_factor(span: Span, which: Macro) -> Error {
 }
 
 impl Operand {
+    /// The operand as written, for messages.
+    fn name(&self) -> String {
+        let mut name = self.tensor.to_string();
+        for (spaced, written) in [(" . ", "."), (" [", "["), (" (", "("), (" ?", "?")] {
+            name = name.replace(spaced, written);
+        }
+        if self.conj {
+            format!("conj({name})")
+        } else {
+            name
+        }
+    }
+
     fn parse(input: ParseStream, which: Macro) -> Result<Self> {
         if input.peek(Lit) || input.peek(Token![-]) {
             return Err(scalar_factor(input.span(), which));
         }
         let start = input.span();
+        let parenthesized = input.peek(token::Paren);
+        if parenthesized && matches!(which, Macro::Planar) {
+            let ahead = input.fork();
+            let content;
+            parenthesized!(content in ahead);
+            if !ahead.peek(token::Bracket) && Self::parse(&content, which).is_ok() {
+                return Err(Error::new(
+                    start,
+                    "planar! does not take a product in parentheses yet; hint: contract it \
+                     first with its own `planar!`",
+                ));
+            }
+        }
         let (tensor, conj) = if input.peek(Ident) && input.peek2(token::Paren) && {
             let fork = input.fork();
             fork.parse::<Ident>()? == "conj"
@@ -184,6 +251,14 @@ impl Operand {
         if !input.peek(token::Bracket) {
             return Err(scalar_factor(start, which));
         }
+        if matches!(which, Macro::Planar) && !parenthesized && tensor.to_string() == "tau" {
+            return Err(Error::new(
+                start,
+                "`tau` is reserved in planar! for the crossing of two legs, which it does not \
+                 have yet; hint: cross legs with `Tensor::braid`, and write a tensor of that \
+                 name as `(tau)[i; j]`",
+            ));
+        }
         let content;
         bracketed!(content in input);
         if input.peek(token::Bracket) {
@@ -203,23 +278,26 @@ impl Operand {
     }
 }
 
-impl Parse for Contraction {
-    fn parse(input: ParseStream) -> Result<Self> {
-        let missing_engine = "contract! takes the caller's engine first; \
-             hint: write `contract!(&mut engine, [i; k] := …)`";
+impl Contraction {
+    fn parse(input: ParseStream, which: Macro) -> Result<Self> {
+        let name = which.name();
+        let missing_engine = format!(
+            "{name} takes the caller's engine first; \
+             hint: write `{name}(&mut engine, [i; k] := …)`"
+        );
         if input.peek(token::Bracket) {
-            return Err(input.error(missing_engine));
+            return Err(input.error(&missing_engine));
         }
         let engine: Expr = input
             .parse()
-            .map_err(|error| Error::new(error.span(), missing_engine))?;
+            .map_err(|error| Error::new(error.span(), &missing_engine))?;
         if !input.peek(Token![,]) {
-            return Err(input.error(missing_engine));
+            return Err(input.error(&missing_engine));
         }
         input.parse::<Token![,]>()?;
         Ok(Self {
             engine,
-            notation: Notation::parse(input, Macro::Contract)?,
+            notation: Notation::parse(input, which)?,
         })
     }
 }
@@ -240,19 +318,13 @@ impl Notation {
             bracketed!(content in input);
             let output: Labels = content.parse()?;
             if input.peek(Token![+=]) {
-                return Err(input.error(
-                    "`+=` is not supported: a Network has no destination API; \
-                     hint: create a new tensor with `:=`",
-                ));
+                return Err(input.error(which.no_destination("+=")));
             }
             if input.peek(Token![:]) && input.peek2(Token![=]) {
                 input.parse::<Token![:]>()?;
                 input.parse::<Token![=]>()?;
             } else if input.peek(Token![=]) {
-                return Err(input.error(
-                    "`=` is not supported: a Network has no destination API; \
-                     hint: create a new tensor with `:=`",
-                ));
+                return Err(input.error(which.no_destination("=")));
             } else {
                 return Err(input.error("expected `:=` after the left-hand side"));
             }
@@ -261,6 +333,24 @@ impl Notation {
             None
         };
         let mut operands = vec![Operand::parse(input, which)?];
+        if matches!(which, Macro::Planar) && output.is_none() {
+            for (operator, written) in [
+                ("=", input.peek(Token![=])),
+                ("+=", input.peek(Token![+=])),
+                ("-=", input.peek(Token![-=])),
+            ] {
+                if written {
+                    return Err(input.error(which.no_destination(operator)));
+                }
+            }
+            if !input.peek(Token![:]) {
+                return Err(Error::new_spanned(
+                    &operands[0].tensor,
+                    "planar! does not return a scalar yet; hint: write `[] := …` and read the \
+                     result with `Tensor::scalar`",
+                ));
+            }
+        }
         if output.is_none()
             && (input.peek(Token![:]) || input.peek(Token![=]) || input.peek(Token![+=]))
         {
@@ -320,12 +410,17 @@ fn validate(contraction: &Notation, which: Macro) -> Result<()> {
                 Vec::new()
             });
             if site != Site::Output && occurrences.iter().any(|&(s, _)| s == site) {
+                let hint = if matches!(which, Macro::Planar) {
+                    " yet; hint: on a symmetric braiding, trace it first with \
+                     `Tensor::trace_pairs`"
+                } else {
+                    "; hint: trace it first with `Tensor::trace_pairs`"
+                };
                 return Err(Error::new_spanned(
                     label,
                     format!(
                         "label `{label}` is repeated within one operand (an intra-operand \
-                         trace), which {name} does not take; hint: trace it first with \
-                         `Tensor::trace_pairs`"
+                         trace), which {name} does not take{hint}"
                     ),
                 ));
             }
@@ -343,9 +438,14 @@ fn validate(contraction: &Notation, which: Macro) -> Result<()> {
                     format!(
                         "label `{third}` appears {} times (a hyperedge); a label joins \
                          exactly two legs: two operand legs (contracted) or one operand leg \
-                         and the left-hand side (open), and a Network has no \
-                         hyperedges; hint: give each contracted leg pair its own label",
-                        occurrences.len()
+                         and the left-hand side (open){}; hint: give each contracted leg pair \
+                         its own label",
+                        occurrences.len(),
+                        if matches!(which, Macro::Planar) {
+                            ""
+                        } else {
+                            ", and a Network has no hyperedges"
+                        }
                     ),
                 ));
             }
@@ -399,11 +499,10 @@ fn lower_network(notation: &Notation) -> TokenStream {
         .iter()
         .map(|operand| label_strings(&operand.labels));
     let conj = notation.operands.iter().map(|operand| operand.conj);
-    // An operand written without `;` has every leg in the codomain.
-    let splits = notation.operands.iter().map(|operand| {
-        let labels = &operand.labels;
-        labels.split.unwrap_or(labels.labels.len())
-    });
+    let splits = notation
+        .operands
+        .iter()
+        .map(|operand| operand.labels.codomain_rank());
     let (output, output_split) = match &notation.output {
         Some(labels) => (label_strings(labels), labels.split),
         None => (quote!(::std::vec::Vec::<&'static str>::new()), None),
@@ -457,7 +556,10 @@ fn expand_network(input: TokenStream) -> Result<TokenStream> {
 }
 
 fn expand(input: TokenStream) -> Result<TokenStream> {
-    let Contraction { engine, notation } = syn::parse2(input)?;
+    let Contraction { engine, notation } = syn::parse::Parser::parse2(
+        |input: ParseStream| Contraction::parse(input, Macro::Contract),
+        input,
+    )?;
     let network = lower_network(&notation);
     let operands = lower_operands(&notation);
     // No left-hand side: the rank-0 result's single element.

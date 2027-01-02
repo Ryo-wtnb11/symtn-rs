@@ -31,7 +31,8 @@
 //! identifier lists given to [`Network::new`] and lower directly to
 //! [`NetworkIR`]. [`network!`] writes the same network in index notation,
 //! checks its label structure at compile time, and returns it with its
-//! operands; [`contract!`] also contracts it.
+//! operands; [`contract!`] also contracts it. [`planar!`] contracts two tensors
+//! in the same notation without crossing legs, which anyonic rules need.
 //!
 //! ## Path search and slicing
 //!
@@ -68,6 +69,8 @@ mod braiding_probe;
 #[path = "../tests/support/injected_generic.rs"]
 mod injected_generic;
 
+#[doc(hidden)]
+pub mod __planar;
 mod cost;
 mod error;
 mod ir;
@@ -216,6 +219,89 @@ pub use tree::ContractionTree;
 /// # }
 /// ```
 pub use symtn_macros::contract;
+
+/// Contracts two tensors written in index notation without crossing legs,
+/// like TensorKit's `@planar`:
+/// `planar!(&mut engine, [i; k] := a[i; j] * b[j; k])?`.
+///
+/// It takes tensors over every rule, anyonic ones included, for which
+/// [`contract!`] has no meaning: it runs
+/// [`Tensor::planar_contract`](symtn::Tensor::planar_contract), and the axis
+/// numbers of its [`ContractSpec`](symtn::ContractSpec) come from the labels.
+/// An expression that would cross legs is a compile error.
+///
+/// | Written | Meaning |
+/// |---|---|
+/// | `[i; k] := …` | a new tensor, codomain `i`, domain `k` |
+/// | `[i, k] := …`, `[i k] := …` | a new tensor with every leg in the codomain |
+/// | `[] := …` | a rank-0 tensor |
+/// | `a[i, j; k]` | operand `a`, labels in its leg order; the `;` must sit at its codomain rank, checked at run time |
+/// | `conj(a)[i; j]` | the adjoint of `a`, labels in `a`'s own leg order |
+/// | `svd.u[i; s]`, `(expr)[i; s]` | a field chain, or any other expression in parentheses (`?` inside is the caller's) |
+/// | a label on both operands | contracted; on one operand and the left-hand side: open |
+///
+/// # When legs do not cross
+///
+/// The boundary of a tensor is the circle of its codomain labels followed by
+/// its domain labels in reverse: `a[i, j; k, l]` has the boundary
+/// `i, j, l, k`. Two rules decide, and the compile error names the labels:
+///
+/// - the contracted labels are next to each other on the boundary of each
+///   operand, and the second operand meets them in reverse order;
+/// - the boundary of the left-hand side is the boundary of what stays open,
+///   the rest of the first operand and then the rest of the second, read from
+///   any starting point. The `;` may sit anywhere.
+///
+/// # Differences from `contract!`
+///
+/// - On a bosonic rule the two return the same tensor. On a Fermionic rule
+///   `planar!` is the composition, without the supertrace sign.
+/// - Host tensors only: a device tensor is refused with
+///   `Error::UnsupportedOnDevice`, and a tracked one with
+///   `Error::UnsupportedAutodiff`.
+/// - No plan and no cache.
+///
+/// Not available yet, each a compile error with a hint: three or more
+/// tensors, two tensors without a common label, a result without a left-hand
+/// side, writing into an existing tensor (`=`, `+=`, `-=`), scalar factors,
+/// sums, a trace within one operand, and the crossing `tau`.
+///
+/// An operand whose tensor does not match its written labels or `;` is a
+/// run-time [`Error::InvalidArgument`](symtn::Error::InvalidArgument), decided
+/// before anything is computed. Operands are evaluated once, in written order,
+/// and the engine after them, so an operand expression may use the engine.
+/// The calling crate must depend on `symtn-network` under that name.
+///
+/// ```
+/// use symtn::sector::{object, Anyon};
+/// use symtn::{Complex64, CpuEngine, Error, GradedSpace, Tensor};
+/// use symtn_network::planar;
+///
+/// # fn main() -> Result<(), Error> {
+/// // A leg that carries the Fibonacci anyon τ with degeneracy 2.
+/// let v = GradedSpace::new(Anyon::fibonacci(), [(object(1), 2)])?;
+///
+/// let mut engine = CpuEngine::serial();
+/// let gate = Tensor::<_, Complex64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v], 1)?;
+/// // A two-site tensor: bond and site on each side. The site `d` is a dual leg
+/// // because it stands in the domain and meets the domain of the gate.
+/// let theta =
+///     Tensor::<_, Complex64>::rand_with_seed(&mut engine, [&v, &v], [&v, &v.dual()?], 2)?;
+/// let next = planar!(&mut engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, c; r, d])?;
+/// assert_eq!((next.codomain_rank(), next.domain_rank()), (2, 2));
+/// # Ok(())
+/// # }
+/// ```
+///
+/// Labels in an order that crosses legs do not compile:
+///
+/// ```compile_fail
+/// # use symtn::{Error, Tensor, sector::U1};
+/// # fn f(engine: &mut symtn::CpuEngine, gate: &Tensor<U1, f64>, theta: &Tensor<U1, f64>) {
+/// let _ = symtn_network::planar!(engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, d; r, c]);
+/// # }
+/// ```
+pub use symtn_macros::planar;
 
 /// The [`Network`] of an index-notation expression, with its operands:
 /// `let (network, operands) = network!([i; k] := a[i; j] * b[j; k]);`.

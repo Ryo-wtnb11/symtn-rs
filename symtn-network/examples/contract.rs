@@ -1,13 +1,16 @@
 //! Network contraction: one MPS environment update, `E' = A^dagger (E (x) O) A`,
 //! written with `contract!` (including a `conj` operand), as a `Network` from
 //! `network!`, as a `Network::plan` with a chosen optimizer, and as a plan
-//! `Sliced` over one bond label.
+//! `Sliced` over one bond label. Then a gate on two Fibonacci anyons, written
+//! with `planar!`.
 //!
 //! Run with `cargo run -p symtn-network --example contract`.
 
-use symtn::sector::{charge, U1};
-use symtn::{CpuEngine, Error, GradedSpace, Tensor};
-use symtn_network::{contract, network, GreedyDenseOptimizer, NetworkExecutionWorkspace, Sliced};
+use symtn::sector::{charge, object, Anyon, U1};
+use symtn::{Complex64, CpuEngine, Error, GradedSpace, Tensor};
+use symtn_network::{
+    contract, network, planar, GreedyDenseOptimizer, NetworkExecutionWorkspace, Sliced,
+};
 
 type T = Tensor<U1, f64>;
 
@@ -47,6 +50,32 @@ fn main() -> Result<(), Error> {
 
     let (steps, cost) = (planned.plan().steps().len(), planned.plan().total_cost());
     println!("plan: {steps} pairwise steps, cost {cost}; sliced into {pieces} pieces");
+
+    fibonacci(engine)?;
     println!("contract: assertions passed");
+    Ok(())
+}
+
+/// Anyons have no permutation of legs, so their contractions are written with
+/// `planar!`, which refuses an expression that crosses legs at compile time.
+fn fibonacci(engine: &mut CpuEngine) -> Result<(), Error> {
+    type A = Tensor<Anyon, Complex64>;
+    let site = GradedSpace::new(Anyon::fibonacci(), [(object(1), 1)])?;
+    let bond = GradedSpace::new(Anyon::fibonacci(), [(object(0), 2), (object(1), 3)])?;
+
+    // A two-site tensor, the left bond and site against the right ones. Its
+    // second site stands in the domain, so that leg is the dual of `site`.
+    let theta = A::rand_with_seed(engine, [&bond, &site], [&bond, &site.dual()?], 4)?;
+
+    // A unitary gate on the two sites keeps the norm.
+    let random = A::rand_with_seed(engine, [&site, &site], [&site, &site], 5)?;
+    let gate = random.left_polar(engine, &[0, 1], &[2, 3])?.w;
+    let next = planar!(engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, c; r, d])?;
+    let norm = theta.norm(engine)?;
+    assert!((next.norm(engine)? - norm).abs() < 1e-12 * norm);
+
+    // The adjoint gate undoes it.
+    let back = planar!(engine, [l, c; r, d] := conj(gate)[a, b; c, d] * next[l, a; r, b])?;
+    assert!(back.sub(engine, &theta)?.norm(engine)? < 1e-12 * norm);
     Ok(())
 }

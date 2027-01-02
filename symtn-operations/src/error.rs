@@ -267,7 +267,8 @@ impl fmt::Display for OperationError {
                     BraidingOp::Contraction => {
                         "ordinary contraction requires symmetric (bosonic or fermionic) braiding; \
                          use compose for the composition of morphisms, \
-                         or planar_contract for a planar contraction"
+                         or planar_contract (`planar!` in index notation) for a planar \
+                         contraction on Host"
                     }
                     BraidingOp::Trace => "fusion tensortrace requires symmetric braiding",
                 };

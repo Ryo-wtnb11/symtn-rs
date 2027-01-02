@@ -27,6 +27,7 @@ mod network_construction_errors;
 #[cfg(feature = "omeco")]
 mod omeco_optimizer;
 mod plan_api_equivalence;
+mod planar_macro;
 mod single_precision_network;
 mod symmetric_slice_lowering;
 mod tk_fermionic_correspondence;
