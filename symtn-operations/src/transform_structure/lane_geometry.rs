@@ -23,6 +23,7 @@
 //! and moving inward only as far as needed.
 
 use super::*;
+use rustc_hash::FxHashMap;
 use symtn_core::BlockKey;
 
 /// `count` consecutive strips of `unit` elements from `start`, of the class
@@ -133,15 +134,16 @@ pub(crate) struct TreeTransformLaneGeometry {
 }
 
 impl TreeTransformLaneGeometry {
-    /// The cut of `dst_structure` for the destination entries of `blocks`
-    /// and `inactive`, with the groups of `plan`, or `None` when the
+    /// The cut of `dst_structure` for the direct items of `schedule` and the
+    /// groups of `plan`, both of `blocks`, or `None` when the
     /// destination is not canonical (not FusionTree-keyed, not
     /// coupled-sector contiguous) or a destination role does not keep the
-    /// raw axis order. O(B log B) for B destination blocks.
+    /// raw axis order. O(B log B) for B destination blocks, O(B) without
+    /// groups.
     pub(super) fn compile(
         dst_structure: &BlockStructure,
         blocks: &[TreeTransformBlock],
-        inactive: &[usize],
+        schedule: &TreeTransformParallelSchedule,
         layouts: &TreeTransformLayoutTable,
         plan: &TreeTransformRecouplingPlan,
     ) -> Result<Option<Self>, OperationError> {
@@ -192,88 +194,100 @@ impl TreeTransformLaneGeometry {
         if next != dst_structure.required_len() || u32::try_from(pieces.len()).is_err() {
             return Ok(None);
         }
-        // At most one class per piece: the charge's bound.
-        let mut classes = Vec::<LaneClass>::with_capacity(pieces.len());
+        // Most structures have one strip count.
+        let mut classes = Vec::<LaneClass>::with_capacity(1);
+        let mut class_of = FxHashMap::default();
+        // The last piece's count and class: most pieces share them.
+        let mut last = (0, 0);
         for piece in &mut pieces {
-            piece.class = match classes.iter().position(|class| class.count == piece.count) {
-                Some(class) => class,
-                None => {
+            if piece.count != last.0 {
+                let class = *class_of.entry(piece.count).or_insert_with(|| {
                     classes.push(LaneClass {
                         count: piece.count,
                         items: 0,
                         elements: 0,
                         products: 0,
                     });
-                    classes.len() - 1
-                }
-            } as u32;
+                    classes.len() as u32 - 1
+                });
+                last = (piece.count, class);
+            }
+            piece.class = last.1;
         }
+        classes.shrink_to_fit();
 
+        // A lane's rows of an entry are `E / count` times its strips only
+        // when the entry spans its whole piece and its role keeps the raw
+        // axis order. `coupled_sector_regions` guarantees both for a
+        // canonical region, and that guarantee is what the cut rests on;
+        // this guard only re-checks two of its consequences on the compiled
+        // roles (a whole number of rows per strip, ascending strides) and
+        // would not by itself detect every reordering.
+        let keeps_strips = |elements: usize, strides: &[isize], piece: &LanePiece| {
+            elements.is_multiple_of(piece.count) && strides.windows(2).all(|pair| pair[0] < pair[1])
+        };
         let mut entry_piece = vec![u32::MAX; layouts.entries.len()];
-        let destinations = blocks
-            .iter()
-            .flat_map(|block| match *block {
-                TreeTransformBlock::Single { dst_layout, .. } => dst_layout..dst_layout + 1,
-                TreeTransformBlock::Multi {
-                    dst_layout_start,
-                    dst_count,
-                    ..
-                } => dst_layout_start..dst_layout_start + dst_count,
+        // (class, item) of every direct item, by address: the schedule's two
+        // lists are merged, and the pieces are walked along with them.
+        let mut direct = Vec::with_capacity(schedule.singles.len() + schedule.inactive.len());
+        let mut singles = (schedule.singles.iter())
+            .filter_map(|&block| match blocks[block as usize] {
+                TreeTransformBlock::Single { dst_layout, .. } => {
+                    Some((dst_layout, TreeTransformDirectItem::Single { block }))
+                }
+                TreeTransformBlock::Multi { .. } => None,
             })
-            .map(|entry| (entry, false))
-            .chain(inactive.iter().map(|&entry| (entry, true)));
-        let mut singles = vec![u32::MAX; layouts.entries.len()];
-        for (index, block) in blocks.iter().enumerate() {
-            if let TreeTransformBlock::Single { dst_layout, .. } = *block {
-                singles[dst_layout] =
-                    u32::try_from(index).map_err(|_| OperationError::ElementCountOverflow)?;
-            }
-        }
-        // (class, address, item) of every direct item.
-        let mut direct = Vec::new();
-        for (entry, inactive) in destinations {
+            .peekable();
+        let mut inactive = (schedule.inactive.iter())
+            .map(|&layout| {
+                let layout = layout as usize;
+                (layout, TreeTransformDirectItem::Inactive { layout })
+            })
+            .peekable();
+        let (mut at, mut last) = (0, 0);
+        loop {
+            let fill = match (singles.peek(), inactive.peek()) {
+                (Some(single), Some(fill)) => {
+                    layouts.entry(fill.0).offset < layouts.entry(single.0).offset
+                }
+                (single, _) => single.is_none(),
+            };
+            let next = if fill {
+                inactive.next()
+            } else {
+                singles.next()
+            };
+            let Some((entry, item)) = next else {
+                break;
+            };
             let layout = layouts.entry(entry);
-            if layout.element_count == 0 {
-                continue;
-            }
             let offset =
                 usize::try_from(layout.offset).map_err(|_| OperationError::ElementCountOverflow)?;
-            let index = pieces.partition_point(|piece| piece.start <= offset) - 1;
-            let strides = if inactive {
+            // The schedule sorts by an extent's low address, the walk goes by
+            // offset: where they disagree, the destination has no cut.
+            if offset < last {
+                return Ok(None);
+            }
+            last = offset;
+            while pieces.get(at + 1).is_some_and(|next| next.start <= offset) {
+                at += 1;
+            }
+            let strides = if fill {
                 layouts.inactive_role(entry)?.1
             } else {
                 layouts.role(entry)?.dst_strides()
             };
-            // A lane's rows of an entry are `E / count` times its strips only
-            // when the entry spans its whole piece and its role keeps the raw
-            // axis order. `coupled_sector_regions` guarantees both for a
-            // canonical region, and that guarantee is what the cut rests on;
-            // this guard only re-checks two of its consequences on the
-            // compiled roles (a whole number of rows per strip, ascending
-            // strides) and would not by itself detect every reordering.
-            if !layout.element_count.is_multiple_of(pieces[index].count)
-                || strides.windows(2).any(|pair| pair[0] >= pair[1])
-            {
+            let piece = &pieces[at];
+            if !keeps_strips(layout.element_count, strides, piece) {
                 return Ok(None);
             }
-            entry_piece[entry] = index as u32;
-            let item = if inactive {
-                TreeTransformDirectItem::Inactive { layout: entry }
-            } else if singles[entry] != u32::MAX {
-                TreeTransformDirectItem::Single {
-                    block: singles[entry],
-                }
-            } else {
-                continue;
-            };
-            let class = pieces[index].class;
-            let counted = &mut classes[class as usize];
+            entry_piece[entry] = at as u32;
+            let counted = &mut classes[piece.class as usize];
             counted.items += 1;
             counted.elements += layout.element_count;
-            direct.push((class, offset, item));
+            direct.push((piece.class, item));
         }
-        direct.sort_unstable_by_key(|&(class, offset, _)| (class, offset));
-        // (class, address, plan job) of every group with rows. Its
+        // (address, class, plan job) of every group with rows. Its
         // destinations share one shape, hence one strip count, so one class:
         // a lane's rows of the group are one common range of every role.
         let mut groups = Vec::with_capacity(plan.jobs.len());
@@ -291,18 +305,23 @@ impl TreeTransformLaneGeometry {
             if element_count == 0 {
                 continue;
             }
-            let class_of = |entry: usize| {
-                let piece = entry_piece[entry];
-                (piece != u32::MAX).then(|| pieces[piece as usize].class)
-            };
-            let Some(class) = class_of(dst_layout_start) else {
-                return Ok(None);
-            };
-            if (dst_layout_start..dst_layout_start + dst_count)
-                .any(|entry| class_of(entry) != Some(class))
-            {
-                return Ok(None);
+            let mut group_class = None;
+            let lies_in = &mut entry_piece[dst_layout_start..dst_layout_start + dst_count];
+            for (entry, lies_in) in (dst_layout_start..).zip(lies_in) {
+                let offset = usize::try_from(layouts.entry(entry).offset)
+                    .map_err(|_| OperationError::ElementCountOverflow)?;
+                let at = pieces.partition_point(|piece| piece.start <= offset) - 1;
+                let piece = &pieces[at];
+                if !keeps_strips(element_count, layouts.role(entry)?.dst_strides(), piece)
+                    || *group_class.get_or_insert(piece.class) != piece.class
+                {
+                    return Ok(None);
+                }
+                *lies_in = at as u32;
             }
+            let Some(class) = group_class else {
+                return Ok(None);
+            };
             let counted = &mut classes[class as usize];
             let roles = src_count + dst_count;
             counted.items += roles;
@@ -311,26 +330,12 @@ impl TreeTransformLaneGeometry {
                 .saturating_mul(src_count)
                 .saturating_mul(dst_count);
             let job = u32::try_from(job).map_err(|_| OperationError::ElementCountOverflow)?;
-            groups.push((class, layouts.entry(dst_layout_start).offset, job));
+            groups.push((layouts.entry(dst_layout_start).offset, class, job));
         }
-        groups.sort_unstable_by_key(|&(class, offset, _)| (class, offset));
-        let starts = |keys: &mut dyn Iterator<Item = u32>| {
-            let keys = keys.collect::<Vec<_>>();
-            let mut starts = Vec::with_capacity(classes.len() + 1);
-            let mut next = 0;
-            for class in 0..classes.len() as u32 {
-                starts.push(next as u32);
-                while next < keys.len() && keys[next] == class {
-                    next += 1;
-                }
-            }
-            starts.push(next as u32);
-            starts
-        };
-        let class_starts = starts(&mut direct.iter().map(|&(class, _, _)| class));
-        let group_starts = starts(&mut groups.iter().map(|&(class, _, _)| class));
-        let class_items = direct.into_iter().map(|(_, _, item)| item).collect();
-        let class_groups = groups.into_iter().map(|(_, _, job)| job).collect();
+        groups.sort_unstable_by_key(|&(address, ..)| address);
+        let (class_starts, class_items) = by_class(&direct, classes.len(), |&item| item);
+        let (group_starts, class_groups) =
+            by_class(&groups, classes.len(), |&(_, class, job)| (class, job));
         let lane_cap = classes
             .iter()
             .filter(|class| class.items != 0)
@@ -564,6 +569,31 @@ impl TreeTransformLaneGeometry {
             // The two class-start lists' ends.
             .saturating_add(2 * core::mem::size_of::<u32>())
     }
+}
+
+/// The items of `work` by class, each class in the order of `work`, and where
+/// each of the `classes` classes starts and the last ends. `of` is the class
+/// and the item of an entry.
+fn by_class<W, T>(work: &[W], classes: usize, of: impl Fn(&W) -> (u32, T)) -> (Vec<u32>, Vec<T>) {
+    let mut starts = vec![0; classes + 1];
+    for entry in work {
+        starts[of(entry).0 as usize] += 1;
+    }
+    let mut end = 0;
+    for start in &mut starts {
+        end += *start;
+        *start = end;
+    }
+    // From the back, every class's end moves down to its start. The copy only
+    // sizes the list: the loop writes every place.
+    let mut sorted = work.iter().map(|entry| of(entry).1).collect::<Vec<_>>();
+    for entry in work.iter().rev() {
+        let (class, item) = of(entry);
+        let start = &mut starts[class as usize];
+        *start -= 1;
+        sorted[*start as usize] = item;
+    }
+    (starts, sorted)
 }
 
 #[cfg(test)]
