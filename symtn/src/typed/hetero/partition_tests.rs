@@ -701,7 +701,6 @@ where
 {
     let mut out = start.to_vec();
     symtn_tensors::tensortrace_fusion_structure_into_host(
-        symtn_operations::host_pool::Exec::serial(),
         &case.trace,
         &mut out,
         case.trace.src_structure(),
@@ -770,9 +769,7 @@ where
             }
         };
         let trace = subset.trace();
-        let exec = symtn_operations::host_pool::Exec::serial;
         let part = symtn_tensors::tensortrace_fusion_structure_owned_host(
-            exec(),
             trace,
             case.dst_nout,
             trace.src_structure(),
@@ -782,7 +779,6 @@ where
         .unwrap();
         let mut part_into = part_of(start, &dst_regions, &dst_devices, device);
         symtn_tensors::tensortrace_fusion_structure_into_host(
-            exec(),
             trace,
             &mut part_into,
             trace.src_structure(),

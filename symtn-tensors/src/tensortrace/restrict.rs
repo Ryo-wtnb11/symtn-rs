@@ -18,9 +18,9 @@ use symtn_operations::{block_region, part_blocks, RegionContributions, SubsetSou
 use super::*;
 
 /// One device's share of a compiled trace: the terms whose destination
-/// block lives on that device and every destination layout there (the
-/// `beta` pass), bound to that device's destination part and source buffer
-/// ([`Self::source`]), so the Host and CUDA trace replays run it unchanged.
+/// block lives on that device, bound to that device's destination part (the
+/// `beta` pass covers all of it) and source buffer ([`Self::source`]), so the
+/// Host and CUDA trace replays run it unchanged.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct TraceSubset<C> {
@@ -154,7 +154,6 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
 
         let mut restricted = TensorTraceDescriptor {
             source_conjugate: descriptor.source_conjugate,
-            destination_zero_strides: descriptor.destination_zero_strides.clone(),
             ..TensorTraceDescriptor::default()
         };
         let mut terms = Vec::new();
@@ -170,9 +169,6 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
             restricted
                 .output_shape
                 .extend_from_slice(descriptor.output_shape(term));
-            restricted
-                .dst_strides
-                .extend_from_slice(descriptor.dst_strides(term));
             restricted
                 .src_output_strides
                 .extend_from_slice(descriptor.src_output_strides(term));
@@ -190,7 +186,6 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
                 trace_layout_start,
                 output_rank: term.output_rank,
                 trace_rank: term.trace_rank,
-                dst_offset: offset_to_isize(dst_structure.block(dst_block)?.offset())?,
                 src_offset: offset_to_isize(src_structure.block(src_block)?.offset())?,
             });
             terms.push(TensorTraceFusionStructureTerm {
@@ -199,7 +194,7 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
                 ..fusion.clone()
             });
         }
-        restricted.compile_destination_layouts(&dst_structure)?;
+        restricted.compile_destination_producer_partition(dst_structure.block_count())?;
         let core = &self.core;
         Ok(TraceSubset {
             trace: Self {

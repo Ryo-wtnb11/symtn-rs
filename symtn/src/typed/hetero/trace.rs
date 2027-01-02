@@ -67,27 +67,20 @@ fn trace_parts<D: CudaPayload + RecouplingCoefficientAction<C>, C: Copy + Send +
         match output {
             PartOutput::HostOwned => {
                 let source = source.host().map_err(fault)?;
-                symtn_operations::host_pool::region(
-                    engine,
-                    symtn_operations::host_pool::HostPoolSite::Strided,
-                    |exec| {
+                symtn_operations::host_pool::admit(engine)
+                    .and_then(|()| {
                         symtn_tensors::tensortrace_fusion_structure_owned_host(
-                            exec, trace, nout, src, source, alpha,
+                            trace, nout, src, source, alpha,
                         )
-                    },
-                )
-                .and_then(|result| result)
-                .map(|data| Some(PartOut::Host(data)))
-                .map_err(|error| fault(error.into()))
+                    })
+                    .map(|data| Some(PartOut::Host(data)))
+                    .map_err(|error| fault(error.into()))
             }
             PartOutput::Into(DestinationPart::Host(destination)) => {
                 let source = source.host().map_err(fault)?;
-                symtn_operations::host_pool::region(
-                    engine,
-                    symtn_operations::host_pool::HostPoolSite::Strided,
-                    |exec| {
+                symtn_operations::host_pool::admit(engine)
+                    .and_then(|()| {
                         symtn_tensors::tensortrace_fusion_structure_into_host(
-                            exec,
                             trace,
                             destination,
                             src,
@@ -95,11 +88,9 @@ fn trace_parts<D: CudaPayload + RecouplingCoefficientAction<C>, C: Copy + Send +
                             alpha,
                             beta,
                         )
-                    },
-                )
-                .and_then(|result| result)
-                .map(|()| None)
-                .map_err(|error| fault(error.into()))
+                    })
+                    .map(|()| None)
+                    .map_err(|error| fault(error.into()))
             }
             PartOutput::CudaOwned(mut destination) => {
                 let mut call = crate::engine_lease::cuda_call(engine).map_err(fault)?;

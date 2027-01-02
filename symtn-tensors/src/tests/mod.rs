@@ -564,7 +564,6 @@ where
         |_| None::<D>,
         |structure, _, nout| {
             tensortrace_fusion_structure_owned_host(
-                strided_kernel::Exec::serial(),
                 structure,
                 nout,
                 src.space().structure(),
@@ -610,7 +609,6 @@ where
         || Ok(dst_data),
         |structure, _, dst| {
             tensortrace_fusion_structure_into_host(
-                strided_kernel::Exec::serial(),
                 structure,
                 dst,
                 src.space().structure(),
@@ -714,7 +712,6 @@ where
         + Sync,
 {
     tensortrace_fusion_structure_into_host(
-        strided_kernel::Exec::serial(),
         structure,
         dst.data_mut(),
         src.structure(),

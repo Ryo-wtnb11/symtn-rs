@@ -24,11 +24,11 @@ use crate::tree_transform::{
 use std::any::TypeId;
 use symtn_core::RuleIdentity;
 use symtn_operations::structure_identity::validate_structure_identity;
-use symtn_operations::tensortrace_raw_strided_kernel_add_with_coefficient_trusted;
 use symtn_operations::transform_structure::validate_destination_layouts_injective;
 use symtn_operations::TensorTraceAxisSpec;
-use symtn_operations::{axpby_raw_strided_kernel_trusted, scale_raw_strided_kernel_trusted};
-use symtn_operations::{try_tensortrace_owned_raw, OperationError, OwnedTraceTerm};
+use symtn_operations::{
+    tensortrace_into_raw, try_tensortrace_owned_raw, OperationError, OwnedTraceTerm,
+};
 use symtn_operations::{ConjugateValue, RecouplingCoefficientAction};
 
 #[cfg(feature = "cuda")]
@@ -214,19 +214,8 @@ impl<C> TensorTraceFusionStructure<C> {
         })
     }
 
-    /// Each descriptor term with the fusion term it was compiled from.
-    pub(crate) fn paired_terms(
-        &self,
-    ) -> impl ExactSizeIterator<
-        Item = (
-            &TensorTraceDescriptorTerm,
-            &TensorTraceFusionStructureTerm<C>,
-        ),
-    > {
-        self.core.descriptor.terms().iter().zip(&self.core.terms)
-    }
-
-    /// The `index`-th pair of [`Self::paired_terms`].
+    /// The `index`-th descriptor term with the fusion term it was compiled
+    /// from.
     pub(crate) fn paired_term(
         &self,
         index: usize,
@@ -317,13 +306,8 @@ impl<C> TensorTraceFusionStructureTerm<C> {
 pub(crate) struct TensorTraceDescriptor {
     source_conjugate: bool,
     terms: Vec<TensorTraceDescriptorTerm>,
-    destination_layouts: Vec<TensorTraceDestinationLayout>,
-    destination_shape: Vec<usize>,
-    destination_strides: Vec<isize>,
-    destination_zero_strides: Vec<isize>,
     output_shape: Vec<usize>,
     trace_shape: Vec<usize>,
-    dst_strides: Vec<isize>,
     src_output_strides: Vec<isize>,
     src_trace_strides: Vec<isize>,
     destination_producers: Vec<usize>,
@@ -332,12 +316,8 @@ pub(crate) struct TensorTraceDescriptor {
 impl TensorTraceDescriptor {
     /// Heap bytes of every buffer this descriptor owns.
     fn heap_bytes(&self) -> usize {
-        let words = self.destination_shape.capacity()
-            + self.destination_strides.capacity()
-            + self.destination_zero_strides.capacity()
-            + self.output_shape.capacity()
+        let words = self.output_shape.capacity()
             + self.trace_shape.capacity()
-            + self.dst_strides.capacity()
             + self.src_output_strides.capacity()
             + self.src_trace_strides.capacity()
             + self.destination_producers.capacity();
@@ -347,11 +327,6 @@ impl TensorTraceDescriptor {
                 self.terms
                     .capacity()
                     .saturating_mul(core::mem::size_of::<TensorTraceDescriptorTerm>()),
-            )
-            .saturating_add(
-                self.destination_layouts
-                    .capacity()
-                    .saturating_mul(core::mem::size_of::<TensorTraceDestinationLayout>()),
             )
     }
 
@@ -365,33 +340,12 @@ impl TensorTraceDescriptor {
         self.source_conjugate
     }
 
-    #[inline]
-    fn destination_layouts(&self) -> &[TensorTraceDestinationLayout] {
-        &self.destination_layouts
-    }
-
-    fn destination_shape(&self, layout: &TensorTraceDestinationLayout) -> &[usize] {
-        &self.destination_shape[layout.layout_start..layout.layout_start + layout.rank]
-    }
-
-    fn destination_strides(&self, layout: &TensorTraceDestinationLayout) -> &[isize] {
-        &self.destination_strides[layout.layout_start..layout.layout_start + layout.rank]
-    }
-
-    fn destination_zero_strides(&self, layout: &TensorTraceDestinationLayout) -> &[isize] {
-        &self.destination_zero_strides[..layout.rank]
-    }
-
     pub(crate) fn output_shape(&self, term: &TensorTraceDescriptorTerm) -> &[usize] {
         &self.output_shape[term.output_layout_start..term.output_layout_start + term.output_rank]
     }
 
     pub(crate) fn trace_shape(&self, term: &TensorTraceDescriptorTerm) -> &[usize] {
         &self.trace_shape[term.trace_layout_start..term.trace_layout_start + term.trace_rank]
-    }
-
-    pub(crate) fn dst_strides(&self, term: &TensorTraceDescriptorTerm) -> &[isize] {
-        &self.dst_strides[term.output_layout_start..term.output_layout_start + term.output_rank]
     }
 
     pub(crate) fn src_output_strides(&self, term: &TensorTraceDescriptorTerm) -> &[isize] {
@@ -404,11 +358,11 @@ impl TensorTraceDescriptor {
     }
 
     fn destination_producer_offsets(&self) -> &[usize] {
-        &self.destination_producers[..self.destination_layouts.len() + 1]
+        &self.destination_producers[..self.destination_producers.len() - self.terms.len()]
     }
 
     fn destination_producer_indices(&self) -> &[usize] {
-        &self.destination_producers[self.destination_layouts.len() + 1..]
+        &self.destination_producers[self.destination_producers.len() - self.terms.len()..]
     }
 
     fn compile_oriented<I>(
@@ -452,30 +406,11 @@ impl TensorTraceDescriptor {
             .trace_shape
             .reserve(terms.len().saturating_mul(axis_plan.trace_lhs_axes.len()));
         descriptor
-            .dst_strides
-            .reserve(terms.len().saturating_mul(axis_plan.output_axes.len()));
-        descriptor
             .src_output_strides
             .reserve(terms.len().saturating_mul(axis_plan.output_axes.len()));
         descriptor
             .src_trace_strides
             .reserve(terms.len().saturating_mul(axis_plan.trace_lhs_axes.len()));
-        descriptor
-            .destination_layouts
-            .reserve(dst_structure.block_count());
-        let destination_layout_len = dst_structure
-            .block_count()
-            .saturating_mul(dst_structure.rank());
-        descriptor
-            .destination_shape
-            .reserve_exact(destination_layout_len);
-        descriptor
-            .destination_strides
-            .reserve_exact(destination_layout_len);
-        descriptor
-            .destination_zero_strides
-            .resize(dst_structure.rank(), 0);
-
         for (dst_block_index, src_block_index) in terms {
             let dst_block = dst_structure.block(dst_block_index)?;
             let src_block = src_structure.block(src_block_index)?;
@@ -496,9 +431,6 @@ impl TensorTraceDescriptor {
                     });
                 }
                 descriptor.output_shape.push(dst_dim);
-                descriptor
-                    .dst_strides
-                    .push(stride_to_isize(dst_block.strides()[dst_axis])?);
                 descriptor
                     .src_output_strides
                     .push(stride_to_isize(src_block.strides()[src_axis])?);
@@ -536,36 +468,13 @@ impl TensorTraceDescriptor {
                 trace_layout_start,
                 output_rank: axis_plan.output_axes.len(),
                 trace_rank: axis_plan.trace_lhs_axes.len(),
-                dst_offset: offset_to_isize(dst_block.offset())?,
                 src_offset: offset_to_isize(src_block.offset())?,
             });
         }
 
-        descriptor.compile_destination_layouts(dst_structure)?;
+        descriptor.compile_destination_producer_partition(dst_structure.block_count())?;
 
         Ok(descriptor)
-    }
-
-    /// The layout table of every destination block, then the producer
-    /// partition over those blocks.
-    fn compile_destination_layouts(
-        &mut self,
-        dst_structure: &BlockStructure,
-    ) -> Result<(), OperationError> {
-        for dst_block in 0..dst_structure.block_count() {
-            let block = dst_structure.block(dst_block)?;
-            let layout_start = self.destination_shape.len();
-            self.destination_shape.extend_from_slice(block.shape());
-            for &stride in block.strides() {
-                self.destination_strides.push(stride_to_isize(stride)?);
-            }
-            self.destination_layouts.push(TensorTraceDestinationLayout {
-                layout_start,
-                rank: block.shape().len(),
-                offset: offset_to_isize(block.offset())?,
-            });
-        }
-        self.compile_destination_producer_partition(dst_structure.block_count())
     }
 
     fn compile_destination_producer_partition(
@@ -614,13 +523,6 @@ impl TensorTraceDescriptor {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct TensorTraceDestinationLayout {
-    layout_start: usize,
-    rank: usize,
-    offset: isize,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TensorTraceDescriptorTerm {
     pub(crate) dst_block: usize,
     pub(crate) src_block: usize,
@@ -628,7 +530,6 @@ pub(crate) struct TensorTraceDescriptorTerm {
     pub(crate) trace_layout_start: usize,
     pub(crate) output_rank: usize,
     pub(crate) trace_rank: usize,
-    pub(crate) dst_offset: isize,
     pub(crate) src_offset: isize,
 }
 
@@ -1498,60 +1399,30 @@ where
         })
 }
 
-/// The one Host replay of a compiled fusion trace: structure identity and
-/// data extents, the `beta` pass over every destination layout, then one
-/// strided add per term.
-#[allow(clippy::too_many_arguments)]
-fn replay_fusion_trace_host<C, T>(
-    exec: symtn_operations::host_pool::Exec<'_>,
-    structure: &TensorTraceFusionStructure<C>,
-    dst_structure: &Arc<BlockStructure>,
-    dst_data: &mut [T],
-    src_structure: &Arc<BlockStructure>,
-    src_data: &[T],
-    alpha: T,
-    beta: T,
-) -> Result<(), OperationError>
-where
-    C: Copy,
-    T: Copy
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue
-        + RecouplingCoefficientAction<C>
-        + Send
-        + Sync,
-{
-    structure.validate_replay_structures(dst_structure, src_structure)?;
-    validate_trace_data_extents(dst_structure, dst_data.len(), src_structure, src_data.len())?;
+/// The terms of `structure` as the Host writer reads them.
+fn trace_terms<'t, C: Copy>(
+    structure: &'t TensorTraceFusionStructure<C>,
+) -> impl Fn(usize) -> OwnedTraceTerm<'t, C> {
     let descriptor = structure.descriptor();
-    scale_trace_destination_layouts(exec, descriptor, dst_data, beta)?;
-    for (term, fusion_term) in structure.paired_terms() {
-        tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
-            dst_data,
-            src_data,
+    move |index| {
+        let (term, fusion_term) = structure.paired_term(index);
+        OwnedTraceTerm::new(
+            term.dst_block,
+            term.src_offset,
             descriptor.output_shape(term),
             descriptor.trace_shape(term),
-            descriptor.dst_strides(term),
             descriptor.src_output_strides(term),
             descriptor.src_trace_strides(term),
-            term.dst_offset,
-            term.src_offset,
-            descriptor.source_conjugate(),
-            alpha,
             fusion_term.coefficient,
-        )?;
+        )
     }
-    Ok(())
 }
 
-fn trace_structure_owned_parts<C, D>(
-    exec: symtn_operations::host_pool::Exec<'_>,
+/// The Host kernel of a staged owned trace: `alpha · trace(src)` into a new
+/// payload of the compiled destination (`dst_nout` its codomain rank).
+#[doc(hidden)]
+pub fn tensortrace_fusion_structure_owned_host<C, D>(
     structure: &TensorTraceFusionStructure<C>,
-    dst_structure: &Arc<BlockStructure>,
     dst_nout: usize,
     src_structure: &Arc<BlockStructure>,
     src_data: &[D],
@@ -1566,12 +1437,11 @@ where
         + Zero
         + One
         + ConjugateValue
-        + RecouplingCoefficientAction<C>
-        + Send
-        + Sync,
+        + RecouplingCoefficientAction<C>,
 {
     // Why: a public executor must not replay terms compiled for other spaces;
     // the pointer-equality fast path keeps compiled-in-place callers free.
+    let dst_structure = &structure.dst_structure;
     structure.validate_replay_structures(dst_structure, src_structure)?;
     let descriptor = structure.descriptor();
 
@@ -1588,80 +1458,32 @@ where
         descriptor.terms().len(),
         descriptor.destination_producer_indices(),
         descriptor.destination_producer_offsets(),
-        |term_index| {
-            let (term, fusion_term) = structure.paired_term(term_index);
-            OwnedTraceTerm::new(
-                term.dst_block,
-                term.src_block,
-                descriptor.output_shape(term),
-                descriptor.trace_shape(term),
-                descriptor.src_output_strides(term),
-                descriptor.src_trace_strides(term),
-                fusion_term.coefficient,
-            )
-        },
+        trace_terms(structure),
         alpha,
     )? {
         return Ok(data);
     }
 
-    let required_len = dst_structure.required_len();
-    let mut data = vec![D::zero(); required_len];
-    // `beta = 1` over the zero-initialised payload: `beta = 0` would zero
-    // every destination layout a second time.
-    replay_fusion_trace_host(
-        exec,
-        structure,
+    // Blocks that do not cover the payload leave its padding zero.
+    let mut data = vec![D::zero(); dst_structure.required_len()];
+    tensortrace_into_raw(
         dst_structure,
         &mut data,
-        src_structure,
         src_data,
+        descriptor.source_conjugate(),
+        descriptor.destination_producer_indices(),
+        descriptor.destination_producer_offsets(),
+        trace_terms(structure),
         alpha,
-        D::one(),
+        D::zero(),
     )?;
     Ok(data)
-}
-
-/// The Host kernel of a staged owned trace: `alpha · trace(src)` into a new
-/// payload of the compiled destination (`dst_nout` its codomain rank).
-#[doc(hidden)]
-pub fn tensortrace_fusion_structure_owned_host<C, D>(
-    exec: symtn_operations::host_pool::Exec<'_>,
-    structure: &TensorTraceFusionStructure<C>,
-    dst_nout: usize,
-    src_structure: &Arc<BlockStructure>,
-    src_data: &[D],
-    alpha: D,
-) -> Result<Vec<D>, OperationError>
-where
-    C: Copy,
-    D: Copy
-        + Add<D, Output = D>
-        + Mul<D, Output = D>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue
-        + RecouplingCoefficientAction<C>
-        + Send
-        + Sync,
-{
-    trace_structure_owned_parts(
-        exec,
-        structure,
-        &structure.dst_structure,
-        dst_nout,
-        src_structure,
-        src_data,
-        alpha,
-    )
 }
 
 /// The Host kernel of a staged trace into an existing destination:
 /// `dst = alpha · trace(src) + beta · dst` over the compiled destination.
 #[doc(hidden)]
 pub fn tensortrace_fusion_structure_into_host<C, D>(
-    exec: symtn_operations::host_pool::Exec<'_>,
     structure: &TensorTraceFusionStructure<C>,
     dst_data: &mut [D],
     src_structure: &Arc<BlockStructure>,
@@ -1678,17 +1500,20 @@ where
         + Zero
         + One
         + ConjugateValue
-        + RecouplingCoefficientAction<C>
-        + Send
-        + Sync,
+        + RecouplingCoefficientAction<C>,
 {
-    replay_fusion_trace_host(
-        exec,
-        structure,
-        &structure.dst_structure,
+    let dst_structure = &structure.dst_structure;
+    structure.validate_replay_structures(dst_structure, src_structure)?;
+    validate_trace_data_extents(dst_structure, dst_data.len(), src_structure, src_data.len())?;
+    let descriptor = structure.descriptor();
+    tensortrace_into_raw(
+        dst_structure,
         dst_data,
-        src_structure,
         src_data,
+        descriptor.source_conjugate(),
+        descriptor.destination_producer_indices(),
+        descriptor.destination_producer_offsets(),
+        trace_terms(structure),
         alpha,
         beta,
     )
@@ -1731,56 +1556,6 @@ fn validate_trace_data_extents(
             expected: expected_src,
             actual: src_len,
         });
-    }
-    Ok(())
-}
-
-fn scale_trace_destination_layouts<T>(
-    mut exec: symtn_operations::host_pool::Exec<'_>,
-    descriptor: &TensorTraceDescriptor,
-    dst: &mut [T],
-    beta: T,
-) -> Result<(), OperationError>
-where
-    T: Copy
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue
-        + Send
-        + Sync,
-{
-    if beta.is_one() {
-        return Ok(());
-    }
-    if beta.is_zero() {
-        let zero = [T::zero()];
-        for layout in descriptor.destination_layouts() {
-            axpby_raw_strided_kernel_trusted(
-                exec.reborrow(),
-                dst,
-                &zero,
-                descriptor.destination_shape(layout),
-                descriptor.destination_strides(layout),
-                descriptor.destination_zero_strides(layout),
-                layout.offset,
-                0,
-                T::one(),
-                beta,
-            )?;
-        }
-        return Ok(());
-    }
-    for layout in descriptor.destination_layouts() {
-        scale_raw_strided_kernel_trusted(
-            dst,
-            descriptor.destination_shape(layout),
-            descriptor.destination_strides(layout),
-            layout.offset,
-            beta,
-        )?;
     }
     Ok(())
 }

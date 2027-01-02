@@ -507,37 +507,22 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
             return Ok(());
         }
         let body = source.storage_body();
-        let mut trace = |exec: symtn_operations::host_pool::Exec<'_>| {
-            symtn_tensors::tensortrace_fusion_structure_into_host(
-                exec,
-                structure,
-                destination,
-                body.space.space().structure(),
-                &body.materialized_dense_data(),
-                alpha,
-                beta,
-            )
-        };
-        // Why a token only at `beta = 0`: the destination's zero fill (a copy
-        // plan) is the one step that can fork; the `beta` scale and the
-        // traced adds run on the calling thread.
-        if beta.is_zero() {
-            symtn_operations::host_pool::region(
-                crate::typed::host_engine(engines),
-                symtn_operations::host_pool::HostPoolSite::Strided,
-                trace,
-            )?
-        } else {
-            symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
-            trace(symtn_operations::host_pool::Exec::serial())
-        }
+        symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
+        symtn_tensors::tensortrace_fusion_structure_into_host(
+            structure,
+            destination,
+            body.space.space().structure(),
+            &body.materialized_dense_data(),
+            alpha,
+            beta,
+        )
         .map_err(TransformExecError::Replay)
     }
 }
 
 /// The Host trace kernel on a borrowed payload stored on `source`:
 /// `alpha · trace(data)` into a fresh payload of `structure`'s destination
-/// (`dst_nout` its codomain rank), inside the caller's Host pool.
+/// (`dst_nout` its codomain rank), on the calling thread.
 fn host_trace_owned<R, C: Copy + Send + Sync, D: TensorScalar + RecouplingCoefficientAction<C>>(
     engines: &mut Engines<'_>,
     structure: &symtn_tensors::TensorTraceFusionStructure<C>,
@@ -546,20 +531,14 @@ fn host_trace_owned<R, C: Copy + Send + Sync, D: TensorScalar + RecouplingCoeffi
     data: &[D],
     alpha: D,
 ) -> Result<Vec<D>, TransformExecError> {
-    symtn_operations::host_pool::region(
-        crate::typed::host_engine(engines),
-        symtn_operations::host_pool::HostPoolSite::Strided,
-        |exec| {
-            symtn_tensors::tensortrace_fusion_structure_owned_host(
-                exec,
-                structure,
-                dst_nout,
-                source.space().structure(),
-                data,
-                alpha,
-            )
-        },
-    )?
+    symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
+    symtn_tensors::tensortrace_fusion_structure_owned_host(
+        structure,
+        dst_nout,
+        source.space().structure(),
+        data,
+        alpha,
+    )
     .map_err(TransformExecError::Replay)
 }
 
