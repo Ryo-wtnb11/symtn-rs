@@ -105,7 +105,7 @@
 //! - [spaces](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/spaces.rs): U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces, and Fibonacci anyons; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
 //! - [tensors](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, plain arrays in the physical basis (no symmetry, and the SU(2) Heisenberg operator).
 //! - [rearrange](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
-//! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
+//! - [contract](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` and `compose_into` with `Dest`, traces, inner products and norms.
 //! - [factorize](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
 //! - [truncate](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
 //! - [matrix_functions](https://github.com/Ryo-wtnb11/symtn-rs/blob/main/symtn/examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.

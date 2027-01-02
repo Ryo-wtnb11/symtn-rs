@@ -183,14 +183,15 @@ pub(super) fn contract_request<'a>(
     }
 }
 
-/// The staged request of `spec`, or of a composition without one;
+/// [`contract_request`] of `spec`, or the composition without one;
 /// `output_axes` is `spec`'s.
 pub(super) fn contract_or_compose_request<'a>(
     spec: Option<ContractSpec<'a>>,
     output_axes: &'a Option<SmallVec<[usize; 8]>>,
+    planar: Option<&'a symtn_tensors::PlanarContractOrders>,
 ) -> symtn_tensors::ContractRequest<'a> {
     match (spec, output_axes) {
-        (Some(spec), Some(axes)) => contract_request(spec, axes, None),
+        (Some(spec), Some(axes)) => contract_request(spec, axes, planar),
         _ => symtn_tensors::ContractRequest::Compose,
     }
 }
@@ -673,28 +674,46 @@ where
     ) -> Result<(), Error> {
         self.admit_braiding(BraidingOp::Contraction)?;
         self.admit_destination(other, destination)?;
-        if let (Some(lhs), Some(rhs), Some(dst)) = (
-            S::as_host(EXEC, self),
-            S::as_host(EXEC, other),
-            S::as_host_mut(EXEC, destination),
-        ) {
-            if (lhs.spectrum().is_some() || rhs.spectrum().is_some())
-                && lhs.try_contract_diagonal_into(engines, rhs, spec, dst, alpha, beta)?
-            {
-                return Ok(());
-            }
+        if self.try_compact_into(engines, other, spec, destination, alpha, beta)? {
+            return Ok(());
         }
         <R::Mode as TypedTensorContractDispatch<R, D>>::contract_into(
             EXEC,
             engines,
             self,
             other,
-            spec,
+            Some(spec),
             None,
             destination,
             alpha,
             beta,
         )
+    }
+
+    /// Writes `spec` into `destination` by the compact arms when an operand
+    /// is compact and its pattern fits one; `false` when the dense route must
+    /// run.
+    fn try_compact_into(
+        &self,
+        engines: &mut Engines<'_>,
+        other: &Tensor<R, D, S>,
+        spec: ContractSpec<'_>,
+        destination: &mut Self,
+        alpha: D,
+        beta: D,
+    ) -> Result<bool, Error> {
+        match (
+            S::as_host(EXEC, self),
+            S::as_host(EXEC, other),
+            S::as_host_mut(EXEC, destination),
+        ) {
+            (Some(lhs), Some(rhs), Some(dst))
+                if lhs.spectrum().is_some() || rhs.spectrum().is_some() =>
+            {
+                lhs.try_contract_diagonal_into(engines, rhs, spec, dst, alpha, beta)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// The admitted orders of a planar `spec` against `other`, after the
@@ -927,7 +946,7 @@ where
             engines,
             self,
             other,
-            spec,
+            Some(spec),
             Some(&orders),
             destination,
             alpha,
@@ -1170,6 +1189,98 @@ where
         let (space, data) =
             <R::Mode as TypedTensorContractDispatch<R, D>>::compose(EXEC, engines, self, other)?;
         Ok(Tensor::published_by(engines, space, data))
+    }
+
+    /// `destination = alpha * self.compose(other) + beta * destination`,
+    /// TensorKit `mul!(C, A, B, α, β)`, with `alpha` and `beta` chosen by
+    /// [`Dest`]. `destination` must have the space `self.codomain() <-
+    /// other.domain()` and keeps its provider, space and dense allocation.
+    ///
+    /// It takes what [`Self::compose`] takes: every braiding style, both
+    /// admission modes, every operand representation and placement, with the
+    /// same twist-free meaning. A warm Host call allocates no output and no
+    /// execution scratch.
+    ///
+    /// `beta == 0` never reads `destination` and `alpha == 0` never reads the
+    /// operands. The GEMMs write `destination` directly, and a coupled sector
+    /// none of them reaches becomes `beta * destination`. A compact operand on
+    /// the bond scales the other operand into `destination` in one pass,
+    /// without being densified.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::RuleMismatch`]; [`Error::UnsupportedDestination`] for a
+    /// lazy-adjoint or compact diagonal destination;
+    /// [`Error::DestinationShared`] for one that aliases an operand (a lazy
+    /// adjoint's parent included); the errors of [`Self::compose`];
+    /// `SpaceMismatch` for a destination of another space;
+    /// [`Error::DestinationShared`] when `destination` shares its storage with
+    /// a clone; on CUDA storage, [`Error::PlacementMismatch`] last;
+    /// `Error::UnsupportedAutodiff` on tracked storage.
+    ///
+    /// # Failure
+    ///
+    /// Every check completes before the first write, so a rejected call
+    /// leaves `destination` bit-identical. After a backend failure its
+    /// contents are unspecified.
+    ///
+    /// ```
+    /// use symtn::sector::{charge, U1};
+    /// use symtn::{Dest, GradedSpace, Tensor};
+    ///
+    /// let engine = &mut symtn::CpuEngine::serial();
+    /// let v = GradedSpace::new(U1, [(charge(0), 2), (charge(1), 1)])?;
+    /// let a: Tensor<_, f64> = Tensor::rand_with_seed(engine, [&v, &v], [&v], 1)?;
+    /// let b = Tensor::rand_with_seed(engine, [&v], [&v], 2)?;
+    ///
+    /// let mut c = a.compose(engine, &b)?;
+    /// a.compose_into(engine, &b, Dest::accumulate(&mut c))?; // c = 2 a b
+    /// a.compose_into(engine, &b, Dest::scaled(&mut c, -2.0, 1.0))?; // c = 0
+    /// assert!(c.norm(engine)? < 1e-12);
+    /// # Ok::<(), symtn::Error>(())
+    /// ```
+    pub fn compose_into(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        other: &Tensor<R, D, S>,
+        destination: Dest<'_, Self, D>,
+    ) -> Result<(), Error> {
+        let (destination, alpha, beta) = destination.into_parts();
+        let engines = &mut cx.engines();
+        self.compose_into_impl(engines, other, destination, alpha, beta)
+    }
+
+    fn compose_into_impl(
+        &self,
+        engines: &mut Engines<'_>,
+        other: &Tensor<R, D, S>,
+        destination: &mut Self,
+        alpha: D,
+        beta: D,
+    ) -> Result<(), Error> {
+        self.admit_destination(other, destination)?;
+        // The compact arms scale one bond leg; on a composition none of them
+        // twists.
+        if self.domain_rank() == 1 && other.codomain_rank() == 1 {
+            let bond = [self.codomain_rank()];
+            let open: SmallVec<[usize; 8]> = (0..bond[0] + other.domain_rank()).collect();
+            let (codomain, domain) = open.split_at(bond[0]);
+            let spec = ContractSpec::new(&bond, &[0], codomain, domain);
+            if self.try_compact_into(engines, other, spec, destination, alpha, beta)? {
+                return Ok(());
+            }
+        }
+        <R::Mode as TypedTensorContractDispatch<R, D>>::contract_into(
+            EXEC,
+            engines,
+            self,
+            other,
+            None,
+            None,
+            destination,
+            alpha,
+            beta,
+        )
     }
 }
 

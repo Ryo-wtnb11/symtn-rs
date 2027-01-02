@@ -40,7 +40,7 @@ where
     where
         D: RecouplingCoefficientAction<C>,
     {
-        Err(unsupported("contract_into").into())
+        Err(unsupported("contract_into and compose_into").into())
     }
 
     fn record_contract(

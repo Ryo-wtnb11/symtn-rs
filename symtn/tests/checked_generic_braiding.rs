@@ -1134,6 +1134,10 @@ fn assert_compose_any_braiding<D>(
         assert_eq!(composed.codomain(), lhs.codomain());
         assert_eq!(composed.domain(), rhs.domain());
         assert_compose_oracle(lhs, rhs, &composed);
+        let mut written = Tensor::zeros(engine, &lhs.codomain(), &rhs.domain()).unwrap();
+        lhs.compose_into(engine, rhs, Dest::overwrite(&mut written))
+            .unwrap_or_else(|error| panic!("{braiding:?} into: {error:?}"));
+        assert_compose_oracle(lhs, rhs, &written);
         composed
     };
     for (lhs, rhs) in [

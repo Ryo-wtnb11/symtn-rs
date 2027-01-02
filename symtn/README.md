@@ -20,7 +20,7 @@ Start with the examples below. The main
 | --- | --- |
 | Construct | `from_subblock_fn`, `from_array`, `zeros`, `isomorphism`, `isometry`, `rand_with_seed`, `diagonal` |
 | Reorder and orient legs | `permute`, `transpose`, `repartition`, `braid`, `twist`, `flip`, `adjoint` |
-| Combine | `compose`, `contract` with `ContractSpec`, `otimes`, `add`, `sub`, `scale`, `axpby` |
+| Combine | `compose`, `contract` with `ContractSpec` (and `compose_into`, `contract_into`), `otimes`, `add`, `sub`, `scale`, `axpby` |
 | Reduce and inspect | `trace_pairs`, `tr`, `inner`, `norm`, `blocks`, `subblocks`, `diagview` |
 | Factorize | `qr_compact`, `lq_compact`, `svd_compact`, `svd_trunc`, `left_polar`, `left_null`, `eigh_full`, `eigh_trunc`, `eig_full`, `eig_trunc` |
 | Matrix functions | `exp`, `map_diagonal`, `diagonal_pow`, `inv`, `pinv`, `solve` |
@@ -65,7 +65,7 @@ invariants. Run a Host example with `cargo run -p symtn --example NAME`.
 - [spaces](examples/spaces.rs): no symmetry (`ℂ^n`), U(1), Z_3, fermion-parity, SU(2), CU(1) and product spaces, and Fibonacci anyons; `dual`, `fuse`, `oplus`, `dim`, `degeneracy`.
 - [tensors](examples/tensors.rs): construction, blocks and fusion trees, scalar conversion, plain arrays in the physical basis (no symmetry, and the SU(2) Heisenberg operator).
 - [rearrange](examples/rearrange.rs): `permute`, `transpose`, `repartition`, `adjoint`, `flip`, and fermionic `braid` and `twist` signs.
-- [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` with `Dest`, traces, inner products and norms.
+- [contract](examples/contract.rs): `contract` with `ContractSpec`, `compose`, `otimes`, `contract_into` and `compose_into` with `Dest`, traces, inner products and norms.
 - [factorize](examples/factorize.rs): QR, LQ, SVD, polar, null space, Hermitian and general eigendecompositions.
 - [truncate](examples/truncate.rs): `svd_trunc` under rank and error policies, `find_truncated` + `restrict_leg`, `embed_leg`.
 - [matrix_functions](examples/matrix_functions.rs): `exp`, a square root by `map_diagonal`, `inv`, `pinv`, `solve`.

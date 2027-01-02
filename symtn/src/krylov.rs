@@ -71,7 +71,7 @@
 //!
 //! - build every workspace (Davidson's `ws` and `ws_av`) from `x0`;
 //! - write the map's result into `y` with an `_into` operation
-//!   (`contract_into(.., Dest::scaled(y, 1, 0))`), which keeps `y`'s
+//!   (`compose_into(.., Dest::overwrite(y))`), which keeps `y`'s
 //!   residency. A map that replaces `y` by an owned result gives `y` that
 //!   result's residency, and every later operation on it stages.
 //!
@@ -107,7 +107,7 @@
 //! let mut op = |engine: &mut (dyn ExecContext + 'static),
 //!               x: &Tensor<U1, f64>,
 //!               y: &mut Tensor<U1, f64>| {
-//!     h.compose(engine, x)?.axpby_into(engine, Dest::overwrite(y))
+//!     h.compose_into(engine, x, Dest::overwrite(y))
 //! };
 //! let mut ws = Workspace::with_capacity(&x0, 5, engine)?;
 //! let alg = Lanczos::new(5, 100, 1e-12);

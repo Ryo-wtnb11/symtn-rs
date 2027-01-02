@@ -409,8 +409,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         engines: &mut Engines<'_>,
         lhs: &Tensor<R, Self, S>,
         rhs: &Tensor<R, Self, S>,
-        spec: ContractSpec<'_>,
-        planar: Option<&symtn_tensors::PlanarContractOrders>,
+        request: symtn_tensors::ContractRequest<'_>,
         destination: &mut Tensor<R, Self, S>,
         alpha: Self,
         beta: Self,
@@ -568,9 +567,10 @@ where
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
-    /// `destination = alpha · contract(lhs, rhs) + beta · destination` on
-    /// the dense route (a lazy adjoint read through its parent's payload, a
-    /// compact operand densified) for a `destination` that passed
+    /// `destination = alpha · contract(lhs, rhs) + beta · destination`, or the
+    /// composition without a `spec`, on the dense route (a lazy adjoint read
+    /// through its parent's payload, a compact operand densified) for a
+    /// `destination` that passed
     /// [`destination_precheck`]: a multiplicity-free route resident for the
     /// destination's space is replayed without staging; otherwise
     /// [`Self::contract`]'s staging and the staged space against the
@@ -582,7 +582,7 @@ where
         engines: &mut Engines<'_>,
         lhs: &Tensor<R, D, S>,
         rhs: &Tensor<R, D, S>,
-        spec: ContractSpec<'_>,
+        spec: Option<ContractSpec<'_>>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut Tensor<R, D, S>,
         alpha: D,

@@ -155,6 +155,7 @@ macro_rules! u1_suite {
         let repartitioned = host_t.repartition($engine, 1).unwrap();
         let traced = host_t.trace_pairs($engine, &[(0, 2)]).unwrap();
         let contracted = host_t.contract($engine, &host_rhs, spec).unwrap();
+        let composed = host_t.compose($engine, &host_rhs).unwrap();
         let mut fixture_destination = fresh($ops, &permuted);
 
         // The fixtures are valid: the unmodified call succeeds.
@@ -200,6 +201,9 @@ macro_rules! u1_suite {
             Dest::scaled(&mut fixture_destination, 1.0, 0.5),
         )
         .unwrap();
+        let mut fixture_destination = fresh($ops, &composed);
+        t.compose_into($ops, &rhs, Dest::scaled(&mut fixture_destination, 1.0, 0.5))
+            .unwrap();
         let mut fixture_destination = fresh($ops, &host_t);
         t.axpby_into($ops, Dest::scaled(&mut fixture_destination, 1.0, 0.5))
             .unwrap();
@@ -510,6 +514,40 @@ macro_rules! u1_suite {
             shared!(|d: &mut _| t.contract_into($ops, &rhs, spec, Dest::scaled(d, 1.0, 0.5)))
         );
 
+        // compose_into
+        let op = "compose_into";
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            format!("{op} space"),
+            wrong($ops, &composed),
+            SpaceMismatch,
+            |d: &mut _| t.compose_into($ops, &rhs, Dest::scaled(d, 1.0, 0.5))
+        );
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            format!("{op} not composable"),
+            fresh($ops, &composed),
+            Error::Operation(_),
+            |d: &mut _| rhs.compose_into($ops, &t, Dest::scaled(d, 1.0, 0.5))
+        );
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            format!("{op} alias"),
+            fresh($ops, &composed),
+            Error::DestinationShared,
+            |d: &mut _| {
+                let operand = d.clone();
+                t.compose_into($ops, &operand, Dest::scaled(d, 1.0, 0.5))
+            }
+        );
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            format!("{op} shared"),
+            fresh($ops, &composed),
+            Error::DestinationShared,
+            shared!(|d: &mut _| t.compose_into($ops, &rhs, Dest::scaled(d, 1.0, 0.5)))
+        );
+
         // axpby_into
         let op = "axpby_into";
         rejects!(
@@ -635,6 +673,13 @@ macro_rules! rule_suite {
             rank4($ops, &b),
             Error::RuleMismatch,
             |d: &mut _| t.contract_into($ops, &t, spec, Dest::scaled(d, 1.0, 0.5))
+        );
+        rejects!(
+            |dst: &_| ($snap)(&mut *$ops, dst),
+            "compose_into rule",
+            rank4($ops, &b),
+            Error::RuleMismatch,
+            |d: &mut _| t.compose_into($ops, &t, Dest::scaled(d, 1.0, 0.5))
         );
         // `axpby_into` compares the operand spaces, which carry the rule.
         rejects!(
@@ -768,6 +813,23 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
         },
         |d: &mut _| t.contract_into(engine, &t, unit, Dest::scaled(d, 1.0, 0.5))
     );
+    rejects!(
+        diag_snap,
+        "compose_into compact dst",
+        compact(),
+        Error::UnsupportedDestination {
+            representation: PayloadRepresentation::CompactDiagonal
+        },
+        |d: &mut _| t.compose_into(engine, &t, Dest::scaled(d, 1.0, 0.5))
+    );
+    let w = v.dual().unwrap();
+    rejects!(
+        host_snap,
+        "compose_into compact operand, wrong space",
+        sentinel!(Tensor::<U1, f64>::rand_with_seed(engine, [&w], [&w], 2).unwrap()),
+        SpaceMismatch,
+        |d: &mut _| t.compose_into(engine, &compact(), Dest::scaled(d, 1.0, 0.5))
+    );
 
     // A lazy-adjoint destination: its parent's bytes are the destination's.
     let parent = sentinel!(t);
@@ -816,6 +878,15 @@ fn host_capability_and_representation_rejections_leave_the_destination_bit_ident
             representation: PayloadRepresentation::LazyAdjoint
         },
         |d: &mut _| t.contract_into(engine, &t, unit, Dest::scaled(d, 1.0, 0.5))
+    );
+    rejects!(
+        lazy_snap,
+        "compose_into lazy dst",
+        parent.adjoint(engine).unwrap(),
+        Error::UnsupportedDestination {
+            representation: PayloadRepresentation::LazyAdjoint
+        },
+        |d: &mut _| t.compose_into(engine, &t, Dest::scaled(d, 1.0, 0.5))
     );
 
     // A compact source traced over its only pair is read from the compiled

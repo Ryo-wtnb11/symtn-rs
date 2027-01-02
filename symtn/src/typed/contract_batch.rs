@@ -83,7 +83,7 @@ where
     contract_resident_or_staged_multiplicity_free::<R, D, S, _, _>(
         engines,
         [one_member(lhs), one_member(rhs)],
-        contract_or_compose_request(spec, &output_axes),
+        contract_or_compose_request(spec, &output_axes, None),
         target,
         || Ok(()),
         |engines, replay, ()| kernel(engines, replay),

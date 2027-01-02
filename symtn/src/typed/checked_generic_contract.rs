@@ -1107,16 +1107,15 @@ where
     )
 }
 
-/// [`contract_multiplicity_free`] written into an existing destination:
-/// its space is the body's `target`, then its ownership is admitted.
+/// `request` of two tensors written into an existing destination: its space is
+/// the body's `target`, then its ownership is admitted.
 #[allow(private_bounds)]
 #[allow(clippy::too_many_arguments)]
 fn contract_into_multiplicity_free<R, D, S>(
     engines: &mut Engines<'_>,
     lhs: &Tensor<R, D, S>,
     rhs: &Tensor<R, D, S>,
-    spec: ContractSpec<'_>,
-    planar: Option<&symtn_tensors::PlanarContractOrders>,
+    request: symtn_tensors::ContractRequest<'_>,
     destination: &mut Tensor<R, D, S>,
     alpha: D,
     beta: D,
@@ -1133,13 +1132,12 @@ where
     D: TensorScalar + crate::engine_lease::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
-    let output_axes = spec.output_axes();
     // Why a clone: the destination's storage is borrowed mutably below.
     let target = destination.logical_space().clone();
     contract_resident_or_staged_multiplicity_free::<R, D, S, _, _>(
         engines,
         [lhs.contract_side(), rhs.contract_side()],
-        contract_request(spec, &output_axes, planar),
+        request,
         Some(&target),
         move || destination_storage_mut(destination),
         |engines, replay, destination| {
@@ -1175,13 +1173,12 @@ where
         engines: &mut Engines<'_>,
         lhs: &Tensor<R, Self, S>,
         rhs: &Tensor<R, Self, S>,
-        spec: ContractSpec<'_>,
-        planar: Option<&symtn_tensors::PlanarContractOrders>,
+        request: symtn_tensors::ContractRequest<'_>,
         destination: &mut Tensor<R, Self, S>,
         alpha: Self,
         beta: Self,
     ) -> Result<(), Error> {
-        contract_into_multiplicity_free(engines, lhs, rhs, spec, planar, destination, alpha, beta)
+        contract_into_multiplicity_free(engines, lhs, rhs, request, destination, alpha, beta)
     }
 
     fn compose<S: ContractExec<R, Self>>(
@@ -1205,7 +1202,7 @@ where
         contract_resident_or_staged_multiplicity_free::<R, Self, Vec<Self>, _, _>(
             engines,
             [ContractInput::direct(lhs), ContractInput::direct(rhs)],
-            crate::typed::contract_or_compose_request(spec, &output_axes),
+            crate::typed::contract_or_compose_request(spec, &output_axes, None),
             None,
             || Ok(()),
             |_, _, ()| Ok(()),
@@ -1234,7 +1231,7 @@ where
         contract_resident_or_staged_multiplicity_free::<R, Self, Vec<Self>, _, _>(
             engines,
             [ContractInput::payload(lhs), ContractInput::payload(rhs)],
-            crate::typed::contract_or_compose_request(spec, &output_axes),
+            crate::typed::contract_or_compose_request(spec, &output_axes, None),
             Some(target),
             || Ok(()),
             |engines, replay, ()| {

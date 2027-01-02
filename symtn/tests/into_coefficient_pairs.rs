@@ -297,6 +297,22 @@ macro_rules! suite {
                 32
             );
 
+            let before = t2
+                .compose($engine, &rhs)
+                .unwrap()
+                .scale($engine, D::real(0.5))
+                .unwrap();
+            check_into!(
+                $engine,
+                &what("compose_into"),
+                t.compose($engine, &rhs).unwrap(),
+                before,
+                alpha,
+                beta,
+                |d: &mut Tensor<_, D>| t.compose_into($engine, &rhs, Dest::scaled(d, alpha, beta)),
+                32
+            );
+
             // Planar contraction in the composition order.
             let planar = ContractSpec::new(&[2, 3], &[0, 1], &[0, 1], &[2]);
             let before = t2
@@ -357,6 +373,20 @@ macro_rules! suite {
                     $engine,
                     &rhs,
                     spec,
+                    Dest::scaled(d, alpha, beta)
+                ),
+                8
+            );
+            check_into!(
+                $engine,
+                &what.replace("contract_into", "compose_into"),
+                eager,
+                prior,
+                alpha,
+                beta,
+                |d: &mut Tensor<_, D>| lhs.compose_into(
+                    $engine,
+                    &rhs,
                     Dest::scaled(d, alpha, beta)
                 ),
                 8
@@ -827,6 +857,20 @@ macro_rules! device_suite {
                     cuda,
                     &drhs,
                     spec,
+                    Dest::scaled(d, alpha, beta)
+                ),
+                32
+            );
+            same!(
+                &what("compose_into"),
+                t2.compose(engine, &rhs)
+                    .unwrap()
+                    .scale(engine, D::real(0.5))
+                    .unwrap(),
+                |d: &mut Tensor<_, D>| t.compose_into(engine, &rhs, Dest::scaled(d, alpha, beta)),
+                |d: &mut Tensor<_, D, _>| dt.compose_into(
+                    cuda,
+                    &drhs,
                     Dest::scaled(d, alpha, beta)
                 ),
                 32

@@ -199,7 +199,7 @@ this page records intentional differences.
   gauge-equivalence oracle for those tables.
 - **Table certificates.** A table `CategoryRule` forwards fusion-symbols' braiding style
   and trivial-associator certificate. Anyonic tables require explicit braids
-  or crossing-free `transpose`, `compose` and `planar_contract` where symmetric
+  or crossing-free `transpose`, `compose`, `compose_into` and `planar_contract` where symmetric
   braiding is required; see
   [provider boundaries](provider_interface.md#current-typed-api-boundaries).
   Why: the associator certificate decides whether a direct permutation is

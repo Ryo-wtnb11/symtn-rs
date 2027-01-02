@@ -268,8 +268,9 @@ selects a lowering that silently drops terms. `Bosonic`/`Fermionic` assert
 symmetric braiding; `Anyonic` and
 `NoBraiding` do not, so ordinary `contract` (and network contraction) rejects
 them, as TensorKit `blas_contract!` does. Both modes admit `Bosonic` and
-`Fermionic` ordinary contraction; `compose` and `planar_contract` admit every
-style. Checked contraction, composition and planar contraction require
+`Fermionic` ordinary contraction; `compose`, `planar_contract` and their
+`_into` forms admit every style. Checked contraction, composition and planar
+contraction require
 `CheckedGenericPivotal<Scalar = f64>`; ordinary Fermionic contraction queries
 its `try_twist_scalar` for the supertrace twist. Planar contraction uses
 braid-free transposes and composition with no twist or R-symbol queries.
@@ -506,7 +507,7 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
   `UnsupportedContractionBraiding`.
 - Ordinary arbitrary-axis `contract` requires symmetric braiding. For
   anyonic rules use `planar_contract` with a crossing-free specification,
-  or explicit `transpose` followed by `compose`. General table-rule network
+  or explicit `transpose` followed by `compose` or `compose_into`. General table-rule network
   execution and stacked contraction and composition are not supported.
 - A fusion-only table reports `NoBraiding`. Operations needing R or twist
   return a typed error before querying the provider.

@@ -1,12 +1,12 @@
 //! Krylov solvers on symmetric tensors: the lowest eigenvalue of `h` by
 //! `eigsolve` and a solution of `h x = b` by `linsolve` with CG, both with a
-//! closure that writes `h x` into the solver's vector by `contract_into`.
+//! closure that writes `h x` into the solver's vector by `compose_into`.
 //!
 //! Run with `cargo run -p symtn --features krylov --example krylov`.
 
 use symtn::krylov::{self, Cg, Lanczos, Which, Workspace};
 use symtn::sector::{charge, U1};
-use symtn::{ContractSpec, CpuEngine, Dest, Error, ExecContext, GradedSpace, Tensor};
+use symtn::{CpuEngine, Dest, Error, ExecContext, GradedSpace, Tensor};
 
 type T = Tensor<U1, f64>;
 
@@ -24,9 +24,8 @@ fn main() -> Result<(), Error> {
     let x0 = T::rand_with_seed(engine, [&v], [], 1)?;
 
     // y = h x, written into the solver's vector so it keeps y's storage.
-    let spec = ContractSpec::new(&[1], &[0], &[0], &[]);
     let mut op = |engine: &mut (dyn ExecContext + 'static), x: &T, y: &mut T| {
-        h.contract_into(engine, x, spec, Dest::overwrite(y))
+        h.compose_into(engine, x, Dest::overwrite(y))
     };
 
     let mut ws = Workspace::with_capacity(&x0, 5, engine)?;
@@ -42,7 +41,7 @@ fn main() -> Result<(), Error> {
     let cg = Cg::new(100, 1e-12);
     let (x, info) = krylov::linsolve(&mut op, &b, &b, &cg, 0.0, 1.0, &mut cg_ws, engine)?;
     assert_eq!(info.converged, 1);
-    let hx = h.contract(engine, &x, spec)?;
+    let hx = h.compose(engine, &x)?;
     assert!(hx.sub(engine, &b)?.norm(engine)? < 1e-10);
 
     println!("lowest eigenvalue {}, CG steps {}", values[0], info.numiter);
