@@ -1,4 +1,4 @@
-//! `contract`, `compose` and `contract_into` on [`Mixed`] payloads: the
+//! `contract`, `compose` and their `_into` forms on [`Mixed`] payloads: the
 //! route is planned once on the Host slot, as for every storage, and each
 //! coupled sector's GEMM runs on one device.
 //!

@@ -680,6 +680,8 @@ fn unsupported_refused() {
     let mut c = x.contract(s, &b, SPEC_TWO).unwrap();
     let t = s.variable(&traced.x).unwrap();
     let mut trace = t.trace_pairs(s, spec.pairs).unwrap();
+    let (p, q) = (&x, x.adjoint(s).unwrap());
+    let mut pq = p.compose(s, &q).unwrap();
     let refusals = [
         (
             x.norm_with(s, f64::INFINITY).unwrap_err(),
@@ -697,7 +699,11 @@ fn unsupported_refused() {
         (
             x.contract_into(s, &b, SPEC_TWO, Dest::scaled(&mut c, 1.0, 0.0))
                 .unwrap_err(),
-            "contract_into",
+            "contract_into and compose_into",
+        ),
+        (
+            p.compose_into(s, &q, Dest::overwrite(&mut pq)).unwrap_err(),
+            "contract_into and compose_into",
         ),
         (
             x.planar_contract(s, &b, SPEC_TWO).unwrap_err(),

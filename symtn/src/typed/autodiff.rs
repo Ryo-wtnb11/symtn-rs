@@ -559,9 +559,9 @@ impl ExecContext for AdSession<'_> {
 /// [`Tensor::norm_with`] with `p != 2`, [`Tensor::planar_contract`] (no
 /// TensorKit rule), and [`Tensor::axpby_into`], the transforms into a
 /// destination ([`Tensor::permute_into`] and its twins),
-/// [`Tensor::contract_into`] and [`Tensor::trace_pairs_into`], whose
-/// in-place destination contract an immutable eager value cannot keep (it
-/// would silently allocate a new value instead). The other families do not
+/// [`Tensor::contract_into`], [`Tensor::compose_into`] and
+/// [`Tensor::trace_pairs_into`], whose in-place destination contract an
+/// immutable eager value cannot keep (it would silently allocate a new value instead). The other families do not
 /// exist for it.
 ///
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]

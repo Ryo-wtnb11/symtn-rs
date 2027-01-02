@@ -76,6 +76,7 @@ mod checked_generic_trace_oracle;
 mod compact_spectrum_axpby_lazy_adjoint;
 mod complex_symbol_lazy_adjoint;
 mod complex_symbol_trace;
+mod compose_into;
 mod contract_into_reordered_overwrite;
 mod contract_spec_split;
 mod contraction_output_init;

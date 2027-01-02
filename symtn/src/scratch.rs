@@ -2,8 +2,8 @@
 //! caller's CPU or CUDA engine between calls.
 //!
 //! A Host contraction ([`Tensor::contract`](crate::Tensor::contract),
-//! `contract_into`, `compose`, the planar contractions, every step of a
-//! `symtn-network` network, and the contractions of a
+//! `contract_into`, `compose`, `compose_into`, the planar contractions, every
+//! step of a `symtn-network` network, and the contractions of a
 //! [`StackedTensor`](crate::StackedTensor)) takes its execution scratch from the engine it
 //! runs on and returns it afterwards: the transformed operands, one core
 //! destination (shared by the `copyC` temporary and a `DynamicTree` core), the

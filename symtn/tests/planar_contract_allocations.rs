@@ -134,3 +134,25 @@ fn planar_contract_owns_only_its_output() {
         );
     }
 }
+
+/// A warm `compose_into` writes the caller's destination: no allocation as
+/// large as the smallest payload.
+#[test]
+fn compose_into_owns_no_payload() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let _serial = crate::counting_alloc::serial();
+    let v = GradedSpace::new(table_fibonacci(), [(fib_object(1), 6), (fib_object(2), 8)]).unwrap();
+    let a: Table = Tensor::rand_with_seed(engine, [&v, &v], [&v, &v], 1).unwrap();
+    let b: Table = Tensor::rand_with_seed(engine, [&v, &v], [&v], 2).unwrap();
+    let mut out = a.compose(engine, &b).unwrap();
+    let payload = std::mem::size_of_val(out.dense_data().unwrap());
+    for _ in 0..2 {
+        a.compose_into(engine, &b, Dest::accumulate(&mut out))
+            .unwrap();
+    }
+    let warm = payloads(payload, || {
+        a.compose_into(engine, &b, Dest::accumulate(&mut out))
+            .unwrap()
+    });
+    assert_eq!(warm, 0);
+}

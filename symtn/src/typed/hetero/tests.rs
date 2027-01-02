@@ -1404,6 +1404,12 @@ macro_rules! same_on_host_part {
         let mixed = ma.compose(&mut $hx, &mb).unwrap();
         assert!(mixed.residency().devices().iter().all(|&d| d == Device::Host));
         assert_same(&mixed.place($cpu).unwrap(), &host);
+        let mut expected = a.compose($cpu, b).unwrap();
+        a.compose_into($cpu, b, Dest::accumulate(&mut expected)).unwrap();
+        let mut destination = ma.compose(&mut $hx, &mb).unwrap();
+        ma.compose_into(&mut $hx, &mb, Dest::accumulate(&mut destination)).unwrap();
+        assert!(destination.residency().devices().iter().all(|&d| d == Device::Host));
+        assert_same(&destination.place($cpu).unwrap(), &expected);
     }};
     ($cpu:ident, $hx:ident, $a:expr, $b:expr, $spec:expr $(, into: $d:ty)?) => {{
         let (a, b, spec) = (&$a, &$b, &$spec);
@@ -1442,7 +1448,7 @@ fn assert_same<R, D: TensorScalar + std::fmt::Debug>(
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
 }
 
-/// `contract`, `compose` and `contract_into` of all-Host Mixed payloads
+/// `contract`, `compose` and their `_into` forms of all-Host Mixed payloads
 /// equal the Host operations: U(1) with a dual leg on the Core, and the
 /// folded CopyC and transformed-tree routes, a lazy-adjoint operand, SU(2), a twisted
 /// fZ2 ⊠ U(1) contraction, real and complex, and with `cgc-gen` an SU(3)

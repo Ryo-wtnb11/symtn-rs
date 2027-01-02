@@ -18,7 +18,7 @@
 //! [`symtn_core::PartRegions`]; the tree transforms (`permute`, `braid`,
 //! `transpose`, `repartition` and their `_into`) and `trace_pairs` (and
 //! `trace_pairs_into`) run each destination block on the device holding
-//! it; `contract`, `compose` and `contract_into` run each coupled sector's
+//! it; `contract`, `compose` and their `_into` forms run each coupled sector's
 //! GEMM on one device, where its larger operand block lies (a
 //! `symtn-network` network runs each step through it). `planar_contract`
 //! and `planar_contract_into` compile for [`Mixed`] and return

@@ -233,7 +233,7 @@ contributing blocks, whose remote blocks are staged to it (one download per
 source device, one upload per destination device, counted) and copied in on
 the device beside the local ones; a view of remote blocks only is the
 staged buffer itself. A lazy-adjoint source is read through its parent.
-`contract`, `compose` and `contract_into` plan the route once on the Host
+`contract`, `compose` and their `_into` forms plan the route once on the Host
 slot, as for every storage, and run each coupled sector's GEMM on one
 device: where its larger operand block lies (a block a source transform
 copies lies where most of its source elements are; ties go to `self`), or,
@@ -494,7 +494,7 @@ first written.
 
 To repeat an operation of the same shape without an allocation at any size, use
 its destination form (`permute_into`, `braid_into`, `transpose_into`,
-`repartition_into`, `contract_into`, `planar_contract_into`,
+`repartition_into`, `contract_into`, `compose_into`, `planar_contract_into`,
 `trace_pairs_into`, `axpby_into`, or a stack's `contract_into`) with a
 destination kept between calls. No owned output comes from the engine's buffer
 pool; that pool holds Tenferro's own recycled buffers and contraction scratch,
@@ -1230,7 +1230,7 @@ threads), so results agree within rounding.
 Factorizations build execution scratch for the call and drop it on return; a
 stacked Host factorization alone keeps the solver's output buffers in an entry of
 its own of the store described next. Eager Host contractions
-(`contract`, `contract_into`, `compose` of tensors and of stacks, the planar
+(`contract`, `contract_into`, `compose` of tensors and of stacks, `compose_into`, the planar
 contractions and every network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 `repartition` and their `_into` forms, at every engine width) use one shared context
 entry of the caller's `CpuEngine` extension store, kept between calls under that

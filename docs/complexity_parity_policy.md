@@ -19,7 +19,7 @@ open-leg size, so that operand has `d·n` entries per block.
 
 | Geometry | Contract and current route |
 | --- | --- |
-| `compose`, including `U*S*Vh` | Block scaling: `O(d·n)` work, `O(d)` diagonal payload; no `O(d²)` diagonal materialization |
+| `compose` and `compose_into`, including `U*S*Vh` | Block scaling: `O(d·n)` work, `O(d)` diagonal payload; no `O(d²)` diagonal materialization |
 | Single-axis composition-equivalent `contract` / network step, in either operand order | Bond scaling followed by the required permutation: the same bounds |
 | Other accepted diagonal contraction geometries | Dense fallback; general structured order remains unproved |
 

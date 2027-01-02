@@ -1,5 +1,5 @@
 //! Pairwise contraction and the linear operations: `contract` with a
-//! `ContractSpec`, `compose`, `otimes`, `contract_into` with a `Dest`,
+//! `ContractSpec`, `compose`, `otimes`, `contract_into` and `compose_into` with a `Dest`,
 //! `trace_pairs`, `tr`, `inner`, `norm`, `scale`, `sub` and `axpby`.
 //!
 //! Run with `cargo run -p symtn --example contract`.
@@ -25,6 +25,9 @@ fn main() -> Result<(), Error> {
     a.contract_into(engine, &b, spec, Dest::overwrite(&mut c))?;
     a.contract_into(engine, &b, spec, Dest::accumulate(&mut c))?;
     let twice = ab.scale(engine, 2.0)?;
+    assert!(c.sub(engine, &twice)?.norm(engine)? < 1e-12);
+    a.compose_into(engine, &b, Dest::overwrite(&mut c))?; // c = a b, no spec
+    a.compose_into(engine, &b, Dest::accumulate(&mut c))?;
     assert!(c.sub(engine, &twice)?.norm(engine)? < 1e-12);
     // `axpby` is a sum with a coefficient on each tensor: here 1 c - 2 ab.
     assert!(c.axpby(engine, 1.0, &ab, -2.0)?.norm(engine)? < 1e-12);

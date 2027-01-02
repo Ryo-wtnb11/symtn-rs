@@ -859,13 +859,15 @@ where
         engines: &mut Engines<'_>,
         lhs: &Tensor<R, D, S>,
         rhs: &Tensor<R, D, S>,
-        spec: ContractSpec<'_>,
+        spec: Option<ContractSpec<'_>>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        D::contract_into(engines, lhs, rhs, spec, planar, destination, alpha, beta)
+        let output_axes = spec.map(ContractSpec::output_axes);
+        let request = crate::typed::contract_or_compose_request(spec, &output_axes, planar);
+        D::contract_into(engines, lhs, rhs, request, destination, alpha, beta)
     }
 
     fn compose<S: ContractExec<R, D>>(
@@ -928,19 +930,20 @@ where
         engines: &mut Engines<'_>,
         lhs: &Tensor<R, D, S>,
         rhs: &Tensor<R, D, S>,
-        spec: ContractSpec<'_>,
+        spec: Option<ContractSpec<'_>>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
         destination: &mut Tensor<R, D, S>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        let output_axes = spec.output_axes();
+        let output_axes = spec.map(ContractSpec::output_axes);
+        let request = crate::typed::contract_or_compose_request(spec, &output_axes, planar);
         // Why a clone: the destination's storage is borrowed mutably below.
         let target = destination.logical_space().clone();
         contract_staged_checked_generic::<R, D, S, _, _>(
             engines,
             [lhs.contract_side(), rhs.contract_side()],
-            contract_request(spec, &output_axes, planar),
+            request,
             Some(&target),
             move || destination_storage_mut(destination),
             |engines, replay, destination| {
@@ -975,7 +978,7 @@ where
         contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
             engines,
             [ContractInput::direct(lhs), ContractInput::direct(rhs)],
-            crate::typed::contract_or_compose_request(spec, &output_axes),
+            crate::typed::contract_or_compose_request(spec, &output_axes, None),
             None,
             || Ok(()),
             |_, replay, ()| Ok(PlannedRoute(replay.resolution.clone())),
@@ -1018,7 +1021,7 @@ where
         contract_staged_checked_generic::<R, D, Vec<D>, _, _>(
             engines,
             inputs,
-            crate::typed::contract_or_compose_request(spec, &output_axes),
+            crate::typed::contract_or_compose_request(spec, &output_axes, None),
             Some(target),
             || Ok(()),
             |engines, staged, ()| replay(engines, staged.lease, staged.resolution),
