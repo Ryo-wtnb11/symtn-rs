@@ -99,11 +99,12 @@ where
     /// three copies of the charge-1 sector. A label is any value the rule
     /// accepts as one ([`IntoSector`]): its own label type, `charge(q)` for
     /// U(1) and Z_N ([`crate::sector::charge`]), `spin(1) / 2` for an SU(2)
-    /// spin ([`crate::sector::spin`]), `(spin(1) / 2, 2)` for CU(1), Dynkin
-    /// labels, or a pair of these for a product rule. A bare integer is not
-    /// a label: write `[(charge(0), 2)]`, not `[(0, 2)]`, which fails to
-    /// compile with a type mismatch naming the rule's label type. Input order
-    /// does not affect the result: sectors are stored in the rule's
+    /// spin ([`crate::sector::spin`]), `(spin(1) / 2, 2)` for CU(1),
+    /// `object(1)` for an anyon ([`crate::sector::object`]), Dynkin labels, or
+    /// a pair of these for a product rule. A bare integer is not a label:
+    /// write `[(charge(0), 2)]`, not `[(0, 2)]`, which fails to compile with a
+    /// type mismatch naming the rule's label type. Input order does not
+    /// affect the result: sectors are stored in the rule's
     /// [`crate::sector::SectorId`] order, and zero-degeneracy entries are
     /// omitted. Call [`Self::dual`] to construct the dual space.
     ///

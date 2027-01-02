@@ -3,8 +3,8 @@ use fusion_symbols::finite::ZNIrrep;
 use fusion_symbols::lie::{spin, CU1Irrep, GroupId, LieIrrep, U1Irrep};
 
 use crate::{
-    charge, FermionParity, FusionAlgebraError, IntoSector, Lie, LieRuleError,
-    MultiplicityFreeFusion, Product, ProductSector, CU1, U1, ZN,
+    charge, object, Anyon, FermionParity, FusionAlgebraError, FusionCategory, IntoSector, Lie,
+    LieRuleError, MultiplicityFreeFusion, Product, ProductSector, SectorId, CU1, U1, ZN,
 };
 
 fn u1(charge: i32) -> U1Irrep {
@@ -142,4 +142,45 @@ fn product_pair() {
         .into_sector(&fermion_u1)
         .unwrap_err();
     assert_eq!(rejected_label(error), "-2147483648");
+}
+
+/// `object(i)` is the table's `i`-th object, `0` the unit: Ising lists the
+/// fermion `ψ` (dimension 1) before `σ` (dimension √2).
+#[test]
+fn anyon_object() {
+    let dims = |rule: &Anyon, count: usize| -> Vec<f64> {
+        (0..count)
+            .map(|index| {
+                let label = object(index).into_sector(rule).unwrap();
+                rule.category().dim(&label)
+            })
+            .collect()
+    };
+    let golden = (1.0 + 5f64.sqrt()) / 2.0;
+    for (got, want) in [
+        (dims(&Anyon::fibonacci(), 2), vec![1.0, golden]),
+        (dims(&Anyon::ising(), 3), vec![1.0, 1.0, 2f64.sqrt()]),
+    ] {
+        assert_eq!(got.len(), want.len());
+        for (got, want) in got.iter().zip(&want) {
+            assert!((got - want).abs() < 1e-12, "{got} != {want}");
+        }
+    }
+}
+
+/// An index past the last object of the rule's own table is rejected.
+#[test]
+fn anyon_object_out_of_range_rejected() {
+    for (rule, index) in [
+        (Anyon::fibonacci(), 2),
+        (Anyon::ising(), 3),
+        (Anyon::ising(), usize::MAX),
+    ] {
+        assert_eq!(
+            object(index).into_sector(&rule),
+            Err(FusionAlgebraError::InvalidSector {
+                sector: SectorId::new(index)
+            })
+        );
+    }
 }

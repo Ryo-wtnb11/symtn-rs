@@ -548,6 +548,7 @@ impl core::marker::StructuralPartialEq for symtn::scratch::ScratchStats
 pub fn symtn::scratch::engine_stats(&mut dyn tenferro_tensor::backend::Engine) -> symtn::scratch::ScratchStats
 pub fn symtn::scratch::trim(&mut dyn tenferro_tensor::backend::Engine)
 pub mod symtn::sector
+pub use symtn::sector::Anyon
 pub use symtn::sector::BraidingStyle
 pub use symtn::sector::BraidingStyleKind
 pub use symtn::sector::CU1
@@ -626,6 +627,7 @@ pub use symtn::sector::ZN
 pub use symtn::sector::ZNError
 pub use symtn::sector::ZNIrrep
 pub use symtn::sector::charge
+pub use symtn::sector::object
 pub use symtn::sector::spin
 #[non_exhaustive] pub enum symtn::CoupledBlockPayload<'a, D, S>
 pub symtn::CoupledBlockPayload::Dense

@@ -29,7 +29,7 @@ use num_complex::Complex64;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 pub use symtn_sectors::GenericFusion;
-pub use symtn_sectors::{charge, spin, Charge};
+pub use symtn_sectors::{charge, object, spin, Anyon, Charge};
 pub use symtn_sectors::{
     BraidingStyle, CU1Error, FusionCategory, FusionStyle, GroupError, GroupId, HalfIntError, Lie,
     LieError, LieGroup, LieIrrep, LieRuleError, U1Error, ZNError,

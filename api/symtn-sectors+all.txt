@@ -429,6 +429,9 @@ pub fn symtn_sectors::CategoryFailure::fmt(&self, &mut core::fmt::Formatter<'_>)
 pub struct symtn_sectors::CategoryRule<C, K>
 impl symtn_sectors::CategoryRule<fusion_symbols::finite::ZN, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>
 pub fn symtn_sectors::CategoryRule<fusion_symbols::finite::ZN, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>::new(u32) -> core::result::Result<Self, symtn_sectors::FusionAlgebraError>
+impl symtn_sectors::CategoryRule<fusion_symbols::table::TableCategory, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>
+pub fn symtn_sectors::CategoryRule<fusion_symbols::table::TableCategory, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>::fibonacci() -> Self
+pub fn symtn_sectors::CategoryRule<fusion_symbols::table::TableCategory, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>::ising() -> Self
 impl<C, K> symtn_sectors::CategoryRule<C, K> where C: fusion_symbols::category::FusionCategory + 'static, <C as fusion_symbols::category::FusionCategory>::Error: core::marker::Send + core::marker::Sync + 'static, K: symtn_sectors::CategoryCodec<C>, <K as symtn_sectors::CategoryCodec>::Mode: symtn_sectors::category_rule::private::AdmissionMode<<K as symtn_sectors::CategoryCodec>::Error>, <K as symtn_sectors::CategoryCodec>::Unit: symtn_sectors::category_rule::private::UnitAdmission
 pub fn symtn_sectors::CategoryRule<C, K>::try_new(C, K) -> core::result::Result<Self, symtn_sectors::CategoryAdmissionError<<K as symtn_sectors::CategoryCodec>::Error>>
 impl<C, K> symtn_sectors::CategoryRule<C, K>
@@ -1987,5 +1990,7 @@ pub fn symtn_sectors::Product<L, R, P>::try_dual_id(&self, symtn_sectors::Sector
 pub fn symtn_sectors::Product<L, R, P>::try_encode_label(&self, &Self::Sector) -> core::result::Result<symtn_sectors::SectorId, Self::Error>
 pub fn symtn_sectors::Product<L, R, P>::typed_rule_identity(&self) -> symtn_sectors::RuleIdentity
 pub const fn symtn_sectors::charge(i64) -> symtn_sectors::Charge
+pub const fn symtn_sectors::object(usize) -> symtn_sectors::SectorId
+pub type symtn_sectors::Anyon = symtn_sectors::CategoryRule<fusion_symbols::table::TableCategory, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>
 pub type symtn_sectors::SectorVec = smallvec::SmallVec<[symtn_sectors::SectorId; 8]>
 pub type symtn_sectors::ZN = symtn_sectors::CategoryRule<fusion_symbols::finite::ZN, symtn_sectors::EnumeratedCodec<symtn_sectors::MultiplicityFreeFusion>>

@@ -1,4 +1,5 @@
 pub mod symtn_core
+pub use symtn_core::Anyon
 pub use symtn_core::BraidingStyle
 pub use symtn_core::BraidingStyleKind
 pub use symtn_core::CU1
@@ -81,6 +82,7 @@ pub use symtn_core::ZN
 pub use symtn_core::ZNError
 pub use symtn_core::ZNIrrep
 pub use symtn_core::charge
+pub use symtn_core::object
 pub use symtn_core::spin
 pub mod symtn_core::axes
 pub enum symtn_core::axes::AxisError

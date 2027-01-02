@@ -68,7 +68,8 @@ combination does not compile.
 The provider traits are sealed: they are the bounds generic code names, not
 an extension point. Z_N and the AnyonWiki tables are `CategoryRule`s
 (`ZN` names the multiplicity-free `EnumeratedCodec` instantiation;
-a table is `CategoryRule<TableCategory, EnumeratedCodec<_>>`). Fermion parity
+a table is `CategoryRule<TableCategory, EnumeratedCodec<_>>`, which
+`Anyon` names in the multiplicity-free mode). Fermion parity
 and CU(1) carry no data, so `FermionParity` and `CU1` are
 unit structs that implement the traits through the same category adapter and
 the same codec. U(1) and `Lie` do so with private codecs that
@@ -118,7 +119,8 @@ that take a label (`GradedSpace::new`, `degeneracy`, `LegSelection::new`,
 `IntoSector` value and convert it through the rule, as TensorKit's
 `GradedSpace{I}` runs `convert(I, c)`: `charge(q)` for U(1) (`q` in the
 `i32` range) and for Z_N (reduced by the rule's modulus), `(spin(1) / 2, s)` for CU(1), a
-spin such as `spin(0)`, `spin(1) / 2` or `spin(3) / 2`, Dynkin labels or `(dynkin, charges)` for a Lie group, a pair for a product,
+spin such as `spin(0)`, `spin(1) / 2` or `spin(3) / 2`, Dynkin labels or `(dynkin, charges)` for a Lie group, `object(index)` for an
+`Anyon`, a pair for a product,
 or the rule's own label. A value the fusion-symbols constructor rejects is
 the rule's label error, naming the value. A bare integer is not a label:
 in a `(label, degeneracy)` pair it would be indistinguishable from the
@@ -128,7 +130,10 @@ keep their own types over the shared
 adapter. `CategoryRule` admits every pinned AnyonWiki `TableCategory`,
 including Fibonacci, Ising and fusion-only Rep(S₃), with labels
 fusion-symbols' `TableObject` and identity the category value (its
-AnyonWiki uuid).
+AnyonWiki uuid). `Anyon::fibonacci()` and `Anyon::ising()` build the two
+common ones, and `object(index)` writes their labels by position in the table:
+Fibonacci is `1, τ`, Ising `1, ψ, σ`. An index past the last object is
+`FusionAlgebraError::InvalidSector`.
 The [U(1)](../symtn-sectors/src/abelian.rs) rule forwards every symbol,
 including A/B; its physical entries also use the category's CGC.
 The [Lie-group](../symtn-sectors/src/lie.rs) rule uses `LieGroup` through the adapter.

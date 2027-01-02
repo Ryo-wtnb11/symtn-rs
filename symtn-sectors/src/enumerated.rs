@@ -15,6 +15,7 @@ use fusion_symbols::{
     fermion::{self, FermionParityIrrep},
     finite::{self, ZNIrrep},
     lie::{self, CU1Irrep},
+    table::TableCategory,
 };
 
 use crate::category_rule::AdapterAccess;
@@ -39,6 +40,27 @@ type Enumerated = EnumeratedCodec<MultiplicityFreeFusion>;
 /// assert_eq!(z3.encode_sector(&two), Ok(SectorId::new(2)));
 /// ```
 pub type ZN = CategoryRule<finite::ZN, Enumerated>;
+
+/// The fusion rule of an AnyonWiki table, built for Fibonacci and Ising by
+/// [`Anyon::fibonacci`] and [`Anyon::ising`]: TensorKit's `FibonacciAnyon` and
+/// `IsingAnyon`.
+///
+/// Both categories have this one type, so a signature reads
+/// `GradedSpace<Anyon>`; the rule identity tells them apart. The stored label
+/// is fusion-symbols' [`TableObject`](crate::TableObject), written
+/// [`object(index)`](crate::object).
+///
+/// ```
+/// use symtn_sectors::{object, Anyon, FusionRule, IntoSector, SectorCodec};
+///
+/// let fibonacci = Anyon::fibonacci();
+/// let tau = object(1).into_sector(&fibonacci).unwrap();
+/// let tau = fibonacci.encode_sector(&tau).unwrap();
+/// // tau x tau = 1 + tau
+/// assert_eq!(fibonacci.fusion_channels(tau, tau).len(), 2);
+/// assert!(object(2).into_sector(&fibonacci).is_err());
+/// ```
+pub type Anyon = CategoryRule<TableCategory, Enumerated>;
 
 /// TensorKit's `FermionParity` fusion rule.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
@@ -106,6 +128,31 @@ impl ZN {
         // canonical unit at enumeration index 0, so the codec admits it.
         Ok(CategoryRule::try_new(category, EnumeratedCodec::new())
             .expect("Z_N is admitted by the enumerated codec"))
+    }
+}
+
+impl Anyon {
+    /// Fibonacci anyons: `object(0)` is the unit, `object(1)` is `τ`.
+    ///
+    /// Each call reads the table again; clone the rule, or share one `Arc`,
+    /// to reuse it.
+    pub fn fibonacci() -> Self {
+        Self::shipped(TableCategory::fibonacci())
+    }
+
+    /// Ising anyons: `object(0)` is the unit, `object(1)` is the fermion `ψ`
+    /// and `object(2)` is `σ`. TensorKit's `IsingAnyon` lists `σ` before `ψ`.
+    ///
+    /// Each call reads the table again, as in [`Self::fibonacci`].
+    pub fn ising() -> Self {
+        Self::shipped(TableCategory::ising())
+    }
+
+    fn shipped(category: TableCategory) -> Self {
+        // Both tables are multiplicity-free with an anyonic braiding and a
+        // canonical unit at index 0, so the codec admits them.
+        CategoryRule::try_new(category, EnumeratedCodec::new())
+            .expect("the table is admitted by the enumerated codec")
     }
 }
 

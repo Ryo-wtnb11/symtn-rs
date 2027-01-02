@@ -195,7 +195,7 @@ this page records intentional differences.
   labels and do not change with the codec.
 - **AnyonWiki gauge.** A `CategoryRule` over a `TableCategory` serves table values unconverted. Fibonacci
   matches TensorKit; Ising differs by the vertex gauge `u^{σσ}_ψ = −1` and
-  object order (`1, ψ, σ` versus `I, σ, ψ`). TensorKit is a
+  object order (`1, ψ, σ` versus `I, σ, ψ`), so `object(1)` is `ψ` and `object(2)` is `σ`. TensorKit is a
   gauge-equivalence oracle for those tables.
 - **Table certificates.** A table `CategoryRule` forwards fusion-symbols' braiding style
   and trivial-associator certificate. Anyonic tables require explicit braids

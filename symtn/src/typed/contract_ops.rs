@@ -802,20 +802,12 @@ where
     /// use std::sync::Arc;
     ///
     /// use num_complex::Complex64;
-    /// use symtn::sector::{
-    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
-    ///     TableCategory,
-    /// };
+    /// use symtn::sector::{object, Anyon};
     /// use symtn::{ContractSpec, GradedSpace, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let category = TableCategory::fibonacci();
-    /// let fib = Arc::new(
-    ///     CategoryRule::try_new(category, EnumeratedCodec::<MultiplicityFreeFusion>::new())
-    ///         .unwrap(),
-    /// );
-    /// // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
-    /// let [one, tau] = [0, 1].map(|id| fib.decode_sector(SectorId::new(id)).unwrap());
+    /// let fib = Arc::new(Anyon::fibonacci());
+    /// let (one, tau) = (object(0), object(1));
     /// let v = GradedSpace::new(Arc::clone(&fib), [(tau, 1)])?;
     /// let b = GradedSpace::new(fib, [(one, 2), (tau, 3)])?;
     /// // Golden-chain two-site H_eff: θ′[l s1 s2; r] := H[s1 s2; t1 t2] θ[l t1 t2; r].

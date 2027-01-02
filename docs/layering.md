@@ -37,7 +37,7 @@ enable it by default; the internal crates do not.
 | --- | --- |
 | Trivial, Z_N, U(1), fermion parity, CU(1) | Built-in rules use the category adapter for every symbol, including A/B and the CGCs of U(1) and Trivial. Z_N, fermion parity and CU(1) are `CategoryRule`s with fusion-symbols labels; U(1) keeps its label, codec, identity and checked errors; Trivial is fusion-symbols' `ZN::new(1)` under a codec with symtn's `TrivialIrrep` label. |
 | Lie groups, including SU(2) | `Lie` uses the adapter over `LieGroup` for fusion, N, F/R/A/B, dimensions, duals, twists and Frobenius–Schur phases, and reads the multiplicity-free physical basis from `LieGroup`'s CGC block. symtn keeps codecs, identities, ordering and checked admission. |
-| AnyonWiki categories | `CategoryRule<TableCategory, EnumeratedCodec<_>>` admits the pinned tables in their own gauge. |
+| AnyonWiki categories | `CategoryRule<TableCategory, EnumeratedCodec<_>>` admits the pinned tables in their own gauge; `Anyon` names it, with `Anyon::fibonacci()` and `Anyon::ising()`. |
 | An application category | `CategoryRule<C, K>` adapts `FusionCategory`; the codec owns labels and admission, not symbol formulas. |
 | Products | A product rule reads all categorical data from fusion-symbols' product category, through the category adapter. symtn keeps factor admission, labels, codecs, identities and TensorKit sector order. |
 

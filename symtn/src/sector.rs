@@ -14,6 +14,22 @@
 //! [`Lie::multiplicity_free`] and [`Lie::generic`] take the [`GroupId`] of
 //! any group.
 //!
+//! [`Anyon::fibonacci`] and [`Anyon::ising`] are the built-in anyons, with
+//! labels written [`object(index)`](object). Their tensors are `Complex64`:
+//!
+//! ```
+//! use symtn::sector::{object, Anyon};
+//! use symtn::{Complex64, GradedSpace, Tensor};
+//!
+//! # fn main() -> Result<(), symtn::Error> {
+//! let engine = &mut symtn::CpuEngine::serial();
+//! let v = GradedSpace::new(Anyon::fibonacci(), [(object(1), 2)])?; // two copies of tau
+//! let t: Tensor<Anyon, Complex64> = Tensor::zeros(engine, [&v, &v], [&v])?;
+//! assert_eq!(t.subblock_count(), 1); // tau x tau contains tau once
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! `fusion_symbols` has categories of the same names as some rules here:
 //! `lie::U1`, `lie::CU1`, `finite::ZN`, `fermion::FermionParity` and
 //! `product::Product`. A rule adds sector ids, an identity and checked errors
@@ -108,7 +124,7 @@
 //! as a public container type.
 
 // Values the space and tensor entries accept as sector labels.
-pub use symtn_core::{charge, spin, Charge, IntoSector};
+pub use symtn_core::{charge, object, spin, Charge, IntoSector};
 // The `fusion_symbols` side of a `CategoryRule`: the category trait, the
 // styles it reports, and the group a `GroupId` resolves to.
 pub use symtn_core::{BraidingStyle, FusionCategory, FusionStyle, LieGroup};
@@ -120,7 +136,7 @@ pub use symtn_core::{
 pub use symtn_core::{CU1Error, GroupError, HalfIntError, LieError, U1Error, ZNError};
 // Built-in fusion rules, their sector labels, and product constructors.
 pub use symtn_core::{
-    CU1Irrep, FermionParity, FermionParityIrrep, HalfInt, Product, ProductAdmission,
+    Anyon, CU1Irrep, FermionParity, FermionParityIrrep, HalfInt, Product, ProductAdmission,
     ProductRuleError, ProductSector, SectorId, TableCategory, TableError, TableObject, Trivial,
     TrivialIrrep, U1Irrep, ZNIrrep, CU1, U1, ZN,
 };

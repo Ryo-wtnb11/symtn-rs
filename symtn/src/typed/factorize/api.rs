@@ -817,25 +817,12 @@ where
     /// coefficients factorizes like any other (TensorKit `foreachblock`):
     ///
     /// ```
-    /// use symtn::sector::{
-    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeFusion, SectorCodec, SectorId,
-    ///     TableCategory,
-    /// };
+    /// use symtn::sector::{object, Anyon};
     /// use symtn::{Complex64, GradedSpace, Svd, Tensor};
     ///
     /// let engine = &mut symtn::CpuEngine::serial();
-    /// let category = TableCategory::fibonacci();
-    /// let rule = CategoryRule::try_new(
-    ///     category,
-    ///     EnumeratedCodec::<MultiplicityFreeFusion>::new(),
-    /// )
-    /// .unwrap();
-    /// // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
-    /// let [one, tau] = [0, 1].map(|id| rule.decode_sector(SectorId::new(id)).unwrap());
-    /// let v = GradedSpace::new(
-    ///     rule,
-    ///     [(one, 1), (tau, 2)],
-    /// )?;
+    /// // Object 0 is the unit, 1 is τ.
+    /// let v = GradedSpace::new(Anyon::fibonacci(), [(object(0), 1), (object(1), 2)])?;
     /// let t: Tensor<_, Complex64> =
     ///     Tensor::rand_with_seed(engine, [&v, &v], [&v], 7)?;
     /// let Svd { u, s, vh } = t.svd_full(engine, &[0, 1], &[2])?;
