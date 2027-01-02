@@ -1,7 +1,7 @@
 [package]
 name = "symtn-macros"
 version = "0.1.1"
-description = "The contract! and network! index-notation macros of symtn-network"
+description = "The contract!, network! and planar! index-notation macros of symtn-network"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

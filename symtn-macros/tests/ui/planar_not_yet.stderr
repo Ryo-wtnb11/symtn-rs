@@ -1,0 +1,77 @@
+error: planar! takes exactly two tensors for now; hint: contract two of them first with their own `planar!`
+ --> tests/ui/planar_not_yet.rs:4:64
+  |
+4 |     let _ = planar!(&mut engine, [i; l] := a[i; j] * b[j; k] * c[k; l]);
+  |                                                                ^
+
+error: planar! does not take a product in parentheses yet; hint: contract it first with its own `planar!`
+ --> tests/ui/planar_not_yet.rs:5:54
+  |
+5 |     let _ = planar!(&mut engine, [i; l] := a[i; j] * (b[j; k] * c[k; l]));
+  |                                                      ^
+
+error: planar! does not take scalar factors yet; hint: scale the result with `Tensor::scale`
+ --> tests/ui/planar_not_yet.rs:6:44
+  |
+6 |     let _ = planar!(&mut engine, [i; k] := 2.0 * a[i; j] * b[j; k]);
+  |                                            ^^^
+
+error: planar! contracts one product, not a sum; hint: contract each term and add them with `Tensor::axpby`
+ --> tests/ui/planar_not_yet.rs:7:62
+  |
+7 |     let _ = planar!(&mut engine, [i; k] := a[i; j] * b[j; k] + c[i; k]);
+  |                                                              ^
+
+error: planar! contracts two tensors; hint: `Tensor::transpose` rotates the legs of one
+ --> tests/ui/planar_not_yet.rs:8:44
+  |
+8 |     let _ = planar!(&mut engine, [i; j] := a[i; j]);
+  |                                            ^
+
+error: `a` and `b` share no label, and planar! does not take an outer product yet; hint: `Tensor::otimes` is the product of two tensors
+ --> tests/ui/planar_not_yet.rs:9:60
+  |
+9 |     let _ = planar!(&mut engine, [i, k; l, j] := a[i; j] * b[k; l]);
+  |                                                            ^
+
+error: planar! does not return a scalar yet; hint: write `[] := …` and read the result with `Tensor::scalar`
+  --> tests/ui/planar_not_yet.rs:10:34
+   |
+10 |     let _ = planar!(&mut engine, a[i; j] * b[j; i]);
+   |                                  ^
+
+error: planar! cannot write into an existing tensor with `=` yet; hint: create a new tensor with `:=`, or call `Tensor::planar_contract_into`
+  --> tests/ui/planar_not_yet.rs:11:42
+   |
+11 |     let _ = planar!(&mut engine, c[i; k] = a[i; j] * b[j; k]);
+   |                                          ^
+
+error: planar! cannot write into an existing tensor with `+=` yet; hint: create a new tensor with `:=`, or call `Tensor::planar_contract_into`
+  --> tests/ui/planar_not_yet.rs:12:42
+   |
+12 |     let _ = planar!(&mut engine, c[i; k] += a[i; j] * b[j; k]);
+   |                                          ^
+
+error: planar! cannot write into an existing tensor with `-=` yet; hint: create a new tensor with `:=`, or call `Tensor::planar_contract_into`
+  --> tests/ui/planar_not_yet.rs:13:42
+   |
+13 |     let _ = planar!(&mut engine, c[i; k] -= a[i; j] * b[j; k]);
+   |                                          ^
+
+error: planar! cannot write into an existing tensor with `=` yet; hint: create a new tensor with `:=`, or call `Tensor::planar_contract_into`
+  --> tests/ui/planar_not_yet.rs:14:41
+   |
+14 |     let _ = planar!(&mut engine, [i; k] = a[i; j] * b[j; k]);
+   |                                         ^
+
+error: `tau` is reserved in planar! for the crossing of two legs, which it does not have yet; hint: cross legs with `Tensor::braid`, and write a tensor of that name as `(tau)[i; j]`
+  --> tests/ui/planar_not_yet.rs:15:66
+   |
+15 |     let _ = planar!(&mut engine, [a, b; c, d] := x[a, b; k, l] * tau[k, l; c, d]);
+   |                                                                  ^^^
+
+error: label `i` is repeated within one operand (an intra-operand trace), which planar! does not take yet; hint: on a symmetric braiding, trace it first with `Tensor::trace_pairs`
+  --> tests/ui/planar_not_yet.rs:16:51
+   |
+16 |     let _ = planar!(&mut engine, [; k] := a[i, j; i] * b[j; k]);
+   |                                                   ^

@@ -22,7 +22,7 @@ symtn does not provide:
   application;
 - dense kernels of its own (Tenferro executes them) or elementary symbol
   tables (fusion-symbols supplies them);
-- an einsum-string parser; `contract!` and `Network` take labels;
+- an einsum-string parser; `contract!`, `planar!` and `Network` take labels;
 - static-rank tensor types; tensor rank is a runtime value;
 - a silent Host fallback for a device operation; an unsupported placement is a
   compile-time bound or a typed error.

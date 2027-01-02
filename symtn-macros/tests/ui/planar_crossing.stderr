@@ -1,0 +1,22 @@
+error: planar! cannot contract `h` with `theta` without crossing legs: `h` meets `d`, `c` in this order, so `theta` must meet them in reverse, but its boundary is (l, d, c, r)
+       hint: the boundary of a tensor is its codomain labels, then its domain labels in reverse, read as a circle; rotate an operand with `Tensor::transpose`, or cross two legs explicitly with `Tensor::braid`
+ --> tests/ui/planar_crossing.rs:4:75
+  |
+4 |     let _ = planar!(&mut engine, [a, b; l, r] := h[a, b; c, d] * theta[l, d; r, c]);
+  |                                                                           ^
+
+error: the labels `c`, `e` shared by `x` and `y` are not next to each other on the boundary of `x` (a, c, b, e), so the contraction crosses legs
+       hint: the boundary of a tensor is its codomain labels, then its domain labels in reverse, read as a circle; rotate an operand with `Tensor::transpose`, or cross two legs explicitly with `Tensor::braid`
+ --> tests/ui/planar_crossing.rs:5:68
+  |
+5 |     let _ = planar!(&mut engine, [a, b; r] := x[a, c; e, b] * y[e, c; r]);
+  |                                                                    ^
+
+error: the left-hand side cannot be reached without crossing legs
+       boundary of the open legs: (c, d, a)
+       boundary of the left-hand side: (a, d, c)
+       hint: a boundary is the codomain labels, then the domain labels in reverse, read as a circle; write the labels in the order of the open legs, starting anywhere, with `;` anywhere
+ --> tests/ui/planar_crossing.rs:6:35
+  |
+6 |     let _ = planar!(&mut engine, [a, d; c] := x[a, b, c, d] * conj(y)[b;]);
+  |                                   ^

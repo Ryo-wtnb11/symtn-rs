@@ -1,6 +1,23 @@
 pub mod symtn_network
 pub use symtn_network::contract
 pub use symtn_network::network
+pub use symtn_network::planar
+pub mod symtn_network::__planar
+pub use symtn_network::__planar::ContractSpec
+pub struct symtn_network::__planar::Step
+impl symtn_network::__planar::Step
+pub const fn symtn_network::__planar::Step::new(usize, usize, symtn::typed::contract_ops::ContractSpec<'static>) -> Self
+impl core::clone::Clone for symtn_network::__planar::Step
+pub fn symtn_network::__planar::Step::clone(&self) -> symtn_network::__planar::Step
+impl core::clone::TrivialClone for symtn_network::__planar::Step
+impl core::fmt::Debug for symtn_network::__planar::Step
+pub fn symtn_network::__planar::Step::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_network::__planar::Step
+pub trait symtn_network::__planar::Operand
+pub fn symtn_network::__planar::Operand::__planar_operand(&self) -> &Self
+impl<R, D, S> symtn_network::__planar::Operand for symtn::typed::tensor_repr::Tensor<R, D, S>
+pub fn symtn::typed::tensor_repr::Tensor<R, D, S>::__planar_operand(&self) -> &Self
+pub fn symtn_network::__planar::contract<R, D, S, const N: usize>([&symtn::typed::tensor_repr::Tensor<R, D, S>; N], [bool; N], [(usize, usize); N], [&str; N], &[symtn_network::__planar::Step], &mut impl symtn::typed::exec_context::ExecContext + ?core::marker::Sized) -> core::result::Result<symtn::typed::tensor_repr::Tensor<R, D, S>, symtn::facade_error::Error> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::dispatch::TypedTensorContractDispatch<R, D> + symtn::typed::dispatch::TypedAdjointSpace<R>, D: symtn::typed::scalar::TensorScalar, S: symtn::typed::contract_ops::ContractExec<R, D>
 pub mod symtn_network::plan_cache
 pub fn symtn_network::plan_cache::clear()
 pub fn symtn_network::plan_cache::config() -> symtn_network::PlanCacheConfig

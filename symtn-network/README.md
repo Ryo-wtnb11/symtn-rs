@@ -11,6 +11,13 @@ returns that network with its operands, for `Network::plan` and
 optimizer traits, and slicing types let expert users inspect or reuse structural plans;
 symtn executes the resulting plan locally.
 
+`planar!(&mut engine, [l, a; r, b] := gate[a, b; c, d] * theta[l, c; r, d])`
+contracts two tensors in the same notation without crossing legs, like
+TensorKit's `@planar`. It is the macro for anyonic rules such as Fibonacci,
+which `contract!` does not take; an expression that would cross legs is a
+compile error. On a Fermionic rule it is the composition, without the
+supertrace sign of `contract!`. Host tensors only.
+
 The default host backend is `cpu-faer`; enable at least one host backend.
 `omeco` adds omeco's exact and TreeSA order search
 ([contraction order](../docs/contraction_order.md)). `cuda` still requires a host backend.

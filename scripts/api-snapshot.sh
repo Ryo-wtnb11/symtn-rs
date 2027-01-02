@@ -27,7 +27,7 @@ esac
 
 # Every workspace library crate that is published (`publish = false`
 # packages are excluded). symtn-macros is a proc-macro crate, for which rustdoc
-# emits no JSON; its `contract!` macro is re-exported by `symtn-network` and appears there.
+# emits no JSON; its macros are re-exported by `symtn-network` and appear there.
 # Format: <crate> <file-suffix> <features ("-" for the default set)>.
 # The second row of a crate adds every additive feature that widens its public
 # surface (default features stay on); `symtn/ledger-roots` (a dependency

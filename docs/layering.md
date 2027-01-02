@@ -83,7 +83,7 @@ factorizations, provider resources and backend scheduling.
 | `symtn-dense` | Tenferro adapter, dense executors, sessions and placement |
 | `symtn` | Typed facade, eager/prepared operations and engine scratch |
 | `symtn-network` | Labeled networks, planning, execution and plan cache |
-| `symtn-macros` | `contract!` and `network!` syntax and compile-time label validation |
+| `symtn-macros` | `contract!`, `network!` and `planar!` syntax, compile-time label validation and planarity check |
 
 ### 3. tenferro and strided-rs (dense backend)
 
